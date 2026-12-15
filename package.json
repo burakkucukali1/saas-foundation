@@ -1,0 +1,29 @@
+{
+  "name": "saas-foundation",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "engines": {
+    "node": ">=26.0.0",
+    "pnpm": ">=12.6.0"
+  },
+  "scripts": {
+    "verify": "pnpm format:check && turbo run lint typecheck test && pnpm check:names && pnpm check:workflows",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "check:names": "node tooling/scripts/src/project/check-names-cli.ts",
+    "check:workflows": "node tooling/scripts/src/ci/check-workflows-cli.ts",
+    "project:init": "node tooling/scripts/src/project/init-cli.ts",
+    "copy:drill": "node tooling/scripts/src/project/copy-drill-cli.ts",
+    "secrets:scan": "node tooling/scripts/src/ci/secret-scan-cli.ts scan",
+    "secrets:selftest": "node tooling/scripts/src/ci/secret-scan-cli.ts selftest"
+  },
+  "devDependencies": {
+    "prettier": "3.10.2",
+    "turbo": "2.11.14",
+    "typescript": "6.0.3"
+  }
+}

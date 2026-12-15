@@ -1,0 +1,59 @@
+// `pnpm copy:drill [--keep]`: proves the copy workflow. Copies the repository to a temporary folder,
+// renames it, installs, verifies, and checks no old name is left. CI runs this on every change.
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { parseArgs } from 'node:util';
+import { findLeftovers, readConfig } from './names.ts';
+import { repoRoot } from './repo-root.ts';
+
+const { values } = parseArgs({ options: { keep: { type: 'boolean', default: false } } });
+
+function step(title: string, command: string, cwd: string): void {
+  console.log(`\n== ${title}: ${command}`);
+  const result = spawnSync(command, { cwd, shell: true, stdio: 'inherit' });
+  if (result.status !== 0)
+    throw new Error(`${title} failed with exit code ${String(result.status)}`);
+}
+
+const original = readConfig(repoRoot);
+const files = execFileSync(
+  'git',
+  ['ls-files', '-z', '--cached', '--others', '--exclude-standard'],
+  {
+    cwd: repoRoot,
+    encoding: 'utf8',
+  },
+)
+  .split('\0')
+  .filter((file) => file !== '' && existsSync(path.join(repoRoot, file)));
+
+const target = mkdtempSync(path.join(tmpdir(), 'copy-drill-'));
+console.log(`Copying ${files.length} files to ${target}`);
+try {
+  for (const file of files) {
+    const destination = path.join(target, file);
+    mkdirSync(path.dirname(destination), { recursive: true });
+    copyFileSync(path.join(repoRoot, file), destination);
+  }
+  step(
+    'rename',
+    `node tooling/scripts/src/project/init-cli.ts --name drill-product --scope @drill`,
+    target,
+  );
+  step('install', 'pnpm install --no-frozen-lockfile', target);
+  step('verify', 'pnpm verify', target);
+
+  const leftovers = findLeftovers(target, original);
+  if (leftovers.length > 0) {
+    throw new Error(`Old names remain after rename in:\n- ${leftovers.join('\n- ')}`);
+  }
+  console.log('\ncopy:drill OK');
+} catch (error) {
+  console.error(`\ncopy:drill FAILED: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+} finally {
+  if (values.keep) console.log(`Kept ${target}`);
+  else rmSync(target, { recursive: true, force: true });
+}

@@ -1,0 +1,10 @@
+packages:
+  - apps/*
+  - services/*
+  - packages/*
+  - examples/*
+  - tooling/*
+
+# Supply-chain guard: do not install versions published less than 3 days ago (minutes).
+# Pin an older version instead of adding exclusions; see docs/adr/0002-monorepo-and-toolchain.md.
+minimumReleaseAge: 4320
