@@ -33,7 +33,11 @@ Next steps:
   service's own; then pnpm --filter @workspace/${name}-service openapi
 - Database: add ${name} to SERVICES in infra/postgres/init/10-service-databases.sh and its
   ${name.toUpperCase()}_MIGRATOR_PASSWORD / ${name.toUpperCase()}_APP_PASSWORD to infra/compose.yaml and
-  .env.example (unless it is already provisioned), then pnpm env:init and pnpm infra:provision
+  .env.example (unless it is already provisioned)
+- Broker: add ${name} to SERVICES in infra/rabbitmq/provision.sh and RABBITMQ_${name.toUpperCase()}_PASSWORD
+  to the rabbitmq service in infra/compose.yaml and to .env.example (unless it is already provisioned);
+  the service's RABBITMQ_URL uses the user ${name}
+- Then pnpm env:init and pnpm infra:provision
 - pnpm verify, pnpm test:integration`);
 } catch (error) {
   console.error(`service:new failed: ${error instanceof Error ? error.message : String(error)}`);

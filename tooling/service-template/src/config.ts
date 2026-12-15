@@ -14,6 +14,11 @@ export const serviceConfig = z.object({
   LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
   /** The app role (`<name>_app`): DML only. */
   DATABASE_URL: postgresUrl,
+  /**
+   * The service's broker user (`<name>`, infra/rabbitmq): publishes the outbox's events. The service
+   * starts and serves without the broker; the events wait in the outbox until it is back.
+   */
+  RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
 });
 
 /** Environment of the migration step, which runs before the service starts (src/migrate.ts). */

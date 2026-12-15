@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security)
+- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security), docs/adr/0012 (outbox, relay and RABBITMQ_URL)
 
 ## Context
 
@@ -19,9 +19,10 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
   - Reserved names:
     - the names of shared packages and infrastructure;
     - the names whose provisioning would take over a database: `postgres`, `template0`, `template1` and `keycloak`;
-    - `pg`, because PostgreSQL reserves role names starting with `pg_`.
+    - `pg`, because PostgreSQL reserves role names starting with `pg_`;
+    - `guest` and `admin`, the broker's built-in user and local administrator.
   - It refuses a name that already exists in either location, since the package, database and roles all derive from it.
-  - It prints the manual steps: replace the slice, add the database and passwords to `infra/`, run `env:init`.
+  - It prints the manual steps: replace the slice, add the database, the broker user (`SERVICES` in `infra/rabbitmq/provision.sh`, docs/adr/0012) and their passwords to `infra/`, run `env:init` and `infra:provision`. The service's `RABBITMQ_URL` uses its own broker user. `pnpm verify` checks that the two provisioning scripts and compose list the same services.
   - The copy drill runs it for a new name, then installs and verifies the copy.
 - **Layers.** `src/domain` (pure rules) ← `src/application` (use cases and ports) ← `src/infrastructure` (adapters such as the PostgreSQL repository) and `src/presentation/http` (operations and handlers).
   - `src/main.ts` is the composition root that joins the outer layers. The rules cover only the layer folders, so review must check that no other file at the `src/` root joins them.

@@ -16,7 +16,7 @@ function fakePool() {
     release: vi.fn(),
     query: vi.fn((text: string, values?: unknown) => {
       client.calls.push({ text, values });
-      return Promise.resolve({ rows: [] });
+      return Promise.resolve({ rows: [], command: text.split(' ')[0] });
     }),
   });
   const connect = vi.fn(() => Promise.resolve(client));

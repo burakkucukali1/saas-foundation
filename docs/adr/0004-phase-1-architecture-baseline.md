@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0008 (Redis), docs/adr/0009 (authentication, web app backend-for-frontend), docs/adr/0010 (tenancy and row-level security)
+- Amended by: docs/adr/0008 (Redis), docs/adr/0009 (authentication, web app backend-for-frontend), docs/adr/0010 (tenancy and row-level security), docs/adr/0012 (messaging)
 
 ## Context
 

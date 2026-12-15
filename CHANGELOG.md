@@ -4,6 +4,31 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 6: messaging
+
+- `@workspace/messaging` (ADR 0012) has:
+  - an event envelope, validated with Zod. Types are named `<service>.<entity>.<fact>.v<N>`, and each event has one tenant and a correlation id;
+  - `enqueueEvent`, which writes an event into a transactional outbox;
+  - `startOutboxRelay`, which publishes in `SKIP LOCKED` batches with publisher confirms and backs off while the broker is down. It parks rows it can never publish, so they cannot block the outbox;
+  - `startConsumer`, with an inbox per consumer: an event's database effects commit once, in its tenant's transaction. Retries go through a delay queue, counted by an `x-attempt` header, and end in a dead-letter queue. Consumers accept an event only from the service its type names, as validated by the broker (`user_id`), and refuse an event that another service's queue dead-lettered back into `events`.
+
+  Trace context travels with the event, so one trace runs from the request through the publish to every consumer. Consumer logs carry `tenantId` and `correlationId`.
+
+- RabbitMQ: the `events` topic exchange and one user per service, provisioned by `infra/rabbitmq/provision.sh` after every `pnpm infra:up` and with `pnpm infra:provision`.
+  - A service user may publish only its own event types (topic permissions) and use only its own queues. The default exchange is not granted.
+  - The script refuses a service named like the broker's administrator or guest. `pnpm verify` checks that both provisioning scripts and compose list the same services.
+  - New keys `RABBITMQ_<SERVICE>_PASSWORD` in `.env`: run `pnpm env:init`, then `pnpm infra:up`.
+- Service template and `examples/sample` get:
+  - the messaging migration (outbox and inbox under row-level security);
+  - `RABBITMQ_URL` and the relay in `main.ts`;
+  - `<service>.note.created.v1`, written with the note in one transaction. The request id becomes the correlation id.
+
+  A generated service needs its own broker user: `service:new` prints the steps, and tests provision it with `EXTRA_SERVICES`. `auth`, `messaging`, `guest` and `admin` are now reserved service names.
+
+- `@workspace/db`: `withTransaction` throws `TransactionRolledBackError` when `COMMIT` rolled back because the work swallowed a failed statement.
+- `@workspace/testing`: `startTestRabbitMq({ extraServices, network })`, provisioned by the same script as the local stack.
+- ADR 0012.
+
 ### Stage 5: tenancy and row-level security
 
 - `@workspace/db`: `withTenantTransaction` (first statement `set_config('app.tenant_id', $1, true)`), `withSettingsTransaction` for other `app.*` settings, `rowSecurityProblems`, the startup check `rowSecurityHoldsAtStartup` and the readiness check `rowSecurityReadiness`. A service refuses to start, and is not ready while it runs, when its runtime role is (or is a member of) a superuser or `BYPASSRLS` role, owns a relation, may `TRUNCATE` a table, can read a materialized view, or when any table lacks `ENABLE` and `FORCE` row-level security (ADR 0010).

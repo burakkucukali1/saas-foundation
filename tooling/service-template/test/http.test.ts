@@ -13,6 +13,7 @@ import { inMemoryNoteRepository } from './support/in-memory-note-repository.ts';
 let server: Server;
 let base: string;
 let ids = 0;
+const repository = inMemoryNoteRepository();
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
 
@@ -20,7 +21,7 @@ beforeAll(async () => {
   const app = createServiceApp({
     logger: createLogger({ name: '__name__-test', level: 'silent' }),
     notes: noteUseCases({
-      notes: inMemoryNoteRepository(),
+      notes: repository,
       clock: () => new Date('2026-12-15T10:00:00.000Z'),
       newId: () => `00000000-0000-4000-8000-${String((ids += 1)).padStart(12, '0')}`,
     }),
@@ -57,6 +58,39 @@ describe('notes over HTTP', () => {
     expect(created.headers.get('location')).toBe(`/tenants/${TENANT}/notes/${note.id}`);
     const fetched = await fetch(`${base}/tenants/${TENANT}/notes/${note.id}`);
     expect(await fetched.json()).toEqual(note);
+  });
+
+  it('gives the event of a new note the request id as correlation id', async () => {
+    const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'req-correlated-1' },
+      body: JSON.stringify({ title: 'Delphinus' }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    expect(repository.events.at(-1)).toEqual({
+      tenantId: TENANT,
+      event: {
+        type: '__name__.note.created.v1',
+        payload: { noteId: id },
+        correlationId: 'req-correlated-1',
+        occurredAt: new Date('2026-12-15T10:00:00.000Z'),
+      },
+    });
+  });
+
+  it('gives the event a new correlation id when the request id is not acceptable', async () => {
+    const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'has space' },
+      body: JSON.stringify({ title: 'Eridanus' }),
+    });
+    expect(created.status).toBe(201);
+    const correlationId = repository.events.at(-1)?.event.correlationId;
+    expect(correlationId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/,
+    );
+    expect(created.headers.get('x-request-id')).toBe(correlationId);
   });
 
   it('lists notes up to the limit', async () => {

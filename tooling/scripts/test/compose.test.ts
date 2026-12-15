@@ -76,6 +76,24 @@ describe('infra/compose.yaml', () => {
       .filter((name) => !portNames.has(name));
     for (const name of new Set(required)) expect(example).toMatch(new RegExp(`^${name}=`, 'm'));
   });
+
+  it('provisions the same services in PostgreSQL and RabbitMQ, with a password for each', () => {
+    // The service list is written out in both provisioning scripts and in compose (docs/adr/0012).
+    const servicesOf = (relative: string): string[] => {
+      const text = readFileSync(path.join(ROOT, 'infra', ...relative.split('/')), 'utf8');
+      const list = /^SERVICES=\(([^)]*)\)$/m.exec(text)?.[1];
+      if (list === undefined) throw new Error(`No SERVICES list in ${relative}`);
+      return list.trim().split(/\s+/);
+    };
+    const postgres = servicesOf('postgres/init/10-service-databases.sh');
+    expect(postgres.length).toBeGreaterThan(0);
+    expect(servicesOf('rabbitmq/provision.sh')).toEqual(postgres);
+    const passwords = (pattern: RegExp): string[] =>
+      [...COMPOSE_TEXT.matchAll(pattern)].map((m) => (m[1] ?? '').toLowerCase());
+    expect(passwords(/^\s+RABBITMQ_(\w+)_PASSWORD: /gm)).toEqual(postgres);
+    expect(passwords(/^\s+(\w+)_APP_PASSWORD: /gm)).toEqual(postgres);
+    expect(passwords(/^\s+(\w+)_MIGRATOR_PASSWORD: /gm)).toEqual(postgres);
+  });
 });
 
 describe('compose helpers', () => {

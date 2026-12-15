@@ -3,6 +3,7 @@
 // that tenant even if a query forgot its tenant filter. The filters stay as a second line of defence
 // and so that the indexes led by tenant_id are used.
 import { withTenantTransaction } from '@workspace/db';
+import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
 import type { NoteRepository } from '../application/notes.ts';
 import type { Note } from '../domain/note.ts';
@@ -21,13 +22,15 @@ function toNote(row: NoteRow): Note {
 /** Stores notes in the service's database, through the app role's pool. */
 export function postgresNoteRepository(pool: pg.Pool): NoteRepository {
   return {
-    async add(tenantId, note) {
-      await withTenantTransaction(pool, tenantId, (client) =>
-        client.query(
+    async add(tenantId, note, event) {
+      await withTenantTransaction(pool, tenantId, async (client) => {
+        await client.query(
           'INSERT INTO notes (tenant_id, id, title, body, created_at) VALUES ($1, $2, $3, $4, $5)',
           [tenantId, note.id, note.title, note.body, note.createdAt],
-        ),
-      );
+        );
+        // Same transaction: the outbox relay publishes the event once this commits.
+        await enqueueEvent(client, { ...event, tenantId });
+      });
     },
     async findById(tenantId, id) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { readComposeService, readProjectName, unescapeCompose } from '../src/compose-service.ts';
 import { findRepositoryRoot } from '../src/postgres.ts';
+import { rabbitMqServices } from '../src/rabbitmq.ts';
 import { redisUsers } from '../src/redis.ts';
 
 const root = findRepositoryRoot();
@@ -71,5 +72,28 @@ describe('redisUsers', () => {
   it('matches the users of the repository compose file', () => {
     const users = redisUsers(readComposeService(root, 'redis').environment);
     expect([...users.keys()].sort()).toEqual(['admin', 'web']);
+  });
+});
+
+describe('rabbitMqServices', () => {
+  it('finds the service users of the rabbitmq service, one per password variable', () => {
+    const rabbitmq = readComposeService(root, 'rabbitmq');
+    expect(rabbitMqServices(rabbitmq.environment)).toEqual([
+      'tenancy',
+      'access',
+      'entitlement',
+      'audit',
+      'notification',
+    ]);
+  });
+
+  it('ignores the administrator and other variables', () => {
+    expect(
+      rabbitMqServices({
+        RABBITMQ_DEFAULT_USER: 'admin',
+        RABBITMQ_DEFAULT_PASS: 'x',
+        RABBITMQ_SAMPLE_PASSWORD: 'y',
+      }),
+    ).toEqual(['sample']);
   });
 });
