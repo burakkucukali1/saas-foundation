@@ -85,3 +85,26 @@ describe('findRepositoryRoot', () => {
     }
   });
 });
+
+describe('startTestPostgres options', () => {
+  it.each(['Sample', 'sample_service', 'x', 'a-b', 'sample; DROP'])(
+    'refuses the extra service name %s before starting a container',
+    async (name) => {
+      const { startTestPostgres } = await import('../src/postgres.ts');
+      await expect(startTestPostgres({ extraServices: [name] })).rejects.toThrow(
+        `Invalid extra service names: ${name}`,
+      );
+    },
+  );
+
+  // Provisioning would take over ownership of these databases (or of a service's own).
+  it.each(['postgres', 'template0', 'template1', 'keycloak', 'pg', 'tenancy'])(
+    'refuses the reserved or existing name %s before starting a container',
+    async (name) => {
+      const { startTestPostgres } = await import('../src/postgres.ts');
+      await expect(startTestPostgres({ extraServices: [name] })).rejects.toThrow(
+        `Reserved extra service names: ${name}`,
+      );
+    },
+  );
+});

@@ -1,0 +1,25 @@
+# Build context of the service images (docker build -f <service dir>/Dockerfile .). An allowlist:
+# only workspace manifests and source enter the context; git history, local dependencies, tests,
+# environment files and keys never do.
+*
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!turbo.json
+!packages/
+!services/
+!examples/
+!tooling/
+
+**/node_modules
+**/.turbo
+**/.tmp
+**/coverage
+**/dist
+**/test
+**/test-integration
+**/*.test.ts
+**/.env*
+**/*.pem
+**/*.key
+**/secrets

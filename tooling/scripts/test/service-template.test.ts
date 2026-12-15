@@ -1,0 +1,194 @@
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it } from 'vitest';
+import { repoRoot } from '../src/project/repo-root.ts';
+import {
+  generateService,
+  renderTemplate,
+  SAMPLE,
+  TEMPLATE_DIR,
+  templateDrift,
+  validateServiceName,
+} from '../src/service/template.ts';
+
+const roots: string[] = [];
+
+/** A repository root holding a small template, so the tests do not depend on the real one. */
+function fakeRoot(): string {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'service-template-'));
+  roots.push(root);
+  const files: Record<string, string> = {
+    'package.json.template': '{ "name": "@workspace/__name__-service" }\n',
+    'src/config.ts': "export const SERVICE_NAME = '__name__';\n",
+    'migrations/README.md':
+      'Roles: __name___migrator, __name___app. Folder: __location__/__name__.\n',
+    'node_modules/ignored.js': 'never copied\n',
+  };
+  for (const [file, content] of Object.entries(files)) {
+    const target = path.join(root, TEMPLATE_DIR, file);
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+  return root;
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
+});
+
+describe('validateServiceName', () => {
+  it.each(['orders', 'billing2', 'ab'])('accepts %s', (name) => {
+    expect(() => {
+      validateServiceName(name);
+    }).not.toThrow();
+  });
+
+  it.each(['', 'a', 'Orders', '2orders', 'order-service', 'order_service', 'a'.repeat(31), '../x'])(
+    'refuses "%s"',
+    (name) => {
+      expect(() => {
+        validateServiceName(name);
+      }).toThrow(/lowercase letters and digits/);
+    },
+  );
+
+  it.each(['db', 'http', 'template', 'postgres', 'template0', 'template1', 'pg', 'keycloak'])(
+    'refuses the reserved name %s',
+    (name) => {
+      expect(() => {
+        validateServiceName(name);
+      }).toThrow(/reserved/);
+    },
+  );
+});
+
+describe('renderTemplate', () => {
+  it('replaces placeholders in paths and contents and drops the .template suffix', () => {
+    const root = fakeRoot();
+    const rendered = renderTemplate(path.join(root, TEMPLATE_DIR), {
+      name: 'orders',
+      location: 'services',
+    });
+    expect([...rendered.keys()].sort()).toEqual([
+      'migrations/README.md',
+      'package.json',
+      'src/config.ts',
+    ]);
+    expect(rendered.get('package.json')).toBe('{ "name": "@workspace/orders-service" }\n');
+    expect(rendered.get('migrations/README.md')).toBe(
+      'Roles: orders_migrator, orders_app. Folder: services/orders.\n',
+    );
+  });
+
+  it('refuses an invalid name before reading anything', () => {
+    expect(() =>
+      renderTemplate(path.join(fakeRoot(), TEMPLATE_DIR), { name: 'Bad', location: 'services' }),
+    ).toThrow(/lowercase/);
+  });
+});
+
+describe('generateService', () => {
+  it('writes the rendered service under its location', () => {
+    const root = fakeRoot();
+    expect(generateService(root, { name: 'orders', location: 'services' })).toBe('services/orders');
+    expect(readFileSync(path.join(root, 'services/orders/src/config.ts'), 'utf8')).toBe(
+      "export const SERVICE_NAME = 'orders';\n",
+    );
+    expect(existsSync(path.join(root, 'services/orders/node_modules'))).toBe(false);
+  });
+
+  it('refuses to overwrite an existing folder', () => {
+    const root = fakeRoot();
+    mkdirSync(path.join(root, 'services/orders'), { recursive: true });
+    writeFileSync(path.join(root, 'services/orders/keep.txt'), 'mine\n');
+    expect(() => generateService(root, { name: 'orders', location: 'services' })).toThrow(
+      /already exists/,
+    );
+    expect(readFileSync(path.join(root, 'services/orders/keep.txt'), 'utf8')).toBe('mine\n');
+  });
+
+  it('refuses a name that the other location already uses (same package, database and roles)', () => {
+    const root = fakeRoot();
+    mkdirSync(path.join(root, 'examples/orders'), { recursive: true });
+    expect(() => generateService(root, { name: 'orders', location: 'services' })).toThrow(
+      'examples/orders already exists',
+    );
+    expect(existsSync(path.join(root, 'services/orders'))).toBe(false);
+  });
+});
+
+describe('the real template', () => {
+  const rendered = renderTemplate(path.join(repoRoot, TEMPLATE_DIR), {
+    name: 'orders',
+    location: 'services',
+  });
+
+  it('leaves no placeholder and no trace of the sample in a service with another name', () => {
+    for (const [file, content] of rendered) {
+      expect(file).not.toMatch(/__name__|__location__|sample/);
+      expect(content, file).not.toMatch(/__name__|__location__|sample/i);
+    }
+  });
+
+  it('names the package, image folder and database roles after the service', () => {
+    expect(JSON.parse(rendered.get('package.json') ?? '{}')).toMatchObject({
+      name: '@workspace/orders-service',
+    });
+    expect(rendered.get('Dockerfile')).toContain('WORKDIR /app/services/orders');
+    expect(rendered.get('Dockerfile')).toContain('turbo prune @workspace/orders-service');
+    expect(rendered.get('README.md')).toContain('orders_migrator');
+  });
+});
+
+describe('templateDrift', () => {
+  it('is empty for a freshly generated service', () => {
+    const root = fakeRoot();
+    generateService(root, { name: 'orders', location: 'examples' });
+    expect(templateDrift(root, { name: 'orders', location: 'examples' })).toEqual([]);
+  });
+
+  it('reports changed, missing and extra files', () => {
+    const root = fakeRoot();
+    generateService(root, { name: 'orders', location: 'examples' });
+    const dir = path.join(root, 'examples/orders');
+    writeFileSync(path.join(dir, 'src/config.ts'), "export const SERVICE_NAME = 'other';\n");
+    rmSync(path.join(dir, 'migrations/README.md'));
+    writeFileSync(path.join(dir, 'src/extra.ts'), 'export {};\n');
+    expect(templateDrift(root, { name: 'orders', location: 'examples' }).sort()).toEqual([
+      'differs from the template: src/config.ts',
+      'missing in the service: migrations/README.md',
+      'not in the template: src/extra.ts',
+    ]);
+  });
+
+  // examples/ is deletable (docs/adr/0003); without the sample there is nothing to compare.
+  it.skipIf(!existsSync(path.join(repoRoot, SAMPLE.location, SAMPLE.name)))(
+    'finds no drift between the real template and examples/sample',
+    () => {
+      expect(templateDrift(repoRoot, SAMPLE)).toEqual([]);
+    },
+  );
+});
+
+describe('pnpm service:new', () => {
+  const CLI = path.join(import.meta.dirname, '..', 'src', 'service', 'service-new-cli.ts');
+
+  // Only refusals: a valid call would write into the repository.
+  it.each([[[]], [['orders', '--force']], [['--example']]])(
+    'prints the usage and fails for arguments %j',
+    (args) => {
+      const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Usage: pnpm service:new <name> [--example]');
+    },
+  );
+
+  it('fails without writing anything for an invalid name', () => {
+    const result = spawnSync(process.execPath, [CLI, 'Bad-Name'], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('lowercase letters and digits');
+    expect(existsSync(path.join(repoRoot, 'services', 'Bad-Name'))).toBe(false);
+  });
+});

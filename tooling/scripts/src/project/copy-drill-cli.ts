@@ -44,6 +44,9 @@ try {
     target,
   );
   step('install', 'pnpm install --no-frozen-lockfile', target);
+  // A new service with another name must pass the same checks as the sample (docs/adr/0007).
+  step('generate a service', 'pnpm service:new drillsvc', target);
+  step('install the new service', 'pnpm install --no-frozen-lockfile', target);
   step('verify', 'pnpm verify', target);
 
   const leftovers = findLeftovers(target, original);

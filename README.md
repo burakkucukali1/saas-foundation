@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 2 (backend core packages). Services and the web app arrive in later stages.
+Status: Phase 1, Stage 3 (service template). Platform services and the web app arrive in later stages.
 
 ## Prerequisites
 
@@ -23,34 +23,37 @@ pnpm infra:test   # integration tests against it
 
 ## Commands
 
-| Command                  | What it does                                                                    |
-| ------------------------ | ------------------------------------------------------------------------------- |
-| `pnpm verify`            | Format check, lint, typecheck, tests, name check, workflow pinning check        |
-| `pnpm test:integration`  | Integration tests with throwaway containers (Testcontainers; Docker must run)   |
-| `pnpm format`            | Format everything with Prettier                                                 |
-| `pnpm secrets:scan`      | Scan the git history for secrets with gitleaks (Docker)                         |
-| `pnpm secrets:selftest`  | Prove the scanner detects a planted fake secret                                 |
-| `pnpm project:init`      | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                 |
-| `pnpm check:names`       | Check package names against `project.config.json`                               |
-| `pnpm copy:drill`        | Copy, rename, install and verify in a temporary folder; fails on leftover names |
-| `pnpm env:init`          | Create `.env` from `.env.example` with generated values; re-runs only add keys  |
-| `pnpm infra:up`          | Start the local infrastructure, wait until healthy, print the endpoints         |
-| `pnpm infra:check`       | Check that every container is running and healthy                               |
-| `pnpm infra:test`        | Integration tests against the running infrastructure                            |
-| `pnpm infra:provision`   | Re-run database provisioning (idempotent; after adding a service or password)   |
-| `pnpm infra:logs`        | Last 200 log lines of every container                                           |
-| `pnpm infra:down`        | Stop the infrastructure (data is kept)                                          |
-| `pnpm infra:reset --yes` | Stop and **delete** this project's local data volumes                           |
+| Command                   | What it does                                                                      |
+| ------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm verify`             | Format check, lint, typecheck, tests, name, workflow, template and deps checks    |
+| `pnpm test:integration`   | Integration tests with throwaway containers (Testcontainers; Docker must run)     |
+| `pnpm format`             | Format everything with Prettier                                                   |
+| `pnpm secrets:scan`       | Scan the git history for secrets with gitleaks (Docker)                           |
+| `pnpm secrets:selftest`   | Prove the scanner detects a planted fake secret                                   |
+| `pnpm project:init`       | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                   |
+| `pnpm check:names`        | Check package names against `project.config.json`                                 |
+| `pnpm copy:drill`         | Copy, rename, install and verify in a temporary folder; fails on leftover names   |
+| `pnpm service:new <name>` | New service in `services/<name>` from the template (`--example`: `examples/`)     |
+| `pnpm check:template`     | Check that `examples/sample` equals the template rendered for `sample`            |
+| `pnpm check:deps`         | Check dependency rules (layers, no cross-service imports) with dependency-cruiser |
+| `pnpm env:init`           | Create `.env` from `.env.example` with generated values; re-runs only add keys    |
+| `pnpm infra:up`           | Start the local infrastructure, wait until healthy, print the endpoints           |
+| `pnpm infra:check`        | Check that every container is running and healthy                                 |
+| `pnpm infra:test`         | Integration tests against the running infrastructure                              |
+| `pnpm infra:provision`    | Re-run database provisioning (idempotent; after adding a service or password)     |
+| `pnpm infra:logs`         | Last 200 log lines of every container                                             |
+| `pnpm infra:down`         | Stop the infrastructure (data is kept)                                            |
+| `pnpm infra:reset --yes`  | Stop and **delete** this project's local data volumes                             |
 
 ## Repository layout
 
 ```
 apps/        web app and BFF (from Stage 4)
-services/    platform services: tenancy, access, ... (from Stage 3)
+services/    platform services: tenancy, access, ... (generated with pnpm service:new)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, testing
-examples/    deletable sample app (from Stage 5)
+examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres init, Keycloak realm, observability config
-tooling/     tsconfig, eslint-config, repository scripts and Claude Code hooks
+tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks
 docs/adr/    architecture decision records
 project.config.json   names that change per product
 ```
@@ -76,7 +79,7 @@ project.config.json   names that change per product
 
    This renames the product name everywhere: the Compose project, so containers and volumes stay separate, and the Keycloak realm and its file. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. Later stages extend the command to cover Keycloak client ids and redirect URIs (Stage 4), the cookie prefix (Stage 4), and the OpenTelemetry namespace and Grafana folder (Stage 10).
 
-3. **Remove the sample app** if you do not want it: `pnpm project:remove-sample` (available from Stage 5).
+3. **Remove the samples** if you do not want them: delete `examples/sample` and run `pnpm install` (`check:template` then skips; the copy drill still proves the template). A `pnpm project:remove-sample` command follows with the sample web app.
 4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.
 5. **ADRs:** keep the foundation ADRs; number the product's ADRs after them.
 6. **Check everything:** `pnpm verify`, then the first commit, then push to a new **private** repository.

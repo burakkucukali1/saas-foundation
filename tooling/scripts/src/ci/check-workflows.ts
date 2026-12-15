@@ -43,3 +43,24 @@ export function checkWorkflow(fileName: string, text: string): string[] {
   }
   return problems;
 }
+
+const DIGEST_PINNED_IMAGE = /@sha256:[0-9a-f]{64}$/;
+
+/**
+ * Problems of a Dockerfile: every base image must be pinned by digest, except earlier build stages
+ * and `scratch`. Line continuations are not expected in FROM lines.
+ */
+export function checkDockerfile(fileName: string, text: string): string[] {
+  const stages = new Set<string>(['scratch']);
+  const problems: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(line);
+    if (match?.[1] === undefined) continue;
+    const image = match[1];
+    if (!stages.has(image.toLowerCase()) && !DIGEST_PINNED_IMAGE.test(image)) {
+      problems.push(`${fileName}: base image "${image}" must be pinned by digest (@sha256:...)`);
+    }
+    if (match[2] !== undefined) stages.add(match[2].toLowerCase());
+  }
+  return problems;
+}

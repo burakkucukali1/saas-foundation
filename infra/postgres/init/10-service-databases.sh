@@ -2,13 +2,32 @@
 # Provisions one database per service plus Keycloak's database. Idempotent:
 #   - runs automatically on first start (docker-entrypoint-initdb.d, empty data volume);
 #   - runs again with `pnpm infra:provision` to add new services, reset role passwords to the values in
-#     .env and re-apply grants, without deleting data.
+#     .env and re-apply database, schema and default privileges, without deleting data. Grants on
+#     existing tables are left as the migrations made them.
 # Roles per service:
 #   <service>_migrator  owns the database and its public schema; the ONLY role that runs migrations.
 #   <service>_app       runtime role: DML only, never owner, no BYPASSRLS, so row-level security applies.
 set -eo pipefail
 
 SERVICES=(tenancy access entitlement audit notification)
+# Optional, space-separated: more services to provision the same way (for example the sample service
+# in tests: EXTRA_SERVICES=sample). Names are lowercase letters and digits, as `pnpm service:new` makes.
+# Split on whitespace only (no glob expansion). Names of PostgreSQL's own databases, Keycloak and the
+# services above are refused: provisioning would take over their ownership.
+read -ra extras <<<"${EXTRA_SERVICES:-}"
+for extra in "${extras[@]}"; do
+  if [[ ! "$extra" =~ ^[a-z][a-z0-9]{1,29}$ ]]; then
+    echo "Invalid service name in EXTRA_SERVICES: $extra" >&2
+    exit 1
+  fi
+  case " postgres template0 template1 keycloak ${SERVICES[*]} " in
+    *" $extra "*)
+      echo "Reserved or duplicate service name in EXTRA_SERVICES: $extra" >&2
+      exit 1
+      ;;
+  esac
+  SERVICES+=("$extra")
+done
 ADMIN_USER="${POSTGRES_USER:-postgres}"
 
 # Check every variable before changing anything, so a missing one cannot leave a half-provisioned server.
@@ -86,6 +105,8 @@ ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator" IN SCHEMA public
   GRANT USAGE, SELECT ON SEQUENCES TO :"app";
 ALTER DEFAULT PRIVILEGES FOR ROLE :"migrator" IN SCHEMA public
   GRANT EXECUTE ON FUNCTIONS TO :"app";
+-- Default privileges cover only objects created later. Grants on existing tables are deliberately not
+-- re-applied: a migration may have revoked some on purpose (for example an append-only table).
 SQL
 }
 

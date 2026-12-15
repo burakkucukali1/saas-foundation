@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkWorkflow, isPinned } from '../src/ci/check-workflows.ts';
+import { checkDockerfile, checkWorkflow, isPinned } from '../src/ci/check-workflows.ts';
 
 const SHA = '3d3c42e5aac5ba805825da76410c181273ba90b1';
 
@@ -40,4 +40,29 @@ describe('checkWorkflow', () => {
       'write-all',
     );
   });
+});
+
+describe('checkDockerfile', () => {
+  const DIGEST = `sha256:${'a'.repeat(64)}`;
+
+  it('accepts base images pinned by digest, earlier stages and scratch', () => {
+    const text = [
+      `FROM node:26-alpine@${DIGEST} AS tools`,
+      'FROM tools AS prune',
+      `FROM --platform=linux/amd64 node:26-alpine@${DIGEST}`,
+      'COPY --from=prune /out /app',
+      'FROM scratch',
+    ].join('\n');
+    expect(checkDockerfile('Dockerfile', text)).toEqual([]);
+  });
+
+  it.each(['node:26-alpine', 'node@sha256:short', 'later'])(
+    'refuses the unpinned base image %s',
+    (image) => {
+      const text = `FROM ${image}\nFROM node:26@${DIGEST} AS later\n`;
+      expect(checkDockerfile('Dockerfile', text)).toEqual([
+        `Dockerfile: base image "${image}" must be pinned by digest (@sha256:...)`,
+      ]);
+    },
+  );
 });

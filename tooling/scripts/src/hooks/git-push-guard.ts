@@ -1,7 +1,8 @@
 // Part of the PreToolUse guard: Claude may push only a stage branch, in one exact form, and never
 // merges a pull request (CLAUDE.md, working agreements). An allowlist, because a denylist of flags and
 // refspecs is easy to get around (combined flags, `git -C . push`, `HEAD:refs/heads/main`, ...).
-// Best effort only: the real protection for `main` is a GitHub ruleset.
+// Best effort only. The repository has no GitHub branch protection (GitHub Free, Stage 0 decision), so
+// this guard and the deny rules in .claude/settings.json are the only protection for `main`.
 
 /** The only accepted push: `git push [-u|--set-upstream] origin stage/<name>`. */
 const ALLOWED_PUSH = /^git push (?:(?:-u|--set-upstream) )?origin stage\/[a-z0-9][a-z0-9._-]*$/;

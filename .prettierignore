@@ -3,3 +3,5 @@ node_modules/
 dist/
 coverage/
 .turbo/
+# Placeholders change line widths; the template is formatted through its rendering in examples/sample.
+tooling/service-template/
