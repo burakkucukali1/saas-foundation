@@ -8,7 +8,7 @@
     "pnpm": ">=12.6.0"
   },
   "scripts": {
-    "verify": "pnpm format:check && turbo run lint typecheck test && pnpm check:names && pnpm check:workflows",
+    "verify": "pnpm format:check && turbo run lint typecheck test && pnpm check:names && pnpm check:workflows && pnpm check:template && pnpm check:deps",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
@@ -17,8 +17,11 @@
     "format:check": "prettier --check .",
     "check:names": "node tooling/scripts/src/project/check-names-cli.ts",
     "check:workflows": "node tooling/scripts/src/ci/check-workflows-cli.ts",
+    "check:template": "node tooling/scripts/src/service/check-template-cli.ts",
+    "check:deps": "node tooling/scripts/src/deps/check-deps-cli.ts",
     "project:init": "node tooling/scripts/src/project/init-cli.ts",
     "copy:drill": "node tooling/scripts/src/project/copy-drill-cli.ts",
+    "service:new": "node tooling/scripts/src/service/service-new-cli.ts",
     "secrets:scan": "node tooling/scripts/src/ci/secret-scan-cli.ts scan",
     "secrets:selftest": "node tooling/scripts/src/ci/secret-scan-cli.ts selftest",
     "env:init": "node tooling/scripts/src/infra/env-init-cli.ts",
@@ -31,6 +34,7 @@
     "infra:test": "pnpm --filter @workspace/scripts test:infra"
   },
   "devDependencies": {
+    "dependency-cruiser": "18.9.1",
     "prettier": "3.10.2",
     "turbo": "2.11.14",
     "typescript": "6.0.3"

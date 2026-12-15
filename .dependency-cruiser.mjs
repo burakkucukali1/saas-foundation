@@ -1,0 +1,126 @@
+// Dependency rules (docs/adr/0007), checked by `pnpm check:deps` in `pnpm verify`; every rule has a
+// fixture that breaks it in tooling/scripts/test/check-deps.test.ts.
+// Paths are relative to the repository root. Workspace packages resolve to their real folders
+// (packages/<name>/src/...), npm packages to node_modules/<name>/ or node_modules/.pnpm/.../node_modules/<name>/.
+
+const SERVICE = '^(services|examples)/([^/]+)/';
+const SOURCE = '^(packages|services|examples|apps)/[^/]+/src/';
+
+/** An npm package by name, its type definitions included, resolved or not (type-only imports). */
+const npm = (names) => `(^|node_modules/)(@types/)?(${names})(/|$)`;
+
+const PERSISTENCE = ['^packages/db/', npm('pg|pg-pool|node-pg-migrate')];
+const HTTP = ['^packages/http/', npm('express|express-serve-static-core')];
+
+/** @type {import('dependency-cruiser').IConfiguration} */
+export default {
+  forbidden: [
+    {
+      name: 'no-circular',
+      severity: 'error',
+      comment: 'Circular imports make layers and packages impossible to reason about.',
+      from: {},
+      to: { circular: true },
+    },
+    {
+      name: 'no-unresolvable-in-source',
+      severity: 'error',
+      comment:
+        'Every import of production code resolves to a declared dependency, so the other rules can see it.',
+      from: { path: SOURCE },
+      to: { couldNotResolve: true },
+    },
+    {
+      name: 'domain-is-pure',
+      severity: 'error',
+      comment: 'Domain code imports only domain code of its own service: no frameworks, no I/O.',
+      from: { path: `${SERVICE}src/domain/` },
+      to: { pathNot: '^$1/$2/src/domain/' },
+    },
+    {
+      name: 'application-depends-inward',
+      severity: 'error',
+      comment:
+        'Use cases import only the domain, the application layer and zod: an allowlist, so a new adapter library cannot slip in.',
+      from: { path: `${SERVICE}src/application/` },
+      to: { pathNot: ['^$1/$2/src/(domain|application)/', npm('zod')] },
+    },
+    {
+      name: 'adapters-do-not-meet',
+      severity: 'error',
+      comment:
+        'Presentation and infrastructure are both outer layers; only the composition root (src/main.ts) joins them.',
+      from: { path: `${SERVICE}src/(presentation|infrastructure)/` },
+      to: { path: '^$1/$2/src/(presentation|infrastructure)/', pathNot: '^$1/$2/src/$3/' },
+    },
+    {
+      name: 'presentation-has-no-persistence',
+      severity: 'error',
+      comment: 'Handlers reach data through use cases, never through the database directly.',
+      from: { path: `${SERVICE}src/presentation/` },
+      to: { path: PERSISTENCE },
+    },
+    {
+      name: 'infrastructure-has-no-http',
+      severity: 'error',
+      comment: 'Adapters for the ports know nothing about the HTTP layer.',
+      from: { path: `${SERVICE}src/infrastructure/` },
+      to: { path: HTTP },
+    },
+    {
+      name: 'no-cross-service',
+      severity: 'error',
+      comment:
+        'A service never imports another service or an app: use its API or its events (database per service).',
+      from: { path: SERVICE },
+      to: { path: '^(services|examples|apps)/', pathNot: '^$1/$2/' },
+    },
+    {
+      name: 'apps-use-service-apis',
+      severity: 'error',
+      comment: 'Apps call services over their APIs, never import their code.',
+      from: { path: '^apps/' },
+      to: { path: '^(services|examples)/' },
+    },
+    {
+      name: 'shared-code-does-not-depend-on-services',
+      severity: 'error',
+      comment: 'Packages and tooling are shared; they never import services, examples or apps.',
+      from: { path: '^(packages|tooling)/' },
+      to: { path: '^(services|examples|apps)/' },
+    },
+    {
+      name: 'nothing-depends-on-examples',
+      severity: 'error',
+      comment: 'examples/ must stay deletable (docs/adr/0003).',
+      from: { pathNot: '^examples/' },
+      to: { path: '^examples/' },
+    },
+    {
+      name: 'source-does-not-import-tests',
+      severity: 'error',
+      comment: 'Production code never imports test code, test helpers or repository tooling.',
+      from: { path: SOURCE, pathNot: '^packages/testing/' },
+      to: { path: ['/(test|test-integration)/', '^packages/testing/', '^tooling/'] },
+    },
+    {
+      name: 'source-does-not-use-dev-dependencies',
+      severity: 'error',
+      comment:
+        'Production code imports only dependencies the image installs (type-only imports are fine).',
+      from: { path: SOURCE },
+      to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
+    },
+  ],
+  options: {
+    doNotFollow: { path: 'node_modules' },
+    exclude: { path: ['(^|/)node_modules/\\.pnpm/.+/node_modules/.+/node_modules/', '\\.tmp/'] },
+    tsPreCompilationDeps: true,
+    enhancedResolveOptions: {
+      exportsFields: ['exports'],
+      conditionNames: ['import', 'require', 'node', 'default'],
+      extensions: ['.ts', '.js', '.mjs', '.cjs', '.json'],
+      mainFields: ['module', 'main', 'types'],
+    },
+  },
+};

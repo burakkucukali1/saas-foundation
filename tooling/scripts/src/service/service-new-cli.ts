@@ -1,0 +1,41 @@
+// `pnpm service:new <name> [--example]`: creates services/<name> (or examples/<name>) from
+// tooling/service-template, formats it, and lists the remaining manual steps.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { repoRoot } from '../project/repo-root.ts';
+import { generateService, type ServiceLocation } from './template.ts';
+
+const args = process.argv.slice(2);
+const name = args.find((arg) => !arg.startsWith('--'));
+const unknown = args.filter((arg) => arg.startsWith('--') && arg !== '--example');
+if (name === undefined || unknown.length > 0) {
+  console.error('Usage: pnpm service:new <name> [--example]');
+  process.exit(1);
+}
+const location: ServiceLocation = args.includes('--example') ? 'examples' : 'services';
+
+try {
+  const dir = generateService(repoRoot, { name, location });
+  // Placeholders change line widths; format the result like the rest of the repository.
+  // Prettier's own script with this Node, without a shell (no argument concatenation).
+  const prettierBin = path.join(repoRoot, 'node_modules', 'prettier', 'bin', 'prettier.cjs');
+  const prettier = spawnSync(
+    process.execPath,
+    [prettierBin, '--write', '--log-level', 'warn', dir],
+    { cwd: repoRoot, stdio: 'inherit' },
+  );
+  if (prettier.status !== 0) throw new Error(`prettier failed for ${dir}`);
+  console.log(`Created ${dir} (@workspace/${name}-service).
+
+Next steps:
+- pnpm install
+- Replace the notes slice (domain, application, infrastructure, presentation, migrations) with the
+  service's own; then pnpm --filter @workspace/${name}-service openapi
+- Database: add ${name} to SERVICES in infra/postgres/init/10-service-databases.sh and its
+  ${name.toUpperCase()}_MIGRATOR_PASSWORD / ${name.toUpperCase()}_APP_PASSWORD to infra/compose.yaml and
+  .env.example (unless it is already provisioned), then pnpm env:init and pnpm infra:provision
+- pnpm verify, pnpm test:integration`);
+} catch (error) {
+  console.error(`service:new failed: ${error instanceof Error ? error.message : String(error)}`);
+  process.exitCode = 1;
+}

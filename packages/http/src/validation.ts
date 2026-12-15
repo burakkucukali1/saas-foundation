@@ -48,3 +48,19 @@ export function parseQuery<Schema extends z.ZodType>(
   }
   return result.data;
 }
+
+/** Validates the path parameters with the same rules as parseBody. */
+export function parseParams<Schema extends z.ZodType>(
+  schema: Schema,
+  request: Request,
+): z.output<Schema> {
+  assertStrictSchema(schema);
+  const result = schema.safeParse(request.params);
+  if (!result.success) {
+    throw new HttpProblem(400, {
+      detail: 'The path parameters are invalid.',
+      errors: toFieldProblems(result.error),
+    });
+  }
+  return result.data;
+}

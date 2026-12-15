@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import type { StartedNetwork } from 'testcontainers';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
@@ -67,11 +68,39 @@ export function passwordVariable(role: string): string {
   return role === 'keycloak' ? 'KEYCLOAK_DB_PASSWORD' : `${role.toUpperCase()}_PASSWORD`;
 }
 
+/** Same rule as the provisioning script's EXTRA_SERVICES. */
+const EXTRA_SERVICE = /^[a-z][a-z0-9]{1,29}$/;
+/**
+ * PostgreSQL's own databases, Keycloak's, and `pg` (roles `pg_*` are reserved): provisioning would
+ * take over their ownership. The script refuses them too, plus the services it already provisions.
+ */
+const RESERVED_DATABASES: ReadonlySet<string> = new Set([
+  'postgres',
+  'template0',
+  'template1',
+  'keycloak',
+  'pg',
+]);
+/**
+ * Host name of the database for other containers on the network given to startTestPostgres. Fixed, so
+ * start at most one test PostgreSQL per network.
+ */
+export const NETWORK_ALIAS = 'postgres';
+
+export interface TestPostgresOptions {
+  /** Services to provision besides those of infra/ (for example `sample`), with the same roles. */
+  readonly extraServices?: readonly string[];
+  /** Docker network to join, so other test containers can reach the database as NETWORK_ALIAS. */
+  readonly network?: StartedNetwork;
+}
+
 export interface TestPostgres {
   readonly host: string;
   readonly port: number;
   /** Connection string for a provisioned role (`tenancy_migrator`, `tenancy_app`, `postgres`, ...). */
   connectionString(role: string, database: string): string;
+  /** The same, for containers on the network given in the options (host NETWORK_ALIAS, port 5432). */
+  networkConnectionString(role: string, database: string): string;
   stop(): Promise<void>;
 }
 
@@ -79,22 +108,47 @@ export interface TestPostgres {
  * Starts PostgreSQL in a container with random passwords and the service databases and roles from
  * the provisioning script. Docker must be running. Call stop() in afterAll.
  */
-export async function startTestPostgres(): Promise<TestPostgres> {
+export async function startTestPostgres(options: TestPostgresOptions = {}): Promise<TestPostgres> {
   pinRyukImage();
+  const extraServices = options.extraServices ?? [];
+  const invalid = extraServices.filter((name) => !EXTRA_SERVICE.test(name));
+  if (invalid.length > 0) throw new Error(`Invalid extra service names: ${invalid.join(', ')}`);
   const root = findRepositoryRoot();
   const service = readPostgresService(root);
+  // Services infra/ provisions already have password variables in the compose file.
+  const reserved = extraServices.filter(
+    (name, index) =>
+      RESERVED_DATABASES.has(name) ||
+      passwordVariable(`${name}_app`) in service.environment ||
+      extraServices.indexOf(name) !== index,
+  );
+  if (reserved.length > 0) {
+    throw new Error(`Reserved extra service names: ${reserved.join(', ')}`);
+  }
   const passwords = new Map<string, string>();
   for (const name of Object.keys(service.environment)) {
     if (name.endsWith('_PASSWORD')) passwords.set(name, randomBytes(24).toString('base64url'));
   }
+  for (const name of extraServices) {
+    for (const role of [`${name}_migrator`, `${name}_app`]) {
+      passwords.set(passwordVariable(role), randomBytes(24).toString('base64url'));
+    }
+  }
   const superuserPassword = passwords.get('POSTGRES_PASSWORD');
   if (superuserPassword === undefined) throw new Error('POSTGRES_PASSWORD missing in compose file');
 
-  const container = await new PostgreSqlContainer(service.image)
+  let builder = new PostgreSqlContainer(service.image)
     .withUsername(SUPERUSER)
     .withPassword(superuserPassword)
     .withDatabase(SUPERUSER)
-    .withEnvironment(Object.fromEntries(passwords))
+    .withEnvironment({
+      ...Object.fromEntries(passwords),
+      ...(extraServices.length === 0 ? {} : { EXTRA_SERVICES: extraServices.join(' ') }),
+    });
+  if (options.network !== undefined) {
+    builder = builder.withNetwork(options.network).withNetworkAliases(NETWORK_ALIAS);
+  }
+  const container = await builder
     .withCopyFilesToContainer([
       { source: path.join(root, PROVISION_SCRIPT), target: CONTAINER_SCRIPT, mode: 0o755 },
     ])
@@ -102,14 +156,21 @@ export async function startTestPostgres(): Promise<TestPostgres> {
 
   const host = container.getHost();
   const port = container.getPort();
+  const url = (role: string, database: string, atHost: string, atPort: number): string => {
+    const variable = role === SUPERUSER ? 'POSTGRES_PASSWORD' : passwordVariable(role);
+    const password = passwords.get(variable);
+    if (password === undefined) throw new Error(`No provisioned role ${role}`);
+    return `postgres://${encodeURIComponent(role)}:${encodeURIComponent(password)}@${atHost}:${String(atPort)}/${encodeURIComponent(database)}`;
+  };
   return {
     host,
     port,
     connectionString(role, database) {
-      const variable = role === SUPERUSER ? 'POSTGRES_PASSWORD' : passwordVariable(role);
-      const password = passwords.get(variable);
-      if (password === undefined) throw new Error(`No provisioned role ${role}`);
-      return `postgres://${encodeURIComponent(role)}:${encodeURIComponent(password)}@${host}:${String(port)}/${encodeURIComponent(database)}`;
+      return url(role, database, host, port);
+    },
+    networkConnectionString(role, database) {
+      if (options.network === undefined) throw new Error('startTestPostgres got no network');
+      return url(role, database, NETWORK_ALIAS, 5432);
     },
     async stop() {
       await container.stop();

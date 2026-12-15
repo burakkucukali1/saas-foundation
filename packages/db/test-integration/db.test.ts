@@ -30,7 +30,7 @@ function database(): TestPostgres {
 }
 
 beforeAll(async () => {
-  postgres = await startTestPostgres();
+  postgres = await startTestPostgres({ extraServices: ['extra'] });
 });
 
 it('starts the clean-up sidecar from the digest-pinned image', () => {
@@ -404,5 +404,23 @@ describe('createPool and withTransaction (database notification)', () => {
     } finally {
       await unreachable.end();
     }
+  });
+});
+
+describe('an extra service provisioned for tests (database extra)', () => {
+  it('gets the same migrator and app roles as the services of infra/', async () => {
+    expect(await migrate('extra_migrator', 'extra')).toHaveLength(3);
+    const owner = await query<{ owner: string }>(
+      SUPERUSER,
+      'extra',
+      "SELECT tableowner AS owner FROM pg_tables WHERE schemaname = 'public' AND tablename = 'projects'",
+    );
+    expect(owner).toEqual([{ owner: 'extra_migrator' }]);
+    await expect(
+      query('extra_app', 'extra', 'INSERT INTO projects (name) VALUES ($1)', ['Atlas']),
+    ).resolves.toEqual([]);
+    await expect(query('extra_app', 'extra', 'DROP TABLE projects')).rejects.toThrow(
+      'must be owner',
+    );
   });
 });
