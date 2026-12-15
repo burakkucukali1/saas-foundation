@@ -1,0 +1,7 @@
+# gitleaks findings accepted after review: <commit>:<file>:<rule>:<line>.
+# Only fictional test data. Pushed history is never rewritten (no force push), so findings in
+# published commits are listed here; new code marks fictional values with `gitleaks:allow` instead.
+
+# Stage 2: fictional JWT and password in the logger tests.
+1800b0b2541faf826e1405f4e7daecefc489921b:packages/logger/test/logger.test.ts:jwt:8
+1800b0b2541faf826e1405f4e7daecefc489921b:packages/logger/test/logger.test.ts:generic-api-key:250

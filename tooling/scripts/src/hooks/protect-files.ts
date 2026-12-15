@@ -1,10 +1,14 @@
-// PreToolUse guard: refuses tool calls that would read or write secret-bearing files.
+// PreToolUse guard: refuses tool calls that would read or write secret-bearing files, and Bash
+// commands that push or merge outside the working agreement (git-push-guard.ts).
 // Best effort only. It reduces accidents; it is not a security boundary (see .claude/rules/security.md).
+import { classifyGitCommand } from './git-push-guard.ts';
 import { getString, isRecord } from './hook-io.ts';
 
 export interface Verdict {
   readonly blocked: boolean;
   readonly reason?: string;
+  /** What was refused: a protected file, or a push or merge. */
+  readonly kind?: 'secret' | 'git';
 }
 
 const ALLOWED_NAMES: readonly RegExp[] = [/^\.env\.example$/i];
@@ -18,6 +22,9 @@ const SECRET_NAMES: readonly { readonly pattern: RegExp; readonly label: string 
 ];
 
 const SECRET_DIRS: ReadonlySet<string> = new Set(['secrets', '.ssh', '.aws', '.gnupg']);
+
+/** Shell tools whose command is checked for protected paths, pushes and merges. */
+const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
 
 /** Tool input fields that carry a path or glob, per tool. Write content is deliberately not inspected. */
 const PATH_FIELDS: Readonly<Record<string, readonly string[]>> = {
@@ -53,12 +60,18 @@ export function evaluate(input: unknown): Verdict {
   const toolInput = input['tool_input'];
   if (tool === undefined) return { blocked: false };
 
-  if (tool === 'Bash') {
+  if (SHELL_TOOLS.has(tool)) {
     const command = getString(toolInput, 'command') ?? '';
+    const gitReason = classifyGitCommand(command);
+    if (gitReason !== undefined) return { blocked: true, reason: gitReason, kind: 'git' };
     for (const token of tokenize(command)) {
       const reason = classifyPath(token);
       if (reason !== undefined) {
-        return { blocked: true, reason: `Bash command references a protected ${reason}` };
+        return {
+          blocked: true,
+          reason: `${tool} command references a protected ${reason}`,
+          kind: 'secret',
+        };
       }
     }
     return { blocked: false };
@@ -69,7 +82,7 @@ export function evaluate(input: unknown): Verdict {
     if (value === undefined) continue;
     const reason = classifyPath(value);
     if (reason !== undefined) {
-      return { blocked: true, reason: `${tool} targets a protected ${reason}` };
+      return { blocked: true, reason: `${tool} targets a protected ${reason}`, kind: 'secret' };
     }
   }
   return { blocked: false };

@@ -37,7 +37,9 @@ describe('format-on-edit helpers', () => {
   });
 });
 
-describe('format-on-edit hook (CLI)', () => {
+// Each test starts Node, Prettier and ESLint with type information in a child process: several
+// seconds on CI runners, more than Vitest's 5 s default.
+describe('format-on-edit hook (CLI)', { timeout: 30_000 }, () => {
   it('formats an edited file with Prettier', () => {
     const file = path.join(TMP, 'unformatted.json');
     writeFileSync(file, '{"b":1,   "a":[1,2,3]}');

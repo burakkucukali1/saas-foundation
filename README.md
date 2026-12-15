@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 1 (local infrastructure). Services and the web app arrive in later stages.
+Status: Phase 1, Stage 2 (backend core packages). Services and the web app arrive in later stages.
 
 ## Prerequisites
 
@@ -26,6 +26,7 @@ pnpm infra:test   # integration tests against it
 | Command                  | What it does                                                                    |
 | ------------------------ | ------------------------------------------------------------------------------- |
 | `pnpm verify`            | Format check, lint, typecheck, tests, name check, workflow pinning check        |
+| `pnpm test:integration`  | Integration tests with throwaway containers (Testcontainers; Docker must run)   |
 | `pnpm format`            | Format everything with Prettier                                                 |
 | `pnpm secrets:scan`      | Scan the git history for secrets with gitleaks (Docker)                         |
 | `pnpm secrets:selftest`  | Prove the scanner detects a planted fake secret                                 |
@@ -46,7 +47,7 @@ pnpm infra:test   # integration tests against it
 ```
 apps/        web app and BFF (from Stage 4)
 services/    platform services: tenancy, access, ... (from Stage 3)
-packages/    shared @workspace/* libraries (from Stage 2)
+packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, testing
 examples/    deletable sample app (from Stage 5)
 infra/       local infrastructure: Compose file, Postgres init, Keycloak realm, observability config
 tooling/     tsconfig, eslint-config, repository scripts and Claude Code hooks

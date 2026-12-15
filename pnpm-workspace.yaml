@@ -8,3 +8,11 @@ packages:
 # Supply-chain guard: do not install versions published less than 3 days ago (minutes).
 # Pin an older version instead of adding exclusions; see docs/adr/0002-monorepo-and-toolchain.md.
 minimumReleaseAge: 4320
+
+# Dependency install scripts are denied unless listed as true here (docs/adr/0006).
+# Denied: native SSH extras of the Docker client (only used for ssh:// Docker hosts) and a
+# protobufjs version-check script.
+allowBuilds:
+  cpu-features: false
+  protobufjs: false
+  ssh2: false

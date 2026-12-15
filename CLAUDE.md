@@ -6,6 +6,7 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 
 - `pnpm install` — install (Node 26, pnpm 12; versions younger than 3 days are refused by policy)
 - `pnpm verify` — format check, lint, typecheck, tests, name and workflow checks. Must pass before any task is done.
+- `pnpm test:integration` — Testcontainers tests (Docker); run after changes to `packages/db`, `packages/testing` or `infra/postgres`
 - `pnpm secrets:scan` / `pnpm secrets:selftest` — gitleaks via Docker
 - `pnpm copy:drill` — proves the copy-and-rename workflow end to end
 - `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005). Never run `docker compose` directly; never read `.env` (scripts and tests do)
@@ -16,7 +17,8 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 
 ## Working agreements
 
-- Big tasks: plan first, get approval. Work stage by stage on a `stage/*` branch; commit locally, never push. The user reviews and pushes.
+- Big tasks: plan first, get approval. Work stage by stage on a `stage/*` branch and commit locally.
+- Pushing: only the current stage branch, only after all checks and reviewers pass: `git push -u origin <stage branch>`. Never push `main`, never `--force` (or `-f`, `+refspec`), never delete remote branches, never merge a PR. The user opens, reviews and merges the PR. The PreToolUse hook (Bash and PowerShell) allows only `git push [-u] origin stage/<name>`, and refuses merges, push/alias configuration and writing `gh api` calls; it is a safety net only; the real protection for `main` is a GitHub ruleset, which the user manages.
 - Run `pnpm verify` after every change. Never claim something works unless it was run or checked in current official docs; otherwise say "unverified".
 - Never create, read or touch real secrets. Placeholders and fictional data only. `.env*` files are blocked by hooks.
 - Ask before critical operations (deleting data, changing CI permissions, anything outward-facing).
