@@ -32,12 +32,8 @@
       "PowerShell(git push *:main*)",
       "PowerShell(gh pr merge*)"
     ],
-    "ask": [
-      "Bash(git push *)",
-      "PowerShell(git push *)",
-      "Edit(/.claude/settings.json)",
-      "Edit(/.github/workflows/**)"
-    ]
+    "allow": ["Bash(git push -u origin stage/*)", "PowerShell(git push -u origin stage/*)"],
+    "ask": ["Edit(/.claude/settings.json)", "Edit(/.github/workflows/**)"]
   },
   "hooks": {
     "PreToolUse": [
