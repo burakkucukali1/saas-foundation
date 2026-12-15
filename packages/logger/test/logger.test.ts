@@ -5,7 +5,8 @@ import { MAX_STRING_LENGTH, REDACTED, redactString } from '../src/redact.ts';
 // Fictional values only.
 const EMAIL = 'alice@example.test';
 const PASSWORD = 'correct-horse-battery-staple';
-const JWT = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl';
+// Fictional JWT (payload {"sub":"alice"}, signature the text "signature"); allowed in the secret scan.
+const JWT = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJhbGljZSJ9.c2lnbmF0dXJl'; // gitleaks:allow
 
 function capture(): { logger: Logger; lines: () => Record<string, unknown>[]; raw: () => string } {
   const written: string[] = [];
@@ -247,7 +248,7 @@ describe('redactString on long input', () => {
   });
 
   it('still redacts a secret inside the kept part', () => {
-    expect(redactString(`password=hunter2-fictional ${'a'.repeat(MAX_STRING_LENGTH)}`)).toMatch(
+    expect(redactString(`password=${PASSWORD} ${'a'.repeat(MAX_STRING_LENGTH)}`)).toMatch(
       /^password=\[REDACTED\] a+…\[truncated\]$/,
     );
   });
