@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security)
 
 ## Context
 
@@ -81,7 +82,7 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
   - Testcontainers' own image build was not used, because it walks the whole context, `node_modules` included, before applying `.dockerignore`.
 - **Provisioning for tests.** `startTestPostgres({ extraServices })` and the provisioning script's optional `EXTRA_SERVICES` create databases and roles for services that the local stack does not know, such as the sample.
   - Both validate each name by the same rule as above.
-  - Both refuse PostgreSQL's and Keycloak's databases, `pg`, the services already provisioned, and repeated names.
+  - Both refuse PostgreSQL's and Keycloak's databases, `pg`, and repeated names. The script also refuses the services it already provisions; since docs/adr/0010, `startTestPostgres` skips them instead, so a generated platform service can name itself.
   - The script splits the list without glob expansion.
 
 ## Consequences
@@ -90,9 +91,9 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
 - The dependency rules are tested: fixture trees break each rule through relative imports, pnpm links, pnpm's real paths and type-only imports (`tooling/scripts/test/check-deps.test.ts`).
 - `examples/sample` costs one image build in the CI integration job.
 - **Not done yet:**
-  - **No authentication, authorization or tenant isolation in the template.** Every operation is open, and the table has no tenant column or row-level security. The template's README and operations file say so.
+  - **No authentication or authorization in the template.** Every operation is open. The template's README and operations file say so. (Tenant isolation in the database arrived with Stage 5: docs/adr/0010.)
     - The access stage adds deny-by-default checks.
-    - Stage 5 (tenancy) adds `tenant_id`, row-level security (ENABLE and FORCE), an index that starts with `tenant_id`, and a tenant-scoped transaction in the repository (docs/adr/0006). Both the template and the sample get these changes.
+    - Done in Stage 5 (docs/adr/0010): `tenant_id`, row-level security (ENABLE and FORCE), an index that starts with `tenant_id`, and a tenant-scoped transaction in the repository, in both the template and the sample.
   - **Image scanning.** docs/adr/0004 plans vulnerability scanning of the images in CI. It is unverified until then; the images are only built and tested.
   - **Build tools.** pnpm and turbo are installed in the build stages by exact version, without integrity hashes and without the 3-day release-age check. They are not in the final image.
 - Service names are per service, not per product, so `project.config.json` is unchanged and `project:init` does not rename them.

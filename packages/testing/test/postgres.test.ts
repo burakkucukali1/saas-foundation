@@ -8,6 +8,7 @@ import {
   pinRyukImage,
   readPostgresService,
   RYUK_IMAGE,
+  servicesToProvision,
 } from '../src/postgres.ts';
 
 function withComposeFile(content: string, run: (root: string) => void): void {
@@ -98,8 +99,8 @@ describe('startTestPostgres options', () => {
   );
 
   // Provisioning would take over ownership of these databases (or of a service's own).
-  it.each(['postgres', 'template0', 'template1', 'keycloak', 'pg', 'tenancy'])(
-    'refuses the reserved or existing name %s before starting a container',
+  it.each(['postgres', 'template0', 'template1', 'keycloak', 'pg'])(
+    'refuses the reserved name %s before starting a container',
     async (name) => {
       const { startTestPostgres } = await import('../src/postgres.ts');
       await expect(startTestPostgres({ extraServices: [name] })).rejects.toThrow(
@@ -107,4 +108,18 @@ describe('startTestPostgres options', () => {
       );
     },
   );
+});
+
+describe('servicesToProvision', () => {
+  const environment = { TENANCY_MIGRATOR_PASSWORD: 'x', TENANCY_APP_PASSWORD: 'x' };
+
+  it('skips services infra/ provisions already, so a service may name itself', () => {
+    expect(servicesToProvision(['tenancy', 'sample'], environment)).toEqual(['sample']);
+  });
+
+  it('refuses a name given twice', () => {
+    expect(() => servicesToProvision(['sample', 'sample'], environment)).toThrow(
+      'Duplicate extra service names: sample',
+    );
+  });
 });

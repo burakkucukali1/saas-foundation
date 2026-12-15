@@ -102,6 +102,9 @@ async function exec(command: string): Promise<string> {
   return result.output.trim();
 }
 
+// A fictional tenant.
+const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+
 describe('the service image', () => {
   it('runs the migration step as the migrator and refuses the app role', () => {
     expect(migration?.status).toBe(0);
@@ -110,15 +113,17 @@ describe('the service image', () => {
     expect(asApp.output).toContain(`Migrations must run as ${SERVICE_NAME}_migrator`);
   });
 
-  it('migrates, starts and serves notes from the database', async () => {
-    const created = await fetch(`${base}/notes`, {
+  it('migrates, starts ready under row-level security, and serves a tenant notes from the database', async () => {
+    const ready = await fetch(`${base}/health/ready`);
+    expect(await ready.json()).toMatchObject({ checks: { database: 'ok', rowSecurity: 'ok' } });
+    const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'Atlas' }),
     });
     expect(created.status).toBe(201);
     const { id } = (await created.json()) as { id: string };
-    const fetched = await fetch(`${base}/notes/${id}`);
+    const fetched = await fetch(`${base}/tenants/${TENANT}/notes/${id}`);
     expect(await fetched.json()).toMatchObject({ id, title: 'Atlas' });
   });
 

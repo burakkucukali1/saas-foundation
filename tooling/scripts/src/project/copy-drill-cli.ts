@@ -1,5 +1,6 @@
 // `pnpm copy:drill [--keep]`: proves the copy workflow. Copies the repository to a temporary folder,
-// renames it, installs, verifies, and checks no old name is left. CI runs this on every change.
+// renames it, removes the samples, installs, formats, verifies, and checks no old name is left. CI runs this
+// on every change.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -43,8 +44,15 @@ try {
     `node tooling/scripts/src/project/init-cli.ts --name drill-product --scope @drill --port-base ${drillPortBase}`,
     target,
   );
+  // A product without the samples must pass every check too (docs/adr/0003).
+  step('remove the samples', 'node tooling/scripts/src/project/remove-sample-cli.ts', target);
+  if (existsSync(path.join(target, 'examples', 'sample'))) {
+    throw new Error('examples/sample is still there after project:remove-sample');
+  }
   step('install', 'pnpm install --no-frozen-lockfile', target);
-  // A new service with another name must pass the same checks as the sample (docs/adr/0007).
+  // New names change line widths; the README's copy steps format after installing, and so does the drill.
+  step('format', 'pnpm format', target);
+  // A new service with another name must pass the same checks as the sample did (docs/adr/0007).
   step('generate a service', 'pnpm service:new drillsvc', target);
   step('install the new service', 'pnpm install --no-frozen-lockfile', target);
   step('verify', 'pnpm verify', target);

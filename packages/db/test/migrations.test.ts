@@ -140,6 +140,50 @@ describe('assertSqlMigrations', () => {
   });
 });
 
+describe('assertSqlMigrations: FORCE row-level security around backfills (docs/adr/0011)', () => {
+  it.each([
+    [
+      'ALTER TABLE notes NO FORCE ROW LEVEL SECURITY;\nUPDATE notes SET body = trim(body);\nALTER TABLE notes FORCE ROW LEVEL SECURITY;',
+    ],
+    [
+      'alter table only public.notes no force row level security;\nupdate notes set body = lower(body);\nALTER TABLE IF EXISTS notes FORCE ROW LEVEL SECURITY;',
+    ],
+    ['ALTER TABLE notes ENABLE ROW LEVEL SECURITY;\nALTER TABLE notes FORCE ROW LEVEL SECURITY;'],
+    ['ALTER TABLE notes DISABLE ROW LEVEL SECURITY;\nALTER TABLE notes ENABLE ROW LEVEL SECURITY;'],
+  ])('accepts a migration that restores FORCE: %s', (sql) => {
+    write('1765800000000_a.sql', sql);
+    expect(check).not.toThrow();
+  });
+
+  it('refuses DISABLE without a later ENABLE on the same table', () => {
+    write(
+      '1765800000000_a.sql',
+      'ALTER TABLE notes DISABLE ROW LEVEL SECURITY;\nUPDATE notes SET body = lower(body);\n',
+    );
+    expect(check).toThrow(
+      '1765800000000_a.sql: DISABLE ROW LEVEL SECURITY on notes needs a later ENABLE in the same migration',
+    );
+  });
+
+  it('refuses NO FORCE without a later FORCE on the same table', () => {
+    write(
+      '1765800000000_a.sql',
+      'ALTER TABLE notes FORCE ROW LEVEL SECURITY;\nALTER TABLE notes NO FORCE ROW LEVEL SECURITY;\nALTER TABLE other FORCE ROW LEVEL SECURITY;\n',
+    );
+    expect(check).toThrow(
+      '1765800000000_a.sql: NO FORCE ROW LEVEL SECURITY on notes needs a later FORCE in the same migration',
+    );
+  });
+
+  it.each([
+    'ALTER TABLE "Notes" NO FORCE ROW LEVEL SECURITY;\nALTER TABLE "Notes" FORCE ROW LEVEL SECURITY;',
+    'ALTER TABLE notes NO FORCE ROW LEVEL SECURITY, ADD COLUMN x int;\nALTER TABLE notes FORCE ROW LEVEL SECURITY;',
+  ])('refuses a NO FORCE it cannot follow: %s', (sql) => {
+    write('1765800000000_a.sql', sql);
+    expect(check).toThrow('write NO FORCE ROW LEVEL SECURITY as its own ALTER TABLE statement');
+  });
+});
+
 describe('runMigrations', () => {
   it('rejects an invalid service name before connecting', async () => {
     await expect(

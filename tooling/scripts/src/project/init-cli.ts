@@ -1,5 +1,6 @@
 // `pnpm project:init --name <kebab-name> [--scope @kebab-scope] [--port-base <number>]`
-// Renames this copy of the foundation. Afterwards run `pnpm install` to refresh the lockfile.
+// Renames this copy of the foundation. Afterwards run `pnpm install` to refresh the lockfile and
+// `pnpm format`: new names change line widths, so Prettier may wrap lines differently.
 import { parseArgs } from 'node:util';
 import { applyRename, readConfig, validateConfig } from './names.ts';
 import { repoRoot } from './repo-root.ts';
@@ -31,4 +32,4 @@ console.log(
   `Renamed "${current.name}" (${current.scope}, ports from ${current.portBase}) to ` +
     `"${target.name}" (${target.scope}, ports from ${target.portBase}).`,
 );
-console.log(`${changed.length} file(s) changed. Next: pnpm install && pnpm verify`);
+console.log(`${changed.length} file(s) changed. Next: pnpm install && pnpm format && pnpm verify`);

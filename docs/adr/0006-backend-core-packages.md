@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security)
 
 ## Context
 

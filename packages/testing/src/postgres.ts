@@ -87,8 +87,34 @@ const RESERVED_DATABASES: ReadonlySet<string> = new Set([
  */
 export const NETWORK_ALIAS = 'postgres';
 
+/**
+ * The extra services startTestPostgres must provision itself: the given names without those that
+ * infra/ provisions already (they have password variables in the compose file), so a service may
+ * always name itself. Throws on invalid names, PostgreSQL's and Keycloak's
+ * databases, and names given twice.
+ */
+export function servicesToProvision(
+  names: readonly string[],
+  composeEnvironment: Readonly<Record<string, string>>,
+): string[] {
+  const invalid = names.filter((name) => !EXTRA_SERVICE.test(name));
+  if (invalid.length > 0) throw new Error(`Invalid extra service names: ${invalid.join(', ')}`);
+  const reserved = names.filter((name) => RESERVED_DATABASES.has(name));
+  if (reserved.length > 0) {
+    throw new Error(`Reserved extra service names: ${reserved.join(', ')}`);
+  }
+  const duplicates = names.filter((name, index) => names.indexOf(name) !== index);
+  if (duplicates.length > 0) {
+    throw new Error(`Duplicate extra service names: ${duplicates.join(', ')}`);
+  }
+  return names.filter((name) => !(passwordVariable(`${name}_app`) in composeEnvironment));
+}
+
 export interface TestPostgresOptions {
-  /** Services to provision besides those of infra/ (for example `sample`), with the same roles. */
+  /**
+   * Services the test needs (for example `sample`). Those infra/ does not provision get the same
+   * database and roles; those it provisions already are left as they are.
+   */
   readonly extraServices?: readonly string[];
   /** Docker network to join, so other test containers can reach the database as NETWORK_ALIAS. */
   readonly network?: StartedNetwork;
@@ -110,21 +136,9 @@ export interface TestPostgres {
  */
 export async function startTestPostgres(options: TestPostgresOptions = {}): Promise<TestPostgres> {
   pinRyukImage();
-  const extraServices = options.extraServices ?? [];
-  const invalid = extraServices.filter((name) => !EXTRA_SERVICE.test(name));
-  if (invalid.length > 0) throw new Error(`Invalid extra service names: ${invalid.join(', ')}`);
   const root = findRepositoryRoot();
   const service = readPostgresService(root);
-  // Services infra/ provisions already have password variables in the compose file.
-  const reserved = extraServices.filter(
-    (name, index) =>
-      RESERVED_DATABASES.has(name) ||
-      passwordVariable(`${name}_app`) in service.environment ||
-      extraServices.indexOf(name) !== index,
-  );
-  if (reserved.length > 0) {
-    throw new Error(`Reserved extra service names: ${reserved.join(', ')}`);
-  }
+  const extraServices = servicesToProvision(options.extraServices ?? [], service.environment);
   const passwords = new Map<string, string>();
   for (const name of Object.keys(service.environment)) {
     if (name.endsWith('_PASSWORD')) passwords.set(name, randomBytes(24).toString('base64url'));

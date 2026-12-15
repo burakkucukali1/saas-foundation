@@ -4,6 +4,16 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 5: tenancy and row-level security
+
+- `@workspace/db`: `withTenantTransaction` (first statement `set_config('app.tenant_id', $1, true)`), `withSettingsTransaction` for other `app.*` settings, `rowSecurityProblems`, the startup check `rowSecurityHoldsAtStartup` and the readiness check `rowSecurityReadiness`. A service refuses to start, and is not ready while it runs, when its runtime role is (or is a member of) a superuser or `BYPASSRLS` role, owns a relation, may `TRUNCATE` a table, can read a materialized view, or when any table lacks `ENABLE` and `FORCE` row-level security (ADR 0010).
+- Service template and `examples/sample`: `notes` carries `tenant_id` leading its primary key and index, row-level security `ENABLE` and `FORCE` with a `NULLIF(current_setting('app.tenant_id', true), '')::uuid` policy, a repository that runs every query in a tenant-scoped transaction, and routes under `/tenants/{tenantId}/notes`. The creating migration changed in place: reset a local database that ran the old one (`pnpm infra:reset --yes`). Still no authentication or membership check in the template (Stage 7); do not expose a generated service.
+- `services/tenancy`: tenant registry (slug, name, pool or silo placement) and many-to-many memberships under row-level security; `GET /me/tenants` and `GET /tenants/{tenantSlug}` behind `requireAuthentication`; 403 for a non-member and for an unknown slug alike.
+- Data backfills under `FORCE`: `NO FORCE` / `FORCE` around the backfill inside its migration (ADR 0011). `assertSqlMigrations` refuses a `NO FORCE` without a later `FORCE` (and `DISABLE` without `ENABLE`) on the same table; tests show that a naive backfill updates nothing and the prescribed one updates every tenant.
+- `pnpm project:remove-sample`; the copy drill removes the samples before it verifies. After `project:init`, run `pnpm format` (new names change line widths); the README and the copy drill do.
+- `@workspace/testing`: `startTestPostgres({ extraServices })` skips services infra/ provisions already, so generated platform services can name themselves; repeated names get their own error.
+- ADRs 0010 and 0011.
+
 ### Stage 4: authentication (and Redis)
 
 - Redis 8.6 as a foundation component (ADR 0008): Compose service pinned by digest, 127.0.0.1 only, unprivileged, AOF. ACL users `admin` and `web`; `web` is limited to keys `<name>:web:*` and an allow-list of commands. `maxmemory` with `noeviction`; single node only. Port `portBase + 379`; passwords in `.env.example`. Covered by `infra:test`, `check:names` (key permissions per user) and `@workspace/testing` `startTestRedis()`.

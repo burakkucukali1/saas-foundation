@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 4 (authentication). Platform services arrive in later stages.
+Status: Phase 1, Stage 5 (tenancy and row-level security). More platform services arrive in later stages.
 
 ## Prerequisites
 
@@ -26,36 +26,37 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 ## Commands
 
-| Command                   | What it does                                                                      |
-| ------------------------- | --------------------------------------------------------------------------------- |
-| `pnpm verify`             | Format check, lint, typecheck, tests, name, workflow, template and deps checks    |
-| `pnpm test:integration`   | Integration tests with throwaway containers (Testcontainers; Docker must run)     |
-| `pnpm format`             | Format everything with Prettier                                                   |
-| `pnpm secrets:scan`       | Scan the git history for secrets with gitleaks (Docker)                           |
-| `pnpm secrets:selftest`   | Prove the scanner detects a planted fake secret                                   |
-| `pnpm project:init`       | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                   |
-| `pnpm check:names`        | Check package names against `project.config.json`                                 |
-| `pnpm copy:drill`         | Copy, rename, install and verify in a temporary folder; fails on leftover names   |
-| `pnpm service:new <name>` | New service in `services/<name>` from the template (`--example`: `examples/`)     |
-| `pnpm check:template`     | Check that `examples/sample` equals the template rendered for `sample`            |
-| `pnpm check:deps`         | Check dependency rules (layers, no cross-service imports) with dependency-cruiser |
-| `pnpm env:init`           | Create `.env` from `.env.example` with generated values; re-runs only add keys    |
-| `pnpm infra:up`           | Start the local infrastructure, wait until healthy, print the endpoints           |
-| `pnpm infra:check`        | Check that every container is running and healthy                                 |
-| `pnpm infra:test`         | Integration tests against the running infrastructure                              |
-| `pnpm infra:provision`    | Re-run database provisioning (idempotent; after adding a service or password)     |
-| `pnpm infra:logs`         | Last 200 log lines of every container                                             |
-| `pnpm infra:down`         | Stop the infrastructure (data is kept)                                            |
-| `pnpm infra:reset --yes`  | Stop and **delete** this project's local data volumes                             |
-| `pnpm web:dev`            | Web app in development mode against the local infrastructure                      |
-| `pnpm web:start`          | Build the web app and start it in production mode                                 |
-| `pnpm web:e2e`            | Build the web app and run the Playwright tests (infrastructure running)           |
+| Command                      | What it does                                                                      |
+| ---------------------------- | --------------------------------------------------------------------------------- |
+| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template and deps checks    |
+| `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)     |
+| `pnpm format`                | Format everything with Prettier                                                   |
+| `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                           |
+| `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                   |
+| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                   |
+| `pnpm check:names`           | Check package names against `project.config.json`                                 |
+| `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`             |
+| `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names     |
+| `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)     |
+| `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`            |
+| `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser |
+| `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys    |
+| `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints           |
+| `pnpm infra:check`           | Check that every container is running and healthy                                 |
+| `pnpm infra:test`            | Integration tests against the running infrastructure                              |
+| `pnpm infra:provision`       | Re-run database provisioning (idempotent; after adding a service or password)     |
+| `pnpm infra:logs`            | Last 200 log lines of every container                                             |
+| `pnpm infra:down`            | Stop the infrastructure (data is kept)                                            |
+| `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                             |
+| `pnpm web:dev`               | Web app in development mode against the local infrastructure                      |
+| `pnpm web:start`             | Build the web app and start it in production mode                                 |
+| `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)           |
 
 ## Repository layout
 
 ```
 apps/        web: Next.js web app with its backend-for-frontend (login, sessions)
-services/    platform services: tenancy, access, ... (generated with pnpm service:new)
+services/    platform services, generated with pnpm service:new: tenancy (tenant registry, memberships)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, testing
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres init, Keycloak realm, observability config
@@ -81,11 +82,12 @@ project.config.json   names that change per product
    ```sh
    pnpm project:init --name my-product --port-base 16000
    pnpm install
+   pnpm format   # new names change line widths
    ```
 
    This renames the product name everywhere: the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. The session cookie (`__Host-<name>-session`) and the web app's Redis keys follow the name at run time; the Keycloak redirect URIs follow the port base (`WEB_PORT`). Stage 10 extends the command to the OpenTelemetry namespace and Grafana folder.
 
-3. **Remove the samples** if you do not want them: delete `examples/sample` and run `pnpm install` (`check:template` then skips; the copy drill still proves the template). A `pnpm project:remove-sample` command follows with the sample web app.
+3. **Remove the samples** if you do not want them: `pnpm project:remove-sample`, then `pnpm install` (`check:template` then skips; the copy drill still proves the template by generating a service).
 4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.
 5. **ADRs:** keep the foundation ADRs; number the product's ADRs after them.
 6. **Check everything:** `pnpm verify`, then the first commit, then push to a new **private** repository.
@@ -94,6 +96,10 @@ project.config.json   names that change per product
 **Porting a later foundation fix:** in the foundation, `git diff <FOUNDATION_BASE>..<newer-commit>`, apply the relevant part in the product, update `FOUNDATION_BASE`. `CHANGELOG.md` lists what changed.
 
 CI proves this workflow on every change with `pnpm copy:drill`.
+
+## Tenants and row-level security
+
+Every service table is under PostgreSQL row-level security (`ENABLE` and `FORCE`), and every query runs in a transaction scoped to one tenant (`withTenantTransaction` from `@workspace/db`), so a query that forgets its tenant filter still sees only that tenant. A service refuses to start, and is not ready while it runs, if its runtime role could read past row-level security. The tenancy service holds the tenant registry and memberships; a tenant the caller does not belong to answers 403. Details: [ADR 0010](docs/adr/0010-tenancy-and-row-level-security.md); data backfills under `FORCE`: [ADR 0011](docs/adr/0011-data-backfills-under-row-level-security.md).
 
 ## Local infrastructure
 

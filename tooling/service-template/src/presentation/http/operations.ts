@@ -1,6 +1,9 @@
 // The HTTP contract: one entry per operation, used for the routes and for openapi.json.
 // NO AUTHENTICATION OR AUTHORIZATION YET: every operation is open to anyone who can reach the
-// service. Do not expose a generated service before the access stage adds deny-by-default checks.
+// service, and the tenant in the path is not checked against the caller's memberships. The database
+// keeps tenants apart (row-level security, docs/adr/0010), but it cannot know who may act for which
+// tenant. Do not expose a generated service before the access stage adds authentication and the
+// membership check.
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { BODY_MAX_LENGTH, TITLE_MAX_LENGTH } from '../../domain/note.ts';
@@ -30,7 +33,10 @@ export const createNoteBody = z.strictObject({
   body: text(BODY_MAX_LENGTH).default(''),
 });
 
-export const noteParams = z.strictObject({ noteId: z.uuid() });
+/** Every note belongs to one tenant; its id leads the path (docs/adr/0010). */
+export const tenantParams = z.strictObject({ tenantId: z.uuid() });
+
+export const noteParams = z.strictObject({ tenantId: z.uuid(), noteId: z.uuid() });
 
 export const listNotesQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(100).default(20),
@@ -40,8 +46,9 @@ export const noteOperations = [
   {
     operationId: 'createNote',
     method: 'post',
-    path: '/notes',
+    path: '/tenants/:tenantId/notes',
     summary: 'Create a note',
+    params: tenantParams,
     body: createNoteBody,
     responses: { 201: { description: 'The created note', schema: noteSchema } },
     problems: [422],
@@ -49,7 +56,7 @@ export const noteOperations = [
   {
     operationId: 'getNote',
     method: 'get',
-    path: '/notes/:noteId',
+    path: '/tenants/:tenantId/notes/:noteId',
     summary: 'Get a note',
     params: noteParams,
     responses: { 200: { description: 'The note', schema: noteSchema } },
@@ -58,8 +65,9 @@ export const noteOperations = [
   {
     operationId: 'listNotes',
     method: 'get',
-    path: '/notes',
+    path: '/tenants/:tenantId/notes',
     summary: 'List notes, newest first',
+    params: tenantParams,
     query: listNotesQuery,
     responses: {
       200: { description: 'The notes', schema: z.strictObject({ items: z.array(noteSchema) }) },

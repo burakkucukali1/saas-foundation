@@ -5,6 +5,8 @@ import { inMemoryNoteRepository } from './support/in-memory-note-repository.ts';
 
 const NOW = new Date('2026-12-15T10:00:00.000Z');
 const ID = '00000000-0000-4000-8000-000000000001';
+const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
+const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
 
 describe('createNote (domain)', () => {
   it('trims the title and keeps the body', () => {
@@ -46,33 +48,42 @@ describe('note use cases (application, in-memory repository)', () => {
     return { notes, useCases };
   }
 
-  it('creates a note with a new id and the current time, and stores it', async () => {
+  it('creates a note with a new id and the current time, and stores it for the tenant', async () => {
     const { notes, useCases } = setup();
-    const note = await useCases.createNote({ title: 'Atlas', body: '' });
+    const note = await useCases.createNote(TENANT_A, { title: 'Atlas', body: '' });
     expect(note).toEqual({ id: ID, title: 'Atlas', body: '', createdAt: NOW });
-    expect(notes.stored).toEqual([note]);
+    expect(notes.stored).toEqual([{ tenantId: TENANT_A, note }]);
   });
 
   it('stores nothing when a rule is broken', async () => {
     const { notes, useCases } = setup();
-    await expect(useCases.createNote({ title: ' ', body: '' })).rejects.toThrow(NoteRuleError);
+    await expect(useCases.createNote(TENANT_A, { title: ' ', body: '' })).rejects.toThrow(
+      NoteRuleError,
+    );
     expect(notes.stored).toEqual([]);
   });
 
   it('gets a stored note and reports a missing one', async () => {
     const { useCases } = setup();
-    const note = await useCases.createNote({ title: 'Atlas', body: '' });
-    await expect(useCases.getNote(note.id)).resolves.toEqual(note);
-    await expect(useCases.getNote('00000000-0000-4000-8000-000000000009')).rejects.toThrow(
-      NoteNotFoundError,
-    );
+    const note = await useCases.createNote(TENANT_A, { title: 'Atlas', body: '' });
+    await expect(useCases.getNote(TENANT_A, note.id)).resolves.toEqual(note);
+    await expect(
+      useCases.getNote(TENANT_A, '00000000-0000-4000-8000-000000000009'),
+    ).rejects.toThrow(NoteNotFoundError);
   });
 
   it('lists notes newest first, up to the limit', async () => {
     const { useCases } = setup();
     for (const title of ['first', 'second', 'third'])
-      await useCases.createNote({ title, body: '' });
-    const listed = await useCases.listNotes(2);
+      await useCases.createNote(TENANT_A, { title, body: '' });
+    const listed = await useCases.listNotes(TENANT_A, 2);
     expect(listed.map((note) => note.title)).toEqual(['third', 'second']);
+  });
+
+  it('keeps the notes of one tenant away from another', async () => {
+    const { useCases } = setup();
+    const note = await useCases.createNote(TENANT_A, { title: 'Atlas', body: '' });
+    await expect(useCases.getNote(TENANT_B, note.id)).rejects.toThrow(NoteNotFoundError);
+    await expect(useCases.listNotes(TENANT_B, 10)).resolves.toEqual([]);
   });
 });
