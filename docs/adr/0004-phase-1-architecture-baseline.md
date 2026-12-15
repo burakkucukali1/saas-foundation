@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Amended by: docs/adr/0008 (Redis), docs/adr/0009 (authentication, web app backend-for-frontend)
 
 ## Context
 

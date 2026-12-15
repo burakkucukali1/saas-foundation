@@ -4,6 +4,12 @@ dist/
 coverage/
 .turbo/
 *.tsbuildinfo
+.next/
+next-env.d.ts
+
+# Playwright output
+test-results/
+playwright-report/
 
 # Environment and secrets: never commit. Only .env.example files are tracked.
 .env

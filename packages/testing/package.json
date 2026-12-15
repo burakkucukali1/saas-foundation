@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Test helpers: a throwaway PostgreSQL (Testcontainers) provisioned like the local infrastructure.",
+  "description": "Test helpers: throwaway PostgreSQL, Redis and Keycloak (Testcontainers) configured like the local infrastructure.",
   "exports": {
     ".": "./src/index.ts"
   },

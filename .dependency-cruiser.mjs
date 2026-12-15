@@ -83,6 +83,17 @@ export default {
       to: { path: '^(services|examples)/' },
     },
     {
+      name: 'pages-get-no-tokens',
+      severity: 'error',
+      comment:
+        'Pages and layouts reach the backend-for-frontend only through src/server/session.ts, which gives them no tokens, so none can reach a client component (docs/adr/0009).',
+      from: { path: '^apps/([^/]+)/src/app/.+[.]tsx$' },
+      to: {
+        path: ['^apps/$1/src/server/', npm('redis|@redis/client|openid-client')],
+        pathNot: '^apps/$1/src/server/session[.]ts$',
+      },
+    },
+    {
       name: 'shared-code-does-not-depend-on-services',
       severity: 'error',
       comment: 'Packages and tooling are shared; they never import services, examples or apps.',
@@ -114,7 +125,15 @@ export default {
   ],
   options: {
     doNotFollow: { path: 'node_modules' },
-    exclude: { path: ['(^|/)node_modules/\\.pnpm/.+/node_modules/.+/node_modules/', '\\.tmp/'] },
+    exclude: {
+      path: [
+        '(^|/)node_modules/\\.pnpm/.+/node_modules/.+/node_modules/',
+        '\\.tmp/',
+        // Build output of the web app (Next.js) and Playwright reports.
+        '(^|/)\\.next/',
+        '(^|/)(test-results|playwright-report)/',
+      ],
+    },
     tsPreCompilationDeps: true,
     enhancedResolveOptions: {
       exportsFields: ['exports'],

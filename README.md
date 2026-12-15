@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 3 (service template). Platform services and the web app arrive in later stages.
+Status: Phase 1, Stage 4 (authentication). Platform services arrive in later stages.
 
 ## Prerequisites
 
@@ -19,7 +19,10 @@ pnpm verify
 pnpm env:init     # creates .env with generated local secrets (never committed)
 pnpm infra:up     # starts the local infrastructure and waits until it is healthy
 pnpm infra:test   # integration tests against it
+pnpm web:dev      # the web app on http://localhost:15000 (sign in as alice or bob)
 ```
+
+The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 ## Commands
 
@@ -44,13 +47,16 @@ pnpm infra:test   # integration tests against it
 | `pnpm infra:logs`         | Last 200 log lines of every container                                             |
 | `pnpm infra:down`         | Stop the infrastructure (data is kept)                                            |
 | `pnpm infra:reset --yes`  | Stop and **delete** this project's local data volumes                             |
+| `pnpm web:dev`            | Web app in development mode against the local infrastructure                      |
+| `pnpm web:start`          | Build the web app and start it in production mode                                 |
+| `pnpm web:e2e`            | Build the web app and run the Playwright tests (infrastructure running)           |
 
 ## Repository layout
 
 ```
-apps/        web app and BFF (from Stage 4)
+apps/        web: Next.js web app with its backend-for-frontend (login, sessions)
 services/    platform services: tenancy, access, ... (generated with pnpm service:new)
-packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, testing
+packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, testing
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres init, Keycloak realm, observability config
 tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks
@@ -77,7 +83,7 @@ project.config.json   names that change per product
    pnpm install
    ```
 
-   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, and the Keycloak realm and its file. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. Later stages extend the command to cover Keycloak client ids and redirect URIs (Stage 4), the cookie prefix (Stage 4), and the OpenTelemetry namespace and Grafana folder (Stage 10).
+   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. The session cookie (`__Host-<name>-session`) and the web app's Redis keys follow the name at run time; the Keycloak redirect URIs follow the port base (`WEB_PORT`). Stage 10 extends the command to the OpenTelemetry namespace and Grafana folder.
 
 3. **Remove the samples** if you do not want them: delete `examples/sample` and run `pnpm install` (`check:template` then skips; the copy drill still proves the template). A `pnpm project:remove-sample` command follows with the sample web app.
 4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.
@@ -91,14 +97,16 @@ CI proves this workflow on every change with `pnpm copy:drill`.
 
 ## Local infrastructure
 
-Details and reasons: [ADR 0005](docs/adr/0005-local-infrastructure.md). All ports bind to 127.0.0.1; credentials are in `.env`.
+Details and reasons: [ADR 0005](docs/adr/0005-local-infrastructure.md); Redis: [ADR 0008](docs/adr/0008-redis.md); authentication and the web app: [ADR 0009](docs/adr/0009-authentication.md). All ports bind to 127.0.0.1; credentials are in `.env`.
 
 | Endpoint           | Port (portBase 15000) | Notes                                               |
 | ------------------ | --------------------- | --------------------------------------------------- |
+| Web app            | 15000                 | `pnpm web:dev`; not a container                     |
 | Mailpit SMTP / UI  | 15025 / 15026         | catches all outgoing mail                           |
 | Keycloak           | 15080                 | realm = project name; fictional users alice and bob |
 | Grafana            | 15300                 | Prometheus, Loki and Tempo datasources provisioned  |
 | OTLP gRPC / HTTP   | 15317 / 15318         | OpenTelemetry Collector                             |
+| Redis              | 15379                 | users `admin`, `web` (keys `<name>:web:*` only)     |
 | PostgreSQL         | 15432                 | database per service; `<service>_migrator`, `_app`  |
 | RabbitMQ AMQP / UI | 15672 / 15673         | management UI                                       |
 

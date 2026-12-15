@@ -6,15 +6,16 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 
 - `pnpm install` — install (Node 26, pnpm 12; versions younger than 3 days are refused by policy)
 - `pnpm verify` — format check, lint, typecheck, tests, name, workflow, template and dependency checks. Must pass before any task is done.
-- `pnpm test:integration` — Testcontainers tests (Docker); run after changes to `packages/db`, `packages/testing` or `infra/postgres`
+- `pnpm test:integration` — Testcontainers tests (Docker); run after changes to `packages/db`, `packages/auth`, `packages/testing`, `apps/web` or `infra/`
 - `pnpm secrets:scan` / `pnpm secrets:selftest` — gitleaks via Docker
 - `pnpm copy:drill` — proves the copy-and-rename workflow (and `service:new`) end to end
 - `pnpm service:new <name> [--example]` — new service from `tooling/service-template` (docs/adr/0007). Change the template and `examples/sample` together: `pnpm check:template` keeps them equal. `pnpm check:deps` enforces the layer rules in `.dependency-cruiser.mjs`
-- `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005). Never run `docker compose` directly; never read `.env` (scripts and tests do)
+- `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005, Redis 0008). Never run `docker compose` directly; never read `.env` (scripts and tests do)
+- `pnpm web:dev` / `pnpm web:e2e` — web app and its Playwright tests against the running infrastructure (docs/adr/0009); run `web:e2e` after changes to `apps/web`, `packages/auth` or the Keycloak realm
 
 ## Layout
 
-`apps/` web · `services/` platform services · `packages/` shared `@workspace/*` libraries · `examples/` deletable samples (`sample` service) · `infra/` local Compose stack · `tooling/` tsconfig, eslint-config, service-template, repo scripts and Claude Code hooks · `docs/adr/` decisions · `project.config.json` names that change per product.
+`apps/` web (Next.js with its backend-for-frontend) · `services/` platform services · `packages/` shared `@workspace/*` libraries · `examples/` deletable samples (`sample` service) · `infra/` local Compose stack · `tooling/` tsconfig, eslint-config, service-template, repo scripts and Claude Code hooks · `docs/adr/` decisions · `project.config.json` names that change per product.
 
 ## Working agreements
 

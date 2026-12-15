@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { checkNames } from '../src/project/check-names.ts';
+import { checkNames, redisCommand, redisKeyPatternProblems } from '../src/project/check-names.ts';
 import { applyRename, findLeftovers, readConfig, validateConfig } from '../src/project/names.ts';
 
 let root: string;
@@ -141,5 +141,54 @@ describe('applyRename', () => {
 
   it('findLeftovers reports files still using old names', () => {
     expect(findLeftovers(root, readConfig(root))).toContain('tooling/a/src/index.ts');
+  });
+});
+
+describe('redisKeyPatternProblems', () => {
+  it('accepts each consumer limited to <project>:<user>: and the administrator wildcard', () => {
+    const command =
+      'exec redis-server --user default off --user admin on "~*" "&*" "+@all" --user web on ">x" "~acme:web:*" "-@all" "+get"';
+    expect(redisKeyPatternProblems(command, 'acme')).toEqual([]);
+  });
+
+  it.each([
+    '"~web:*"',
+    '"~other:web:*"',
+    '"~acme-old:web:*"',
+    '"~acme*"',
+    '"~acme:*"',
+    '"~acme:jobs:*"',
+    '"~*"',
+    'allkeys',
+    '~acme:other:*',
+    '"%R~acme:other:*"',
+    '"%RW~*"',
+  ])('refuses the web user the key permission %s for project acme', (rule) => {
+    const problems = redisKeyPatternProblems(
+      `--user web on "~acme:web:*" ${rule} "-@all" --user jobs on "~acme:jobs:*"`,
+      'acme',
+    );
+    expect(problems).toEqual([
+      `infra/compose.yaml: Redis user "web" has key permission "${rule.replaceAll('"', '')}"; only "~acme:web:*" is allowed`,
+    ]);
+  });
+
+  it('holds for the redis service of the repository compose file', () => {
+    const compose = readFileSync(
+      path.join(import.meta.dirname, '..', '..', '..', 'infra', 'compose.yaml'),
+      'utf8',
+    );
+    const command = redisCommand(compose) ?? '';
+    expect(command).toContain('"~saas-foundation:web:*"');
+    expect(
+      redisKeyPatternProblems(
+        command,
+        readConfig(path.join(import.meta.dirname, '..', '..', '..')).name,
+      ),
+    ).toEqual([]);
+  });
+
+  it('finds no command when there is no redis service', () => {
+    expect(redisCommand('services:\n  web:\n    image: x\n')).toBeUndefined();
   });
 });

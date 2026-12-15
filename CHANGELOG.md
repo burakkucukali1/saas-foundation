@@ -4,6 +4,16 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 4: authentication (and Redis)
+
+- Redis 8.6 as a foundation component (ADR 0008): Compose service pinned by digest, 127.0.0.1 only, unprivileged, AOF. ACL users `admin` and `web`; `web` is limited to keys `<name>:web:*` and an allow-list of commands. `maxmemory` with `noeviction`; single node only. Port `portBase + 379`; passwords in `.env.example`. Covered by `infra:test`, `check:names` (key permissions per user) and `@workspace/testing` `startTestRedis()`.
+- `@workspace/auth`: access token verifier (RS256 only, issuer, audience, expiry, `typ: Bearer`) and Express middleware `requireAuthentication` (401 for bad tokens, 503 when the issuer's keys are unavailable); integration tests against a real Keycloak (ADR 0009).
+- `apps/web` (Next.js 16): backend-for-frontend with login (code flow, PKCE, confidential client `web`), server-side sessions in Redis encrypted with AES-256-GCM, cookie `__Host-<name>-session` (HttpOnly, Secure, SameSite=Lax), refresh under a Redis lock with fenced writes, logout and revocation that take effect at once. Pages get the user, never tokens (dependency rule `pages-get-no-tokens`). `pnpm web:dev|web:start|web:e2e`; Playwright test of login and logout, also in the CI `infra` job.
+- Keycloak realm: client `web` (redirect URIs from `WEB_PORT`, audience `api`), refresh token rotation (`revokeRefreshToken`). An existing local Keycloak picks this up after `pnpm infra:reset --yes`.
+- `@workspace/testing`: `startTestKeycloak()` (realm of `infra/`, code-flow `login` and `authorize` helpers) and `startTestRedis()`.
+- `pnpm infra:down` and `infra:reset` work before `env:init` has added new keys.
+- ADRs 0008 and 0009.
+
 ### Stage 3: service template
 
 - `tooling/service-template` and `pnpm service:new <name> [--example]`. `examples/sample` is the template rendered for `sample`; `pnpm check:template` keeps them equal.

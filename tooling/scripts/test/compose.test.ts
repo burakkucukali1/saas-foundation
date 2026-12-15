@@ -61,9 +61,11 @@ describe('infra/compose.yaml', () => {
     expect(offenders).toEqual([]);
   });
 
-  it('uses only port variables that ports.ts defines', () => {
+  it('publishes a port for every container port that ports.ts defines, and no other', () => {
     const used = [...COMPOSE_TEXT.matchAll(/127\.0\.0\.1:\$\{(\w+):\?\}/g)].map((m) => m[1]);
-    expect(new Set(used)).toEqual(new Set(Object.keys(PORT_OFFSETS)));
+    // WEB_PORT belongs to the web app, which runs outside Compose; Keycloak only refers to it.
+    const containerPorts = Object.keys(PORT_OFFSETS).filter((name) => name !== 'WEB_PORT');
+    expect(new Set(used)).toEqual(new Set(containerPorts));
   });
 
   it('declares every required secret in .env.example', () => {

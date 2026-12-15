@@ -7,6 +7,7 @@ import { infraPorts, type InfraPorts } from './ports.ts';
 
 export const COMPOSE_FILE = path.join('infra', 'compose.yaml');
 export const ENV_FILE = '.env';
+export const ENV_EXAMPLE_FILE = '.env.example';
 /** Idempotent database provisioning script, as mounted inside the postgres container. */
 export const PROVISION_SCRIPT = '/docker-entrypoint-initdb.d/10-service-databases.sh';
 

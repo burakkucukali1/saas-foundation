@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { readProxyConfig, readWebConfig } from '../src/server/config.ts';
+
+const valid = {
+  PROJECT_NAME: 'example-product',
+  WEB_BASE_URL: 'http://localhost:15000',
+  OIDC_ISSUER: 'http://localhost:15080/realms/example-product',
+  OIDC_CLIENT_ID: 'web',
+  OIDC_CLIENT_SECRET: 'fictional-client-secret',
+  REDIS_URL: 'redis://web:fictional@127.0.0.1:15379',
+  SESSION_ENCRYPTION_KEY: 'fictional-session-secret-0123456789abcdef',
+};
+
+describe('web app configuration', () => {
+  it('reads a complete environment', () => {
+    const config = readWebConfig(valid);
+    expect(config.projectName).toBe('example-product');
+    expect(config.baseUrl.origin).toBe('http://localhost:15000');
+    expect(config.issuer.href).toBe('http://localhost:15080/realms/example-product');
+  });
+
+  it('accepts https anywhere', () => {
+    const config = readWebConfig({
+      ...valid,
+      WEB_BASE_URL: 'https://app.example.test',
+      OIDC_ISSUER: 'https://id.example.test/realms/x',
+    });
+    expect(config.baseUrl.protocol).toBe('https:');
+  });
+
+  it.each([
+    ['WEB_BASE_URL', 'http://app.example.test'],
+    ['OIDC_ISSUER', 'http://id.example.test/realms/x'],
+  ])('refuses plain http for %s off this machine', (name, value) => {
+    expect(() => readWebConfig({ ...valid, [name]: value })).toThrow(name);
+  });
+
+  it.each(['http://localhost:15000/app', 'http://localhost:15000/?x=1'])(
+    'refuses a base URL with a path or query: %s',
+    (value) => {
+      expect(() => readWebConfig({ ...valid, WEB_BASE_URL: value })).toThrow('WEB_BASE_URL');
+    },
+  );
+
+  it('refuses a short session key and a bad project name', () => {
+    expect(() => readWebConfig({ ...valid, SESSION_ENCRYPTION_KEY: 'short' })).toThrow(
+      'SESSION_ENCRYPTION_KEY',
+    );
+    expect(() => readWebConfig({ ...valid, PROJECT_NAME: 'Bad Name' })).toThrow('PROJECT_NAME');
+    expect(() => readWebConfig({ ...valid, REDIS_URL: 'http://127.0.0.1:6379' })).toThrow(
+      'REDIS_URL',
+    );
+  });
+
+  it('names missing variables without printing any value', () => {
+    let message = '';
+    try {
+      readWebConfig({
+        ...valid,
+        OIDC_CLIENT_SECRET: 'too-short',
+        SESSION_ENCRYPTION_KEY: undefined,
+      });
+    } catch (error) {
+      message = error instanceof Error ? error.message : '';
+    }
+    expect(message).toContain('OIDC_CLIENT_SECRET');
+    expect(message).toContain('SESSION_ENCRYPTION_KEY');
+    expect(message).not.toContain('too-short');
+    expect(message).not.toContain('fictional');
+  });
+});
+
+describe('proxy configuration', () => {
+  it('needs only the project name and the base URL, no secrets', () => {
+    const config = readProxyConfig({
+      PROJECT_NAME: 'example-product',
+      WEB_BASE_URL: 'http://localhost:15000',
+    });
+    expect(config.projectName).toBe('example-product');
+    expect(config.baseUrl.origin).toBe('http://localhost:15000');
+  });
+
+  it('refuses a missing project name instead of guessing a cookie name', () => {
+    expect(() => readProxyConfig({ WEB_BASE_URL: 'http://localhost:15000' })).toThrow(
+      'PROJECT_NAME',
+    );
+  });
+});
