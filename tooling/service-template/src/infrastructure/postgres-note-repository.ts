@@ -1,6 +1,8 @@
 // Infrastructure layer: adapters for the application's ports. SQL with parameters only.
-// Stage 5 (tenancy) replaces the pool with a tenant-scoped transaction (docs/adr/0006), so the
-// signature below changes then.
+// Every query runs in a tenant-scoped transaction (docs/adr/0010): row-level security limits it to
+// that tenant even if a query forgot its tenant filter. The filters stay as a second line of defence
+// and so that the indexes led by tenant_id are used.
+import { withTenantTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { NoteRepository } from '../application/notes.ts';
 import type { Note } from '../domain/note.ts';
@@ -17,28 +19,33 @@ function toNote(row: NoteRow): Note {
 }
 
 /** Stores notes in the service's database, through the app role's pool. */
-export function postgresNoteRepository(pool: Pick<pg.Pool, 'query'>): NoteRepository {
+export function postgresNoteRepository(pool: pg.Pool): NoteRepository {
   return {
-    async add(note) {
-      await pool.query('INSERT INTO notes (id, title, body, created_at) VALUES ($1, $2, $3, $4)', [
-        note.id,
-        note.title,
-        note.body,
-        note.createdAt,
-      ]);
+    async add(tenantId, note) {
+      await withTenantTransaction(pool, tenantId, (client) =>
+        client.query(
+          'INSERT INTO notes (tenant_id, id, title, body, created_at) VALUES ($1, $2, $3, $4, $5)',
+          [tenantId, note.id, note.title, note.body, note.createdAt],
+        ),
+      );
     },
-    async findById(id) {
-      const { rows } = await pool.query<NoteRow>(
-        'SELECT id, title, body, created_at FROM notes WHERE id = $1',
-        [id],
+    async findById(tenantId, id) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<NoteRow>(
+          'SELECT id, title, body, created_at FROM notes WHERE tenant_id = $1 AND id = $2',
+          [tenantId, id],
+        ),
       );
       const row = rows[0];
       return row === undefined ? undefined : toNote(row);
     },
-    async list(limit) {
-      const { rows } = await pool.query<NoteRow>(
-        'SELECT id, title, body, created_at FROM notes ORDER BY created_at DESC, id DESC LIMIT $1',
-        [limit],
+    async list(tenantId, limit) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<NoteRow>(
+          `SELECT id, title, body, created_at FROM notes WHERE tenant_id = $1
+            ORDER BY created_at DESC, id DESC LIMIT $2`,
+          [tenantId, limit],
+        ),
       );
       return rows.map(toNote);
     },

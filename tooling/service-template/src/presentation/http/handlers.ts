@@ -19,20 +19,23 @@ function toHttpProblem(error: unknown): unknown {
 
 export function noteHandlers(notes: NoteUseCases): OperationHandlers<typeof noteOperations> {
   return {
-    createNote: async ({ body }, _request, response) => {
-      const note = await notes.createNote(body).catch((error: unknown) => {
+    createNote: async ({ params, body }, _request, response) => {
+      const note = await notes.createNote(params.tenantId, body).catch((error: unknown) => {
         throw toHttpProblem(error);
       });
-      response.status(201).location(`/notes/${note.id}`).json(toJson(note));
+      response
+        .status(201)
+        .location(`/tenants/${params.tenantId}/notes/${note.id}`)
+        .json(toJson(note));
     },
     getNote: async ({ params }, _request, response) => {
-      const note = await notes.getNote(params.noteId).catch((error: unknown) => {
+      const note = await notes.getNote(params.tenantId, params.noteId).catch((error: unknown) => {
         throw toHttpProblem(error);
       });
       response.json(toJson(note));
     },
-    listNotes: async ({ query }, _request, response) => {
-      const items = await notes.listNotes(query.limit);
+    listNotes: async ({ params, query }, _request, response) => {
+      const items = await notes.listNotes(params.tenantId, query.limit);
       response.json({ items: items.map(toJson) });
     },
   };

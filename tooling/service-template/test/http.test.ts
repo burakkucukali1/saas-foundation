@@ -13,6 +13,8 @@ import { inMemoryNoteRepository } from './support/in-memory-note-repository.ts';
 let server: Server;
 let base: string;
 let ids = 0;
+const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
 
 beforeAll(async () => {
   const app = createServiceApp({
@@ -34,7 +36,7 @@ afterAll(async () => {
 });
 
 function post(body: unknown, contentType = 'application/json') {
-  return fetch(`${base}/notes`, {
+  return fetch(`${base}/tenants/${TENANT}/notes`, {
     method: 'POST',
     headers: { 'content-type': contentType },
     body: JSON.stringify(body),
@@ -52,15 +54,15 @@ describe('notes over HTTP', () => {
       body: 'First note',
       createdAt: '2026-12-15T10:00:00.000Z',
     });
-    expect(created.headers.get('location')).toBe(`/notes/${note.id}`);
-    const fetched = await fetch(`${base}/notes/${note.id}`);
+    expect(created.headers.get('location')).toBe(`/tenants/${TENANT}/notes/${note.id}`);
+    const fetched = await fetch(`${base}/tenants/${TENANT}/notes/${note.id}`);
     expect(await fetched.json()).toEqual(note);
   });
 
   it('lists notes up to the limit', async () => {
     expect((await post({ title: 'Boreas' })).status).toBe(201);
     expect((await post({ title: 'Cetus' })).status).toBe(201);
-    const response = await fetch(`${base}/notes?limit=1`);
+    const response = await fetch(`${base}/tenants/${TENANT}/notes?limit=1`);
     expect(response.status).toBe(200);
     expect(((await response.json()) as { items: unknown[] }).items).toHaveLength(1);
   });
@@ -77,13 +79,27 @@ describe('notes over HTTP', () => {
   });
 
   it('answers 404 for a missing note and 400 for a malformed id', async () => {
-    expect((await fetch(`${base}/notes/00000000-0000-4000-8000-000000000999`)).status).toBe(404);
-    expect((await fetch(`${base}/notes/not-a-uuid`)).status).toBe(400);
+    expect(
+      (await fetch(`${base}/tenants/${TENANT}/notes/00000000-0000-4000-8000-000000000999`)).status,
+    ).toBe(404);
+    expect((await fetch(`${base}/tenants/${TENANT}/notes/not-a-uuid`)).status).toBe(400);
   });
 
   it('rejects unknown query parameters and an out-of-range limit', async () => {
-    expect((await fetch(`${base}/notes?limit=0`)).status).toBe(400);
-    expect((await fetch(`${base}/notes?debug=1`)).status).toBe(400);
+    expect((await fetch(`${base}/tenants/${TENANT}/notes?limit=0`)).status).toBe(400);
+    expect((await fetch(`${base}/tenants/${TENANT}/notes?debug=1`)).status).toBe(400);
+  });
+
+  it('serves a note only under its own tenant', async () => {
+    const created = await post({ title: 'Dione' });
+    const note = (await created.json()) as { id: string };
+    expect((await fetch(`${base}/tenants/${OTHER_TENANT}/notes/${note.id}`)).status).toBe(404);
+    const listed = await fetch(`${base}/tenants/${OTHER_TENANT}/notes`);
+    expect(await listed.json()).toEqual({ items: [] });
+  });
+
+  it('answers 400 for a tenant id that is not a UUID', async () => {
+    expect((await fetch(`${base}/tenants/not-a-uuid/notes`)).status).toBe(400);
   });
 
   it('reports readiness', async () => {

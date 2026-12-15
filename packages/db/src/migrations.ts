@@ -95,6 +95,57 @@ export class MigrationRoleError extends Error {
   }
 }
 
+/**
+ * `ALTER TABLE [IF EXISTS] [ONLY] name <action> ROW LEVEL SECURITY` on its own, where the action is
+ * NO FORCE, FORCE, DISABLE or ENABLE (docs/adr/0011).
+ */
+const RLS_STATEMENT =
+  /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?(?!(?:NO|FORCE|DISABLE|ENABLE) )([A-Za-z_][A-Za-z0-9_$]*(?:\.[A-Za-z_][A-Za-z0-9_$]*)?) (NO FORCE|FORCE|DISABLE|ENABLE) ROW LEVEL SECURITY$/i;
+/** Actions that lift row-level security, each with the action that restores it. */
+const LIFTS = [
+  { lift: 'NO FORCE', restore: 'FORCE' },
+  { lift: 'DISABLE', restore: 'ENABLE' },
+] as const;
+
+/**
+ * A table whose row-level security a migration lifts (NO FORCE, DISABLE) must get it back in the
+ * same migration (docs/adr/0011); otherwise its owner reads past it after the commit. Best effort:
+ * statements inside DO blocks and dynamic SQL are not seen; the services' startup and readiness
+ * checks (docs/adr/0010) catch what this misses.
+ */
+function liftProblems(file: string, statements: readonly string[]): string[] {
+  const problems: string[] = [];
+  for (const { lift, restore } of LIFTS) {
+    const lifted = new Set<string>();
+    const anywhere = new RegExp(
+      `\\b${lift.replace(' ', '\\s+')}\\s+ROW\\s+LEVEL\\s+SECURITY\\b`,
+      'i',
+    );
+    for (const statement of statements) {
+      const match = RLS_STATEMENT.exec(statement);
+      const table = match?.[1]?.toLowerCase().replace(/^public\./, '');
+      const action = match?.[2]?.toUpperCase();
+      if (table === undefined || action === undefined) {
+        if (anywhere.test(statement)) {
+          problems.push(
+            `${file}: write ${lift} ROW LEVEL SECURITY as its own ALTER TABLE statement with an unquoted table name`,
+          );
+        }
+      } else if (action === restore) {
+        lifted.delete(table);
+      } else if (action === lift) {
+        lifted.add(table);
+      }
+    }
+    for (const table of lifted) {
+      problems.push(
+        `${file}: ${lift} ROW LEVEL SECURITY on ${table} needs a later ${restore} in the same migration`,
+      );
+    }
+  }
+  return problems;
+}
+
 function statementProblems(file: string, content: string): string[] {
   const statements = topLevelStatements(content);
   if (statements.some((statement) => BEGIN_ATOMIC.test(statement))) {
@@ -111,6 +162,7 @@ function statementProblems(file: string, content: string): string[] {
       problems.push(`${file}: must not change session state (${head}); use SET LOCAL`);
     }
   }
+  problems.push(...liftProblems(file, statements));
   return problems;
 }
 

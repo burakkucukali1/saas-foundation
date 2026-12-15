@@ -3,7 +3,12 @@
 //   node --import @workspace/telemetry/register src/main.ts
 import { randomUUID } from 'node:crypto';
 import { loadConfigOrExit } from '@workspace/config';
-import { createPool, databaseReadiness } from '@workspace/db';
+import {
+  createPool,
+  databaseReadiness,
+  rowSecurityHoldsAtStartup,
+  rowSecurityReadiness,
+} from '@workspace/db';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
 import { shutdownTelemetry } from '@workspace/telemetry';
@@ -20,6 +25,13 @@ const pool = createPool({
   logger,
 });
 
+// Refuse to start where the app role could read past row-level security (docs/adr/0010); the
+// readiness check below keeps watching while the service runs.
+if (!(await rowSecurityHoldsAtStartup(pool, logger))) {
+  await pool.end();
+  process.exit(1);
+}
+
 const app = createServiceApp({
   logger,
   notes: noteUseCases({
@@ -27,7 +39,7 @@ const app = createServiceApp({
     clock: () => new Date(),
     newId: randomUUID,
   }),
-  readiness: { database: databaseReadiness(pool) },
+  readiness: { database: databaseReadiness(pool), rowSecurity: rowSecurityReadiness(pool) },
 });
 
 await startServer({

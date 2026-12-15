@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0008 (Redis)
+- Amended by: docs/adr/0008 (Redis), docs/adr/0011 (backfills under row-level security)
 
 ## Context
 

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createLogger, type Logger } from '@workspace/logger';
@@ -10,7 +10,11 @@ import {
   createPool,
   databaseReadiness,
   MigrationRoleError,
+  rowSecurityHoldsAtStartup,
+  rowSecurityProblems,
+  rowSecurityReadiness,
   runMigrations,
+  withTenantTransaction,
   withTransaction,
 } from '../src/index.ts';
 
@@ -19,6 +23,7 @@ import {
 
 const VALID = path.join(import.meta.dirname, 'migrations', 'valid');
 const BROKEN = path.join(import.meta.dirname, 'migrations', 'broken');
+const TENANT_SCOPED = path.join(import.meta.dirname, 'migrations', 'tenant');
 
 const logger: Logger = createLogger({ name: 'db-test', level: 'silent' });
 
@@ -30,7 +35,7 @@ function database(): TestPostgres {
 }
 
 beforeAll(async () => {
-  postgres = await startTestPostgres({ extraServices: ['extra'] });
+  postgres = await startTestPostgres({ extraServices: ['extra', 'rls', 'backfill'] });
 });
 
 it('starts the clean-up sidecar from the digest-pinned image', () => {
@@ -422,5 +427,341 @@ describe('an extra service provisioned for tests (database extra)', () => {
     await expect(query('extra_app', 'extra', 'DROP TABLE projects')).rejects.toThrow(
       'must be owner',
     );
+  });
+});
+
+// Tenant isolation (docs/adr/0010). Fictional tenant ids; the policy is the one every service uses.
+const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
+const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
+
+interface ItemRow {
+  readonly tenant_id: string;
+  readonly label: string;
+}
+
+describe('row-level security with withTenantTransaction (database rls)', () => {
+  let pool: pg.Pool;
+
+  /** All rows of items, read by a query that deliberately has no tenant filter. */
+  function allItems(client: Pick<pg.Pool, 'query'>): Promise<ItemRow[]> {
+    return client
+      .query<ItemRow>('SELECT tenant_id, label FROM items ORDER BY label')
+      .then((result) => result.rows);
+  }
+
+  function insert(tenantId: string, label: string): Promise<void> {
+    return withTenantTransaction(pool, tenantId, async (client) => {
+      await client.query('INSERT INTO items (tenant_id, label) VALUES ($1, $2)', [tenantId, label]);
+    });
+  }
+
+  beforeAll(async () => {
+    await migrate('rls_migrator', 'rls', TENANT_SCOPED);
+    // One connection: every transaction below reuses it, as a busy pool would.
+    pool = createPool({
+      connectionString: database().connectionString('rls_app', 'rls'),
+      applicationName: 'db-test-rls',
+      logger,
+      max: 1,
+    });
+    await insert(TENANT_A, 'a-first');
+    await insert(TENANT_A, 'a-second');
+    await insert(TENANT_B, 'b-first');
+  });
+
+  afterAll(async () => {
+    await pool.end();
+  });
+
+  it('runs as a runtime role that is neither the table owner nor BYPASSRLS, nor a superuser', async () => {
+    const { rows } = await pool.query<{
+      role: string;
+      superuser: boolean;
+      bypassrls: boolean;
+      owner: string;
+    }>(
+      `SELECT current_user AS role, r.rolsuper AS superuser, r.rolbypassrls AS bypassrls,
+              t.tableowner AS owner
+         FROM pg_roles r, pg_tables t
+        WHERE r.rolname = current_user AND t.schemaname = 'public' AND t.tablename = 'items'`,
+    );
+    expect(rows).toEqual([
+      { role: 'rls_app', superuser: false, bypassrls: false, owner: 'rls_migrator' },
+    ]);
+    expect(await rowSecurityProblems(pool)).toEqual([]);
+    await expect(rowSecurityReadiness(pool)()).resolves.toBeUndefined();
+  });
+
+  it('returns only the current tenant rows to a query without a tenant filter', async () => {
+    const a = await withTenantTransaction(pool, TENANT_A, (client) => allItems(client));
+    expect(a).toEqual([
+      { tenant_id: TENANT_A, label: 'a-first' },
+      { tenant_id: TENANT_A, label: 'a-second' },
+    ]);
+    const b = await withTenantTransaction(pool, TENANT_B, (client) => allItems(client));
+    expect(b).toEqual([{ tenant_id: TENANT_B, label: 'b-first' }]);
+    // The rows of both tenants are there: the superuser (not subject to RLS) sees all three.
+    expect(await query(SUPERUSER, 'rls', 'SELECT count(*)::int AS n FROM items')).toEqual([
+      { n: 3 },
+    ]);
+  });
+
+  it('returns zero rows without a tenant context, and refuses writes', async () => {
+    expect(await allItems(pool)).toEqual([]);
+    await expect(
+      pool.query('INSERT INTO items (tenant_id, label) VALUES ($1, $2)', [TENANT_A, 'no-context']),
+    ).rejects.toThrow(/row-level security policy/);
+    const updated = await pool.query("UPDATE items SET label = 'changed'");
+    const deleted = await pool.query('DELETE FROM items');
+    expect([updated.rowCount, deleted.rowCount]).toEqual([0, 0]);
+  });
+
+  it('returns zero rows to a new session that never had a tenant setting', async () => {
+    const rows = await query<ItemRow>('rls_app', 'rls', 'SELECT tenant_id, label FROM items');
+    expect(rows).toEqual([]);
+  });
+
+  it('refuses to write a row for another tenant, or to move a row to another tenant', async () => {
+    await expect(
+      withTenantTransaction(pool, TENANT_A, (client) =>
+        client.query('INSERT INTO items (tenant_id, label) VALUES ($1, $2)', [TENANT_B, 'sneaky']),
+      ),
+    ).rejects.toThrow(/row-level security policy/);
+    await expect(
+      withTenantTransaction(pool, TENANT_A, (client) =>
+        client.query('UPDATE items SET tenant_id = $1', [TENANT_B]),
+      ),
+    ).rejects.toThrow(/row-level security policy/);
+    const deleted = await withTenantTransaction(pool, TENANT_A, (client) =>
+      client.query('DELETE FROM items WHERE tenant_id = $1', [TENANT_B]),
+    );
+    expect(deleted.rowCount).toBe(0);
+  });
+
+  it('leaks nothing between tenants on one pooled connection, after commit and after rollback', async () => {
+    class RolledBack extends Error {
+      readonly items: ItemRow[];
+      constructor(items: ItemRow[]) {
+        super('rolled back on purpose');
+        this.items = items;
+      }
+    }
+    const pids = new Set<number>();
+    for (const [index, tenantId] of [TENANT_A, TENANT_B, TENANT_A, TENANT_B].entries()) {
+      const rollBack = index % 2 === 1;
+      const seen = await withTenantTransaction(pool, tenantId, async (client) => {
+        const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+        pids.add(rows[0]?.pid ?? -1);
+        const items = await allItems(client);
+        if (rollBack) throw new RolledBack(items);
+        return items;
+      }).catch((error: unknown) => {
+        if (error instanceof RolledBack) return error.items;
+        throw error;
+      });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(new Set(seen.map((item) => item.tenant_id))).toEqual(new Set([tenantId]));
+      // Between transactions the connection carries no tenant: the setting ended with them.
+      const { rows } = await pool.query<{ tenant: string | null }>(
+        "SELECT current_setting('app.tenant_id', true) AS tenant",
+      );
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.tenant ?? '').toBe('');
+      expect(await allItems(pool)).toEqual([]);
+    }
+    expect(pids.size).toBe(1);
+  });
+
+  it('reports what would let a role read past row-level security', async () => {
+    const migrator = createPool({
+      connectionString: database().connectionString('rls_migrator', 'rls'),
+      applicationName: 'db-test-rls',
+      logger,
+    });
+    const superuser = createPool({
+      connectionString: database().connectionString(SUPERUSER, 'rls'),
+      applicationName: 'db-test-rls',
+      logger,
+    });
+    try {
+      expect(await rowSecurityProblems(migrator)).toEqual([
+        'rls_migrator owns items',
+        'rls_migrator may TRUNCATE items, which ignores row-level security',
+        'rls_migrator owns migrations.pgmigrations',
+        'rls_migrator may TRUNCATE migrations.pgmigrations, which ignores row-level security',
+        'table migrations.pgmigrations has no row-level security',
+      ]);
+      expect(await rowSecurityProblems(superuser)).toEqual(
+        expect.arrayContaining([
+          'postgres is a superuser',
+          'postgres has BYPASSRLS',
+          'postgres owns items',
+        ]),
+      );
+
+      // Tables without ENABLE or FORCE, a materialized view, and a table in another schema the app
+      // can reach.
+      await migrator.query('CREATE TABLE loose (id int)');
+      await migrator.query('CREATE TABLE half (id int)');
+      await migrator.query('ALTER TABLE half ENABLE ROW LEVEL SECURITY');
+      await migrator.query('CREATE MATERIALIZED VIEW snapshot AS SELECT tenant_id FROM items');
+      await migrator.query('CREATE SCHEMA side');
+      await migrator.query('CREATE TABLE side.extra (id int)');
+      await migrator.query('GRANT USAGE ON SCHEMA side TO rls_app');
+      await migrator.query('GRANT SELECT ON side.extra TO rls_app');
+      // No privileges at all: the app might still reach it through a view or a function.
+      await migrator.query('CREATE TABLE side.hidden (id int)');
+      const tables = [
+        'table half does not FORCE row-level security',
+        'table loose has no row-level security',
+        'table side.extra has no row-level security',
+        'table side.hidden has no row-level security',
+        'materialized view snapshot cannot have row-level security',
+      ];
+      expect(await rowSecurityProblems(pool)).toEqual(expect.arrayContaining(tables));
+      expect(await rowSecurityProblems(pool)).toHaveLength(tables.length);
+      await expect(rowSecurityReadiness(pool)()).rejects.toThrow(
+        /^Row-level security does not hold: .*table loose has no row-level security/,
+      );
+
+      // Roles: owning through a membership, and a BYPASSRLS role the app could switch to.
+      await query(SUPERUSER, 'rls', 'DROP MATERIALIZED VIEW snapshot');
+      await query(SUPERUSER, 'rls', 'DROP SCHEMA side CASCADE');
+      await query(SUPERUSER, 'rls', 'DROP TABLE loose, half');
+      await query(SUPERUSER, 'rls', 'GRANT TRUNCATE ON items TO rls_app');
+      expect(await rowSecurityProblems(pool)).toEqual([
+        'rls_app may TRUNCATE items, which ignores row-level security',
+      ]);
+      await query(SUPERUSER, 'rls', 'REVOKE TRUNCATE ON items FROM rls_app');
+      await query(SUPERUSER, 'rls', 'GRANT rls_migrator TO rls_app');
+      expect(await rowSecurityProblems(pool)).toContain('rls_app owns items');
+      await query(SUPERUSER, 'rls', 'REVOKE rls_migrator FROM rls_app');
+      await query(SUPERUSER, 'rls', 'CREATE ROLE rls_bypass NOLOGIN BYPASSRLS');
+      await query(SUPERUSER, 'rls', 'GRANT rls_bypass TO rls_app');
+      expect(await rowSecurityProblems(pool)).toEqual([
+        'rls_app is a member of rls_bypass, which has BYPASSRLS',
+      ]);
+    } finally {
+      await query(SUPERUSER, 'rls', 'DROP MATERIALIZED VIEW IF EXISTS snapshot');
+      await query(SUPERUSER, 'rls', 'DROP SCHEMA IF EXISTS side CASCADE');
+      await query(SUPERUSER, 'rls', 'DROP TABLE IF EXISTS loose, half');
+      await query(SUPERUSER, 'rls', 'REVOKE rls_migrator FROM rls_app');
+      await query(SUPERUSER, 'rls', 'REVOKE TRUNCATE ON items FROM rls_app');
+      await query(SUPERUSER, 'rls', 'DROP ROLE IF EXISTS rls_bypass');
+      await migrator.end();
+      await superuser.end();
+    }
+    expect(await rowSecurityProblems(pool)).toEqual([]);
+  });
+
+  it('refuses to start when row-level security does not hold, and leaves an unreachable database to readiness', async () => {
+    const lines: string[] = [];
+    const startLogger = createLogger({
+      name: 'db-test-start',
+      destination: { write: (line: string) => lines.push(line) },
+    });
+    expect(await rowSecurityHoldsAtStartup(pool, startLogger)).toBe(true);
+    const migrator = createPool({
+      connectionString: database().connectionString('rls_migrator', 'rls'),
+      applicationName: 'db-test-rls',
+      logger,
+    });
+    try {
+      expect(await rowSecurityHoldsAtStartup(migrator, startLogger)).toBe(false);
+      expect(lines.join('')).toContain('rls_migrator owns items');
+    } finally {
+      await migrator.end();
+    }
+    const unreachable = createPool({
+      connectionString: database()
+        .connectionString('rls_app', 'rls')
+        .replace(`:${String(database().port)}/`, ':1/'),
+      applicationName: 'db-test-rls',
+      logger,
+    });
+    try {
+      expect(await rowSecurityHoldsAtStartup(unreachable, startLogger)).toBe(true);
+      expect(lines.join('')).toContain('row-level security not checked at startup');
+    } finally {
+      await unreachable.end();
+    }
+  });
+});
+
+describe('a data backfill under FORCE row-level security (database backfill)', () => {
+  let directory: string;
+  let pool: pg.Pool;
+
+  const labels = async (): Promise<string[]> =>
+    (
+      await query<{ label: string }>(
+        SUPERUSER,
+        'backfill',
+        'SELECT label FROM items ORDER BY label',
+      )
+    ).map((row) => row.label);
+
+  const addMigration = (name: string, lines: readonly string[]): void => {
+    writeFileSync(path.join(directory, `${name}.sql`), `${lines.join('\n')}\n`);
+  };
+
+  beforeAll(async () => {
+    directory = mkdtempSync(path.join(tmpdir(), 'migrations-backfill-'));
+    writeFileSync(
+      path.join(directory, '1765900000000_create-items.sql'),
+      readFileSync(path.join(TENANT_SCOPED, '1765900000000_create-items.sql'), 'utf8'),
+    );
+    await migrate('backfill_migrator', 'backfill', directory);
+    pool = createPool({
+      connectionString: database().connectionString('backfill_app', 'backfill'),
+      applicationName: 'db-test-backfill',
+      logger,
+    });
+    for (const [tenantId, label] of [
+      [TENANT_A, 'a-item'],
+      [TENANT_B, 'b-item'],
+    ] as const) {
+      await withTenantTransaction(pool, tenantId, (client) =>
+        client.query('INSERT INTO items (tenant_id, label) VALUES ($1, $2)', [tenantId, label]),
+      );
+    }
+  });
+
+  afterAll(async () => {
+    await pool.end();
+    rmSync(directory, { recursive: true, force: true });
+  });
+
+  // One test, because each step builds on the migrations and rows the previous one left.
+  it('updates nothing when it ignores FORCE, every tenant row with NO FORCE and FORCE around it, and keeps FORCE when it fails', async () => {
+    addMigration('1765900000001_backfill-naively', ["UPDATE items SET label = label || '-naive';"]);
+    expect(await migrate('backfill_migrator', 'backfill', directory)).toEqual([
+      '1765900000001_backfill-naively',
+    ]);
+    expect(await labels()).toEqual(['a-item', 'b-item']);
+
+    addMigration('1765900000002_backfill', [
+      '-- docs/adr/0011: the owner reads past row-level security only inside this transaction.',
+      'ALTER TABLE items NO FORCE ROW LEVEL SECURITY;',
+      "UPDATE items SET label = label || '-filled';",
+      'ALTER TABLE items FORCE ROW LEVEL SECURITY;',
+    ]);
+    expect(await migrate('backfill_migrator', 'backfill', directory)).toEqual([
+      '1765900000002_backfill',
+    ]);
+    expect(await labels()).toEqual(['a-item-filled', 'b-item-filled']);
+    expect(await rowSecurityProblems(pool)).toEqual([]);
+
+    addMigration('1765900000003_backfill-fails', [
+      'ALTER TABLE items NO FORCE ROW LEVEL SECURITY;',
+      "UPDATE items SET label = label || '-lost';",
+      'SELECT 1 / 0;',
+      'ALTER TABLE items FORCE ROW LEVEL SECURITY;',
+    ]);
+    await expect(migrate('backfill_migrator', 'backfill', directory)).rejects.toThrow(
+      /division by zero/,
+    );
+    expect(await labels()).toEqual(['a-item-filled', 'b-item-filled']);
+    expect(await rowSecurityProblems(pool)).toEqual([]);
   });
 });

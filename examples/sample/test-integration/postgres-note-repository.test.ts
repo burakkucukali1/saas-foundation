@@ -1,5 +1,10 @@
 import path from 'node:path';
-import { createPool, runMigrations } from '@workspace/db';
+import {
+  createPool,
+  rowSecurityProblems,
+  runMigrations,
+  withTenantTransaction,
+} from '@workspace/db';
 import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
@@ -62,6 +67,10 @@ beforeEach(async () => {
   await migrator().query('TRUNCATE notes');
 });
 
+// Fictional tenants.
+const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
+const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
+
 function note(id: number, title: string, createdAt: string): Note {
   return {
     id: `00000000-0000-4000-8000-${String(id).padStart(12, '0')}`,
@@ -74,31 +83,44 @@ function note(id: number, title: string, createdAt: string): Note {
 describe('postgresNoteRepository', () => {
   it('stores a note and reads it back unchanged', async () => {
     const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
-    await postgresNoteRepository(app()).add(atlas);
-    await expect(postgresNoteRepository(app()).findById(atlas.id)).resolves.toEqual(atlas);
+    await postgresNoteRepository(app()).add(TENANT_A, atlas);
+    await expect(postgresNoteRepository(app()).findById(TENANT_A, atlas.id)).resolves.toEqual(
+      atlas,
+    );
   });
 
   it('finds nothing for an unknown id', async () => {
     await expect(
-      postgresNoteRepository(app()).findById('00000000-0000-4000-8000-000000000999'),
+      postgresNoteRepository(app()).findById(TENANT_A, '00000000-0000-4000-8000-000000000999'),
     ).resolves.toBeUndefined();
   });
 
   it('lists newest first, up to the limit', async () => {
     const notes = postgresNoteRepository(app());
-    await notes.add(note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
-    await notes.add(note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
-    await notes.add(note(3, 'Calypso', '2026-12-15T12:00:00.000Z'));
-    const listed = await notes.list(2);
+    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await notes.add(TENANT_A, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
+    await notes.add(TENANT_A, note(3, 'Calypso', '2026-12-15T12:00:00.000Z'));
+    const listed = await notes.list(TENANT_A, 2);
     expect(listed.map((item) => item.title)).toEqual(['Calypso', 'Boreas']);
   });
 
-  it('refuses a duplicate id (primary key)', async () => {
+  it('refuses a duplicate id within a tenant (primary key)', async () => {
     const notes = postgresNoteRepository(app());
-    await notes.add(note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
-    await expect(notes.add(note(1, 'Again', '2026-12-15T13:00:00.000Z'))).rejects.toThrow(
+    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await expect(notes.add(TENANT_A, note(1, 'Again', '2026-12-15T13:00:00.000Z'))).rejects.toThrow(
       /duplicate key/,
     );
+  });
+
+  it('keeps each tenant to its own notes, also under the same id', async () => {
+    const notes = postgresNoteRepository(app());
+    const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
+    const boreas = note(1, 'Boreas', '2026-12-15T11:00:00.000Z');
+    await notes.add(TENANT_A, atlas);
+    await notes.add(TENANT_B, boreas);
+    await expect(notes.findById(TENANT_A, atlas.id)).resolves.toEqual(atlas);
+    await expect(notes.findById(TENANT_B, boreas.id)).resolves.toEqual(boreas);
+    expect((await notes.list(TENANT_B, 10)).map((item) => item.title)).toEqual(['Boreas']);
   });
 });
 
@@ -112,5 +134,41 @@ describe('the notes table', () => {
       /must be owner/,
     );
     await expect(app().query('TRUNCATE notes')).rejects.toThrow(/permission denied/);
+  });
+
+  it('is read by a runtime role that is neither its owner nor BYPASSRLS, under FORCE row-level security', async () => {
+    const { rows } = await app().query<{ superuser: boolean; bypassrls: boolean }>(
+      'SELECT rolsuper AS superuser, rolbypassrls AS bypassrls FROM pg_roles WHERE rolname = current_user',
+    );
+    expect(rows).toEqual([{ superuser: false, bypassrls: false }]);
+    expect(await rowSecurityProblems(app())).toEqual([]);
+  });
+
+  it('returns only the current tenant rows to a query without a tenant filter', async () => {
+    const notes = postgresNoteRepository(app());
+    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await notes.add(TENANT_B, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
+    const unfiltered = (tenantId: string) =>
+      withTenantTransaction(app(), tenantId, async (client) =>
+        (await client.query<{ title: string }>('SELECT title FROM notes')).rows.map(
+          (row) => row.title,
+        ),
+      );
+    expect(await unfiltered(TENANT_A)).toEqual(['Atlas']);
+    expect(await unfiltered(TENANT_B)).toEqual(['Boreas']);
+  });
+
+  it('returns zero rows and accepts no writes without a tenant context', async () => {
+    await postgresNoteRepository(app()).add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    expect((await app().query('SELECT title FROM notes')).rows).toEqual([]);
+    await expect(
+      app().query(
+        'INSERT INTO notes (tenant_id, id, title, created_at) VALUES ($1, gen_random_uuid(), $2, now())',
+        [TENANT_A, 'Sneaky'],
+      ),
+    ).rejects.toThrow(/row-level security policy/);
+    const updated = await app().query("UPDATE notes SET title = 'Changed'");
+    const deleted = await app().query('DELETE FROM notes');
+    expect([updated.rowCount, deleted.rowCount]).toEqual([0, 0]);
   });
 });
