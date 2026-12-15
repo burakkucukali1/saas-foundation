@@ -1,0 +1,87 @@
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  findRepositoryRoot,
+  passwordVariable,
+  pinRyukImage,
+  readPostgresService,
+  RYUK_IMAGE,
+} from '../src/postgres.ts';
+
+function withComposeFile(content: string, run: (root: string) => void): void {
+  const root = mkdtempSync(path.join(tmpdir(), 'compose-'));
+  try {
+    mkdirSync(path.join(root, 'infra'));
+    writeFileSync(path.join(root, 'infra', 'compose.yaml'), content);
+    run(root);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}
+
+describe('readPostgresService', () => {
+  it('takes the digest-pinned image and the password variables from infra/compose.yaml', () => {
+    const service = readPostgresService(findRepositoryRoot());
+    expect(service.image).toMatch(/^postgres:[\w.-]+@sha256:[0-9a-f]{64}$/);
+    const passwords = Object.keys(service.environment).filter((name) => name.endsWith('_PASSWORD'));
+    expect(passwords).toContain('POSTGRES_PASSWORD');
+    expect(passwords).toContain('TENANCY_MIGRATOR_PASSWORD');
+    expect(passwords).toContain('TENANCY_APP_PASSWORD');
+    expect(passwords).toContain('KEYCLOAK_DB_PASSWORD');
+  });
+});
+
+describe('readPostgresService with a malformed compose file', () => {
+  it.each([
+    ['no postgres service', 'services: {}\n', 'services.postgres'],
+    [
+      'an image without digest',
+      'services:\n  postgres:\n    image: postgres:18\n    environment: {}\n',
+      'must be pinned by digest',
+    ],
+    [
+      'a list environment',
+      'services:\n  postgres:\n    image: postgres:18@sha256:0000000000000000000000000000000000000000000000000000000000000000\n    environment: [A=1]\n',
+      'services.postgres.environment',
+    ],
+  ])('rejects %s', (_case, content, message) => {
+    withComposeFile(content, (root) => {
+      expect(() => readPostgresService(root)).toThrow(message);
+    });
+  });
+});
+
+describe('RYUK_IMAGE', () => {
+  it('pins the Testcontainers clean-up sidecar by digest', () => {
+    expect(RYUK_IMAGE).toMatch(/^testcontainers\/ryuk:[\w.-]+@sha256:[0-9a-f]{64}$/);
+  });
+
+  it('overrides an image already set in the environment', () => {
+    const env: NodeJS.ProcessEnv = { RYUK_CONTAINER_IMAGE: 'example.test/ryuk:latest' };
+    pinRyukImage(env);
+    expect(env['RYUK_CONTAINER_IMAGE']).toBe(RYUK_IMAGE);
+  });
+});
+
+describe('passwordVariable', () => {
+  it.each([
+    ['tenancy_app', 'TENANCY_APP_PASSWORD'],
+    ['audit_migrator', 'AUDIT_MIGRATOR_PASSWORD'],
+    ['keycloak', 'KEYCLOAK_DB_PASSWORD'],
+  ])('maps role %s to %s', (role, variable) => {
+    expect(passwordVariable(role)).toBe(variable);
+  });
+});
+
+describe('findRepositoryRoot', () => {
+  it('fails clearly outside a pnpm workspace', () => {
+    const outside = mkdtempSync(path.join(tmpdir(), 'no-workspace-'));
+    try {
+      expect(() => findRepositoryRoot(outside)).toThrow('No pnpm-workspace.yaml');
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
+  });
+});

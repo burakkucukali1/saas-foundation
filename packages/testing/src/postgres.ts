@@ -1,0 +1,118 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
+import { parse } from 'yaml';
+import { z } from 'zod';
+
+// A throwaway PostgreSQL for integration tests, provisioned like the local infrastructure: same image
+// digest and same provisioning script, both taken from infra/ so tests cannot drift from it.
+
+const COMPOSE_FILE = 'infra/compose.yaml';
+const PROVISION_SCRIPT = 'infra/postgres/init/10-service-databases.sh';
+const CONTAINER_SCRIPT = '/docker-entrypoint-initdb.d/10-service-databases.sh';
+export const SUPERUSER = 'postgres';
+
+/**
+ * Testcontainers' clean-up sidecar (Ryuk) gets the Docker socket, so it is pinned by digest like every
+ * other image. Testcontainers reads the variable when it first starts Ryuk; pinRyukImage() overrides
+ * any value from the environment, so a different, unpinned image cannot slip in.
+ */
+export const RYUK_IMAGE =
+  'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0';
+
+const composeSchema = z.object({
+  services: z.object({
+    postgres: z.object({
+      image: z.string().regex(/@sha256:[0-9a-f]{64}$/, 'must be pinned by digest'),
+      environment: z.record(z.string(), z.string()),
+    }),
+  }),
+});
+
+export type PostgresService = z.infer<typeof composeSchema>['services']['postgres'];
+
+export function pinRyukImage(env: NodeJS.ProcessEnv = process.env): void {
+  env['RYUK_CONTAINER_IMAGE'] = RYUK_IMAGE;
+}
+
+export function findRepositoryRoot(start: string = import.meta.dirname): string {
+  let directory = start;
+  while (!existsSync(path.join(directory, 'pnpm-workspace.yaml'))) {
+    const parent = path.dirname(directory);
+    if (parent === directory) throw new Error(`No pnpm-workspace.yaml above ${start}`);
+    directory = parent;
+  }
+  return directory;
+}
+
+/** The postgres service of infra/compose.yaml: image and environment variable names. */
+export function readPostgresService(root: string): PostgresService {
+  const document: unknown = parse(readFileSync(path.join(root, COMPOSE_FILE), 'utf8'), {
+    merge: true,
+  });
+  const result = composeSchema.safeParse(document);
+  if (!result.success) {
+    const problems = result.error.issues.map(
+      (issue) => `${issue.path.join('.')}: ${issue.message}`,
+    );
+    throw new Error(`${COMPOSE_FILE} has no usable postgres service: ${problems.join('; ')}`);
+  }
+  const { image, environment } = result.data.services.postgres;
+  return { image, environment };
+}
+
+/** Role passwords are passed as <ROLE>_PASSWORD (tenancy_app -> TENANCY_APP_PASSWORD). */
+export function passwordVariable(role: string): string {
+  return role === 'keycloak' ? 'KEYCLOAK_DB_PASSWORD' : `${role.toUpperCase()}_PASSWORD`;
+}
+
+export interface TestPostgres {
+  readonly host: string;
+  readonly port: number;
+  /** Connection string for a provisioned role (`tenancy_migrator`, `tenancy_app`, `postgres`, ...). */
+  connectionString(role: string, database: string): string;
+  stop(): Promise<void>;
+}
+
+/**
+ * Starts PostgreSQL in a container with random passwords and the service databases and roles from
+ * the provisioning script. Docker must be running. Call stop() in afterAll.
+ */
+export async function startTestPostgres(): Promise<TestPostgres> {
+  pinRyukImage();
+  const root = findRepositoryRoot();
+  const service = readPostgresService(root);
+  const passwords = new Map<string, string>();
+  for (const name of Object.keys(service.environment)) {
+    if (name.endsWith('_PASSWORD')) passwords.set(name, randomBytes(24).toString('base64url'));
+  }
+  const superuserPassword = passwords.get('POSTGRES_PASSWORD');
+  if (superuserPassword === undefined) throw new Error('POSTGRES_PASSWORD missing in compose file');
+
+  const container = await new PostgreSqlContainer(service.image)
+    .withUsername(SUPERUSER)
+    .withPassword(superuserPassword)
+    .withDatabase(SUPERUSER)
+    .withEnvironment(Object.fromEntries(passwords))
+    .withCopyFilesToContainer([
+      { source: path.join(root, PROVISION_SCRIPT), target: CONTAINER_SCRIPT, mode: 0o755 },
+    ])
+    .start();
+
+  const host = container.getHost();
+  const port = container.getPort();
+  return {
+    host,
+    port,
+    connectionString(role, database) {
+      const variable = role === SUPERUSER ? 'POSTGRES_PASSWORD' : passwordVariable(role);
+      const password = passwords.get(variable);
+      if (password === undefined) throw new Error(`No provisioned role ${role}`);
+      return `postgres://${encodeURIComponent(role)}:${encodeURIComponent(password)}@${host}:${String(port)}/${encodeURIComponent(database)}`;
+    },
+    async stop() {
+      await container.stop();
+    },
+  };
+}

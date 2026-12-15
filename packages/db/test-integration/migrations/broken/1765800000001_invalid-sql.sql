@@ -1,0 +1,1 @@
+CREATE TABLE gadgets (id bigint PRIMARY KEY, CONSTRAINT);

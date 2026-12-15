@@ -5,14 +5,21 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**"]
     },
+    "transit": {
+      "dependsOn": ["^transit"]
+    },
     "lint": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build", "transit"]
     },
     "typecheck": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build", "transit"]
     },
     "test": {
-      "dependsOn": ["^build"]
+      "dependsOn": ["^build", "transit"]
+    },
+    "test:integration": {
+      "dependsOn": ["^build", "transit"],
+      "cache": false
     }
   }
 }
