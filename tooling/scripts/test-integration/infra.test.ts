@@ -280,11 +280,142 @@ describe('Keycloak', () => {
     expect(payload.preferred_username).toBe('alice');
   });
 
+  it('starts the web client login only with its registered redirect URI and PKCE', async () => {
+    const authorize = (redirectUri: string, pkce: boolean) =>
+      fetch(
+        `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${context.config.name}/protocol/openid-connect/auth?${String(
+          new URLSearchParams({
+            client_id: 'web',
+            response_type: 'code',
+            scope: 'openid',
+            redirect_uri: redirectUri,
+            state: 'fictional-state',
+            ...(pkce
+              ? {
+                  code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+                  code_challenge_method: 'S256',
+                }
+              : {}),
+          }),
+        )}`,
+        { redirect: 'manual' },
+      );
+    const callback = `http://localhost:${context.ports.WEB_PORT}/auth/callback`;
+    const ok = await authorize(callback, true);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toContain('kc-form-login');
+    expect(await (await authorize('http://localhost:1/evil', true)).text()).toContain(
+      'Invalid parameter: redirect_uri',
+    );
+    const withoutPkce = await authorize(callback, false);
+    expect(withoutPkce.status).toBe(302);
+    expect(withoutPkce.headers.get('location')).toContain('error=invalid_request');
+  });
+
   it('rejects a wrong password', async () => {
     const response = await token('bob', 'definitely-not-the-password');
     // RFC 6749 section 5.2: invalid_grant is a 400 response.
     expect(response.status).toBe(400);
     expect(((await response.json()) as { error: string }).error).toBe('invalid_grant');
+  });
+});
+
+/**
+ * Runs redis-cli inside the redis container as `user` (or without a user). The password travels in
+ * the environment of the docker process (REDISCLI_AUTH), never on a command line.
+ */
+function redis(user: string | undefined, password: string | undefined, ...args: string[]) {
+  return compose(
+    context,
+    [
+      'exec',
+      '-T',
+      ...(password === undefined ? [] : ['-e', 'REDISCLI_AUTH']),
+      'redis',
+      'redis-cli',
+      '--no-auth-warning',
+      ...(user === undefined ? [] : ['--user', user]),
+      ...args,
+    ],
+    { capture: true, env: password === undefined ? {} : { REDISCLI_AUTH: password } },
+  );
+}
+
+describe('Redis', () => {
+  const webKey = (suffix: string) => `${context.config.name}:web:infra-test:${suffix}`;
+
+  it('refuses commands without authentication: the default user is off', () => {
+    expect(redis(undefined, undefined, 'PING').stdout).toContain('NOAUTH');
+  });
+
+  it('answers the administrator from .env', () => {
+    expect(redis('admin', secret('REDIS_ADMIN_PASSWORD'), 'PING').stdout.trim()).toBe('PONG');
+  });
+
+  it("lets the web user use keys under '<project>:web:' only", () => {
+    const password = secret('REDIS_WEB_PASSWORD');
+    try {
+      expect(redis('web', password, 'SET', webKey('probe'), '1', 'PX', '60000').stdout.trim()).toBe(
+        'OK',
+      );
+      expect(redis('web', password, 'GET', webKey('probe')).stdout.trim()).toBe('1');
+      expect(redis('web', password, 'SET', 'other:probe', '1').stdout).toContain('NOPERM');
+      expect(redis('web', password, 'GET', `${context.config.name}:other:probe`).stdout).toContain(
+        'NOPERM',
+      );
+    } finally {
+      redis('admin', secret('REDIS_ADMIN_PASSWORD'), 'DEL', webKey('probe'));
+    }
+  });
+
+  it.each([
+    ['FLUSHALL'],
+    ['KEYS', '*'],
+    ['SCAN', '0'],
+    ['CONFIG', 'GET', 'requirepass'],
+    ['ACL', 'LIST'],
+    ['FUNCTION', 'FLUSH'],
+    ['FUNCTION', 'LIST'],
+    ['SCRIPT', 'FLUSH'],
+    ['SCRIPT', 'KILL'],
+    ['FCALL', 'f', '0'],
+    ['DBSIZE'],
+    ['SELECT', '1'],
+    ['INFO'],
+  ])('refuses the web user the command %s', (...command) => {
+    expect(redis('web', secret('REDIS_WEB_PASSWORD'), ...command).stdout).toContain('NOPERM');
+  });
+
+  it('applies the key boundary inside scripts too', () => {
+    const password = secret('REDIS_WEB_PASSWORD');
+    expect(
+      redis('web', password, 'EVAL', "return redis.call('GET', KEYS[1])", '1', 'other:probe')
+        .stdout,
+    ).toContain('No permissions to access a key');
+    expect(
+      redis('web', password, 'EVAL', "return redis.call('GET', 'other:probe')", '0').stdout,
+    ).toContain('No permissions to access a key');
+  });
+
+  it('never evicts keys: a full Redis refuses writes instead of dropping sessions', () => {
+    expect(
+      redis(
+        'admin',
+        secret('REDIS_ADMIN_PASSWORD'),
+        'CONFIG',
+        'GET',
+        'maxmemory-policy',
+      ).stdout.trim(),
+    ).toBe('maxmemory-policy\nnoeviction');
+  });
+
+  it('runs as an unprivileged user and persists to an append-only file', () => {
+    expect(
+      compose(context, ['exec', '-T', 'redis', 'id', '-u'], { capture: true }).stdout.trim(),
+    ).toBe('999');
+    expect(
+      redis('admin', secret('REDIS_ADMIN_PASSWORD'), 'CONFIG', 'GET', 'appendonly').stdout.trim(),
+    ).toBe('appendonly\nyes');
   });
 });
 

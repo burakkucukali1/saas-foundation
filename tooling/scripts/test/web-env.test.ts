@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { infraPorts } from '../src/infra/ports.ts';
+import { e2eEnv, webEnv } from '../src/web/web-env.ts';
+
+const context = {
+  config: { name: 'example-product', scope: '@example', portBase: 20000 },
+  ports: infraPorts(20000),
+};
+const dotenv = {
+  WEB_CLIENT_SECRET: 'fictional-client-secret',
+  REDIS_WEB_PASSWORD: 'fictional/pass+word',
+  SESSION_ENCRYPTION_KEY: 'fictional-session-key-0123456789abcdef',
+  LOCAL_TEST_USER_PASSWORD: 'fictional-user-password',
+};
+
+describe('web app environment', () => {
+  it('derives names and ports from the project configuration', () => {
+    expect(webEnv(context, dotenv)).toMatchObject({
+      PORT: '20000',
+      PROJECT_NAME: 'example-product',
+      WEB_BASE_URL: 'http://localhost:20000',
+      OIDC_ISSUER: 'http://localhost:20080/realms/example-product',
+      OIDC_CLIENT_ID: 'web',
+      NEXT_TELEMETRY_DISABLED: '1',
+    });
+  });
+
+  it('takes the secrets from the env file and escapes the Redis password in the URL', () => {
+    const env = webEnv(context, dotenv);
+    expect(env['OIDC_CLIENT_SECRET']).toBe('fictional-client-secret');
+    expect(env['SESSION_ENCRYPTION_KEY']).toBe('fictional-session-key-0123456789abcdef');
+    const url = new URL(env['REDIS_URL'] ?? '');
+    expect(url.host).toBe('127.0.0.1:20379');
+    expect(url.username).toBe('web');
+    expect(decodeURIComponent(url.password)).toBe('fictional/pass+word');
+  });
+
+  it('does not pass the test user password to the app', () => {
+    expect(Object.values(webEnv(context, dotenv))).not.toContain('fictional-user-password');
+    expect(e2eEnv(dotenv)).toEqual({ E2E_USER_PASSWORD: 'fictional-user-password' });
+  });
+
+  it('names missing secrets without values', () => {
+    expect(() => webEnv(context, { ...dotenv, SESSION_ENCRYPTION_KEY: '' })).toThrow(
+      'lacks SESSION_ENCRYPTION_KEY',
+    );
+    expect(() => e2eEnv({})).toThrow('LOCAL_TEST_USER_PASSWORD');
+  });
+});

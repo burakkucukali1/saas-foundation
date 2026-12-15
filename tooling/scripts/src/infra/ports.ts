@@ -2,12 +2,15 @@
 // Two product copies with different port bases can run side by side. Node built-ins only.
 
 export const PORT_OFFSETS = {
+  /** The web app (apps/web), not a container; Keycloak's redirect URIs use it. */
+  WEB_PORT: 0,
   MAILPIT_SMTP_PORT: 25,
   MAILPIT_UI_PORT: 26,
   KEYCLOAK_PORT: 80,
   GRAFANA_PORT: 300,
   OTEL_GRPC_PORT: 317,
   OTEL_HTTP_PORT: 318,
+  REDIS_PORT: 379,
   POSTGRES_PORT: 432,
   RABBITMQ_AMQP_PORT: 672,
   RABBITMQ_MANAGEMENT_PORT: 673,

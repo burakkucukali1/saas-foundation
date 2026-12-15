@@ -1,5 +1,5 @@
 {
-  "$comment": "Single source of truth for names that change when this foundation is copied into a new product. Apply changes with `pnpm project:init`; `pnpm check:names` verifies the repository matches this file. portBase: first host port of the local infrastructure (tooling/scripts/src/infra/ports.ts).",
+  "$comment": "Single source of truth for names that change when this foundation is copied into a new product. Apply changes with `pnpm project:init`; `pnpm check:names` verifies the repository matches this file. portBase: first host port of the local infrastructure and the web app (tooling/scripts/src/infra/ports.ts). Derived from name: the Compose project, the Keycloak realm, Redis key prefixes (<name>:<consumer>:) and the session cookie name.",
   "name": "saas-foundation",
   "scope": "@workspace",
   "portBase": 15000

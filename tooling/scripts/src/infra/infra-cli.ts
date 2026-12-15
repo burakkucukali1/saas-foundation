@@ -5,11 +5,13 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import {
   compose,
   composeContext,
+  ENV_EXAMPLE_FILE,
   ENV_FILE,
   isReady,
   parseComposePs,
   PROVISION_SCRIPT,
 } from './compose.ts';
+import { stopOnlyPlaceholders } from './env-file.ts';
 
 const context = composeContext();
 const command = process.argv[2];
@@ -21,10 +23,19 @@ function requireEnvFile(): void {
   }
 }
 
+/** Values for keys that .env lacks yet, so that stopping works before `env:init` (never used). */
+function stopOnly(): Readonly<Record<string, string>> {
+  return stopOnlyPlaceholders(
+    path.join(context.root, ENV_EXAMPLE_FILE),
+    path.join(context.root, ENV_FILE),
+  );
+}
+
 function printEndpoints(): void {
   const p = context.ports;
   const rows = [
     ['PostgreSQL', `127.0.0.1:${p.POSTGRES_PORT}`],
+    ['Redis', `127.0.0.1:${p.REDIS_PORT} (users admin, web)`],
     ['RabbitMQ AMQP', `127.0.0.1:${p.RABBITMQ_AMQP_PORT}`],
     ['RabbitMQ management', `http://127.0.0.1:${p.RABBITMQ_MANAGEMENT_PORT}`],
     ['Keycloak', `http://localhost:${p.KEYCLOAK_PORT} (realm ${context.config.name})`],
@@ -101,7 +112,7 @@ switch (command) {
     break;
   }
   case 'down':
-    process.exitCode = compose(context, ['down']).status ?? 1;
+    process.exitCode = compose(context, ['down'], { env: stopOnly() }).status ?? 1;
     break;
   case 'logs':
     process.exitCode = compose(context, ['logs', '--no-color', '--tail', '200']).status ?? 1;
@@ -114,7 +125,7 @@ switch (command) {
       );
       process.exit(1);
     }
-    process.exitCode = compose(context, ['down', '--volumes']).status ?? 1;
+    process.exitCode = compose(context, ['down', '--volumes'], { env: stopOnly() }).status ?? 1;
     break;
   default:
     console.error('Usage: infra-cli.ts up|down|check [timeoutSeconds]|logs|reset --yes');

@@ -57,6 +57,24 @@ export function restrictToOwner(file: string): void {
   if (process.platform !== 'win32') chmodSync(file, 0o600);
 }
 
+/**
+ * Keys that `example` defines but `target` (if it exists) does not, each mapped to a value that is
+ * never used. Stopping or removing containers needs no secrets, but Compose still interpolates the
+ * whole file: this lets `infra:down` and `infra:reset` work before `env:init` added new keys.
+ */
+export function stopOnlyPlaceholders(
+  example: string,
+  target: string,
+): Readonly<Record<string, string>> {
+  const exampleKeys = Object.keys(parseEnv(readFileSync(example, 'utf8')));
+  const present = existsSync(target)
+    ? new Set(Object.keys(parseEnv(readFileSync(target, 'utf8'))))
+    : new Set<string>();
+  return Object.fromEntries(
+    exampleKeys.filter((key) => !present.has(key)).map((key) => [key, 'unused-when-stopping']),
+  );
+}
+
 /** Reads a dotenv file into an object without touching process.env. */
 export function readEnvFile(file: string): Readonly<Record<string, string>> {
   if (!existsSync(file)) {

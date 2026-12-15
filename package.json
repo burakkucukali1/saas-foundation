@@ -31,7 +31,10 @@
     "infra:logs": "node tooling/scripts/src/infra/infra-cli.ts logs",
     "infra:reset": "node tooling/scripts/src/infra/infra-cli.ts reset",
     "infra:provision": "node tooling/scripts/src/infra/infra-cli.ts provision",
-    "infra:test": "pnpm --filter @workspace/scripts test:infra"
+    "infra:test": "pnpm --filter @workspace/scripts test:infra",
+    "web:dev": "node tooling/scripts/src/web/web-cli.ts dev",
+    "web:start": "node tooling/scripts/src/web/web-cli.ts start",
+    "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e"
   },
   "devDependencies": {
     "dependency-cruiser": "18.9.1",

@@ -90,6 +90,18 @@ describe('dependency rules', { timeout: 60_000 }, () => {
     expect(result.ok).toBe(true);
   });
 
+  it('accepts a page that reaches the backend-for-frontend through session.ts only', () => {
+    const result = check({
+      'apps/web/src/server/session-store.ts': 'export const store = 1;\n',
+      'apps/web/src/server/session.ts':
+        "import { store } from './session-store.ts';\nexport const user = store;\n",
+      'apps/web/src/app/page.tsx':
+        "import { user } from '../server/session.ts';\nexport const page = user;\n",
+    });
+    expect(result.output).toContain('no dependency violations found');
+    expect(result.ok).toBe(true);
+  });
+
   const violations: readonly (readonly [string, string, Files, Links?])[] = [
     [
       'domain-is-pure',
@@ -207,6 +219,28 @@ describe('dependency rules', { timeout: 60_000 }, () => {
         'services/billing/src/domain/invoice.ts': 'export const invoice = 1;\n',
         'apps/web/src/page.ts':
           "import { invoice } from '../../../services/billing/src/domain/invoice.ts';\nexport const page = invoice;\n",
+      },
+    ],
+    [
+      'pages-get-no-tokens',
+      'a page importing the session store',
+      {
+        'apps/web/src/server/session-store.ts': 'export const store = 1;\n',
+        'apps/web/src/app/page.tsx':
+          "import { store } from '../server/session-store.ts';\nexport const page = store;\n",
+      },
+    ],
+    [
+      'pages-get-no-tokens',
+      'a page importing openid-client',
+      {
+        ...fakePackage('openid-client'),
+        'apps/web/package.json': JSON.stringify({
+          name: 'web',
+          dependencies: { 'openid-client': '1.0.0' },
+        }),
+        'apps/web/src/app/page.tsx':
+          "import oidc from 'openid-client';\nexport const page = oidc;\n",
       },
     ],
     [

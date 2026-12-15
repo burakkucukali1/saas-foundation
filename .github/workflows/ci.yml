@@ -115,6 +115,10 @@ jobs:
       - run: pnpm infra:up
       - run: pnpm infra:check
       - run: pnpm infra:test
+      - name: Install Chromium for the end-to-end tests
+        run: pnpm --filter @workspace/web exec playwright install --with-deps chromium
+      - name: End-to-end tests (login and logout through Keycloak)
+        run: pnpm web:e2e
       - name: Container logs (on failure)
         if: failure()
         run: pnpm infra:logs

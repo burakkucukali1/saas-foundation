@@ -63,7 +63,61 @@ export function checkNames(root: string): string[] {
     }
   }
   problems.push(...checkRealmNames(root, config.name));
+  problems.push(...checkRedisKeyPrefixes(root, config.name));
   return problems;
+}
+
+export const COMPOSE_FILE = 'infra/compose.yaml';
+
+/** Splits a redis-server command line into arguments (double quotes group, as in sh). */
+function commandArguments(command: string): string[] {
+  return [...command.matchAll(/"([^"]*)"|(\S+)/g)].map((match) => match[1] ?? match[2] ?? '');
+}
+
+/**
+ * Key permissions of the Redis users in a redis-server command line (`--user <name> <rules>...`).
+ * Every user except `admin` may only have the key pattern `~<project-name>:<user>:*`: no
+ * `allkeys`, no other pattern, no read/write selectors (`%R~`, `%W~`, `%RW~`), so that consumers
+ * and products sharing a Redis server cannot reach each other's keys.
+ */
+export function redisKeyPatternProblems(command: string, expected: string): string[] {
+  const args = commandArguments(command);
+  const problems: string[] = [];
+  for (let index = 0; index < args.length; index += 1) {
+    if (args[index] !== '--user') continue;
+    const user = args[index + 1] ?? '';
+    const rules: string[] = [];
+    for (index += 2; index < args.length && !(args[index] ?? '').startsWith('--'); index += 1) {
+      rules.push(args[index] ?? '');
+    }
+    index -= 1;
+    if (user === 'admin') continue;
+    const allowed = `~${expected}:${user}:*`;
+    for (const rule of rules) {
+      const isKeyRule = rule === 'allkeys' || rule.startsWith('~') || /^%(R|W|RW)~/.test(rule);
+      if (isKeyRule && rule !== allowed) {
+        problems.push(
+          `${COMPOSE_FILE}: Redis user "${user}" has key permission "${rule}"; only "${allowed}" is allowed`,
+        );
+      }
+    }
+  }
+  return problems;
+}
+
+/** The command line of the `redis` service in a Compose file, or undefined if there is none. */
+export function redisCommand(composeText: string): string | undefined {
+  const compose = parse(composeText) as { services?: Record<string, { command?: unknown }> };
+  const command = compose.services?.['redis']?.command;
+  if (typeof command === 'string') return command;
+  return Array.isArray(command) ? command.map(String).join(' ') : undefined;
+}
+
+function checkRedisKeyPrefixes(root: string, expected: string): string[] {
+  const file = path.join(root, COMPOSE_FILE);
+  if (!existsSync(file)) return [];
+  const command = redisCommand(readFileSync(file, 'utf8'));
+  return command === undefined ? [] : redisKeyPatternProblems(command, expected);
 }
 
 /** Keycloak realm files (infra/keycloak/realms/*.json) must name the realm after the project. */

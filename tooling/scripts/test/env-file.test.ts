@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { initEnvFile, readEnvFile } from '../src/infra/env-file.ts';
+import { initEnvFile, readEnvFile, stopOnlyPlaceholders } from '../src/infra/env-file.ts';
 
 let dir: string;
 let example: string;
@@ -70,5 +70,20 @@ describe('file permissions', () => {
 describe('readEnvFile', () => {
   it('explains how to create a missing file', () => {
     expect(() => readEnvFile(path.join(dir, 'missing.env'))).toThrow('pnpm env:init');
+  });
+});
+
+describe('stopOnlyPlaceholders', () => {
+  it('covers only the keys the local file lacks, with a value that is never a secret', () => {
+    writeFileSync(target, 'A_PASSWORD=kept\nUSER=admin\n');
+    expect(stopOnlyPlaceholders(example, target)).toEqual({ B_PASSWORD: 'unused-when-stopping' });
+  });
+
+  it('covers every key when there is no local file yet', () => {
+    expect(Object.keys(stopOnlyPlaceholders(example, target))).toEqual([
+      'A_PASSWORD',
+      'B_PASSWORD',
+      'USER',
+    ]);
   });
 });
