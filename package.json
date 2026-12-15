@@ -19,7 +19,15 @@
     "project:init": "node tooling/scripts/src/project/init-cli.ts",
     "copy:drill": "node tooling/scripts/src/project/copy-drill-cli.ts",
     "secrets:scan": "node tooling/scripts/src/ci/secret-scan-cli.ts scan",
-    "secrets:selftest": "node tooling/scripts/src/ci/secret-scan-cli.ts selftest"
+    "secrets:selftest": "node tooling/scripts/src/ci/secret-scan-cli.ts selftest",
+    "env:init": "node tooling/scripts/src/infra/env-init-cli.ts",
+    "infra:up": "node tooling/scripts/src/infra/infra-cli.ts up",
+    "infra:down": "node tooling/scripts/src/infra/infra-cli.ts down",
+    "infra:check": "node tooling/scripts/src/infra/infra-cli.ts check",
+    "infra:logs": "node tooling/scripts/src/infra/infra-cli.ts logs",
+    "infra:reset": "node tooling/scripts/src/infra/infra-cli.ts reset",
+    "infra:provision": "node tooling/scripts/src/infra/infra-cli.ts provision",
+    "infra:test": "pnpm --filter @workspace/scripts test:infra"
   },
   "devDependencies": {
     "prettier": "3.10.2",

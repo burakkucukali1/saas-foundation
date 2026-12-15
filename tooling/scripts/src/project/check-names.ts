@@ -62,5 +62,29 @@ export function checkNames(root: string): string[] {
       }
     }
   }
+  problems.push(...checkRealmNames(root, config.name));
   return problems;
+}
+
+/** Keycloak realm files (infra/keycloak/realms/*.json) must name the realm after the project. */
+export const REALM_DIR = 'infra/keycloak/realms';
+
+function checkRealmNames(root: string, expected: string): string[] {
+  const dir = path.join(root, REALM_DIR);
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((file) => file.endsWith('.json'))
+    .flatMap((file) => {
+      const realm = (JSON.parse(readFileSync(path.join(dir, file), 'utf8')) as { realm?: unknown })
+        .realm;
+      const problems: string[] = [];
+      if (realm !== expected) {
+        problems.push(`${REALM_DIR}/${file}: realm is "${String(realm)}", expected "${expected}"`);
+      }
+      // Keycloak's directory import requires the file name `<realm>-realm.json`.
+      if (file !== `${expected}-realm.json`) {
+        problems.push(`${REALM_DIR}/${file}: file must be named "${expected}-realm.json"`);
+      }
+      return problems;
+    });
 }

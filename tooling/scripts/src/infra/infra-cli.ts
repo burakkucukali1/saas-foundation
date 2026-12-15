@@ -1,0 +1,122 @@
+// `pnpm infra:up|down|check|logs|reset` for the local infrastructure (infra/compose.yaml).
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import {
+  compose,
+  composeContext,
+  ENV_FILE,
+  isReady,
+  parseComposePs,
+  PROVISION_SCRIPT,
+} from './compose.ts';
+
+const context = composeContext();
+const command = process.argv[2];
+
+function requireEnvFile(): void {
+  if (!existsSync(path.join(context.root, ENV_FILE))) {
+    console.error('No .env found. Run `pnpm env:init` first.');
+    process.exit(1);
+  }
+}
+
+function printEndpoints(): void {
+  const p = context.ports;
+  const rows = [
+    ['PostgreSQL', `127.0.0.1:${p.POSTGRES_PORT}`],
+    ['RabbitMQ AMQP', `127.0.0.1:${p.RABBITMQ_AMQP_PORT}`],
+    ['RabbitMQ management', `http://127.0.0.1:${p.RABBITMQ_MANAGEMENT_PORT}`],
+    ['Keycloak', `http://localhost:${p.KEYCLOAK_PORT} (realm ${context.config.name})`],
+    [
+      'Mailpit SMTP / UI',
+      `127.0.0.1:${p.MAILPIT_SMTP_PORT} / http://127.0.0.1:${p.MAILPIT_UI_PORT}`,
+    ],
+    ['OTLP gRPC / HTTP', `127.0.0.1:${p.OTEL_GRPC_PORT} / http://127.0.0.1:${p.OTEL_HTTP_PORT}`],
+    ['Grafana', `http://127.0.0.1:${p.GRAFANA_PORT}`],
+  ];
+  console.log('\nEndpoints (credentials are in .env):');
+  for (const [label, value] of rows) console.log(`  ${(label ?? '').padEnd(20)} ${value ?? ''}`);
+}
+
+/** Polls until every service defined in compose.yaml is ready, or the timeout passes. */
+async function check(timeoutSeconds: number): Promise<boolean> {
+  const expected = compose(context, ['config', '--services'], { capture: true })
+    .stdout.split(/\r?\n/)
+    .filter((line) => line.trim() !== '');
+  const deadline = Date.now() + timeoutSeconds * 1000;
+  for (;;) {
+    const states = parseComposePs(
+      compose(context, ['ps', '--all', '--format', 'json'], { capture: true }).stdout,
+    );
+    const notReady = expected.filter((service) => {
+      const state = states.find((candidate) => candidate.service === service);
+      return state === undefined || !isReady(state);
+    });
+    if (notReady.length === 0) {
+      for (const state of states) {
+        console.log(`  ok  ${state.service.padEnd(16)} ${state.state} ${state.health}`.trimEnd());
+      }
+      return true;
+    }
+    if (Date.now() > deadline) {
+      for (const service of notReady) {
+        const state = states.find((candidate) => candidate.service === service);
+        console.error(
+          `  NOT READY  ${service.padEnd(16)} ${state === undefined ? 'missing' : `${state.state} ${state.health}`}`,
+        );
+      }
+      return false;
+    }
+    await sleep(3000);
+  }
+}
+
+switch (command) {
+  case 'up': {
+    requireEnvFile();
+    const result = compose(context, ['up', '--detach', '--wait', '--wait-timeout', '300']);
+    if (result.status !== 0) {
+      console.error('infra:up failed. Inspect with `pnpm infra:logs`.');
+      process.exit(1);
+    }
+    printEndpoints();
+    break;
+  }
+  case 'check': {
+    requireEnvFile();
+    const ok = await check(Number(process.argv[3] ?? '120'));
+    console.log(ok ? 'infra:check OK' : 'infra:check FAILED');
+    if (!ok) process.exitCode = 1;
+    break;
+  }
+  case 'provision': {
+    // Re-applies databases, roles, passwords and grants without deleting data (idempotent script).
+    // `up` first recreates postgres if .env changed, so the container sees the current values.
+    requireEnvFile();
+    const up = compose(context, ['up', '--detach', '--wait', 'postgres']);
+    const run =
+      up.status === 0 ? compose(context, ['exec', '-T', 'postgres', 'bash', PROVISION_SCRIPT]) : up;
+    process.exitCode = run.status ?? 1;
+    break;
+  }
+  case 'down':
+    process.exitCode = compose(context, ['down']).status ?? 1;
+    break;
+  case 'logs':
+    process.exitCode = compose(context, ['logs', '--no-color', '--tail', '200']).status ?? 1;
+    break;
+  case 'reset':
+    // Deletes the local data volumes of this project only (databases, broker, dashboards state).
+    if (process.argv[3] !== '--yes') {
+      console.error(
+        'infra:reset deletes all local infrastructure data. Re-run with: pnpm infra:reset --yes',
+      );
+      process.exit(1);
+    }
+    process.exitCode = compose(context, ['down', '--volumes']).status ?? 1;
+    break;
+  default:
+    console.error('Usage: infra-cli.ts up|down|check [timeoutSeconds]|logs|reset --yes');
+    process.exitCode = 1;
+}
