@@ -2,32 +2,44 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 0 (repository and working setup). Services and the web app arrive in later stages.
+Status: Phase 1, Stage 1 (local infrastructure). Services and the web app arrive in later stages.
 
 ## Prerequisites
 
 - Node.js 26 (see `.nvmrc`)
 - pnpm 12 (`npm i -g pnpm`; Node 25+ no longer bundles Corepack)
-- Docker (for the secret scan now; for local infrastructure from Stage 1)
+- Docker with Compose v2 (local infrastructure and secret scan; the full stack needs about 6 GB of RAM and 3 GB of images)
 
 ## Quick start
 
 ```sh
 pnpm install
 pnpm verify
+
+pnpm env:init     # creates .env with generated local secrets (never committed)
+pnpm infra:up     # starts the local infrastructure and waits until it is healthy
+pnpm infra:test   # integration tests against it
 ```
 
 ## Commands
 
-| Command                 | What it does                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------- |
-| `pnpm verify`           | Format check, lint, typecheck, tests, name check, workflow pinning check        |
-| `pnpm format`           | Format everything with Prettier                                                 |
-| `pnpm secrets:scan`     | Scan the git history for secrets with gitleaks (Docker)                         |
-| `pnpm secrets:selftest` | Prove the scanner detects a planted fake secret                                 |
-| `pnpm project:init`     | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                 |
-| `pnpm check:names`      | Check package names against `project.config.json`                               |
-| `pnpm copy:drill`       | Copy, rename, install and verify in a temporary folder; fails on leftover names |
+| Command                  | What it does                                                                    |
+| ------------------------ | ------------------------------------------------------------------------------- |
+| `pnpm verify`            | Format check, lint, typecheck, tests, name check, workflow pinning check        |
+| `pnpm format`            | Format everything with Prettier                                                 |
+| `pnpm secrets:scan`      | Scan the git history for secrets with gitleaks (Docker)                         |
+| `pnpm secrets:selftest`  | Prove the scanner detects a planted fake secret                                 |
+| `pnpm project:init`      | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                 |
+| `pnpm check:names`       | Check package names against `project.config.json`                               |
+| `pnpm copy:drill`        | Copy, rename, install and verify in a temporary folder; fails on leftover names |
+| `pnpm env:init`          | Create `.env` from `.env.example` with generated values; re-runs only add keys  |
+| `pnpm infra:up`          | Start the local infrastructure, wait until healthy, print the endpoints         |
+| `pnpm infra:check`       | Check that every container is running and healthy                               |
+| `pnpm infra:test`        | Integration tests against the running infrastructure                            |
+| `pnpm infra:provision`   | Re-run database provisioning (idempotent; after adding a service or password)   |
+| `pnpm infra:logs`        | Last 200 log lines of every container                                           |
+| `pnpm infra:down`        | Stop the infrastructure (data is kept)                                          |
+| `pnpm infra:reset --yes` | Stop and **delete** this project's local data volumes                           |
 
 ## Repository layout
 
@@ -36,6 +48,7 @@ apps/        web app and BFF (from Stage 4)
 services/    platform services: tenancy, access, ... (from Stage 3)
 packages/    shared @workspace/* libraries (from Stage 2)
 examples/    deletable sample app (from Stage 5)
+infra/       local infrastructure: Compose file, Postgres init, Keycloak realm, observability config
 tooling/     tsconfig, eslint-config, repository scripts and Claude Code hooks
 docs/adr/    architecture decision records
 project.config.json   names that change per product
@@ -56,14 +69,14 @@ project.config.json   names that change per product
 2. **Rename** (updates `project.config.json` and every occurrence of the old name and scope, except `docs/adr/` and `CHANGELOG.md`):
 
    ```sh
-   pnpm project:init --name my-product
+   pnpm project:init --name my-product --port-base 16000
    pnpm install
    ```
 
-   Today this renames the product name and the workspace scope. Later stages extend the same command to the other per-product names, and this list grows with them: port base (Stage 1), database names and roles (Stage 1), Keycloak realm, client ids and redirect URIs (Stage 4), cookie prefix (Stage 4), OpenTelemetry namespace and Grafana folder (Stage 10).
+   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, and the Keycloak realm and its file. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. Later stages extend the command to cover Keycloak client ids and redirect URIs (Stage 4), the cookie prefix (Stage 4), and the OpenTelemetry namespace and Grafana folder (Stage 10).
 
 3. **Remove the sample app** if you do not want it: `pnpm project:remove-sample` (available from Stage 5).
-4. **Create fresh local configuration:** copy each `.env.example` to `.env` and generate new local values. Never reuse another project's `.env`.
+4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.
 5. **ADRs:** keep the foundation ADRs; number the product's ADRs after them.
 6. **Check everything:** `pnpm verify`, then the first commit, then push to a new **private** repository.
 7. **Repository settings** on the new GitHub repository: private visibility, Dependabot alerts on, Actions default workflow permissions read-only.
@@ -71,6 +84,21 @@ project.config.json   names that change per product
 **Porting a later foundation fix:** in the foundation, `git diff <FOUNDATION_BASE>..<newer-commit>`, apply the relevant part in the product, update `FOUNDATION_BASE`. `CHANGELOG.md` lists what changed.
 
 CI proves this workflow on every change with `pnpm copy:drill`.
+
+## Local infrastructure
+
+Details and reasons: [ADR 0005](docs/adr/0005-local-infrastructure.md). All ports bind to 127.0.0.1; credentials are in `.env`.
+
+| Endpoint           | Port (portBase 15000) | Notes                                               |
+| ------------------ | --------------------- | --------------------------------------------------- |
+| Mailpit SMTP / UI  | 15025 / 15026         | catches all outgoing mail                           |
+| Keycloak           | 15080                 | realm = project name; fictional users alice and bob |
+| Grafana            | 15300                 | Prometheus, Loki and Tempo datasources provisioned  |
+| OTLP gRPC / HTTP   | 15317 / 15318         | OpenTelemetry Collector                             |
+| PostgreSQL         | 15432                 | database per service; `<service>_migrator`, `_app`  |
+| RabbitMQ AMQP / UI | 15672 / 15673         | management UI                                       |
+
+Each port is `portBase` from `project.config.json` plus a fixed offset, so product copies with different port bases can run side by side.
 
 ## Working with Claude Code
 

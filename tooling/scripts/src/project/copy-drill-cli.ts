@@ -37,9 +37,10 @@ try {
     mkdirSync(path.dirname(destination), { recursive: true });
     copyFileSync(path.join(repoRoot, file), destination);
   }
+  const drillPortBase = original.portBase === 25000 ? 26000 : 25000;
   step(
     'rename',
-    `node tooling/scripts/src/project/init-cli.ts --name drill-product --scope @drill`,
+    `node tooling/scripts/src/project/init-cli.ts --name drill-product --scope @drill --port-base ${drillPortBase}`,
     target,
   );
   step('install', 'pnpm install --no-frozen-lockfile', target);
@@ -48,6 +49,10 @@ try {
   const leftovers = findLeftovers(target, original);
   if (leftovers.length > 0) {
     throw new Error(`Old names remain after rename in:\n- ${leftovers.join('\n- ')}`);
+  }
+  const renamed = readConfig(target);
+  if (renamed.portBase !== drillPortBase) {
+    throw new Error(`portBase is ${renamed.portBase} after rename, expected ${drillPortBase}`);
   }
   console.log('\ncopy:drill OK');
 } catch (error) {

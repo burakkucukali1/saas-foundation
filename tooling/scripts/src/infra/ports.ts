@@ -1,0 +1,37 @@
+// Host ports of the local infrastructure: portBase (project.config.json) plus a fixed offset per endpoint.
+// Two product copies with different port bases can run side by side. Node built-ins only.
+
+export const PORT_OFFSETS = {
+  MAILPIT_SMTP_PORT: 25,
+  MAILPIT_UI_PORT: 26,
+  KEYCLOAK_PORT: 80,
+  GRAFANA_PORT: 300,
+  OTEL_GRPC_PORT: 317,
+  OTEL_HTTP_PORT: 318,
+  POSTGRES_PORT: 432,
+  RABBITMQ_AMQP_PORT: 672,
+  RABBITMQ_MANAGEMENT_PORT: 673,
+} as const;
+
+export type PortName = keyof typeof PORT_OFFSETS;
+export type InfraPorts = Readonly<Record<PortName, number>>;
+
+export const MIN_PORT_BASE = 1024;
+export const MAX_PORT_BASE = 65535 - Math.max(...Object.values(PORT_OFFSETS));
+
+export function isValidPortBase(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= MIN_PORT_BASE &&
+    value <= MAX_PORT_BASE
+  );
+}
+
+export function infraPorts(portBase: number): InfraPorts {
+  if (!isValidPortBase(portBase)) {
+    throw new Error(`portBase must be an integer from ${MIN_PORT_BASE} to ${MAX_PORT_BASE}`);
+  }
+  const entries = Object.entries(PORT_OFFSETS).map(([name, offset]) => [name, portBase + offset]);
+  return Object.fromEntries(entries) as InfraPorts;
+}
