@@ -1,0 +1,5 @@
+{
+  "$comment": "Single source of truth for names that change when this foundation is copied into a new product. Apply changes with `pnpm project:init`; `pnpm check:names` verifies the repository matches this file.",
+  "name": "saas-foundation",
+  "scope": "@workspace"
+}

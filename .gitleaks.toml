@@ -1,0 +1,7 @@
+# gitleaks configuration: default rules plus one allowlisted path.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Planted fake secret used only by the secret-scan self-test"
+paths = ['''^tooling/scripts/test/fixtures/secret-scan/''']
