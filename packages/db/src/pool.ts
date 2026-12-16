@@ -29,10 +29,20 @@ export function createPool(options: CreatePoolOptions): pg.Pool {
   return pool;
 }
 
+/** COMMIT rolled back: a statement of the work failed, and the work went on without rethrowing. */
+export class TransactionRolledBackError extends Error {
+  constructor() {
+    super('The transaction was rolled back at COMMIT: one of its statements had failed.');
+    this.name = 'TransactionRolledBackError';
+  }
+}
+
 /**
  * Runs `work` in one transaction on one connection: COMMIT when it resolves, ROLLBACK when it
- * throws. A connection whose ROLLBACK fails is discarded rather than returned to the pool, and the
- * caller gets an AggregateError holding both errors (the work's error is also its cause).
+ * throws. A COMMIT that PostgreSQL turned into a ROLLBACK (the work caught a failed statement and
+ * resolved) throws TransactionRolledBackError. A connection whose ROLLBACK fails is discarded
+ * rather than returned to the pool, and the caller gets an AggregateError holding both errors (the
+ * work's error is also its cause).
  */
 export async function withTransaction<T>(
   pool: pg.Pool,
@@ -50,7 +60,12 @@ export async function withTransaction<T>(
   try {
     await client.query('BEGIN');
     const result = await work(client);
-    await client.query('COMMIT');
+    // PostgreSQL answers COMMIT of a failed transaction (an error the work caught and ignored) with
+    // ROLLBACK and no error: report that as a failure, never as a commit.
+    const commit = await client.query('COMMIT');
+    if (commit.command !== 'COMMIT') {
+      throw new TransactionRolledBackError();
+    }
     return result;
   } catch (error) {
     let rollbackFailure: Error | undefined;

@@ -27,6 +27,12 @@ const RESERVED: ReadonlySet<string> = new Set([
   'logger',
   'telemetry',
   'testing',
+  // More shared packages, whose names a service's workspace package would shadow.
+  'auth',
+  'messaging',
+  // RabbitMQ's built-in user and the local administrator (see infra/rabbitmq/provision.sh).
+  'guest',
+  'admin',
   // PostgreSQL's own databases and role prefix, and Keycloak's database (see the provisioning script).
   'postgres',
   'template0',

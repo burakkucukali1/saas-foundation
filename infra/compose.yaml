@@ -60,8 +60,16 @@ services:
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:?}
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+      # Used by rabbitmq/provision.sh (after every `pnpm infra:up` and `pnpm infra:provision`).
+      # They stay visible to `docker inspect`; accepted for local use only (docs/adr/0005).
+      RABBITMQ_TENANCY_PASSWORD: ${RABBITMQ_TENANCY_PASSWORD:?}
+      RABBITMQ_ACCESS_PASSWORD: ${RABBITMQ_ACCESS_PASSWORD:?}
+      RABBITMQ_ENTITLEMENT_PASSWORD: ${RABBITMQ_ENTITLEMENT_PASSWORD:?}
+      RABBITMQ_AUDIT_PASSWORD: ${RABBITMQ_AUDIT_PASSWORD:?}
+      RABBITMQ_NOTIFICATION_PASSWORD: ${RABBITMQ_NOTIFICATION_PASSWORD:?}
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
+      - ./rabbitmq:/opt/provision:ro
     ports:
       - 127.0.0.1:${RABBITMQ_AMQP_PORT:?}:5672
       - 127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:?}:15672

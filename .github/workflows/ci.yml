@@ -80,8 +80,11 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm copy:drill
 
-  integration:
-    name: Integration tests (Testcontainers)
+  # The integration tests run in two jobs, each on its own runner: on one runner of a private
+  # repository (2 vCPUs, 8 GB), Keycloak did not get ready within 180 s next to every other
+  # package's containers and image builds (docs/adr/0006). New packages land in the services job.
+  integration-keycloak:
+    name: Integration tests (Testcontainers, Keycloak)
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -94,7 +97,23 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:integration
+      - run: pnpm test:integration --filter=./packages/auth --filter=./apps/web
+
+  integration-services:
+    name: Integration tests (Testcontainers, services)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:integration '--filter=!./packages/auth' '--filter=!./apps/web'
 
   infra:
     name: Local infrastructure (compose up, infra:check, infra:test)

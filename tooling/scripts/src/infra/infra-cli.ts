@@ -10,6 +10,7 @@ import {
   isReady,
   parseComposePs,
   PROVISION_SCRIPT,
+  RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
 import { stopOnlyPlaceholders } from './env-file.ts';
 
@@ -31,12 +32,22 @@ function stopOnly(): Readonly<Record<string, string>> {
   );
 }
 
+/**
+ * The events exchange and one user per service (infra/rabbitmq/provision.sh, docs/adr/0012).
+ * RabbitMQ has no first-start hook like PostgreSQL's, so this runs after every `up`; it is idempotent.
+ */
+function provisionRabbitMq(): number {
+  return (
+    compose(context, ['exec', '-T', 'rabbitmq', 'bash', RABBITMQ_PROVISION_SCRIPT]).status ?? 1
+  );
+}
+
 function printEndpoints(): void {
   const p = context.ports;
   const rows = [
     ['PostgreSQL', `127.0.0.1:${p.POSTGRES_PORT}`],
     ['Redis', `127.0.0.1:${p.REDIS_PORT} (users admin, web)`],
-    ['RabbitMQ AMQP', `127.0.0.1:${p.RABBITMQ_AMQP_PORT}`],
+    ['RabbitMQ AMQP', `127.0.0.1:${p.RABBITMQ_AMQP_PORT} (one user per service)`],
     ['RabbitMQ management', `http://127.0.0.1:${p.RABBITMQ_MANAGEMENT_PORT}`],
     ['Keycloak', `http://localhost:${p.KEYCLOAK_PORT} (realm ${context.config.name})`],
     [
@@ -91,6 +102,10 @@ switch (command) {
       console.error('infra:up failed. Inspect with `pnpm infra:logs`.');
       process.exit(1);
     }
+    if (provisionRabbitMq() !== 0) {
+      console.error('RabbitMQ provisioning failed. Inspect with `pnpm infra:logs`.');
+      process.exit(1);
+    }
     printEndpoints();
     break;
   }
@@ -105,10 +120,11 @@ switch (command) {
     // Re-applies databases, roles, passwords and grants without deleting data (idempotent script).
     // `up` first recreates postgres if .env changed, so the container sees the current values.
     requireEnvFile();
-    const up = compose(context, ['up', '--detach', '--wait', 'postgres']);
+    // The broker's users and permissions are re-applied the same way (docs/adr/0012).
+    const up = compose(context, ['up', '--detach', '--wait', 'postgres', 'rabbitmq']);
     const run =
       up.status === 0 ? compose(context, ['exec', '-T', 'postgres', 'bash', PROVISION_SCRIPT]) : up;
-    process.exitCode = run.status ?? 1;
+    process.exitCode = run.status === 0 ? provisionRabbitMq() : (run.status ?? 1);
     break;
   }
   case 'down':

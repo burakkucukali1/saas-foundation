@@ -13,7 +13,8 @@ function fakePool(rollback: 'succeeds' | Error) {
     query: vi.fn((text: string) => {
       client.statements.push(text);
       if (text === 'ROLLBACK' && rollback !== 'succeeds') return Promise.reject(rollback);
-      return Promise.resolve({ rows: [] });
+      // pg reports the command tag of each statement, as PostgreSQL sends it.
+      return Promise.resolve({ rows: [], command: text });
     }),
   });
   const pool = { connect: () => Promise.resolve(client) };

@@ -1,0 +1,38 @@
+{
+  "name": "@workspace/messaging",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Events over RabbitMQ: envelope, transactional outbox and relay, idempotent consumers (inbox), retries and dead-letter queues.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@opentelemetry/api": "1.10.0",
+    "@workspace/db": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "amqplib": "2.4.4",
+    "pg": "8.23.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@opentelemetry/context-async-hooks": "3.1.2",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/testing": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "eslint": "10.17.0",
+    "testcontainers": "12.2.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

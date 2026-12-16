@@ -11,6 +11,7 @@ import {
 } from '@workspace/db';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
+import { startOutboxRelay } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { noteUseCases } from './application/notes.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
@@ -32,6 +33,14 @@ if (!(await rowSecurityHoldsAtStartup(pool, logger))) {
   process.exit(1);
 }
 
+// Publishes the events the use cases wrote to the outbox (docs/adr/0012).
+const relay = startOutboxRelay({
+  pool,
+  service: SERVICE_NAME,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+});
+
 const app = createServiceApp({
   logger,
   notes: noteUseCases({
@@ -49,6 +58,7 @@ await startServer({
   logger,
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
+    await relay.stop();
     await pool.end();
     await shutdownTelemetry();
   },

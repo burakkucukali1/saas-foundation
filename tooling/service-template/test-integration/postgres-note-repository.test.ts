@@ -3,13 +3,16 @@ import {
   createPool,
   rowSecurityProblems,
   runMigrations,
+  withSettingsTransaction,
   withTenantTransaction,
 } from '@workspace/db';
+import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
 import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SERVICE_NAME } from '../src/config.ts';
+import { noteCreated } from '../src/application/events.ts';
 import type { Note } from '../src/domain/note.ts';
 import { postgresNoteRepository } from '../src/infrastructure/postgres-note-repository.ts';
 
@@ -64,7 +67,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migrator().query('TRUNCATE notes');
+  await migrator().query('TRUNCATE notes, outbox');
 });
 
 // Fictional tenants.
@@ -80,10 +83,25 @@ function note(id: number, title: string, createdAt: string): Note {
   };
 }
 
+/** Adds a note with its event, as the use case does. */
+function add(tenantId: string, item: Note): Promise<void> {
+  return postgresNoteRepository(app()).add(tenantId, item, noteCreated(item, 'req-test'));
+}
+
+/** The outbox as the relay sees it (all tenants). */
+async function outbox(): Promise<{ tenant_id: string; type: string; payload: unknown }[]> {
+  return withSettingsTransaction(app(), { [OUTBOX_RELAY_SETTING]: 'on' }, async (client) => {
+    const { rows } = await client.query<{ tenant_id: string; type: string; payload: unknown }>(
+      'SELECT tenant_id, type, payload FROM outbox ORDER BY occurred_at',
+    );
+    return rows;
+  });
+}
+
 describe('postgresNoteRepository', () => {
   it('stores a note and reads it back unchanged', async () => {
     const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
-    await postgresNoteRepository(app()).add(TENANT_A, atlas);
+    await add(TENANT_A, atlas);
     await expect(postgresNoteRepository(app()).findById(TENANT_A, atlas.id)).resolves.toEqual(
       atlas,
     );
@@ -97,27 +115,37 @@ describe('postgresNoteRepository', () => {
 
   it('lists newest first, up to the limit', async () => {
     const notes = postgresNoteRepository(app());
-    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
-    await notes.add(TENANT_A, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
-    await notes.add(TENANT_A, note(3, 'Calypso', '2026-12-15T12:00:00.000Z'));
+    await add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await add(TENANT_A, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
+    await add(TENANT_A, note(3, 'Calypso', '2026-12-15T12:00:00.000Z'));
     const listed = await notes.list(TENANT_A, 2);
     expect(listed.map((item) => item.title)).toEqual(['Calypso', 'Boreas']);
   });
 
   it('refuses a duplicate id within a tenant (primary key)', async () => {
-    const notes = postgresNoteRepository(app());
-    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
-    await expect(notes.add(TENANT_A, note(1, 'Again', '2026-12-15T13:00:00.000Z'))).rejects.toThrow(
+    await add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await expect(add(TENANT_A, note(1, 'Again', '2026-12-15T13:00:00.000Z'))).rejects.toThrow(
       /duplicate key/,
     );
+  });
+
+  it('writes the note.created event to the outbox with the note, and no event when the note fails', async () => {
+    const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
+    await add(TENANT_A, atlas);
+    await expect(add(TENANT_A, note(1, 'Again', '2026-12-15T13:00:00.000Z'))).rejects.toThrow(
+      /duplicate key/,
+    );
+    expect(await outbox()).toEqual([
+      { tenant_id: TENANT_A, type: '__name__.note.created.v1', payload: { noteId: atlas.id } },
+    ]);
   });
 
   it('keeps each tenant to its own notes, also under the same id', async () => {
     const notes = postgresNoteRepository(app());
     const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
     const boreas = note(1, 'Boreas', '2026-12-15T11:00:00.000Z');
-    await notes.add(TENANT_A, atlas);
-    await notes.add(TENANT_B, boreas);
+    await add(TENANT_A, atlas);
+    await add(TENANT_B, boreas);
     await expect(notes.findById(TENANT_A, atlas.id)).resolves.toEqual(atlas);
     await expect(notes.findById(TENANT_B, boreas.id)).resolves.toEqual(boreas);
     expect((await notes.list(TENANT_B, 10)).map((item) => item.title)).toEqual(['Boreas']);
@@ -145,9 +173,8 @@ describe('the notes table', () => {
   });
 
   it('returns only the current tenant rows to a query without a tenant filter', async () => {
-    const notes = postgresNoteRepository(app());
-    await notes.add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
-    await notes.add(TENANT_B, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
+    await add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await add(TENANT_B, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
     const unfiltered = (tenantId: string) =>
       withTenantTransaction(app(), tenantId, async (client) =>
         (await client.query<{ title: string }>('SELECT title FROM notes')).rows.map(
@@ -159,7 +186,7 @@ describe('the notes table', () => {
   });
 
   it('returns zero rows and accepts no writes without a tenant context', async () => {
-    await postgresNoteRepository(app()).add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
+    await add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
     expect((await app().query('SELECT title FROM notes')).rows).toEqual([]);
     await expect(
       app().query(

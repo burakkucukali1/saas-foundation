@@ -18,6 +18,7 @@
     "@workspace/db": "workspace:*",
     "@workspace/http": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
     "@workspace/telemetry": "workspace:*",
     "zod": "4.6.7"
   },
@@ -28,6 +29,7 @@
     "@workspace/eslint-config": "workspace:*",
     "@workspace/testing": "workspace:*",
     "@workspace/tsconfig": "workspace:*",
+    "amqplib": "2.4.4",
     "eslint": "10.17.0",
     "pg": "8.23.1",
     "testcontainers": "12.2.2",

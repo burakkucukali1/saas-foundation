@@ -54,14 +54,24 @@ describe('validateServiceName', () => {
     },
   );
 
-  it.each(['db', 'http', 'template', 'postgres', 'template0', 'template1', 'pg', 'keycloak'])(
-    'refuses the reserved name %s',
-    (name) => {
-      expect(() => {
-        validateServiceName(name);
-      }).toThrow(/reserved/);
-    },
-  );
+  it.each([
+    'db',
+    'http',
+    'template',
+    'postgres',
+    'template0',
+    'template1',
+    'pg',
+    'keycloak',
+    'auth',
+    'messaging',
+    'guest',
+    'admin',
+  ])('refuses the reserved name %s', (name) => {
+    expect(() => {
+      validateServiceName(name);
+    }).toThrow(/reserved/);
+  });
 });
 
 describe('renderTemplate', () => {

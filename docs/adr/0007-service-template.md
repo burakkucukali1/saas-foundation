@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security)
+- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security), docs/adr/0012 (outbox, relay and RABBITMQ_URL)
 
 ## Context
 
@@ -19,9 +19,10 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
   - Reserved names:
     - the names of shared packages and infrastructure;
     - the names whose provisioning would take over a database: `postgres`, `template0`, `template1` and `keycloak`;
-    - `pg`, because PostgreSQL reserves role names starting with `pg_`.
+    - `pg`, because PostgreSQL reserves role names starting with `pg_`;
+    - `guest` and `admin`, the broker's built-in user and local administrator.
   - It refuses a name that already exists in either location, since the package, database and roles all derive from it.
-  - It prints the manual steps: replace the slice, add the database and passwords to `infra/`, run `env:init`.
+  - It prints the manual steps: replace the slice, add the database, the broker user (`SERVICES` in `infra/rabbitmq/provision.sh`, docs/adr/0012) and their passwords to `infra/`, run `env:init` and `infra:provision`. The service's `RABBITMQ_URL` uses its own broker user. `pnpm verify` checks that the two provisioning scripts and compose list the same services.
   - The copy drill runs it for a new name, then installs and verifies the copy.
 - **Layers.** `src/domain` (pure rules) ← `src/application` (use cases and ports) ← `src/infrastructure` (adapters such as the PostgreSQL repository) and `src/presentation/http` (operations and handlers).
   - `src/main.ts` is the composition root that joins the outer layers. The rules cover only the layer folders, so review must check that no other file at the `src/` root joins them.
@@ -71,7 +72,7 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
   - it contains no npm, npx, corepack or yarn;
   - base images are pinned by digest. `pnpm check:workflows` now checks this in every Dockerfile, the template's included;
   - the root `.dockerignore` is an allowlist and excludes tests, `.env*`, keys and `secrets/`.
-- **Image smoke test.** `test-integration/image.test.ts` runs in `pnpm test:integration` and therefore in the CI `integration` job. It builds the image with the Docker CLI and runs the migration and the service against a Testcontainers PostgreSQL on a private network. It checks:
+- **Image smoke test.** `test-integration/image.test.ts` runs in `pnpm test:integration` and therefore in the CI `integration-services` job. It builds the image with the Docker CLI and runs the migration and the service against a Testcontainers PostgreSQL on a private network. It checks:
   - that the migration step exits with code 0, and that it refuses the app role;
   - the API;
   - the user id and that the code is read-only;
@@ -89,7 +90,7 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
 
 - A new service is one command, and the same checks cover all services from the start. A change to the template has to be made in the sample too; `check:template` points at the files that differ.
 - The dependency rules are tested: fixture trees break each rule through relative imports, pnpm links, pnpm's real paths and type-only imports (`tooling/scripts/test/check-deps.test.ts`).
-- `examples/sample` costs one image build in the CI integration job.
+- `examples/sample` costs one image build in the CI `integration-services` job.
 - **Not done yet:**
   - **No authentication or authorization in the template.** Every operation is open. The template's README and operations file say so. (Tenant isolation in the database arrived with Stage 5: docs/adr/0010.)
     - The access stage adds deny-by-default checks.

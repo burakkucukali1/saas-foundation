@@ -10,6 +10,8 @@ export const ENV_FILE = '.env';
 export const ENV_EXAMPLE_FILE = '.env.example';
 /** Idempotent database provisioning script, as mounted inside the postgres container. */
 export const PROVISION_SCRIPT = '/docker-entrypoint-initdb.d/10-service-databases.sh';
+/** Idempotent broker provisioning (infra/rabbitmq), mounted read-only into the rabbitmq container. */
+export const RABBITMQ_PROVISION_SCRIPT = '/opt/provision/provision.sh';
 
 export interface ComposeContext {
   readonly root: string;

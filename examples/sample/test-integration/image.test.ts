@@ -1,7 +1,13 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import {
+  startTestPostgres,
+  startTestRabbitMq,
+  type TestPostgres,
+  type TestRabbitMq,
+} from '@workspace/testing';
+import { connect, type Channel, type ChannelModel } from 'amqplib';
 import {
   GenericContainer,
   Network,
@@ -28,6 +34,9 @@ const NO_TELEMETRY_EXPORT = {
 
 let network: StartedNetwork | undefined;
 let postgres: TestPostgres | undefined;
+let rabbitmq: TestRabbitMq | undefined;
+let broker: ChannelModel | undefined;
+let probe: { channel: Channel; queue: string } | undefined;
 let service: StartedTestContainer | undefined;
 let migration: { status: number | null; output: string } | undefined;
 let base = '';
@@ -69,7 +78,16 @@ function database(): TestPostgres {
 beforeAll(async () => {
   docker(['build', '--file', DOCKERFILE, '--tag', IMAGE, '.']);
   network = await new Network().start();
-  postgres = await startTestPostgres({ extraServices: [SERVICE_NAME], network });
+  [postgres, rabbitmq] = await Promise.all([
+    startTestPostgres({ extraServices: [SERVICE_NAME], network }),
+    startTestRabbitMq({ extraServices: [SERVICE_NAME], network }),
+  ]);
+  // The administrator listens to every event of this service, as a consumer would.
+  broker = await connect(rabbitmq.url('admin'));
+  const channel = await broker.createChannel();
+  const { queue } = await channel.assertQueue('', { exclusive: true });
+  await channel.bindQueue(queue, 'events', `${SERVICE_NAME}.#`);
+  probe = { channel, queue };
 
   migration = migrateAs(`${SERVICE_NAME}_migrator`);
   if (migration.status !== 0) throw new Error(`migration failed:\n${migration.output}`);
@@ -78,6 +96,7 @@ beforeAll(async () => {
     .withNetwork(network)
     .withEnvironment({
       DATABASE_URL: database().networkConnectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+      RABBITMQ_URL: rabbitmq.networkUrl(SERVICE_NAME),
       ...NO_TELEMETRY_EXPORT,
     })
     .withExposedPorts(PORT)
@@ -91,6 +110,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await service?.stop();
+  await broker?.close();
+  await rabbitmq?.stop();
   await postgres?.stop();
   await network?.stop();
   spawnSync('docker', ['image', 'rm', '--force', IMAGE]);
@@ -127,6 +148,34 @@ describe('the service image', () => {
     expect(await fetched.json()).toMatchObject({ id, title: 'Atlas' });
   });
 
+  it('publishes the event of a new note through the outbox, correlated with the request', async () => {
+    if (probe === undefined) throw new Error('no probe queue');
+    const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-request-id': 'req-image-1' },
+      body: JSON.stringify({ title: 'Boreas' }),
+    });
+    expect(created.status).toBe(201);
+    const { id } = (await created.json()) as { id: string };
+    const deadline = Date.now() + 20_000;
+    for (;;) {
+      const message = await probe.channel.get(probe.queue, { noAck: true });
+      if (message !== false) {
+        const event = JSON.parse(message.content.toString('utf8')) as Record<string, unknown>;
+        if ((event['payload'] as { noteId?: string }).noteId !== id) continue;
+        expect(event).toMatchObject({
+          type: `${SERVICE_NAME}.note.created.v1`,
+          tenantId: TENANT,
+          correlationId: 'req-image-1',
+          payload: { noteId: id },
+        });
+        break;
+      }
+      if (Date.now() > deadline) throw new Error('the note.created event was not published');
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+
   it('runs as the unprivileged node user and cannot change its code', async () => {
     expect(await exec('id -u')).toBe('1000');
     expect(await exec('touch src/main.ts 2>/dev/null && echo writable || echo read-only')).toBe(
@@ -156,6 +205,7 @@ describe('the service image', () => {
     expect(logs).toContain('"service":"sample"');
     expect(logs).toContain('server listening');
     expect(logs).not.toContain('postgres://');
+    expect(logs).not.toContain('amqp://');
   });
 
   it('shuts down gracefully on SIGTERM', async () => {

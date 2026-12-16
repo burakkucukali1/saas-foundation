@@ -1,6 +1,7 @@
 // Application layer: use cases. They depend on the domain and on ports (interfaces) that the
 // infrastructure implements; never on Express, pg or other adapters.
 import { createNote, type Note } from '../domain/note.ts';
+import { noteCreated, type OutgoingEvent } from './events.ts';
 
 /**
  * Port for storing notes. Two implementations: PostgreSQL (infrastructure) and in memory (tests),
@@ -8,7 +9,11 @@ import { createNote, type Note } from '../domain/note.ts';
  * implementation must never return or change another tenant's notes (docs/adr/0010).
  */
 export interface NoteRepository {
-  add(tenantId: string, note: Note): Promise<void>;
+  /**
+   * Stores the note and the event that reports it in one transaction: both or neither, so the event
+   * is published exactly when the note exists (transactional outbox, docs/adr/0012).
+   */
+  add(tenantId: string, note: Note, event: OutgoingEvent): Promise<void>;
   findById(tenantId: string, id: string): Promise<Note | undefined>;
   /** Newest first. */
   list(tenantId: string, limit: number): Promise<Note[]>;
@@ -33,9 +38,11 @@ export class NoteNotFoundError extends Error {
  * the request, never a value it has not checked.
  */
 export interface NoteUseCases {
+  /** Publishes `<service>.note.created.v1` with the request's correlation id. */
   createNote(
     tenantId: string,
     input: { readonly title: string; readonly body: string },
+    correlationId: string,
   ): Promise<Note>;
   getNote(tenantId: string, id: string): Promise<Note>;
   listNotes(tenantId: string, limit: number): Promise<Note[]>;
@@ -43,14 +50,14 @@ export interface NoteUseCases {
 
 export function noteUseCases(dependencies: NoteDependencies): NoteUseCases {
   return {
-    async createNote(tenantId, input) {
+    async createNote(tenantId, input, correlationId) {
       const note = createNote({
         id: dependencies.newId(),
         title: input.title,
         body: input.body,
         createdAt: dependencies.clock(),
       });
-      await dependencies.notes.add(tenantId, note);
+      await dependencies.notes.add(tenantId, note, noteCreated(note, correlationId));
       return note;
     },
     async getNote(tenantId, id) {

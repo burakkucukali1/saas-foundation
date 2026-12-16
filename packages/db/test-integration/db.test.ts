@@ -14,6 +14,7 @@ import {
   rowSecurityProblems,
   rowSecurityReadiness,
   runMigrations,
+  TransactionRolledBackError,
   withTenantTransaction,
   withTransaction,
 } from '../src/index.ts';
@@ -321,6 +322,18 @@ describe('createPool and withTransaction (database notification)', () => {
     expect(result).toBe('done');
     const { rows } = await pool.query('SELECT 1 FROM projects WHERE name = $1', ['Committed']);
     expect(rows).toHaveLength(1);
+  });
+
+  it('fails, and keeps nothing, when the work swallowed the error of a statement', async () => {
+    await expect(
+      withTransaction(pool, async (client) => {
+        await client.query('INSERT INTO projects (name) VALUES ($1)', ['Swallowed']);
+        await client.query('SELECT 1 / 0').catch(() => undefined);
+        return 'looks fine';
+      }),
+    ).rejects.toThrow(TransactionRolledBackError);
+    const { rows } = await pool.query('SELECT 1 FROM projects WHERE name = $1', ['Swallowed']);
+    expect(rows).toHaveLength(0);
   });
 
   it('rolls back when the work throws, and rethrows the error', async () => {

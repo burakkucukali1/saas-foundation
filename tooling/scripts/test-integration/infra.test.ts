@@ -434,6 +434,74 @@ describe('RabbitMQ', () => {
       /^4\.4\./,
     );
   });
+
+  async function management(apiPath: string): Promise<unknown> {
+    const response = await fetch(
+      `http://127.0.0.1:${context.ports.RABBITMQ_MANAGEMENT_PORT}/api${apiPath}`,
+      {
+        headers: {
+          authorization: basicAuth(secret('RABBITMQ_USER'), secret('RABBITMQ_PASSWORD')),
+        },
+      },
+    );
+    expect(response.status).toBe(200);
+    return response.json();
+  }
+
+  it('has the durable events topic exchange (infra/rabbitmq/definitions.json)', async () => {
+    expect(await management('/exchanges/%2F/events')).toMatchObject({
+      name: 'events',
+      type: 'topic',
+      durable: true,
+      auto_delete: false,
+      internal: false,
+    });
+  });
+
+  it('gives every service a user without tags, limited to its own resources and event types', async () => {
+    const users = (await management('/users')) as { name: string; tags: string[] }[];
+    const permissions = (await management('/permissions')) as {
+      user: string;
+      vhost: string;
+      configure: string;
+      write: string;
+      read: string;
+    }[];
+    const topicPermissions = (await management('/topic-permissions')) as {
+      user: string;
+      exchange: string;
+      write: string;
+      read: string;
+    }[];
+    for (const service of SERVICES) {
+      expect(users.find((user) => user.name === service)?.tags).toEqual([]);
+      expect(permissions.filter((entry) => entry.user === service)).toEqual([
+        {
+          user: service,
+          vhost: '/',
+          configure: `^${service}\\..*$`,
+          write: `^(events|${service}\\..*)$`,
+          read: `^(events|${service}\\..*)$`,
+        },
+      ]);
+      expect(
+        topicPermissions
+          .filter((entry) => entry.user === service)
+          .map(({ exchange, write, read }) => ({ exchange, write, read })),
+      ).toEqual([{ exchange: 'events', write: `^${service}\\.`, read: '.*' }]);
+    }
+  });
+
+  it('authenticates a service user with its password from the env file, and refuses a wrong one', () => {
+    // The password goes through standard input, never on a command line.
+    const authenticate = (user: string, password: string): number | null =>
+      compose(context, ['exec', '-T', 'rabbitmq', 'rabbitmqctl', '-q', 'authenticate_user', user], {
+        capture: true,
+        input: `${password}\n`,
+      }).status;
+    expect(authenticate('tenancy', secret('RABBITMQ_TENANCY_PASSWORD'))).toBe(0);
+    expect(authenticate('tenancy', 'wrong-password')).not.toBe(0);
+  });
 });
 
 describe('Observability', () => {

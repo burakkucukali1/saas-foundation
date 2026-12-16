@@ -1,6 +1,7 @@
 // Presentation layer: translates HTTP to use cases and back. registerOperations has already parsed
 // params, query and body with the schemas in operations.ts, the same ones openapi.json publishes.
-import { HttpProblem, type OperationHandlers } from '@workspace/http';
+import { randomUUID } from 'node:crypto';
+import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import { NoteNotFoundError, type NoteUseCases } from '../../application/notes.ts';
 import { NoteRuleError, type Note } from '../../domain/note.ts';
@@ -17,12 +18,19 @@ function toHttpProblem(error: unknown): unknown {
   return error;
 }
 
+/** The request id (x-request-id) correlates the request with the events it causes. */
+function correlationId(): string {
+  return getRequestContext()?.requestId ?? randomUUID();
+}
+
 export function noteHandlers(notes: NoteUseCases): OperationHandlers<typeof noteOperations> {
   return {
     createNote: async ({ params, body }, _request, response) => {
-      const note = await notes.createNote(params.tenantId, body).catch((error: unknown) => {
-        throw toHttpProblem(error);
-      });
+      const note = await notes
+        .createNote(params.tenantId, body, correlationId())
+        .catch((error: unknown) => {
+          throw toHttpProblem(error);
+        });
       response
         .status(201)
         .location(`/tenants/${params.tenantId}/notes/${note.id}`)
