@@ -118,9 +118,9 @@ export default {
       name: 'source-does-not-use-dev-dependencies',
       severity: 'error',
       comment:
-        'Production code imports only dependencies the image installs (type-only imports are fine).',
+        'Production code imports only dependencies the image installs (type-only imports are fine). A peer dependency, also listed as a dev dependency so the package can be tested, is installed by the app that uses the package.',
       from: { path: SOURCE },
-      to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
+      to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only', 'npm-peer'] },
     },
   ],
   options: {

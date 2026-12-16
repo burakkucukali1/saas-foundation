@@ -6,6 +6,9 @@ import js from '@eslint/js';
 import prettier from 'eslint-config-prettier';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
+import { themePlugin } from './theme-rule.js';
+
+export { noLiteralStyles, themePlugin } from './theme-rule.js';
 
 /**
  * @param {string} tsconfigRootDir Absolute directory of the package (import.meta.dirname).
@@ -41,4 +44,18 @@ export function createConfig(tsconfigRootDir) {
     },
     prettier,
   );
+}
+
+/**
+ * The theme rule (theme-rule.js) for component sources: add it after createConfig in packages whose
+ * components must take every visual value from the theme file, such as packages/ui.
+ * @param {string[]} [files] Globs of the component sources.
+ * @returns {import('eslint').Linter.Config}
+ */
+export function themeConfig(files = ['src/**/*.ts', 'src/**/*.tsx']) {
+  return {
+    files,
+    plugins: { theme: themePlugin },
+    rules: { 'theme/no-literal-styles': 'error' },
+  };
 }
