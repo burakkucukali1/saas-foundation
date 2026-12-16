@@ -26,7 +26,7 @@ Stage 7 must show these properties:
 - Every permission any service checks is a key of `PERMISSIONS` in `packages/contracts/src/permissions.ts`: `<service>.<resource>.<action>`, with a description for people who build roles. It is the only list. A permission outside it grants nothing, even if a role names it.
 - A removed key is never used again for another meaning: roles that still name it would grant it again without review.
 - Each generated service has its own block between `// <name>:begin` and `// <name>:end`. `pnpm service:new` inserts the block for the template's notes slice before `// generated-services:end`. `pnpm project:remove-sample` removes the sample's block. A test keeps the sample's block equal to what `service:new` writes.
-- System roles are code too. Every tenant has them without creating them. Phase 1 has one: `owner`, with every permission of the catalog. Provisioning (Stage 8) gives it to the tenant's first user.
+- System roles are code too. Every tenant has them without creating them. Phase 1 has one: `owner`, with every permission of the catalog. Provisioning (Stage 8) gives it to the tenant's first user. **Done in Stage 8** (docs/adr/0015).
 - The decision API and the access events are also in `@workspace/contracts` (`access-v1.ts`). The access service's application layer cannot import that package (`.dependency-cruiser.mjs`). The composition root hands the catalog in, and tests keep the service's event types and payload rules equal to the contract's, and its owner role key in the catalog.
 
 ### Roles and assignments are data, in the access service
@@ -57,6 +57,7 @@ Stage 7 must show these properties:
 - The tenancy service's memberships and the access service's assignments are kept consistent by provisioning (Stage 8): adding a member gives a role, and removing a member removes their assignments (through events, so caches forget them too). Until then:
   - a membership without an assignment allows nothing;
   - an assignment whose subject is no longer a member, or never was one, still allows. The access service does not check memberships when an assignment is given. This is a known gap, accepted while no product is deployed and Stage 8 is next.
+  - **Since Stage 8:** the access service gives the system role named in `tenancy.member.added.v1` and removes all of a subject's assignments on `tenancy.member.removed.v1`, and answers each `member.added` (docs/adr/0015). Provisioning uses this for the owner. Tenancy has no API for other members yet, and an assignment given directly is still not checked against memberships.
 
 ### `@workspace/authz`: the services' side
 

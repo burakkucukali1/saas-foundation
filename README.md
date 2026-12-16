@@ -51,6 +51,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm web:dev`               | Web app in development mode against the local infrastructure                             |
 | `pnpm web:start`             | Build the web app and start it in production mode                                        |
 | `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                  |
+| `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)            |
 
 ## Repository layout
 
@@ -106,6 +107,10 @@ Every service table is under PostgreSQL row-level security (`ENABLE` and `FORCE`
 ## Access
 
 Deny by default. Permissions are defined in code, in one catalog (`packages/contracts/src/permissions.ts`, keys `<service>.<resource>.<action>`); roles are data per tenant; an assignment gives a user one role in one tenant, for the whole tenant or for one resource. Every operation of a service names the permission it needs, and runs only when the access service allows the caller that permission in the tenant of the path; an assignment in the tenant is also the membership check. Services cache decisions for 30 seconds and forget them within seconds of the access service's events. Nobody can give a role with more than they hold. Details: [ADR 0013](docs/adr/0013-access-and-authorization.md), [services/access](services/access/README.md) and [packages/authz](packages/authz/README.md).
+
+## Provisioning tenants
+
+`pnpm cli tenant create --slug <slug> --name <name> --owner <user id> [--placement pool|silo]` provisions a tenant as a saga: it registers the tenant, creates and migrates its own databases if it is a silo tenant, has the access service give the owner the `owner` role, and activates it. A failure undoes the steps already done and marks the tenant failed; running the command again finishes, retries or returns the tenant. Services made from the template learn where each tenant lives from the tenancy service's events and route a silo tenant to its own database; a tenant they have not heard of gets 503. The owner step needs the access service running. Details: [ADR 0015](docs/adr/0015-tenant-provisioning-saga-and-silo-placement.md) and [services/tenancy](services/tenancy/README.md).
 
 ## Events
 

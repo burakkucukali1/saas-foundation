@@ -35,6 +35,18 @@ Deny by default (docs/adr/0013):
 - A backfill under `FORCE` sees no rows: wrap it in `NO FORCE` / `FORCE` inside its migration
   (docs/adr/0011); the migration check refuses a `NO FORCE` without the `FORCE` after it.
 
+## Placement: pool or silo
+
+- A tenant's data is in the service's database (pool) or in a database of its own,
+  `__name___<tenant id as 32 hex digits>` (silo), created by tenant provisioning (docs/adr/0015).
+- The service learns each tenant's placement from `tenancy.tenant.provisioned.v1`, into
+  `tenant_placements` (`migrations/1766400000000_create-tenant-placements.sql`, keep it). A tenant
+  it has not heard of gets **503**: it is not provisioned yet, or the event has not arrived.
+- Repositories get the tenant's pool from `tenantPools` of `@workspace/tenancy`. A silo pool is
+  opened on first use, after the same row-level security check as at start-up, and gets its own
+  outbox relay. Silo tables keep `tenant_id` and row-level security.
+- The migration step migrates the service's database and then every silo database of the service.
+
 ## Events
 
 - The service publishes past-tense facts through the transactional outbox of `@workspace/messaging`
@@ -56,7 +68,7 @@ Dependencies point inward only; `pnpm check:deps` enforces it.
 | -------------------- | ------------------------------------------------------- | ------------------------------------------------------ |
 | `src/domain`         | Entities and rules, plain TypeScript                    | domain only                                            |
 | `src/application`    | Use cases and ports (interfaces such as NoteRepository) | domain                                                 |
-| `src/infrastructure` | Adapters for the ports (PostgreSQL, outbox)             | application, domain, db and messaging                  |
+| `src/infrastructure` | Adapters for the ports (PostgreSQL, outbox)             | application, domain, db, messaging and tenancy         |
 | `src/presentation`   | HTTP operations, handlers, OpenAPI                      | application, domain, the http, auth and authz packages |
 | `src/main.ts`        | Composition root: configuration, adapters, server       | everything                                             |
 

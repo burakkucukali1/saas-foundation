@@ -65,7 +65,7 @@ Generated from the template.
 
 - **Registry:** `tenants` holds id, slug, name, placement (`pool` | `silo`) and creation time.
   - The slug is the tenant's name in URLs: 3 to 63 lowercase letters, digits and inner hyphens, unique.
-  - Placement is recorded only. Routing to silo databases comes with provisioning.
+  - Placement is recorded only. Routing to silo databases comes with provisioning. **Since Stage 8:** silo tenants are routed to their own databases, and tenants have a status; see docs/adr/0015.
 - **Memberships:** `memberships (tenant_id, subject)` is many-to-many. The subject is Keycloak's `sub`.
 - **Key and index exceptions:** `tenants` is the registry, keyed by the tenant id itself. `memberships` also has an index led by `subject`, because a user's tenants are looked up by user.
 - **Policies**, permissive, so they combine with OR per command:
@@ -76,7 +76,7 @@ Generated from the template.
   - `GET /me/tenants` lists the caller's tenants;
   - `GET /tenants/{tenantSlug}` returns a tenant to a member.
   - A non-member gets **403**, and so does a slug that does not exist, so the answer does not tell which slugs are taken.
-- Writes (creating tenants and memberships) belong to provisioning (Stage 8). The tests write as provisioning will: the app role, in a transaction scoped to the tenant.
+- Writes (creating tenants and memberships) belong to provisioning (Stage 8). The tests write as provisioning will: the app role, in a transaction scoped to the tenant. **Since Stage 8:** the provisioning CLI writes them this way (docs/adr/0015), and the API shows only active tenants.
 
 ### Who resolves the tenant
 
@@ -98,4 +98,4 @@ Other services did not check membership themselves until Stage 7. **Decided in d
 - Every query now runs in a transaction: three more round trips per repository call (`BEGIN`, `set_config`, `COMMIT`). Accepted for now; batching several queries in one `withTenantTransaction` is the remedy where it matters.
 - Every new table needs `ENABLE`, `FORCE` and a policy in its migration, or the service does not start. Backfills under `FORCE` follow docs/adr/0011.
 - `startTestPostgres` now accepts a service that infra/ provisions already (`tenancy`), so the template's tests work for platform services too.
-- Open for provisioning (Stage 8): listing a user's tenants combines the tenant policy with an `EXISTS` over memberships by OR, which may not use an index on `tenants` as the registry grows (unverified; check with `EXPLAIN` on realistic data). A taken slug answers a unique violation that must reach callers as a generic conflict.
+- Open for provisioning (Stage 8): listing a user's tenants combines the tenant policy with an `EXISTS` over memberships by OR, which may not use an index on `tenants` as the registry grows (unverified; check with `EXPLAIN` on realistic data). A taken slug answers a unique violation that must reach callers as a generic conflict. **Since Stage 8:** provisioning answers a taken slug with a generic conflict (docs/adr/0015). The `EXPLAIN` check is still open.
