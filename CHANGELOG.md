@@ -26,6 +26,7 @@ Foundation changes that products copied from this repository may want to port (d
   A generated service needs its own broker user: `service:new` prints the steps, and tests provision it with `EXTRA_SERVICES`. `auth`, `messaging`, `guest` and `admin` are now reserved service names.
 
 - `@workspace/db`: `withTransaction` throws `TransactionRolledBackError` when `COMMIT` rolled back because the work swallowed a failed statement.
+- CI: the integration tests run in two jobs, Keycloak suites (`packages/auth`, `apps/web`) and services (all other packages), so that Keycloak starts within its time limit on a 2-vCPU runner. The Keycloak suites' start-up hook gets 300 s, and the messaging test files run one after another.
 - `@workspace/testing`: `startTestRabbitMq({ extraServices, network })`, provisioned by the same script as the local stack.
 - ADR 0012.
 
