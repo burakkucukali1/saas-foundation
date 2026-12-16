@@ -52,8 +52,19 @@ export const ACCESS_EVENTS = {
   assignmentsChanged: 'access.assignments.changed.v1',
   /** A role of the tenant changed or was deleted: forget the tenant's decisions. */
   roleChanged: 'access.role.changed.v1',
+  /**
+   * The access service applied a `tenancy.member.added.v1` event (docs/adr/0015): the system role it
+   * named is given. Sent for every such event, also when nothing had to change, so the provisioning
+   * saga can wait for it. `requestId` is the id of the tenancy event.
+   */
+  membershipApplied: 'access.membership.applied.v1',
 } as const;
 
 export const assignmentsChangedPayload = z.strictObject({ subject: subjectSchema });
 
 export const roleChangedPayload = z.strictObject({ roleId: z.uuid() });
+
+export const membershipAppliedPayload = z.strictObject({
+  subject: subjectSchema,
+  requestId: z.uuid(),
+});
