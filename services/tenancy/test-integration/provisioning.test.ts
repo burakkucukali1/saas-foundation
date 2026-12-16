@@ -1,4 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { randomBytes, randomUUID } from 'node:crypto';
 import path from 'node:path';
 import {
@@ -153,13 +155,16 @@ interface CliRun {
 }
 
 /** Runs `node src/cli.ts tenant create ...` as an operator would, without blocking this process. */
-function cli(request: ProvisioningRequest): Promise<CliRun> {
+function cli(
+  request: ProvisioningRequest,
+  extraEnv: Readonly<Record<string, string>> = {},
+): Promise<CliRun> {
   const args = ['tenant', 'create', '--slug', request.slug, '--name', request.name];
   args.push('--owner', request.owner, '--placement', request.placement);
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, ['src/cli.ts', ...args], {
       cwd: SERVICE_DIR,
-      env: { ...process.env, ...cliEnv() },
+      env: { ...process.env, ...cliEnv(), ...extraEnv },
     });
     let stdout = '';
     let stderr = '';
@@ -480,28 +485,88 @@ describe('a failure during provisioning', () => {
 
 describe('the provisioning lookup on tenants', () => {
   it('lets the app role find a tenant by slug only with app.provisioning, and only read it', async () => {
+    const tenantId = randomUUID();
+    await postgresProvisioningStore(tenancy()).register(
+      tenantId,
+      request('lookup-cove', 'pool'),
+      new Date(),
+    );
     const lookup = (settings: Record<string, string>) =>
       withSettingsTransaction(tenancy(), settings, (client) =>
-        client.query<{ slug: string }>('SELECT slug FROM tenants WHERE slug = $1', [
-          'harbor-lights',
-        ]),
+        client.query<{ id: string }>('SELECT id FROM tenants WHERE slug = $1', ['lookup-cove']),
       );
-    // Another setting, but not this one: nothing (the subject is no member of it).
+    // Another setting, but not this one: nothing.
     expect((await lookup({ 'app.subject': 'nobody-sub' })).rows).toEqual([]);
-    expect((await lookup({ [PROVISIONING_SETTING]: 'on' })).rows).toEqual([
-      { slug: 'harbor-lights' },
-    ]);
+    expect((await lookup({ [PROVISIONING_SETTING]: 'on' })).rows).toEqual([{ id: tenantId }]);
     const changed = await withSettingsTransaction(
       tenancy(),
       { [PROVISIONING_SETTING]: 'on' },
-      (client) => client.query("UPDATE tenants SET name = 'Renamed' WHERE slug = 'harbor-lights'"),
+      (client) => client.query("UPDATE tenants SET name = 'Renamed' WHERE slug = 'lookup-cove'"),
     );
     expect(changed.rowCount).toBe(0);
     const removed = await withSettingsTransaction(
       tenancy(),
       { [PROVISIONING_SETTING]: 'on' },
-      (client) => client.query('DELETE FROM provisioning_sagas'),
+      (client) => client.query('DELETE FROM tenants WHERE id = $1', [tenantId]),
     );
     expect(removed.rowCount).toBe(0);
+    expect(
+      await inspect(SERVICE_NAME, 'SELECT name FROM tenants WHERE id = $1', [tenantId]),
+    ).toEqual([{ name: 'Tenant lookup-cove' }]);
+  });
+});
+
+describe('the CLI on what provisioning did not create or cannot finish', () => {
+  it('refuses a slug taken by a tenant that existed before provisioning, and changes nothing', async () => {
+    const tenantId = randomUUID();
+    await withTenantTransaction(tenancy(), tenantId, (client) =>
+      client.query(
+        "INSERT INTO tenants (id, slug, name, placement) VALUES ($1, 'old-harbor', 'Old Harbor', 'pool')",
+        [tenantId],
+      ),
+    );
+    const run = await cli(request('old-harbor', 'pool'));
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('The slug is taken by another tenant.');
+    expect(
+      await inspect(SERVICE_NAME, 'SELECT tenant_id FROM provisioning_sagas WHERE tenant_id = $1', [
+        tenantId,
+      ]),
+    ).toEqual([]);
+    expect((await registry(tenantId)).tenant).toEqual({ status: 'active', placement: 'pool' });
+  });
+
+  it('exits with 1 after a failing silo migration, with the half-migrated database dropped', async () => {
+    const broken = mkdtempSync(path.join(tmpdir(), 'broken-migrations-'));
+    try {
+      writeFileSync(path.join(broken, '1766000000000_broken.sql'), 'CREATE TABLE (;\n');
+      const run = await cli(request('broken-reef', 'silo'), {
+        SILO_SERVICES: `${SILO_SERVICE}=${broken}`,
+      });
+      expect(run.status).toBe(1);
+      expect(run.stderr).toContain('Provisioning failed and was rolled back');
+      expect(run.stdout).toBe('');
+      const [row] = await inspect<{ id: string }>(
+        SERVICE_NAME,
+        "SELECT id FROM tenants WHERE slug = 'broken-reef'",
+      );
+      if (row === undefined) throw new Error('the tenant was not registered');
+      const { tenant, saga, members } = await registry(row.id);
+      expect(tenant).toEqual({ status: 'failed', placement: 'silo' });
+      expect(saga).toMatchObject({ state: 'failed', completed_steps: [] });
+      expect(members).toEqual([]);
+      expect(await databaseExists(siloDatabaseName(SILO_SERVICE, row.id))).toBe(false);
+    } finally {
+      rmSync(broken, { recursive: true, force: true });
+    }
+  });
+
+  it('refuses a silo tenant when no tenant-data service is configured, before writing anything', async () => {
+    const run = await cli(request('lonely-silo', 'silo'), { SILO_SERVICES: '' });
+    expect(run.status).toBe(2);
+    expect(run.stderr).toContain('A silo tenant needs ADMIN_DATABASE_URL');
+    expect(
+      await inspect(SERVICE_NAME, "SELECT id FROM tenants WHERE slug = 'lonely-silo'"),
+    ).toEqual([]);
   });
 });

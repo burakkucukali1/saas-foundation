@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { loadConfigOrExit } from '@workspace/config';
 import { createPool, rowSecurityHoldsAtStartup } from '@workspace/db';
-import { createLogger } from '@workspace/logger';
+import { createLogger, redactString } from '@workspace/logger';
 import { startOutboxRelay, type OutboxRelay } from '@workspace/messaging';
 import type pg from 'pg';
 import {
@@ -107,7 +107,8 @@ try {
       error instanceof ProvisioningRuleError ||
       error instanceof ProvisioningConflictError ||
       error instanceof ProvisioningInProgressError;
-    process.stderr.write(`${error instanceof Error ? error.message : 'Provisioning failed.'}\n`);
+    const message = error instanceof Error ? error.message : 'Provisioning failed.';
+    process.stderr.write(`${redactString(message)}\n`);
     logger.error({ err: error }, 'provisioning did not finish');
     process.exitCode = refused ? 2 : 1;
   }

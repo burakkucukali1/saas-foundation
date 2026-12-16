@@ -42,6 +42,10 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
   /** Slugs of tenants that exist without a saga (created before provisioning existed). */
   readonly unmanagedSlugs: Set<string>;
   readonly locked: Set<string>;
+  /** How often lock() was called. */
+  readonly lockCalls: { count: number };
+  /** Makes the next activate() commit and then throw, as when the commit's answer is lost. */
+  loseActivateAnswer: boolean;
   sagaOf(slug: string): StoredSaga | undefined;
 } {
   const sagas = new Map<string, StoredSaga>();
@@ -49,6 +53,7 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
   const published: PublishedEvent[] = [];
   const unmanagedSlugs = new Set<string>();
   const locked = new Set<string>();
+  const lockCalls = { count: 0 };
   let nextEvent = 0;
 
   function saga(tenantId: string): StoredSaga {
@@ -66,8 +71,11 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
     published,
     unmanagedSlugs,
     locked,
+    lockCalls,
+    loseActivateAnswer: false,
     sagaOf,
     lock(slug) {
+      lockCalls.count += 1;
       if (locked.has(slug)) return Promise.resolve(undefined);
       locked.add(slug);
       return Promise.resolve(() => {
@@ -110,6 +118,11 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
       if (!item.completedSteps.includes(step)) item.completedSteps.push(step);
       return Promise.resolve();
     },
+    undoStep(tenantId, step) {
+      const item = saga(tenantId);
+      item.completedSteps = item.completedSteps.filter((done) => done !== step);
+      return Promise.resolve();
+    },
     addOwner(tenantId, subject) {
       members.add(`${tenantId}/${subject}`);
       published.push({ type: 'member.added', tenantId, subject });
@@ -123,17 +136,25 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
     },
     activate(tenantId, placement) {
       const item = saga(tenantId);
+      if (item.status === 'active') return Promise.resolve();
+      if (item.status !== 'provisioning') {
+        return Promise.reject(new Error('The tenant is not being provisioned.'));
+      }
       Object.assign(item, {
         status: 'active',
         state: 'completed',
         completedSteps: [...item.completedSteps, 'activate'],
       });
       published.push({ type: 'tenant.provisioned', tenantId, placement });
+      if (this.loseActivateAnswer) {
+        this.loseActivateAnswer = false;
+        return Promise.reject(new Error('Connection terminated unexpectedly'));
+      }
       return Promise.resolve();
     },
     fail(tenantId, reason) {
       const item = sagas.get(tenantId);
-      if (item !== undefined) {
+      if (item !== undefined && item.status !== 'active') {
         Object.assign(item, {
           status: 'failed',
           state: 'failed',

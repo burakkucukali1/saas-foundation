@@ -29,6 +29,11 @@ CREATE POLICY provisioning_sagas_tenant_isolation ON provisioning_sagas
   USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
+-- The version of each membership event (tenancy.member.added.v1, tenancy.member.removed.v1): the
+-- access service applies an event only if its version is higher than the last one it applied for
+-- that subject and tenant, so events that arrive out of order cannot undo a later change.
+CREATE SEQUENCE membership_event_versions;
+
 -- The provisioner looks a tenant up by slug before it knows the tenant's id: in a transaction that
 -- sets app.provisioning to 'on', it may read (only read) every tenant. That setting is trusted like
 -- app.tenant_id and app.outbox_relay: only the service's own code sets it, with parameters.

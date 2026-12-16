@@ -72,5 +72,6 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A relay in the running tenancy service (only the CLI publishes for now).
 - Running `pnpm cli` against the local infrastructure end to end: it needs the access service running there, which no local command starts yet (unverified; the CLI itself is tested end to end in containers).
 - Accepted risks, recorded in ADR 0015:
-  - a retried `member.added` that arrives after the compensating `member.removed` gives the role back;
+  - the owner's removal on compensation is not confirmed before the tenant is marked failed (membership events carry versions, so out-of-order delivery cannot undo a later change);
+  - the CLI runs the tenant-data services' migrations with their migrators' credentials, from a checkout;
   - every instance holds one pool per silo tenant.

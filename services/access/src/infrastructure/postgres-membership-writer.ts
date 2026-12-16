@@ -9,6 +9,17 @@ export function postgresMembershipWriter(
   tenantId: string,
 ): MembershipWriter {
   return {
+    async advanceMembership(subject, version) {
+      // The row lock serializes concurrent events of one subject; the WHERE keeps the highest version.
+      const { rowCount } = await client.query(
+        `INSERT INTO membership_versions (tenant_id, subject, version) VALUES ($1, $2, $3)
+         ON CONFLICT (tenant_id, subject) DO UPDATE SET version = EXCLUDED.version
+         WHERE membership_versions.version < EXCLUDED.version`,
+        [tenantId, subject, version],
+      );
+      return rowCount === 1;
+    },
+
     async addAssignmentIfMissing(assignment) {
       const { role, scope } = assignment;
       // The unique constraint treats NULLs as equal (migration), so a second identical assignment

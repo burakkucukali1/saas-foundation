@@ -1,6 +1,7 @@
 // The provisioning CLI's command line (src/cli.ts): `tenant create`, parsed strictly. Unknown options,
 // missing values and extra words are refused, so a typo never provisions something else.
 import { parseArgs } from 'node:util';
+import { subjectSchema } from '@workspace/contracts';
 import type { ProvisioningRequest } from '../../domain/provisioning.ts';
 import { PLACEMENTS, type Placement } from '../../domain/tenant.ts';
 
@@ -45,5 +46,9 @@ export function parseTenantCommand(args: readonly string[]): ProvisioningRequest
     throw new UsageError('--slug, --name and --owner are required.');
   }
   if (!isPlacement(placement)) throw new UsageError('--placement must be pool or silo.');
+  // The same rule as the membership events, so access never refuses the owner the CLI accepted.
+  if (!subjectSchema.safeParse(owner).success) {
+    throw new UsageError('--owner must be a user id: printable characters without spaces.');
+  }
   return { slug, name, owner, placement };
 }

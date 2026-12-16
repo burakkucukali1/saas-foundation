@@ -63,7 +63,7 @@ async function failure(promise: Promise<unknown>): Promise<ProvisioningFailedErr
 }
 
 describe('provisioning a tenant', () => {
-  it('creates an active pool tenant whose owner access confirmed, and says where it lives', async () => {
+  it('creates an active pool tenant, with an owner the access service confirmed', async () => {
     const { store, silos, confirmations, provisioning } = setup();
     const result = await provisioning.provision(POOL_REQUEST);
 
@@ -108,6 +108,7 @@ describe('provisioning a tenant', () => {
       ProvisioningRuleError,
     );
     expect(store.sagas.size).toBe(0);
+    expect(store.lockCalls.count).toBe(0);
   });
 });
 
@@ -133,6 +134,30 @@ describe('a failure during provisioning', () => {
       expect(store.locked.size).toBe(0);
     },
   );
+
+  it.each(PROVISIONING_STEPS)(
+    'at step %s of a pool tenant is compensated without touching any database',
+    async (step: ProvisioningStep) => {
+      const { store, silos, provisioning } = setup({ failAt: step });
+      await failure(provisioning.provision(POOL_REQUEST));
+      expect(store.sagaOf('harbor-lights')).toMatchObject({ status: 'failed' });
+      expect(silos.calls).toEqual([]);
+      expect(store.members.size).toBe(0);
+    },
+  );
+
+  it('keeps a tenant whose activation committed although its answer was lost', async () => {
+    const { store, silos, provisioning } = setup();
+    store.loseActivateAnswer = true;
+    const result = await provisioning.provision(SILO_REQUEST);
+    expect(result).toMatchObject({ outcome: 'created' });
+    expect(store.sagaOf('quiet-pine')).toMatchObject({ status: 'active', state: 'completed' });
+    expect(silos.tenants).toEqual(new Set([result.tenantId]));
+    expect(store.published.map((event) => event.type)).toEqual([
+      'member.added',
+      'tenant.provisioned',
+    ]);
+  });
 
   it('undoes the steps in reverse order: the membership before the silo databases', async () => {
     const { store, silos, provisioning } = setup({ failAt: 'activate' });
@@ -161,6 +186,36 @@ describe('a failure during provisioning', () => {
       state: 'running',
       completedSteps: ['register'],
     });
+  });
+
+  it('gives the owner back when a run resumes after an undo that failed half-way', async () => {
+    const { store, silos, confirmations, provisioning } = setup({ failAt: 'activate' });
+    silos.failDrop = true;
+    await failure(provisioning.provision(SILO_REQUEST));
+    // The owner was undone before the drop failed: it no longer counts as done.
+    expect(store.sagaOf('quiet-pine')).toMatchObject({
+      status: 'provisioning',
+      completedSteps: ['register', 'databases'],
+    });
+    expect(store.members.size).toBe(0);
+
+    silos.failDrop = false;
+    const resumed = await provisioningUseCases({
+      store,
+      silos,
+      confirmations,
+      clock: () => new Date('2026-12-01T10:00:00Z'),
+      newId: () => '00000000-0000-4000-8000-0000000000aa',
+    }).provision(SILO_REQUEST);
+    expect(resumed).toMatchObject({ outcome: 'resumed' });
+    expect(store.sagaOf('quiet-pine')).toMatchObject({ status: 'active' });
+    expect(store.members).toEqual(new Set([`${resumed.tenantId}/${SILO_REQUEST.owner}`]));
+    expect(store.published.map((event) => event.type)).toEqual([
+      'member.added',
+      'member.removed',
+      'member.added',
+      'tenant.provisioned',
+    ]);
   });
 });
 
@@ -206,6 +261,10 @@ describe('running provisioning again', () => {
     const result = await provisioning.provision(SILO_REQUEST);
     expect(result).toMatchObject({ tenantId, outcome: 'resumed', databases: [] });
     expect(silos.calls).toEqual([]);
+    expect(store.published.map((event) => event.type)).toEqual([
+      'member.added',
+      'tenant.provisioned',
+    ]);
     expect(store.sagaOf('quiet-pine')).toMatchObject({ status: 'active' });
   });
 

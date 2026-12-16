@@ -38,6 +38,7 @@ import {
 
 const logger = createLogger({ name: 'access-memberships-it', level: 'silent' });
 const TENANT = '8d8d8d8d-0000-4000-8000-00000000008d';
+const OTHER_TENANT = '9e9e9e9e-0000-4000-8000-00000000009e';
 const OWNER = 'user-ada';
 
 let postgres: TestPostgres;
@@ -79,13 +80,25 @@ afterAll(async () => {
   await Promise.all([postgres.stop(), rabbitmq.stop()]);
 });
 
-async function publishAs(user: string, type: string, payload: unknown, id = randomUUID()) {
+interface OutboxRow {
+  tenant_id: string;
+  type: string;
+  payload: Record<string, unknown>;
+}
+
+async function publishAs(
+  user: string,
+  type: string,
+  tenantId: string,
+  payload: unknown,
+  id: string = randomUUID(),
+): Promise<string> {
   const broker = await connectBroker({ url: rabbitmq.url(user) });
   try {
     const envelope = {
       id,
       type,
-      tenantId: TENANT,
+      tenantId,
       correlationId: 'provision-it',
       occurredAt: new Date().toISOString(),
       payload,
@@ -102,8 +115,8 @@ async function publishAs(user: string, type: string, payload: unknown, id = rand
   return id;
 }
 
-function assignments(): Promise<{ subject: string; system_role: string | null }[]> {
-  return withTenantTransaction(pool, TENANT, async (client) => {
+function assignments(tenantId: string): Promise<{ subject: string; system_role: string | null }[]> {
+  return withTenantTransaction(pool, tenantId, async (client) => {
     const { rows } = await client.query<{ subject: string; system_role: string | null }>(
       'SELECT subject, system_role FROM assignments WHERE scope_type IS NULL ORDER BY subject',
     );
@@ -111,14 +124,20 @@ function assignments(): Promise<{ subject: string; system_role: string | null }[
   });
 }
 
-function outbox(): Promise<{ type: string; payload: Record<string, unknown> }[]> {
+function outbox(tenantId: string): Promise<OutboxRow[]> {
   return withSettingsTransaction(pool, { [OUTBOX_RELAY_SETTING]: 'on' }, async (client) => {
-    const { rows } = await client.query<{ type: string; payload: Record<string, unknown> }>(
-      'SELECT type, payload FROM outbox ORDER BY occurred_at, type',
+    const { rows } = await client.query<OutboxRow>(
+      'SELECT tenant_id, type, payload FROM outbox WHERE tenant_id = $1 ORDER BY occurred_at, type',
+      [tenantId],
     );
     return rows;
   });
 }
+
+const answers = (rows: OutboxRow[]): OutboxRow[] =>
+  rows.filter((row) => row.type === 'access.membership.applied.v1');
+const changes = (rows: OutboxRow[]): OutboxRow[] =>
+  rows.filter((row) => row.type === 'access.assignments.changed.v1');
 
 async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean): Promise<T> {
   const started = Date.now();
@@ -129,40 +148,51 @@ async function eventually<T>(read: () => Promise<T>, done: (value: T) => boolean
   }
 }
 
+/** Gives OWNER the owner role in the tenant and waits until it is there. */
+async function giveOwner(tenantId: string, version: number): Promise<string> {
+  const id = await publishAs('tenancy', TENANCY_EVENTS.memberAdded, tenantId, {
+    subject: OWNER,
+    version,
+    systemRole: 'owner',
+  });
+  await eventually(
+    () => outbox(tenantId),
+    (rows) => answers(rows).some((row) => row.payload['requestId'] === id),
+  );
+  return id;
+}
+
 describe('the tenancy membership consumer', () => {
-  it('gives the first member the owner role once, and answers every delivery of the request', async () => {
-    const id = await publishAs('tenancy', TENANCY_EVENTS.memberAdded, {
-      subject: OWNER,
-      systemRole: 'owner',
-    });
-    expect(await eventually(assignments, (rows) => rows.length > 0)).toEqual([
-      { subject: OWNER, system_role: 'owner' },
-    ]);
-    const answers = (rows: { type: string; payload: Record<string, unknown> }[]) =>
-      rows.filter((row) => row.type === 'access.membership.applied.v1');
-    expect(answers(await eventually(outbox, (rows) => answers(rows).length > 0))).toEqual([
-      { type: 'access.membership.applied.v1', payload: { subject: OWNER, requestId: id } },
+  it('gives the owner role once, and answers each new request but not a redelivery', async () => {
+    const tenant = randomUUID();
+    const id = await giveOwner(tenant, 1);
+    expect(await assignments(tenant)).toEqual([{ subject: OWNER, system_role: 'owner' }]);
+    expect(answers(await outbox(tenant))).toEqual([
+      {
+        tenant_id: tenant,
+        type: 'access.membership.applied.v1',
+        payload: { subject: OWNER, requestId: id },
+      },
     ]);
 
     // The same event again (a redelivery) is skipped by the inbox; a new request for the same
-    // member is answered, without a second assignment.
+    // member, with a newer version, is answered without a second assignment.
     await publishAs(
       'tenancy',
       TENANCY_EVENTS.memberAdded,
-      { subject: OWNER, systemRole: 'owner' },
+      tenant,
+      { subject: OWNER, version: 1, systemRole: 'owner' },
       id,
     );
-    const second = await publishAs('tenancy', TENANCY_EVENTS.memberAdded, {
-      subject: OWNER,
-      systemRole: 'owner',
-    });
-    const rows = await eventually(outbox, (all) => answers(all).length > 1);
+    const second = await giveOwner(tenant, 2);
+    const rows = await outbox(tenant);
     expect(answers(rows).map((row) => row.payload['requestId'])).toEqual([id, second]);
-    expect(rows.filter((row) => row.type === 'access.assignments.changed.v1')).toHaveLength(1);
-    expect(await assignments()).toHaveLength(1);
+    expect(changes(rows)).toHaveLength(1);
+    expect(await assignments(tenant)).toHaveLength(1);
   });
 
   it('ignores membership events that another service published', async () => {
+    const tenant = randomUUID();
     // The broker refuses `tenancy.*` routing keys from another user on `events`; another service
     // can still route the type there through an exchange of its own, under its own user id.
     const attacker = await connect(rabbitmq.url('audit'));
@@ -173,10 +203,10 @@ describe('the tenancy membership consumer', () => {
       const forged = {
         id: randomUUID(),
         type: TENANCY_EVENTS.memberAdded,
-        tenantId: TENANT,
+        tenantId: tenant,
         correlationId: 'forged',
         occurredAt: new Date().toISOString(),
-        payload: { subject: 'user-mallory', systemRole: 'owner' },
+        payload: { subject: 'user-mallory', version: 1, systemRole: 'owner' },
       };
       channel.publish(
         'audit.spoof',
@@ -190,13 +220,56 @@ describe('the tenancy membership consumer', () => {
       await attacker.close();
     }
     // A genuine event afterwards, on the same queue: once it is applied, the forged one was seen.
-    await publishAs('tenancy', TENANCY_EVENTS.memberAdded, { subject: 'user-bo' });
-    await eventually(outbox, (rows) => rows.some((row) => row.payload['subject'] === 'user-bo'));
-    expect((await assignments()).map((row) => row.subject)).toEqual([OWNER]);
+    await giveOwner(tenant, 1);
+    expect((await assignments(tenant)).map((row) => row.subject)).toEqual([OWNER]);
   });
 
-  it('takes away everything a removed member had', async () => {
-    await publishAs('tenancy', TENANCY_EVENTS.memberRemoved, { subject: OWNER });
-    expect(await eventually(assignments, (rows) => rows.length === 0)).toEqual([]);
+  it('takes away everything a removed member had in that tenant, and nothing in another', async () => {
+    await giveOwner(TENANT, 1);
+    await giveOwner(OTHER_TENANT, 1);
+    await publishAs('tenancy', TENANCY_EVENTS.memberRemoved, TENANT, {
+      subject: OWNER,
+      version: 2,
+    });
+    expect(
+      await eventually(
+        () => assignments(TENANT),
+        (rows) => rows.length === 0,
+      ),
+    ).toEqual([]);
+    expect(changes(await outbox(TENANT))).toHaveLength(2);
+    expect(await assignments(OTHER_TENANT)).toEqual([{ subject: OWNER, system_role: 'owner' }]);
+  });
+
+  it('applies membership events by version, not by arrival: a late addition gives nothing back', async () => {
+    const tenant = randomUUID();
+    await giveOwner(tenant, 1);
+    await publishAs('tenancy', TENANCY_EVENTS.memberRemoved, tenant, {
+      subject: OWNER,
+      version: 3,
+    });
+    await eventually(
+      () => assignments(tenant),
+      (rows) => rows.length === 0,
+    );
+    // An addition older than the removal arrives late (say, after a retry): it changes nothing and
+    // is not answered. A newer marker event shows when it has been handled.
+    const late = await publishAs('tenancy', TENANCY_EVENTS.memberAdded, tenant, {
+      subject: OWNER,
+      version: 2,
+      systemRole: 'owner',
+    });
+    const marker = await publishAs('tenancy', TENANCY_EVENTS.memberAdded, tenant, {
+      subject: 'user-bo',
+      version: 1,
+    });
+    await eventually(
+      () => outbox(tenant),
+      (rows) => answers(rows).some((row) => row.payload['requestId'] === marker),
+    );
+    expect(await assignments(tenant)).toEqual([]);
+    expect(answers(await outbox(tenant)).map((row) => row.payload['requestId'])).not.toContain(
+      late,
+    );
   });
 });

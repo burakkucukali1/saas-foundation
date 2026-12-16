@@ -15,7 +15,14 @@ const EVENT = { id: REQUEST, correlationId: 'provision-acme' };
 function fakeWriter(existing: Assignment[] = []) {
   const assignments = [...existing];
   const published: OutgoingEvent[] = [];
+  const versions = new Map<string, number>();
   const writer: MembershipWriter = {
+    advanceMembership(subject, version) {
+      const last = versions.get(subject) ?? 0;
+      if (last >= version) return Promise.resolve(false);
+      versions.set(subject, version);
+      return Promise.resolve(true);
+    },
     addAssignmentIfMissing(assignment) {
       const same = assignments.some(
         (a) =>
@@ -46,7 +53,11 @@ const memberships = membershipUseCases({ clock: () => NOW, newId: () => 'a-new-i
 describe('memberAdded', () => {
   it('gives the named system role tenant-wide and answers with the request id', async () => {
     const { writer, assignments, published } = fakeWriter();
-    await memberships.memberAdded(writer, { subject: 'user-ada', systemRole: 'owner' }, EVENT);
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-ada', version: 1, systemRole: 'owner' },
+      EVENT,
+    );
     expect(assignments).toEqual([
       {
         id: 'a-new-id',
@@ -61,18 +72,38 @@ describe('memberAdded', () => {
     expect(published.every((event) => event.correlationId === 'provision-acme')).toBe(true);
   });
 
-  it('answers again, without a second assignment or a change event, when the role is there', async () => {
+  it('answers a newer request without a second assignment or a change event when the role is there', async () => {
     const { writer, assignments, published } = fakeWriter();
-    await memberships.memberAdded(writer, { subject: 'user-ada', systemRole: 'owner' }, EVENT);
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-ada', version: 1, systemRole: 'owner' },
+      EVENT,
+    );
     published.length = 0;
-    await memberships.memberAdded(writer, { subject: 'user-ada', systemRole: 'owner' }, EVENT);
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-ada', version: 2, systemRole: 'owner' },
+      EVENT,
+    );
     expect(assignments).toHaveLength(1);
     expect(published.map((event) => event.type)).toEqual([MEMBERSHIP_APPLIED]);
   });
 
+  it('ignores an addition older than a removal it arrives after, and does not answer it', async () => {
+    const { writer, assignments, published } = fakeWriter();
+    await memberships.memberRemoved(writer, { subject: 'user-ada', version: 2 }, EVENT);
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-ada', version: 1, systemRole: 'owner' },
+      EVENT,
+    );
+    expect(assignments).toEqual([]);
+    expect(published).toEqual([]);
+  });
+
   it('gives nothing to a member without a system role, but still answers', async () => {
     const { writer, assignments, published } = fakeWriter();
-    await memberships.memberAdded(writer, { subject: 'user-bo' }, EVENT);
+    await memberships.memberAdded(writer, { subject: 'user-bo', version: 1 }, EVENT);
     expect(assignments).toEqual([]);
     expect(published.map((event) => event.type)).toEqual([MEMBERSHIP_APPLIED]);
   });
@@ -89,7 +120,7 @@ describe('memberRemoved', () => {
     };
     const other: Assignment = { ...owner, id: 'a2', subject: 'user-bo' };
     const { writer, assignments, published } = fakeWriter([owner, other]);
-    await memberships.memberRemoved(writer, { subject: 'user-ada' }, EVENT);
+    await memberships.memberRemoved(writer, { subject: 'user-ada', version: 1 }, EVENT);
     expect(assignments).toEqual([other]);
     expect(published).toEqual([
       {
@@ -103,7 +134,18 @@ describe('memberRemoved', () => {
 
   it('reports nothing when the subject had nothing', async () => {
     const { writer, published } = fakeWriter();
-    await memberships.memberRemoved(writer, { subject: 'user-ada' }, EVENT);
+    await memberships.memberRemoved(writer, { subject: 'user-ada', version: 1 }, EVENT);
     expect(published).toEqual([]);
+  });
+
+  it('ignores a removal older than an addition it arrives after, so the role stays', async () => {
+    const { writer, assignments } = fakeWriter();
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-ada', version: 3, systemRole: 'owner' },
+      EVENT,
+    );
+    await memberships.memberRemoved(writer, { subject: 'user-ada', version: 2 }, EVENT);
+    expect(assignments).toHaveLength(1);
   });
 });

@@ -29,8 +29,9 @@ Every change writes an event to the outbox in its transaction (docs/adr/0012). O
 
 It consumes the tenancy service's membership events (consumer `tenancy-members`, docs/adr/0015):
 
-- `tenancy.member.added.v1` `{ subject, systemRole? }`: gives the named system role across the tenant, once, and always answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
-- `tenancy.member.removed.v1` `{ subject }`: removes all of the subject's assignments in the tenant, the last owner's too.
+- Both carry a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
+- `tenancy.member.added.v1` `{ subject, version, systemRole? }`: gives the named system role across the tenant, once, and answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
+- `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too.
 
 ## Tenant data
 

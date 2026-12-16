@@ -65,6 +65,8 @@ const pools = tenantPools({
   logger,
   onSiloPool: (silo) => relays.push(relayOf(silo)),
 });
+// Every silo database gets its pool and outbox relay now, not at its tenant's first request.
+await pools.openSilos();
 
 // Decisions of the access service, cached briefly and forgotten when its events say they changed
 // (docs/adr/0013). Without the broker the service still serves; the cache then only expires.

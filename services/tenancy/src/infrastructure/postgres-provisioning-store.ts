@@ -9,6 +9,7 @@ import {
   type TenantProvisionedPayload,
 } from '@workspace/contracts';
 import { withSettingsTransaction, withTenantTransaction } from '@workspace/db';
+import { redactString } from '@workspace/logger';
 import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
 import { SlugTakenError, type ProvisioningStore } from '../application/provisioning.ts';
@@ -61,8 +62,29 @@ function toSaga(row: SagaRow): ProvisioningSaga {
   };
 }
 
-function isUniqueViolation(error: unknown): boolean {
-  return error instanceof Error && 'code' in error && error.code === '23505';
+/** The unique constraint on tenants.slug (its default name). */
+const SLUG_CONSTRAINT = 'tenants_slug_key';
+
+function isSlugTaken(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === '23505' &&
+    'constraint' in error &&
+    error.constraint === SLUG_CONSTRAINT
+  );
+}
+
+/** The next membership event version (see the migration). */
+async function nextMembershipVersion(client: pg.PoolClient): Promise<number> {
+  const { rows } = await client.query<{ version: string }>(
+    `SELECT nextval('membership_event_versions')::text AS version`,
+  );
+  const version = Number(rows[0]?.version);
+  if (!Number.isSafeInteger(version) || version < 1) {
+    throw new Error('The membership event version is out of range.');
+  }
+  return version;
 }
 
 export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
@@ -141,7 +163,7 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
           );
         });
       } catch (error) {
-        if (isUniqueViolation(error)) throw new SlugTakenError();
+        if (isSlugTaken(error)) throw new SlugTakenError();
         throw error;
       }
     },
@@ -169,6 +191,16 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
       );
     },
 
+    async undoStep(tenantId, step, at) {
+      await updateSaga(
+        tenantId,
+        `UPDATE provisioning_sagas
+            SET completed_steps = array_remove(completed_steps, $2), updated_at = $3
+          WHERE tenant_id = $1`,
+        [step, at],
+      );
+    },
+
     async addOwner(tenantId, subject, correlationId, at) {
       return withTenantTransaction(pool, tenantId, async (client) => {
         await client.query(
@@ -176,7 +208,11 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
            ON CONFLICT (tenant_id, subject) DO NOTHING`,
           [tenantId, subject, at],
         );
-        const payload: MemberAddedPayload = { subject, systemRole: 'owner' };
+        const payload: MemberAddedPayload = {
+          subject,
+          version: await nextMembershipVersion(client),
+          systemRole: 'owner',
+        };
         const event = await enqueueEvent(client, {
           type: TENANCY_EVENTS.memberAdded,
           tenantId,
@@ -194,7 +230,10 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
           tenantId,
           subject,
         ]);
-        const payload: MemberRemovedPayload = { subject };
+        const payload: MemberRemovedPayload = {
+          subject,
+          version: await nextMembershipVersion(client),
+        };
         await enqueueEvent(client, {
           type: TENANCY_EVENTS.memberRemoved,
           tenantId,
@@ -207,6 +246,14 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
 
     async activate(tenantId, placement, correlationId, at) {
       await withTenantTransaction(pool, tenantId, async (client) => {
+        const { rows } = await client.query<{ status: string }>(
+          'SELECT status FROM tenants WHERE id = $1 FOR UPDATE',
+          [tenantId],
+        );
+        const status = rows[0]?.status;
+        // Active already: an earlier activation committed, and its event is in the outbox.
+        if (status === 'active') return;
+        if (status !== 'provisioning') throw new Error('The tenant is not being provisioned.');
         await client.query(`UPDATE tenants SET status = 'active' WHERE id = $1`, [tenantId]);
         await client.query(
           `UPDATE provisioning_sagas
@@ -228,12 +275,17 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
 
     async fail(tenantId, reason, at) {
       await withTenantTransaction(pool, tenantId, async (client) => {
-        await client.query(`UPDATE tenants SET status = 'failed' WHERE id = $1`, [tenantId]);
+        // Never an active tenant: once activated, nothing is undone.
+        const { rowCount } = await client.query(
+          `UPDATE tenants SET status = 'failed' WHERE id = $1 AND status <> 'active'`,
+          [tenantId],
+        );
+        if (rowCount !== 1) return;
         await client.query(
           `UPDATE provisioning_sagas
               SET state = 'failed', completed_steps = '{}', last_error = $2, updated_at = $3
             WHERE tenant_id = $1`,
-          [tenantId, reason, at],
+          [tenantId, redactString(reason).slice(0, 1000), at],
         );
       });
     },

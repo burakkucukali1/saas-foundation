@@ -228,6 +228,21 @@ describe('tenantPools', () => {
     }
   });
 
+  it('opens every silo database of the service at once, skipping one that fails its check', async () => {
+    const opened: string[] = [];
+    const tenants = pools((_pool, db) => opened.push(db));
+    try {
+      const silo = siloDatabaseName(SERVICE, SILO);
+      expect(await tenants.openSilos()).toEqual([silo]);
+      expect(opened).toEqual([silo]);
+      // A later request uses the pool opened then.
+      expect(await tenants.forTenant(SILO)).toBe(tenants.siloPools.get(silo));
+      expect(opened).toEqual([silo]);
+    } finally {
+      await tenants.end();
+    }
+  });
+
   it('refuses a silo database whose row-level security does not hold, and keeps no pool for it', async () => {
     const opened: string[] = [];
     const tenants = pools((_pool, db) => opened.push(db));

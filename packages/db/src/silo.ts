@@ -65,7 +65,8 @@ export async function createSiloDatabase(options: SiloDatabaseOptions): Promise<
   const { rowCount } = await admin.query('SELECT FROM pg_database WHERE datname = $1', [database]);
   if (rowCount === 0) {
     try {
-      await admin.query(`CREATE DATABASE ${db} OWNER ${migrator}`);
+      // template0: nothing an operator added to template1 lands in a tenant's database.
+      await admin.query(`CREATE DATABASE ${db} OWNER ${migrator} TEMPLATE template0`);
     } catch (error) {
       // Another run created it at the same moment: fine, the statements below apply to it.
       const duplicate =

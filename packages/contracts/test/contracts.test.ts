@@ -69,15 +69,24 @@ describe('tenancy events v1', () => {
   });
 
   it('accepts a member with or without a system role, and only system roles', () => {
-    expect(memberAddedPayload.safeParse({ subject: 'user-a', systemRole: 'owner' }).success).toBe(
-      true,
-    );
-    expect(memberAddedPayload.safeParse({ subject: 'user-a' }).success).toBe(true);
-    expect(memberAddedPayload.safeParse({ subject: 'user-a', systemRole: 'admin' }).success).toBe(
-      false,
-    );
-    expect(memberAddedPayload.safeParse({ subject: 'user a' }).success).toBe(false);
-    expect(memberRemovedPayload.safeParse({ subject: 'user-a', extra: 1 }).success).toBe(false);
+    const added = (payload: object) => memberAddedPayload.safeParse(payload).success;
+    expect(added({ subject: 'user-a', version: 1, systemRole: 'owner' })).toBe(true);
+    expect(added({ subject: 'user-a', version: 1 })).toBe(true);
+    expect(added({ subject: 'user-a', version: 1, systemRole: 'admin' })).toBe(false);
+    expect(added({ subject: 'user a', version: 1 })).toBe(false);
+    expect(memberRemovedPayload.safeParse({ subject: 'user-a', version: 2 }).success).toBe(true);
+    expect(
+      memberRemovedPayload.safeParse({ subject: 'user-a', version: 2, extra: 1 }).success,
+    ).toBe(false);
+  });
+
+  it('orders membership changes by a positive whole version, which every membership event needs', () => {
+    for (const version of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
+      expect(memberAddedPayload.safeParse({ subject: 'user-a', version }).success).toBe(false);
+      expect(memberRemovedPayload.safeParse({ subject: 'user-a', version }).success).toBe(false);
+    }
+    expect(memberAddedPayload.safeParse({ subject: 'user-a' }).success).toBe(false);
+    expect(memberRemovedPayload.safeParse({ subject: 'user-a' }).success).toBe(false);
   });
 
   it('accepts the two placements only', () => {

@@ -45,6 +45,9 @@ Deny by default (docs/adr/0013):
 - Repositories get the tenant's pool from `tenantPools` of `@workspace/tenancy`. A silo pool is
   opened on first use, after the same row-level security check as at start-up, and gets its own
   outbox relay. Silo tables keep `tenant_id` and row-level security.
+- At start-up the service opens every silo database it has, so their outboxes are published at once.
+- An event handler that writes tenant data gets the tenant's pool from `tenantPools` too: the
+  consumer's own transaction runs on the service's database.
 - The migration step migrates the service's database and then every silo database of the service.
 
 ## Events

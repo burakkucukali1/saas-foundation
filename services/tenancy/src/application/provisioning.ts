@@ -29,13 +29,21 @@ export interface ProvisioningStore {
   /** A failed saga runs again from the start: tenant provisioning, no step done, one more attempt. */
   restart(tenantId: string, at: Date): Promise<void>;
   completeStep(tenantId: string, step: ProvisioningStep, at: Date): Promise<void>;
+  /** The step was undone: it no longer counts as done, so a later run does it again. */
+  undoStep(tenantId: string, step: ProvisioningStep, at: Date): Promise<void>;
   /** The owner's membership and `tenancy.member.added.v1`; returns the event id the reply names. */
   addOwner(tenantId: string, subject: string, correlationId: string, at: Date): Promise<string>;
   /** Removes the membership and publishes `tenancy.member.removed.v1` (also when none existed). */
   removeOwner(tenantId: string, subject: string, correlationId: string, at: Date): Promise<void>;
-  /** In one transaction: the tenant active, the saga completed, `tenancy.tenant.provisioned.v1`. */
+  /**
+   * In one transaction: the tenant active, the saga completed, `tenancy.tenant.provisioned.v1`.
+   * Does nothing for a tenant that is active already; throws for one that is not being provisioned.
+   */
   activate(tenantId: string, placement: Placement, correlationId: string, at: Date): Promise<void>;
-  /** The tenant failed and the saga too, with the reason; no step counts as done any more. */
+  /**
+   * The tenant failed and the saga too, with the reason; no step counts as done any more. Never
+   * applies to an active tenant.
+   */
   fail(tenantId: string, reason: string, at: Date): Promise<void>;
 }
 
@@ -182,7 +190,10 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
     }
   }
 
-  /** Undoes the steps in reverse; each undo can run again without harm. */
+  /**
+   * Undoes the steps in reverse; each undo can run again without harm. Each undone step stops
+   * counting as done at once, so a run that resumes after a failed undo does it again.
+   */
   async function compensate(
     steps: readonly ProvisioningStep[],
     tenantId: string,
@@ -192,11 +203,21 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
     for (const step of [...steps].reverse()) {
       if (step === 'owner') {
         await store.removeOwner(tenantId, request.owner, correlationId, clock());
-      } else if (step === 'databases' && request.placement === 'silo') {
-        await silos.drop(tenantId);
+        await store.undoStep(tenantId, step, clock());
+      } else if (step === 'databases') {
+        if (request.placement === 'silo') await silos.drop(tenantId);
+        await store.undoStep(tenantId, step, clock());
       }
       // register: the tenant stays, marked failed, so the slug's history is kept.
       // activate: the pivot. Once it has committed nothing is compensated.
+    }
+  }
+
+  async function isActive(slug: string): Promise<boolean> {
+    try {
+      return (await store.findBySlug(slug))?.status === 'active';
+    } catch {
+      return false;
     }
   }
 
@@ -224,6 +245,11 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
       // Nothing was written: the slug belongs to a tenant this run did not register.
       if (error instanceof SlugTakenError) {
         throw new ProvisioningConflictError('The slug is taken by another tenant.');
+      }
+      // The activation may have committed although its answer was lost (a dropped connection):
+      // then the tenant is live, and undoing anything would break it.
+      if (current === 'activate' && (await isActive(request.slug))) {
+        return { tenantId, slug: request.slug, placement: request.placement, outcome, databases };
       }
       const touched = current === undefined ? done : [...done, current];
       try {

@@ -28,6 +28,19 @@ describe('the tenant command line', () => {
     ['an unknown option', ['tenant', 'create', ...REQUIRED, '--force']],
     ['an option without its value', ['tenant', 'create', ...REQUIRED, '--placement']],
     ['an unknown placement', ['tenant', 'create', ...REQUIRED, '--placement', 'cloud']],
+    [
+      'an owner with a space',
+      [
+        'tenant',
+        'create',
+        '--slug',
+        'harbor-lights',
+        '--name',
+        'Harbor',
+        '--owner',
+        'ada lovelace',
+      ],
+    ],
   ])('refuses %s, and shows the usage', (_case, args) => {
     expect(() => parseTenantCommand(args)).toThrow(UsageError);
     expect(() => parseTenantCommand(args)).toThrow(/Usage: tenant create/);

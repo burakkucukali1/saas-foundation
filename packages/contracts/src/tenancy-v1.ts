@@ -18,8 +18,16 @@ export const TENANCY_EVENTS = {
   tenantProvisioned: 'tenancy.tenant.provisioned.v1',
 } as const;
 
+/**
+ * Orders the membership events of one subject in one tenant: a later change has a higher version.
+ * Events can arrive out of order (retries, parallel handling), so a consumer applies an event only
+ * if its version is higher than the last one it applied for that subject (docs/adr/0015).
+ */
+export const membershipVersion = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
 export const memberAddedPayload = z.strictObject({
   subject: subjectSchema,
+  version: membershipVersion,
   /** A system role the access service gives the member tenant-wide; the first member gets `owner`. */
   systemRole: z
     .custom<SystemRole>(
@@ -29,7 +37,10 @@ export const memberAddedPayload = z.strictObject({
     .optional(),
 });
 
-export const memberRemovedPayload = z.strictObject({ subject: subjectSchema });
+export const memberRemovedPayload = z.strictObject({
+  subject: subjectSchema,
+  version: membershipVersion,
+});
 
 export const tenantProvisionedPayload = z.strictObject({ placement: z.enum(PLACEMENTS) });
 

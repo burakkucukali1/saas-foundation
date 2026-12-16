@@ -41,8 +41,9 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 | `activate`  | In one transaction: the tenant `active`, the saga `completed`, and `tenancy.tenant.provisioned.v1` (`placement`). The pivot step. | None: once it has committed, the tenant is live and nothing is compensated. |
 
 - Every step and every undo can run again without harm: `CREATE DATABASE` ignores an existing database, the membership insert ignores a duplicate, `DROP DATABASE IF EXISTS`, and the access service gives a role at most once.
-- A step that fails is undone together with the steps before it, in reverse order. The tenant and the saga are then marked `failed`, with the error's name and message (never a connection string).
-- When the undo fails too, the saga keeps its state (`running`, the steps done so far). The next run resumes it.
+- A step that fails is undone together with the steps before it, in reverse order. Each undone step stops counting as done at once. The tenant and the saga are then marked `failed`, with the error's name and message, passed through the logger's redaction.
+- When the undo fails too, the saga stays `running` with the steps that are still done. The next run resumes it and does the undone steps again, so it never activates a tenant whose owner was taken away.
+- `activate` acts only on a tenant that is being provisioned, and does nothing for one that is active already. When its answer is lost (a dropped connection after the commit), the run checks the tenant: an active tenant counts as done and nothing is undone. `fail` never applies to an active tenant.
 
 ### Running again
 
@@ -56,7 +57,8 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 ### The owner, through events
 
 - The access service handles `tenancy.member.added.v1` (gives the named system role across the tenant, once) and `tenancy.member.removed.v1` (removes all of the subject's assignments in the tenant, the last owner's too). Both publish `access.assignments.changed.v1` when something changed, so caches forget.
-- For every `member.added` it answers `access.membership.applied.v1` with `requestId`, the event's id.
+- **Order:** both events carry a `version`, taken from a sequence in the tenancy database in the transaction that writes them. Access keeps the last version it applied per tenant and subject (`membership_versions`, rows kept after a removal) and ignores an older event. Events can arrive out of order (retries, parallel handling), and this keeps a late `member.added` from giving back a role a later `member.removed` took away, and the other way round.
+- For every `member.added` it applies, it answers `access.membership.applied.v1` with `requestId`, the event's id. A stale one gets no answer: a newer change exists, so the run that waited for it has given up already.
 - The CLI binds an exclusive, temporary queue `tenancy.provisioning-replies.<uuid>` to that event type before it publishes anything. It counts only answers that RabbitMQ marks as published by the `access` user. There is no inbox: an answer only ends a wait.
 - Without an answer within `OWNER_CONFIRMATION_TIMEOUT_MS` (default 30 s) the step fails and is compensated. The message asks whether the access service is running.
 
@@ -72,7 +74,8 @@ The risk is partial provisioning: a tenant that exists in some places and not in
   - A placement never changes once recorded. Another one for the same tenant is an error, and after its retries the event goes to the dead-letter queue.
 - **Routing:** `tenantPools` in `@workspace/tenancy` is the tenant-aware connection factory.
   - A pool tenant gets the service's pool.
-  - A silo tenant gets a pool on its own database: opened on first use, once per instance, after the same row-level security check as at start-up. Each silo pool has its own outbox relay.
+  - A silo tenant gets a pool on its own database, once per instance, after the same row-level security check as at start-up. Each silo pool has its own outbox relay. At start-up the service opens a pool on every silo database it has (`openSilos`), so events an earlier instance left in a silo's outbox are published without waiting for a request.
+  - Event handlers that write tenant data must get the tenant's pool from `tenantPools` too. `startConsumer` runs the inbox and the handler on the service's pool, which is right for the placement consumer and wrong for a silo tenant's data.
   - Silo tables keep `tenant_id` and row-level security: a silo is a second wall, not a replacement for the first.
 
 ### The registry serves only active tenants
@@ -83,17 +86,24 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 
 - A partial provisioning is visible in one place (`provisioning_sagas`), and running the same command again finishes or undoes it.
 - How this is verified:
-  - **Unit tests** (`services/tenancy/test/provisioning.test.ts`): a failure injected at each step is compensated, and the tenant ends `failed`, with no silo database, no membership and no `tenant.provisioned` event. The undo runs in reverse. A missing answer from access is compensated. A failing undo leaves the saga to resume. Running again returns an active tenant, retries a failed one with the same id, and resumes a half-done one. Another request for a slug, or a slug taken by another tenant, is refused. A held lock is refused.
+  - **Unit tests** (`services/tenancy/test/provisioning.test.ts`): a failure injected at each step, for pool and silo tenants, is compensated, and the tenant ends `failed`, with no silo database, no membership and no `tenant.provisioned` event. The undo runs in reverse. A missing answer from access is compensated. A failing undo leaves the saga to resume, and the resumed run gives the owner back. A lost answer of a committed activation leaves the tenant active. Running again returns an active tenant, retries a failed one with the same id, and resumes a half-done one. Another request for a slug, or a slug taken by another tenant, is refused. A held lock is refused.
   - **End to end** (`services/tenancy/test-integration/provisioning.test.ts`): the CLI as a separate process, against real PostgreSQL and RabbitMQ, with the access service's production image. It shows:
     - an active pool tenant whose owner holds `owner` in the access database;
     - an idempotent second run, and a refused conflicting one;
     - a silo tenant whose database was migrated, whose placement the tenant-data service learned from the event, and whose rows land in the silo and not in the service's database;
     - a lock held by another run that is refused;
     - a failure at activation, undone in the tenancy database, in the access database (through `member.removed`) and in PostgreSQL (the silo dropped), then retried by the CLI;
-    - the lookup policy, which reads only with its setting and changes nothing.
-  - **Others:** the access service's consumer tests (owner given once and answered each time, a forged event ignored, everything removed on `member.removed`); `packages/tenancy` against real PostgreSQL (routing, the row-level security check of a silo, placements); the sample's tests (503 for an unknown tenant, silo notes and outbox in the silo).
+    - the lookup policy, which reads only with its setting and changes nothing;
+    - a slug of a tenant provisioning did not create, refused (exit 2);
+    - a silo migration that fails: exit 1, the tenant `failed` and the half-migrated database dropped;
+    - a silo request without tenant-data services, refused before anything is written.
+  - **The owner's answer** (`services/tenancy/test-integration/owner-confirmations.test.ts`, real RabbitMQ): an answer from access ends the wait, also one that came first; a forged answer routed by another service, an invalid one and one to another request do not. The forged case was checked to fail without the publisher check.
+  - **Others:** the access service's consumer tests (owner given once, each new request answered and a redelivery not, a forged event ignored, everything removed on `member.removed` in that tenant only, a late older `member.added` ignored); `packages/tenancy` against real PostgreSQL (routing, the row-level security check of a silo, placements); the sample's tests (503 for an unknown tenant, silo notes and outbox in the silo).
 - **Accepted:**
-  - The compensation of the owner step travels by event. If `member.added` fails in the access service and is retried after `member.removed` arrived, the owner role is given after the membership is gone. That is the gap of docs/adr/0013, now narrowed to this race.
+  - The compensation of the owner step travels by event and is not confirmed: the tenant is marked `failed` before access has taken the role away. A failed tenant is not served, and the versions keep a retry consistent.
+  - The provisioning CLI runs the tenant-data services' migrations from their folders, with their migrators' credentials. It works from a checkout of the repository, where all of them are. A deployment needs an image or job that holds every tenant-data service's migrations, and the migrators' credentials are then in one place. The alternative, each service migrating its new silo itself and confirming by event, is a larger change; it is deferred until there is a deployment.
+  - The CLI uses the tenancy service's app role and broker user. Code that can write the tenancy outbox as that role can make anyone the owner of any tenant. A compromised service is outside the trust model of docs/adr/0010 and 0012; a separate role and broker user for the CLI is deferred.
+  - Tenants created before this stage have no placement in the tenant-data services, which answer 503 for them. No deployment has any; a local database with such tenants is reset (`pnpm infra:reset --yes`) or its tenants are provisioned again under new slugs.
   - Locally the administrator connection is the superuser. Elsewhere it should be a role that may create databases and belongs to the migrators' roles, not a superuser.
   - Each instance of a tenant-data service opens a pool per silo tenant it serves (4 connections by default, `siloPoolSize`): connections grow with silo tenants × instances.
   - The tenancy service itself runs no outbox relay; only the CLI publishes. Events left in its outbox wait for the next CLI run.

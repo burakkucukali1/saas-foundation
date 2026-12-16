@@ -3,7 +3,13 @@
 // `<service>_<tenant hex>` database, with the same app role and the same row-level security.
 // Two implementations of the idea would be one too many: services use this one, tests pass a
 // single pool through `singlePool`.
-import { createPool, rowSecurityProblems, siloDatabaseName, withDatabase } from '@workspace/db';
+import {
+  createPool,
+  listSiloDatabases,
+  rowSecurityProblems,
+  siloDatabaseName,
+  withDatabase,
+} from '@workspace/db';
 import type { Logger } from '@workspace/logger';
 import type pg from 'pg';
 import { readPlacement, TenantNotProvisionedError } from './placements.ts';
@@ -30,6 +36,12 @@ export interface TenantPoolsOptions {
 export interface ServiceTenantPools extends TenantPools {
   /** The silo pools opened so far, by database. */
   readonly siloPools: ReadonlyMap<string, pg.Pool>;
+  /**
+   * Opens a pool on every silo database of the service now, so their outbox relays (onSiloPool)
+   * publish what earlier instances left, without waiting for a request. A silo that fails its check
+   * is logged and skipped; a request for its tenant tries again. Returns the databases opened.
+   */
+  openSilos(): Promise<string[]>;
   /** Closes the silo pools (not the service's pool). */
   end(): Promise<void>;
 }
@@ -70,8 +82,33 @@ export function tenantPools(options: TenantPoolsOptions): ServiceTenantPools {
     return silo;
   }
 
+  /** One pool per database, also when several callers ask for it at once. */
+  function siloPool(database: string): Promise<pg.Pool> {
+    const open = silos.get(database);
+    if (open !== undefined) return Promise.resolve(open);
+    let silo = opening.get(database);
+    if (silo === undefined) {
+      silo = openSilo(database).finally(() => opening.delete(database));
+      opening.set(database, silo);
+    }
+    return silo;
+  }
+
   return {
     siloPools: silos,
+
+    async openSilos() {
+      const opened: string[] = [];
+      for (const database of await listSiloDatabases(pool, service)) {
+        try {
+          await siloPool(database);
+          opened.push(database);
+        } catch (error) {
+          logger.error({ err: error, database }, 'silo pool not opened');
+        }
+      }
+      return opened;
+    },
 
     async forTenant(tenantId) {
       const cached = known.get(tenantId.toLowerCase());
@@ -82,14 +119,7 @@ export function tenantPools(options: TenantPoolsOptions): ServiceTenantPools {
         known.set(tenantId.toLowerCase(), pool);
         return pool;
       }
-      const database = siloDatabaseName(service, tenantId);
-      // One pool per database, also when several requests ask for it at once.
-      let silo = opening.get(database);
-      if (silo === undefined) {
-        silo = openSilo(database).finally(() => opening.delete(database));
-        opening.set(database, silo);
-      }
-      const opened = await silo;
+      const opened = await siloPool(siloDatabaseName(service, tenantId));
       known.set(tenantId.toLowerCase(), opened);
       return opened;
     },

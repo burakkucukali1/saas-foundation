@@ -17,7 +17,7 @@ Contracts that several services share. The decisions and their reasons are in [A
 
 ## Tenancy service, version 1 (`src/tenancy-v1.ts`)
 
-- `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, systemRole? }`, `tenancy.member.removed.v1` `{ subject }` and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.
+- `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, version, systemRole? }`, `tenancy.member.removed.v1` `{ subject, version }` (the version orders one subject's changes) and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.
 - `PLACEMENTS`: `pool` or `silo`. Details in [ADR 0015](../../docs/adr/0015-tenant-provisioning-saga-and-silo-placement.md).
 
 A change that is not backwards compatible is a new version next to `access-v1.ts`, never an edit of it.
