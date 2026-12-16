@@ -168,6 +168,10 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - Security: 1 medium, 5 low, all fixed.
   - Tests: 3 high, 5 medium, all fixed; 6 of 7 low fixed.
   - Architecture: 1 high, 4 medium, all fixed; 5 of 7 low fixed.
+- Re-reviews of the fixes: no critical or high finding.
+  - Tests: 3 medium and 2 of 3 low fixed. The web redaction test now waits for both requests' spans; the HTTP metric labels are checked; the metric test sends its own request.
+  - Architecture: 4 low, all addressed: ADR 0013 and 0005 marked as amended; `edgePropagator` no longer exported to the services; both marker styles explained; shell inheritance noted.
+  - Security: 2 low left open (below).
 
 **Deferred**
 
@@ -176,3 +180,6 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The web app's logs in Loki (Next.js bundles pino).
 - A viewer-only Grafana service account for the tests (the admin login is local only).
 - Checking the traced tenant against an independent source, and which service span carries `tenant.id` (unverified).
+- A non-member's refused requests are logged under the tenant id in their path, as ADR 0017 decides. A separate `requestedTenantId` until the guard allows the request would keep them apart (security re-review, low).
+- The web app's flush on SIGTERM may be cut short by Next.js's own exit, and no end-to-end test runs the web app without the trust flag (security re-review, low and note).
+- The dashboard's tenant textbox accepts a backtick; only matters with restricted Loki access.

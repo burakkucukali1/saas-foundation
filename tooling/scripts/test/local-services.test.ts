@@ -52,10 +52,8 @@ describe('the local services', () => {
     for (const service of LOCAL_SERVICES) {
       expect(
         localServiceEnv(service, context, {
-          ...dotenv,
-          SAMPLE_APP_PASSWORD: 'x',
-          SAMPLE_MIGRATOR_PASSWORD: 'x',
-          RABBITMQ_SAMPLE_PASSWORD: 'x',
+          [`${service.name.toUpperCase()}_APP_PASSWORD`]: 'x',
+          [`RABBITMQ_${service.name.toUpperCase()}_PASSWORD`]: 'x',
         })['ACCESS_URL'],
       ).toBe('http://127.0.0.1:15401');
     }

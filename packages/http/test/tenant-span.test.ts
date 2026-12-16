@@ -108,3 +108,14 @@ it('puts the tenant of the path on the active span, so traces can be found by te
   });
   expect(span.attributes[TENANT_SPAN_ATTRIBUTE]).toBe(TENANT);
 });
+
+it('puts no tenant on the span when the tenant in the path is not valid', async () => {
+  exporter.reset();
+  expect((await fetch(`${url}/v1/tenants/not-a-uuid/notes`)).status).toBe(400);
+  const span = await vi.waitFor(() => {
+    const [finished] = exporter.getFinishedSpans();
+    if (finished === undefined) throw new Error('no span yet');
+    return finished;
+  });
+  expect(span.attributes[TENANT_SPAN_ATTRIBUTE]).toBeUndefined();
+});

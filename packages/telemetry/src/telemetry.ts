@@ -12,7 +12,6 @@ import {
 } from './pipeline.ts';
 
 export {
-  edgePropagator,
   resourceDetectors,
   traceSampler,
   traceSpanProcessors,

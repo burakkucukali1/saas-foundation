@@ -253,20 +253,45 @@ test("the web app's spans keep no query values, codes or tokens", async ({ reque
     state: `fictional-state-${randomBytes(8).toString('hex')}`,
     token: `eyJ${randomBytes(12).toString('base64url')}.eyJ${randomBytes(12).toString('base64url')}.${randomBytes(12).toString('base64url')}`,
   };
-  await request.get(`/auth/callback?code=${fictional.code}&state=${fictional.state}`, {
-    headers: { traceparent },
-    maxRedirects: 0,
-  });
-  await request.get(`/api/tenants/no-such-tenant/roles?access_token=${fictional.token}`, {
-    headers: { traceparent },
-  });
+  const callback = await request.get(
+    `/auth/callback?code=${fictional.code}&state=${fictional.state}`,
+    { headers: { traceparent }, maxRedirects: 0 },
+  );
+  expect(callback.status()).toBeGreaterThanOrEqual(300);
+  const roles = await request.get(
+    `/api/tenants/no-such-tenant/roles?access_token=${fictional.token}`,
+    { headers: { traceparent } },
+  );
+  expect(roles.status()).toBe(401);
 
-  const trace = JSON.stringify(await traceWith(traceId, ['web']));
-  for (const value of Object.values(fictional)) expect(trace).not.toContain(value.slice(0, 24));
+  // Both requests' spans have arrived before their absence is checked.
+  let trace: unknown;
+  await expect
+    .poll(
+      async () => {
+        trace = await grafanaGet(`/api/datasources/proxy/uid/tempo/api/v2/traces/${traceId}`);
+        const names = spansByService(trace)
+          .filter((entry) => entry.service === 'web')
+          .flatMap((entry) => entry.spanNames)
+          .join('\n');
+        return [names.includes('/auth/callback'), names.includes('/roles')];
+      },
+      { timeout: 60_000, intervals: [1000, 2000, 5000] },
+    )
+    .toEqual([true, true]);
+  const exported = JSON.stringify(trace);
+  for (const value of Object.values(fictional)) expect(exported).not.toContain(value.slice(0, 24));
 });
 
 test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per service', async () => {
-  // Requests reached the access service in the tests above.
+  // A request of its own, refused without a token, so the test does not depend on the others.
+  const accessUrl = process.env['ACCESS_URL'] ?? '';
+  expect(accessUrl, 'ACCESS_URL (run with pnpm web:e2e)').not.toBe('');
+  const refused = await fetch(
+    `${accessUrl}/v1/tenants/3a5c7e9b-1d3f-4b5d-8f7a-9c1e3a5c7e90/roles`,
+    { signal: AbortSignal.timeout(10_000) },
+  );
+  expect(refused.status).toBe(401);
   await expect
     .poll(
       async () =>
@@ -294,6 +319,18 @@ test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per
       intervals: [2000, 5000],
     })
     .toContain('access');
+
+  // The labels the 5xx rule and the latency panel select on exist.
+  expect(
+    (
+      await prometheus(
+        'count by (http_response_status_code) (http_server_request_duration_seconds_count{job="access"})',
+      )
+    ).map((series) => series.metric['http_response_status_code']),
+  ).toContain('401');
+  expect(
+    (await prometheus('http_server_request_duration_seconds_bucket{job="access"}')).length,
+  ).toBeGreaterThan(0);
 });
 
 test('Prometheus sees the dead-letter queue of a running consumer, which the alert watches', async () => {

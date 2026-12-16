@@ -18,6 +18,8 @@ export const SAMPLE_PERMISSIONS = `${CATALOG_FILE} (the ${SAMPLE.name} permissio
  * port, and the consumer the observability test expects in a trace (docs/adr/0017). A block runs
  * from a comment line (`#` or `//`) starting with SAMPLE_BLOCK_BEGIN to one starting with
  * SAMPLE_BLOCK_END. Nothing else in these files may mention the sample (remove-sample.test.ts).
+ * The permission catalog has its own `sample:begin`/`sample:end` markers: `pnpm service:new`
+ * writes them for every service, and withoutServicePermissions removes the sample's.
  */
 export const SAMPLE_BLOCK_FILES: readonly string[] = [
   '.env.example',

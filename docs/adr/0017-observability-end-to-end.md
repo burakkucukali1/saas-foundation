@@ -65,7 +65,7 @@ Before this stage:
     - its port in `ports.ts` and its entry in `LOCAL_SERVICES`;
     - its name as the consumer the observability test expects.
   - A unit test checks that these files mention the sample only inside blocks, and `pnpm copy:drill` checks that nothing of it is left after removal.
-- **Only the migration step gets the migrator's connection string.** The running service gets the app role only (least privilege).
+- **Only the migration step gets the migrator's connection string.** The running service gets the app role only (least privilege). The local processes still inherit the developer's shell environment: an `OTEL_PROPAGATORS` or `OTEL_TRACES_SAMPLER` set there replaces the defaults above, as intended for those variables.
 - **Locally, metrics are exported every 15 seconds,** as often as Prometheus scrapes, so dashboards and rates fill within a minute.
 - **The traced request deletes a role.** Creating a role changes no decision, so it publishes nothing. Deleting one publishes `access.role.changed.v1`. The web app therefore got role deletion (`DELETE /api/tenants/{slug}/roles/{id}`, Origin check only: no form can send a DELETE, and a cross-site script needs a preflight this app never answers).
 
