@@ -107,6 +107,9 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
     },
     restart(tenantId) {
       const item = saga(tenantId);
+      if (item.status !== 'failed') {
+        return Promise.reject(new Error('Only a failed tenant can be provisioned again.'));
+      }
       Object.assign(item, {
         status: 'provisioning',
         state: 'running',
@@ -126,7 +129,7 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
         return Promise.reject(new Error('Connection terminated unexpectedly'));
       }
       const item = sagas.get(tenantId);
-      if (item === undefined) return Promise.resolve(true);
+      if (item === undefined) return Promise.reject(new Error('The tenant does not exist.'));
       if (item.status === 'active') return Promise.resolve(false);
       item.state = 'compensating';
       return Promise.resolve(true);

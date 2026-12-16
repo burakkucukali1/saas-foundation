@@ -51,7 +51,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 - A `provisioning` tenant (a run that stopped half-way, for example a killed process) resumes at the first step not done.
 - A `failed` tenant is retried from the start, with the same tenant id and one more attempt.
 - The same slug with another name, owner or placement is a conflict. So is a slug used by a tenant that provisioning did not create. Both answer generically ("the slug is taken" or "provisioned with another …"), and the CLI exits with 2.
-- A second run for a slug that a running one holds is refused (exit 2): a PostgreSQL advisory lock per slug, held on a connection of its own for the whole run. It ends with the session if the process dies.
+- A second run for a slug that a running one holds is refused (exit 2): a PostgreSQL advisory lock per slug, held on a connection of its own for the whole run. It ends with the session if the process dies. It also ends if only that connection drops, without the run noticing (accepted): a second run could then overlap the first. The store does not rely on the lock for safety. Under the tenant row lock, `activate` refuses a saga that is not `running`, reading it in a statement of its own after the lock so that it sees what a compensation committed. `restart` takes back only a failed tenant, and `fail` never touches an active one.
 - The CLI looks a tenant up by slug before it knows the tenant's id. A read-only policy on `tenants` allows that in a transaction that sets `app.provisioning` to `on`. Like `app.outbox_relay` (docs/adr/0012), only the service's own code sets it.
 
 ### The owner, through events

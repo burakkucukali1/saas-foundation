@@ -612,6 +612,52 @@ describe('the PostgreSQL provisioning store', () => {
     expect(saga).toMatchObject({ state: 'compensating' });
   });
 
+  it('refuses to activate a tenant whose compensation began while the activation waited for its lock', async () => {
+    const store = postgresProvisioningStore(tenancy());
+    const tenantId = randomUUID();
+    await store.register(tenantId, request('waiting-cove', 'pool'), new Date());
+    let activation: Promise<void> | undefined;
+    // Holds the tenant's row lock and marks the saga compensating, as beginCompensation does,
+    // while an activation from another connection waits for that lock.
+    await withTenantTransaction(tenancy(), tenantId, async (client) => {
+      await client.query('SELECT status FROM tenants WHERE id = $1 FOR UPDATE', [tenantId]);
+      await client.query(
+        "UPDATE provisioning_sagas SET state = 'compensating' WHERE tenant_id = $1",
+        [tenantId],
+      );
+      activation = store.activate(tenantId, 'pool', 'store-it', new Date());
+      activation.catch(() => undefined);
+      await eventually(
+        () =>
+          inspect<{ waiting: number }>(
+            SERVICE_NAME,
+            "SELECT count(*)::int AS waiting FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = $1",
+            [SERVICE_NAME],
+          ),
+        (rows) => (rows[0]?.waiting ?? 0) > 0,
+      );
+    });
+    await expect(activation).rejects.toThrow('The provisioning saga is not running.');
+    expect(await provisionedEvents(tenantId)).toEqual([]);
+    const { tenant, saga } = await registry(tenantId);
+    expect(tenant).toMatchObject({ status: 'provisioning' });
+    expect(saga).toMatchObject({ state: 'compensating' });
+  });
+
+  it('starts only a failed tenant again, and refuses to compensate a tenant that does not exist', async () => {
+    const store = postgresProvisioningStore(tenancy());
+    const tenantId = randomUUID();
+    await store.register(tenantId, request('lasting-fern', 'pool'), new Date());
+    await store.activate(tenantId, 'pool', 'store-it', new Date());
+    await expect(store.restart(tenantId, new Date())).rejects.toThrow(
+      'Only a failed tenant can be provisioned again.',
+    );
+    expect((await registry(tenantId)).tenant).toMatchObject({ status: 'active' });
+    await expect(store.beginCompensation(randomUUID(), new Date())).rejects.toThrow(
+      'The tenant does not exist.',
+    );
+  });
+
   it('refuses to activate a failed tenant, and keeps no connection string in its last error', async () => {
     const store = postgresProvisioningStore(tenancy());
     const tenantId = randomUUID();

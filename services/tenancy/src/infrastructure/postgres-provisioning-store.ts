@@ -170,7 +170,12 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
 
     async restart(tenantId, at) {
       await withTenantTransaction(pool, tenantId, async (client) => {
-        await client.query(`UPDATE tenants SET status = 'provisioning' WHERE id = $1`, [tenantId]);
+        // Only a failed tenant starts again: never take an active one back.
+        const { rowCount } = await client.query(
+          `UPDATE tenants SET status = 'provisioning' WHERE id = $1 AND status = 'failed'`,
+          [tenantId],
+        );
+        if (rowCount !== 1) throw new Error('Only a failed tenant can be provisioned again.');
         await client.query(
           `UPDATE provisioning_sagas
               SET state = 'running', completed_steps = ARRAY['register'], attempts = attempts + 1,
@@ -199,6 +204,7 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
           [tenantId],
         );
         const status = rows[0]?.status;
+        if (status === undefined) throw new Error('The tenant does not exist.');
         if (status === 'active') return false;
         await client.query(
           `UPDATE provisioning_sagas SET state = 'compensating', updated_at = $2
@@ -255,19 +261,24 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
     async activate(tenantId, placement, correlationId, at) {
       await withTenantTransaction(pool, tenantId, async (client) => {
         // The tenant's row lock orders this against beginCompensation, which takes it too.
-        const { rows } = await client.query<{ status: string; state: string | null }>(
-          `SELECT t.status, s.state
-             FROM tenants t LEFT JOIN provisioning_sagas s ON s.tenant_id = t.id
-            WHERE t.id = $1
-              FOR UPDATE OF t`,
+        const { rows } = await client.query<{ status: string }>(
+          'SELECT status FROM tenants WHERE id = $1 FOR UPDATE',
           [tenantId],
         );
         const status = rows[0]?.status;
         // Active already: an earlier activation committed, and its event is in the outbox.
         if (status === 'active') return;
         if (status !== 'provisioning') throw new Error('The tenant is not being provisioned.');
+        // A statement of its own, after the lock: under READ COMMITTED it sees what a
+        // beginCompensation that held the lock committed (a join would keep the old saga row).
+        const saga = await client.query<{ state: string }>(
+          'SELECT state FROM provisioning_sagas WHERE tenant_id = $1 FOR UPDATE',
+          [tenantId],
+        );
         // A compensating saga is being undone: never activate it, even from a second run.
-        if (rows[0]?.state !== 'running') throw new Error('The provisioning saga is not running.');
+        if (saga.rows[0]?.state !== 'running') {
+          throw new Error('The provisioning saga is not running.');
+        }
         await client.query(`UPDATE tenants SET status = 'active' WHERE id = $1`, [tenantId]);
         await client.query(
           `UPDATE provisioning_sagas
