@@ -21,6 +21,7 @@
     "@workspace/http": "workspace:*",
     "@workspace/logger": "workspace:*",
     "@workspace/messaging": "workspace:*",
+    "@workspace/tenancy": "workspace:*",
     "@workspace/telemetry": "workspace:*",
     "zod": "4.6.7"
   },
