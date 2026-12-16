@@ -14,8 +14,8 @@ export interface TenantSwitcherProps {
   readonly tenants: readonly TenantChoice[];
   readonly current: string;
   readonly label: string;
-  /** The page of a tenant, such as (slug) => `/t/${slug}`. */
-  readonly hrefOf: (slug: string) => string;
+  /** Where tenant pages live: a tenant's page is basePath/slug, such as /t/north. */
+  readonly basePath: string;
 }
 
 /**
@@ -26,7 +26,7 @@ export function TenantSwitcher({
   tenants,
   current,
   label,
-  hrefOf,
+  basePath,
 }: TenantSwitcherProps): ReactNode {
   const router = useRouter();
   const id = useId();
@@ -41,7 +41,7 @@ export function TenantSwitcher({
         onChange={(event) => {
           const slug = event.target.value;
           if (slug !== current && tenants.some((tenant) => tenant.slug === slug)) {
-            router.push(hrefOf(slug));
+            router.push(`${basePath.replace(/\/$/, '')}/${encodeURIComponent(slug)}`);
           }
         }}
       >

@@ -1,0 +1,49 @@
+{
+  "app": {
+    "title": "SaaS Foundation"
+  },
+  "home": {
+    "signIn": "Sign in",
+    "loginFailed": "Sign-in failed. Please try again.",
+    "signedInAs": "Signed in as {username}.",
+    "account": "Your account",
+    "tenants": "Your tenants",
+    "noTenants": "You are not a member of any tenant yet."
+  },
+  "account": {
+    "title": "Your account",
+    "signedInAs": "Signed in as",
+    "signOut": "Sign out"
+  },
+  "tenant": {
+    "switcher": "Tenant",
+    "roles": {
+      "title": "Roles",
+      "description": "The roles every tenant has, and the roles of this tenant.",
+      "system": "System roles",
+      "own": "Roles of this tenant",
+      "none": "This tenant has no roles of its own yet.",
+      "loading": "Loading roles…",
+      "loadFailed": "The roles could not be loaded.",
+      "permissionCount": "{count, plural, one {# permission} other {# permissions}}",
+      "create": {
+        "title": "New role",
+        "name": "Name",
+        "nameHint": "Lowercase letters, digits and hyphens, starting with a letter.",
+        "permission": "Permission",
+        "submit": "Create role",
+        "submitting": "Creating…",
+        "created": "Role created.",
+        "failed": "The role could not be created.",
+        "exists": "A role with this name exists already."
+      }
+    }
+  },
+  "errors": {
+    "title": "Something went wrong.",
+    "retry": "Try again",
+    "notFoundTitle": "Not found",
+    "notFoundBody": "This page does not exist, or you are not a member of its tenant.",
+    "backHome": "Back to the start page"
+  }
+}

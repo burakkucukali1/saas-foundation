@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Repository scripts: Claude Code hooks, project rename/check tools, CI checks. Run directly with Node (type stripping), no build step.",
   "scripts": {
-    "lint": "eslint .",
+    "lint": "eslint --ignore-pattern \".tmp/**\" .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:infra": "vitest run --config vitest.integration.config.ts"

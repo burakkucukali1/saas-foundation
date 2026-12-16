@@ -9,6 +9,8 @@ const valid = {
   OIDC_CLIENT_SECRET: 'fictional-client-secret',
   REDIS_URL: 'redis://web:fictional@127.0.0.1:15379',
   SESSION_ENCRYPTION_KEY: 'fictional-session-secret-0123456789abcdef',
+  TENANCY_URL: 'http://127.0.0.1:15400',
+  ACCESS_URL: 'http://127.0.0.1:15401',
 };
 
 describe('web app configuration', () => {
@@ -17,7 +19,16 @@ describe('web app configuration', () => {
     expect(config.projectName).toBe('example-product');
     expect(config.baseUrl.origin).toBe('http://localhost:15000');
     expect(config.issuer.href).toBe('http://localhost:15080/realms/example-product');
+    expect(config.tenancyUrl.origin).toBe('http://127.0.0.1:15400');
+    expect(config.accessUrl.origin).toBe('http://127.0.0.1:15401');
   });
+
+  it.each(['ftp://tenancy.internal', 'http://tenancy.internal/v1', 'not a url'])(
+    'refuses a service URL that is not an http(s) origin: %s',
+    (value) => {
+      expect(() => readWebConfig({ ...valid, TENANCY_URL: value })).toThrow('TENANCY_URL');
+    },
+  );
 
   it('accepts https anywhere', () => {
     const config = readWebConfig({
@@ -71,18 +82,23 @@ describe('web app configuration', () => {
 });
 
 describe('proxy configuration', () => {
-  it('needs only the project name and the base URL, no secrets', () => {
+  it('needs only the project name, the base URL and the issuer, no secrets', () => {
     const config = readProxyConfig({
       PROJECT_NAME: 'example-product',
       WEB_BASE_URL: 'http://localhost:15000',
+      OIDC_ISSUER: 'http://localhost:15080/realms/example-product',
     });
+    expect(config.issuer.origin).toBe('http://localhost:15080');
     expect(config.projectName).toBe('example-product');
     expect(config.baseUrl.origin).toBe('http://localhost:15000');
   });
 
   it('refuses a missing project name instead of guessing a cookie name', () => {
-    expect(() => readProxyConfig({ WEB_BASE_URL: 'http://localhost:15000' })).toThrow(
-      'PROJECT_NAME',
-    );
+    expect(() =>
+      readProxyConfig({
+        WEB_BASE_URL: 'http://localhost:15000',
+        OIDC_ISSUER: 'http://localhost:15080/realms/example-product',
+      }),
+    ).toThrow('PROJECT_NAME');
   });
 });

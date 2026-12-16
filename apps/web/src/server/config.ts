@@ -18,6 +18,12 @@ const secureUrl = z
     error: 'must use https (plain http only on localhost)',
   });
 
+// Services: http inside one private network (or on this machine), https elsewhere (docs/adr/0013).
+const serviceUrl = z
+  .url({ protocol: /^https?$/ })
+  .transform((value) => new URL(value))
+  .refine((url) => url.href === url.origin + '/', { error: 'must be an origin without path' });
+
 const schema = z.object({
   PROJECT_NAME: z.string().regex(PROJECT_NAME),
   WEB_BASE_URL: secureUrl.refine((url) => url.href === `${url.origin}/`, {
@@ -28,23 +34,34 @@ const schema = z.object({
   OIDC_CLIENT_SECRET: z.string().min(16),
   REDIS_URL: z.url({ protocol: /^rediss?$/ }),
   SESSION_ENCRYPTION_KEY: z.string().min(32),
+  /** The services the backend-for-frontend calls with the user's token (docs/adr/0016). */
+  TENANCY_URL: serviceUrl,
+  ACCESS_URL: serviceUrl,
 });
 
 /** What the proxy needs: no secrets, so it does not parse (or require) the rest. */
 export interface ProxyConfig {
   readonly projectName: string;
   readonly baseUrl: URL;
+  /** Keycloak: the logout form ends there, so the Content-Security-Policy allows it as a form target. */
+  readonly issuer: URL;
 }
 
-/** Parses PROJECT_NAME and WEB_BASE_URL like readWebConfig; throws naming the variables. */
+/** Parses PROJECT_NAME, WEB_BASE_URL and OIDC_ISSUER like readWebConfig; throws naming the variables. */
 export function readProxyConfig(env: Readonly<Record<string, string | undefined>>): ProxyConfig {
-  const result = schema.pick({ PROJECT_NAME: true, WEB_BASE_URL: true }).safeParse(env);
+  const result = schema
+    .pick({ PROJECT_NAME: true, WEB_BASE_URL: true, OIDC_ISSUER: true })
+    .safeParse(env);
   if (!result.success) {
     throw new Error(
       `Invalid web app configuration: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`,
     );
   }
-  return { projectName: result.data.PROJECT_NAME, baseUrl: result.data.WEB_BASE_URL };
+  return {
+    projectName: result.data.PROJECT_NAME,
+    baseUrl: result.data.WEB_BASE_URL,
+    issuer: result.data.OIDC_ISSUER,
+  };
 }
 
 export interface WebConfig {
@@ -58,6 +75,8 @@ export interface WebConfig {
   readonly redisUrl: string;
   /** Secret the session encryption key is derived from (session-crypto.ts). */
   readonly sessionEncryptionKey: string;
+  readonly tenancyUrl: URL;
+  readonly accessUrl: URL;
 }
 
 /**
@@ -81,5 +100,7 @@ export function readWebConfig(env: Readonly<Record<string, string | undefined>>)
     clientSecret: value.OIDC_CLIENT_SECRET,
     redisUrl: value.REDIS_URL,
     sessionEncryptionKey: value.SESSION_ENCRYPTION_KEY,
+    tenancyUrl: value.TENANCY_URL,
+    accessUrl: value.ACCESS_URL,
   };
 }

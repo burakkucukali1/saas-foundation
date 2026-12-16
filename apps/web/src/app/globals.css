@@ -1,0 +1,9 @@
+/* Tailwind CSS with only the theme file's tokens (theme.css is generated from
+   packages/design-tokens/tokens.json before next dev and next build). Classes are collected from the
+   app and the shared component packages only. */
+@import 'tailwindcss' source(none);
+@import './theme.css';
+
+@source '../';
+@source '../../../../packages/ui/src';
+@source '../../../../packages/web-core/src';

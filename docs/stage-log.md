@@ -75,3 +75,45 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - the owner's removal on compensation is not confirmed before the tenant is marked failed (membership events carry versions, so out-of-order delivery cannot undo a later change);
   - the CLI runs the tenant-data services' migrations with their migrators' credentials, from a checkout;
   - every instance holds one pool per silo tenant.
+
+## Stage 9: frontend foundation (2026-12-16)
+
+**What changed**
+
+- `@workspace/design-tokens`: `tokens.json` is the one theme file; Tailwind's own palette and scales are removed, so only tokens exist.
+- `@workspace/ui`: `Button`, `Card`, `Label`, `Input`, `Select`, `Alert`, `Badge`, styled only with token classes.
+- `@workspace/web-core`: the API client (responses parsed with Zod), the query client, locale helpers, the tenant switcher and the error fallback.
+- Theme lint: `theme/no-literal-styles` refuses literal colors and lengths, Tailwind arbitrary values, palette classes and inline styles in components.
+- The web app:
+  - has tenant pages `/t/{slug}`, with the tenant switcher and the tenant's roles (listed and created through the access service);
+  - is translated with next-intl (`en`, `de`);
+  - prefetches server state with TanStack Query;
+  - sends a nonce-based CSP and security headers.
+- `pnpm web:dev|web:e2e` start the tenancy and access services locally; `web:e2e` provisions three fictional tenants. So `pnpm cli tenant create` now also runs end to end locally (deferred in Stage 8).
+- CI: a new job `ui` runs the component browser tests and checks that no component file changed.
+
+**Acceptance criteria and their tests**
+
+- Lint bans literal colors, lengths and arbitrary values in `ui`: RuleTester cases; the rule applies to `ui`, `web-core` and the app's components.
+- Every component is rendered with the default theme and with a fixture theme that changes only the token file, and its computed styles match each file's values: `packages/ui/test-browser/theme.spec.tsx`. Pointing a component at the wrong token fails both runs.
+- No component file changes between the two runs: a hash of the sources and the markup in the test, and `git diff --exit-code` in CI.
+- Every locale has the same keys: `apps/web/test/messages.test.ts`.
+- axe passes on the components (default theme) and on the tenant and home pages.
+- Playwright: alice signs in, picks a tenant, and sees only its data. Her role in North is absent in South and the other way round, also after a reload; bob's tenant is 404 for her in pages and in the API. Making the backend-for-frontend read another tenant's roles fails the test.
+
+**Decisions**
+
+- ADR 0016:
+  - shadcn/ui-style components without Radix or class-merging libraries until one is needed;
+  - next-intl without locale routing (the locale comes from Accept-Language);
+  - tenant URLs that the server resolves through the tenancy service on every request;
+  - an Origin check plus JSON bodies instead of CSRF tokens;
+  - a nonce-based CSP set by the proxy;
+  - the sample page shows the tenant's roles, so `apps/web` does not depend on the deletable sample service.
+- ADR 0009 amendment: CSRF and security headers done; the revocation route waits for platform administration.
+
+**Deferred**
+
+- The administrative revocation route: with platform administration (docs/adr/0013).
+- A locale switcher (a cookie over Accept-Language); Radix primitives; dark mode or a second theme in one app.
+- Running the sample service locally for the web app.

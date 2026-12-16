@@ -11,7 +11,8 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 - `pnpm copy:drill` — proves the copy-and-rename workflow (with `project:remove-sample` and `service:new`) end to end
 - `pnpm service:new <name> [--example]` — new service from `tooling/service-template` (docs/adr/0007). Change the template and `examples/sample` together: `pnpm check:template` keeps them equal. `pnpm check:deps` enforces the layer rules in `.dependency-cruiser.mjs`
 - `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005, Redis 0008). Never run `docker compose` directly; never read `.env` (scripts and tests do)
-- `pnpm web:dev` / `pnpm web:e2e` — web app and its Playwright tests against the running infrastructure (docs/adr/0009); run `web:e2e` after changes to `apps/web`, `packages/auth` or the Keycloak realm
+- `pnpm web:dev` / `pnpm web:e2e` — web app and its Playwright tests against the running infrastructure, with the tenancy and access services started as local processes (docs/adr/0009, 0016); run `web:e2e` after changes to `apps/web`, `packages/auth`, `packages/web-core`, the tenancy or access service, or the Keycloak realm
+- `pnpm ui:test` — component browser tests (theme swap with a fixture theme, axe); run after changes to `packages/ui` or `packages/design-tokens`. The theme is `packages/design-tokens/tokens.json` only; `theme/no-literal-styles` bans literal styles in components
 
 ## Layout
 

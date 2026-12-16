@@ -86,11 +86,11 @@ export default {
       name: 'pages-get-no-tokens',
       severity: 'error',
       comment:
-        'Pages and layouts reach the backend-for-frontend only through src/server/session.ts, which gives them no tokens, so none can reach a client component (docs/adr/0009).',
+        'Pages and layouts reach the backend-for-frontend only through src/server/session.ts and src/server/tenant-data.ts, which give them data and no tokens, so none can reach a client component (docs/adr/0009, 0016).',
       from: { path: '^apps/([^/]+)/src/app/.+[.]tsx$' },
       to: {
         path: ['^apps/$1/src/server/', npm('redis|@redis/client|openid-client')],
-        pathNot: '^apps/$1/src/server/session[.]ts$',
+        pathNot: '^apps/$1/src/server/(session|tenant-data)[.]ts$',
       },
     },
     {

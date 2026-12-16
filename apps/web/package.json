@@ -3,9 +3,12 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Web app (Next.js) with a backend-for-frontend: Keycloak login, encrypted server-side sessions in Redis, logout and refresh. Start it with `pnpm web:dev` from the repository root.",
+  "description": "Web app (Next.js) with a backend-for-frontend: Keycloak login, encrypted server-side sessions in Redis, tenant pages over the tenancy and access services, themed components, next-intl and TanStack Query. Start it with `pnpm web:dev` from the repository root.",
   "scripts": {
+    "theme": "node ../../packages/design-tokens/src/generate-cli.ts src/app/theme.css",
+    "predev": "pnpm run theme",
     "dev": "next dev",
+    "prebuild": "pnpm run theme",
     "build": "next build",
     "start": "next start",
     "lint": "eslint .",
@@ -15,16 +18,24 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.108.7",
+    "@workspace/design-tokens": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/ui": "workspace:*",
+    "@workspace/web-core": "workspace:*",
     "next": "16.5.1",
+    "next-intl": "4.17.2",
     "openid-client": "6.9.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "redis": "6.4.0",
+    "server-only": "0.0.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@playwright/test": "1.66.0",
+    "@tailwindcss/postcss": "4.3.5",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
@@ -32,6 +43,8 @@
     "@workspace/testing": "workspace:*",
     "@workspace/tsconfig": "workspace:*",
     "eslint": "10.17.0",
+    "postcss": "8.5.35",
+    "tailwindcss": "4.3.5",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
   }

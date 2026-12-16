@@ -1,21 +1,51 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { readProxyConfig, type ProxyConfig } from './server/config.ts';
 import { cookieNames } from './server/cookies.ts';
+import { contentSecurityPolicy, newNonce } from './server/csp.ts';
 
-// Next.js proxy (formerly middleware): an early, optimistic check only. Browsers without a session
-// cookie go to login before the page renders; the page itself checks the session in Redis.
+// Next.js proxy (formerly middleware), on every page and route:
+//   - it sets the Content-Security-Policy with a nonce of this request (server/csp.ts);
+//   - it sends browsers without a session cookie to login before a protected page renders. This is
+//     an early, optimistic check only: the page itself checks the session in Redis.
 
 let settings: ProxyConfig | undefined;
 
+const PROTECTED = /^\/(?:account|t)(?:\/|$)/;
+
 export function proxy(request: NextRequest): NextResponse {
   settings ??= readProxyConfig(process.env);
-  if (request.cookies.has(cookieNames(settings.projectName).session)) return NextResponse.next();
-  // The configured origin, never the Host header, is the base of the redirect.
-  const login = new URL('/auth/login', settings.baseUrl);
-  login.searchParams.set('returnTo', request.nextUrl.pathname);
-  const response = NextResponse.redirect(login, 303);
-  response.headers.set('cache-control', 'no-store');
+  const { pathname } = request.nextUrl;
+  if (PROTECTED.test(pathname) && !request.cookies.has(cookieNames(settings.projectName).session)) {
+    // The configured origin, never the Host header, is the base of the redirect.
+    const login = new URL('/auth/login', settings.baseUrl);
+    login.searchParams.set('returnTo', pathname);
+    const response = NextResponse.redirect(login, 303);
+    response.headers.set('cache-control', 'no-store');
+    return response;
+  }
+  const nonce = newNonce();
+  const policy = contentSecurityPolicy({
+    nonce,
+    identityProvider: settings.issuer,
+    development: process.env.NODE_ENV === 'development',
+  });
+  const headers = new Headers(request.headers);
+  headers.set('x-nonce', nonce);
+  headers.set('content-security-policy', policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set('content-security-policy', policy);
   return response;
 }
 
-export const config = { matcher: ['/account/:path*'] };
+export const config = {
+  // Not for static files, and not for prefetches (they render nothing the policy applies to).
+  matcher: [
+    {
+      source: '/((?!_next/static|_next/image|favicon.ico).*)',
+      missing: [
+        { type: 'header', key: 'next-router-prefetch' },
+        { type: 'header', key: 'purpose', value: 'prefetch' },
+      ],
+    },
+  ],
+};
