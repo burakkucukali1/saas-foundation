@@ -5,6 +5,7 @@ import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import type { StartedNetwork } from 'testcontainers';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { composeExtraServices } from './compose-service.ts';
 
 // A throwaway PostgreSQL for integration tests, provisioned like the local infrastructure: same image
 // digest and same provisioning script, both taken from infra/ so tests cannot drift from it.
@@ -138,7 +139,9 @@ export async function startTestPostgres(options: TestPostgresOptions = {}): Prom
   pinRyukImage();
   const root = findRepositoryRoot();
   const service = readPostgresService(root);
+  const composeExtras = composeExtraServices(service.environment);
   const extraServices = servicesToProvision(options.extraServices ?? [], service.environment);
+  const provisioned = [...composeExtras, ...extraServices];
   const passwords = new Map<string, string>();
   for (const name of Object.keys(service.environment)) {
     if (name.endsWith('_PASSWORD')) passwords.set(name, randomBytes(24).toString('base64url'));
@@ -157,7 +160,7 @@ export async function startTestPostgres(options: TestPostgresOptions = {}): Prom
     .withDatabase(SUPERUSER)
     .withEnvironment({
       ...Object.fromEntries(passwords),
-      ...(extraServices.length === 0 ? {} : { EXTRA_SERVICES: extraServices.join(' ') }),
+      ...(provisioned.length === 0 ? {} : { EXTRA_SERVICES: provisioned.join(' ') }),
     });
   if (options.network !== undefined) {
     builder = builder.withNetwork(options.network).withNetworkAliases(NETWORK_ALIAS);

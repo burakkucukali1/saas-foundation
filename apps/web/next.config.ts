@@ -20,6 +20,9 @@ const config: NextConfig = {
     '@workspace/web-core',
     '@workspace/design-tokens',
   ],
+  // Loaded by Node.js at run time, not bundled: the OpenTelemetry SDK and its exporters are Node.js
+  // packages, and Node.js strips the package's TypeScript types itself (docs/adr/0017).
+  serverExternalPackages: ['@workspace/telemetry'],
   headers: () => Promise.resolve([{ source: '/:path*', headers: SECURITY_HEADERS }]),
 };
 

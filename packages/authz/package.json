@@ -14,6 +14,7 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@opentelemetry/api": "1.10.0",
     "@workspace/auth": "workspace:*",
     "@workspace/contracts": "workspace:*",
     "@workspace/http": "workspace:*",
@@ -23,6 +24,8 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
     "@types/express": "5.0.6",
     "@types/node": "26.6.12",
     "@workspace/eslint-config": "workspace:*",

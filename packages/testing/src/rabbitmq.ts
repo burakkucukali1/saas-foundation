@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
 import { GenericContainer, Wait, type StartedNetwork } from 'testcontainers';
-import { readComposeService } from './compose-service.ts';
+import { composeExtraServices, readComposeService } from './compose-service.ts';
 import { findRepositoryRoot, pinRyukImage } from './postgres.ts';
 
 // A throwaway RabbitMQ for integration tests, provisioned like the local infrastructure: same image
@@ -64,6 +64,7 @@ export async function startTestRabbitMq(options: TestRabbitMqOptions = {}): Prom
   if (new Set(extras).size !== extras.length) throw new Error('Duplicate extra service names');
   // As in startTestPostgres, a service that infra/ provisions already may name itself.
   const toProvision = extras.filter((name) => !known.includes(name));
+  const provisioned = [...composeExtraServices(service.environment), ...toProvision];
 
   const passwords = new Map<string, string>(
     [ADMIN, ...known, ...toProvision].map((user) => [user, randomBytes(24).toString('base64url')]),
@@ -103,7 +104,7 @@ export async function startTestRabbitMq(options: TestRabbitMqOptions = {}): Prom
 
   const provision = async (): Promise<{ exitCode: number; output: string }> => {
     const result = await container.exec(['bash', `${CONTAINER_DIRECTORY}/provision.sh`], {
-      env: toProvision.length === 0 ? {} : { EXTRA_SERVICES: toProvision.join(' ') },
+      env: provisioned.length === 0 ? {} : { EXTRA_SERVICES: provisioned.join(' ') },
     });
     return { exitCode: result.exitCode, output: result.output };
   };

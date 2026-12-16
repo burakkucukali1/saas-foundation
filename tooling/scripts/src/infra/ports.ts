@@ -17,12 +17,19 @@ export const PORT_OFFSETS = {
   /** The tenancy and access services, run as local processes for the web app (tooling/scripts/src/web). */
   TENANCY_PORT: 400,
   ACCESS_PORT: 401,
+  /** The sample service (examples/sample), run the same way while it exists (docs/adr/0017). */
+  SAMPLE_PORT: 402,
 } as const;
 
 export type PortName = keyof typeof PORT_OFFSETS;
 
 /** Ports of processes that run outside Compose, on this machine. */
-export const HOST_PROCESS_PORTS: readonly PortName[] = ['WEB_PORT', 'TENANCY_PORT', 'ACCESS_PORT'];
+export const HOST_PROCESS_PORTS: readonly PortName[] = [
+  'WEB_PORT',
+  'TENANCY_PORT',
+  'ACCESS_PORT',
+  'SAMPLE_PORT',
+];
 export type InfraPorts = Readonly<Record<PortName, number>>;
 
 export const MIN_PORT_BASE = 1024;

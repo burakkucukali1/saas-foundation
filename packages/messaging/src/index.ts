@@ -41,3 +41,5 @@ export {
   SERVICE_NAME,
 } from './topology.ts';
 export type { ConsumerTopology } from './topology.ts';
+export { restoreTraceContext, traceHeaders } from './tracing.ts';
+export type { TraceCarrier } from './tracing.ts';

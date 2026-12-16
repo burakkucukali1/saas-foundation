@@ -2,7 +2,13 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { removeSamples, SAMPLE_PATHS, SAMPLE_PERMISSIONS } from '../src/project/remove-sample.ts';
+import {
+  removeSamples,
+  SAMPLE_BLOCK_FILES,
+  SAMPLE_PATHS,
+  SAMPLE_PERMISSIONS,
+  withoutSampleBlocks,
+} from '../src/project/remove-sample.ts';
 import { CATALOG_FILE, permissionBlock } from '../src/service/catalog.ts';
 
 let root: string;
@@ -21,7 +27,51 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+describe('withoutSampleBlocks', () => {
+  it('deletes each block with its markers, and keeps every other line', () => {
+    const text = [
+      'A=1',
+      '# >>> sample: deleted by remove-sample',
+      'SAMPLE_APP_PASSWORD=__GENERATE__',
+      '# <<< sample',
+      'B=2',
+      '      # >>> sample: indented, as in YAML',
+      '      EXTRA_SERVICES: sample',
+      '      # <<< sample',
+      '      C: 3',
+      '',
+    ].join('\n');
+    expect(withoutSampleBlocks(text)).toBe(['A=1', 'B=2', '      C: 3', ''].join('\n'));
+  });
+
+  it('refuses a block that is never closed, rather than deleting the rest of the file', () => {
+    expect(() => withoutSampleBlocks('A=1\n# >>> sample: open\nB=2\n')).toThrow('not closed');
+  });
+
+  it('leaves no mention of the sample outside its blocks in the files it edits', () => {
+    const repo = path.resolve(import.meta.dirname, '../../..');
+    for (const relative of SAMPLE_BLOCK_FILES) {
+      const text = readFileSync(path.join(repo, relative), 'utf8');
+      const left = withoutSampleBlocks(text);
+      expect(left, relative).not.toMatch(/sample/i);
+    }
+  });
+});
+
 describe('removeSamples', () => {
+  it('removes the sample blocks from the files that hold them', () => {
+    write('examples/sample/src/main.ts');
+    const file = path.join(root, '.env.example');
+    writeFileSync(file, 'A=1\n# >>> sample: x\nSAMPLE_APP_PASSWORD=__GENERATE__\n# <<< sample\n');
+    expect(removeSamples(root)).toEqual([
+      'examples/sample',
+      'examples',
+      '.env.example (the sample blocks)',
+    ]);
+    expect(readFileSync(file, 'utf8')).toBe('A=1\n');
+    expect(removeSamples(root)).toEqual([]);
+  });
+
   it('removes the sample service and its emptied parent folder, and keeps everything else', () => {
     write('examples/sample/src/main.ts');
     write('tooling/service-template/src/main.ts');

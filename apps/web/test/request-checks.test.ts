@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy, newNonce } from '../src/server/csp.ts';
-import { hasSmallBody, isSameOriginJson, MAX_JSON_BYTES } from '../src/server/request-checks.ts';
+import {
+  hasSmallBody,
+  isSameOrigin,
+  isSameOriginJson,
+  MAX_JSON_BYTES,
+} from '../src/server/request-checks.ts';
 
 const ORIGIN = 'http://localhost:15000';
 
@@ -20,6 +25,15 @@ describe('a state-changing request', () => {
     ['a look-alike type', { origin: ORIGIN, 'content-type': 'application/jsonp' }],
   ])('is refused with %s', (_name, values) => {
     expect(isSameOriginJson(new Headers(values), ORIGIN)).toBe(false);
+  });
+});
+
+describe('a DELETE', () => {
+  it('is accepted from our own origin only', () => {
+    expect(isSameOrigin(new Headers({ origin: ORIGIN }), ORIGIN)).toBe(true);
+    expect(isSameOrigin(new Headers({ origin: 'http://evil.example.test' }), ORIGIN)).toBe(false);
+    expect(isSameOrigin(new Headers(), ORIGIN)).toBe(false);
+    expect(isSameOrigin(new Headers({ origin: 'null' }), ORIGIN)).toBe(false);
   });
 });
 

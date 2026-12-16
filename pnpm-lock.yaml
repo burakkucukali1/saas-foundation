@@ -209,6 +209,9 @@ importers:
       '@workspace/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@workspace/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
       '@workspace/ui':
         specifier: workspace:*
         version: link:../../packages/ui
@@ -398,6 +401,9 @@ importers:
 
   packages/authz:
     dependencies:
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
       '@workspace/auth':
         specifier: workspace:*
         version: link:../auth
@@ -420,6 +426,12 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@opentelemetry/core':
+        specifier: 3.1.2
+        version: 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/sdk-trace':
+        specifier: 3.1.2
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@types/express':
         specifier: 5.0.6
         version: 5.0.6
@@ -565,6 +577,9 @@ importers:
 
   packages/http:
     dependencies:
+      '@opentelemetry/api':
+        specifier: 1.10.0
+        version: 1.10.0
       '@workspace/logger':
         specifier: workspace:*
         version: link:../logger
@@ -703,6 +718,12 @@ importers:
       '@opentelemetry/instrumentation-pino':
         specifier: 0.72.1
         version: 0.72.1(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@opentelemetry/instrumentation-undici':
+        specifier: 0.36.1
+        version: 0.36.1(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@opentelemetry/resources':
+        specifier: 3.1.2
+        version: 3.1.2(@opentelemetry/api@1.10.0)
       '@opentelemetry/sdk-node':
         specifier: 0.302.0
         version: 0.302.0(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
@@ -1671,6 +1692,12 @@ packages:
 
   '@opentelemetry/instrumentation-pino@0.72.1':
     resolution: {integrity: sha512-dV1JrvYcLG1k3inKmyOFP8soQ0gsbx715dZRPK4oErJODN5WkhDdMoqjP5kETDAmRlUD0sfAqZi5Dscb5wEAiA==}
+    engines: {node: '>=22.15.0'}
+    peerDependencies:
+      '@opentelemetry/api': ^1.10.0
+
+  '@opentelemetry/instrumentation-undici@0.36.1':
+    resolution: {integrity: sha512-lC+JTfch7xmqPyak3x7bZ+rUUucmtPyN4cRKTyFhiUWLn5L68h8huSKLlriDj6A8u3lYoFZeKi5ECwJk+TIx3Q==}
     engines: {node: '>=22.15.0'}
     peerDependencies:
       '@opentelemetry/api': ^1.10.0
@@ -4541,6 +4568,15 @@ snapshots:
       - supports-color
 
   '@opentelemetry/instrumentation-pino@0.72.1(@opentelemetry/api@1.10.0)(supports-color@7.2.0)':
+    dependencies:
+      '@opentelemetry/api': 1.10.0
+      '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)
+      '@opentelemetry/instrumentation': 0.302.0(@opentelemetry/api@1.10.0)(supports-color@7.2.0)
+      '@opentelemetry/semantic-conventions': 1.45.0
+    transitivePeerDependencies:
+      - supports-color
+
+  '@opentelemetry/instrumentation-undici@0.36.1(@opentelemetry/api@1.10.0)(supports-color@7.2.0)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       '@opentelemetry/core': 3.1.2(@opentelemetry/api@1.10.0)

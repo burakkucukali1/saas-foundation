@@ -82,6 +82,15 @@ describe('the API client', () => {
     expect(fake.calls[0]?.init.headers).toMatchObject({ 'content-type': 'application/json' });
   });
 
+  it('sends a DELETE without a body or content type', async () => {
+    const fake = fakeFetch(() => new Response(null, { status: 204 }));
+    const client = createApiClient({ baseUrl: 'http://x.test', fetch: fake.fetch });
+    expect(await client.request('DELETE', '/roles/r1')).toBeUndefined();
+    expect(fake.calls[0]?.init.method).toBe('DELETE');
+    expect(fake.calls[0]?.init.body).toBeUndefined();
+    expect(fake.calls[0]?.init.headers).not.toHaveProperty('content-type');
+  });
+
   it('refuses a path that could leave the base URL', async () => {
     const client = createApiClient({
       baseUrl: 'http://x.test',

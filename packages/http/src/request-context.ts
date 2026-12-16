@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
+import { trace } from '@opentelemetry/api';
 import type { Logger } from '@workspace/logger';
 import type { NextFunction, Request, RequestHandler, Response } from 'express';
 
@@ -10,15 +11,41 @@ const VALID_REQUEST_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 
 export interface RequestContext {
   readonly requestId: string;
-  /** Logger bound to this request (carries `requestId`). */
+  /** Logger bound to this request (carries `requestId`, and `tenantId` once it is known). */
   readonly logger: Logger;
+  /** The tenant in the request's path, once its parameters are parsed (bindRequestTenant). */
+  readonly tenantId?: string;
 }
 
-const storage = new AsyncLocalStorage<RequestContext>();
+interface MutableRequestContext {
+  readonly requestId: string;
+  logger: Logger;
+  tenantId?: string;
+}
+
+const storage = new AsyncLocalStorage<MutableRequestContext>();
 
 /** The context of the request being handled, or undefined outside a request. */
 export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
+}
+
+/** The span attribute that carries the tenant; logs carry it as `tenantId`. */
+export const TENANT_SPAN_ATTRIBUTE = 'tenant.id';
+
+/**
+ * Records the tenant a request is about: the request's logger, and so its completion line, carries
+ * `tenantId`, and the active span gets `tenant.id`, so logs in Loki and traces in Tempo can be found
+ * by tenant (docs/adr/0017). registerOperations calls it with the parsed `tenantId` path parameter,
+ * before the authorization check: a refused request is logged under the tenant it asked for, and
+ * its status shows the refusal. Never a metric label: one series per tenant would not scale.
+ */
+export function bindRequestTenant(tenantId: string): void {
+  const context = storage.getStore();
+  if (context === undefined || context.tenantId === tenantId) return;
+  context.tenantId = tenantId;
+  context.logger = context.logger.child({ tenantId });
+  trace.getActiveSpan()?.setAttribute(TENANT_SPAN_ATTRIBUTE, tenantId);
 }
 
 /** The request id to propagate: the incoming one if it is well-formed, otherwise a new UUID. */
@@ -63,7 +90,7 @@ function routeTemplate(request: Request): string | undefined {
 export function requestContext(logger: Logger): RequestHandler {
   return (request: Request, response: Response, next: NextFunction): void => {
     const requestId = resolveRequestId(request.get(REQUEST_ID_HEADER));
-    const requestLogger = logger.child({ requestId });
+    const context: MutableRequestContext = { requestId, logger: logger.child({ requestId }) };
     const started = process.hrtime.bigint();
 
     response.setHeader(REQUEST_ID_HEADER, requestId);
@@ -78,12 +105,13 @@ export function requestContext(logger: Logger): RequestHandler {
         status: response.statusCode,
         durationMs: Number(process.hrtime.bigint() - started) / 1e6,
       };
+      const requestLogger = context.logger;
       if (request.path.startsWith(HEALTH_PATH_PREFIX)) {
         requestLogger.debug(entry, 'request completed');
       } else if (response.statusCode >= 500) requestLogger.error(entry, 'request completed');
       else requestLogger.info(entry, 'request completed');
     });
 
-    storage.run({ requestId, logger: requestLogger }, next);
+    storage.run(context, next);
   };
 }

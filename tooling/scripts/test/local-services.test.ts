@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
 import { E2E_TENANTS, jwtSubject } from '../src/web/e2e-fixtures.ts';
-import { LOCAL_SERVICES, localServiceEnv, localServiceUrls } from '../src/web/local-services.ts';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import {
+  LOCAL_SERVICES,
+  localServiceEnv,
+  localServicesIn,
+  localServiceUrls,
+} from '../src/web/local-services.ts';
 
 const context = {
   config: { name: 'example-product', scope: '@x', portBase: 15000 },
@@ -29,6 +37,10 @@ describe('the local services', () => {
     expect(env['MIGRATION_DATABASE_URL']).toContain('tenancy_migrator:fictional-migrator@');
     expect(env['RABBITMQ_URL']).toBe('amqp://tenancy:fictional-broker@127.0.0.1:15672');
     expect(env['OIDC_ISSUER']).toBe('http://localhost:15080/realms/example-product');
+    expect(env['OTEL_SERVICE_NAME']).toBe('tenancy');
+    expect(env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://127.0.0.1:15318');
+    expect(env['LOG_LEVEL']).toBe('info');
+    expect(localServiceEnv(access, context, dotenv)['OTEL_SERVICE_NAME']).toBe('access');
     expect(localServiceEnv(access, context, dotenv)['DATABASE_URL']).toContain(
       'access_app:fictional-access-app@127.0.0.1:15432/access',
     );
@@ -36,6 +48,34 @@ describe('the local services', () => {
       TENANCY_URL: 'http://127.0.0.1:15400',
       ACCESS_URL: 'http://127.0.0.1:15401',
     });
+  });
+
+  it('give every service the access service to ask for decisions', () => {
+    for (const service of LOCAL_SERVICES) {
+      expect(
+        localServiceEnv(service, context, {
+          ...dotenv,
+          SAMPLE_APP_PASSWORD: 'x',
+          SAMPLE_MIGRATOR_PASSWORD: 'x',
+          RABBITMQ_SAMPLE_PASSWORD: 'x',
+        })['ACCESS_URL'],
+      ).toBe('http://127.0.0.1:15401');
+    }
+  });
+
+  it('start the sample only while its folder exists', () => {
+    const root = mkdtempSync(path.join(tmpdir(), 'local-services-'));
+    try {
+      expect(localServicesIn(root).map((service) => service.name)).toEqual(['tenancy', 'access']);
+      mkdirSync(path.join(root, 'examples', 'sample'), { recursive: true });
+      expect(localServicesIn(root).map((service) => service.name)).toEqual([
+        'tenancy',
+        'access',
+        'sample',
+      ]);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it('names a missing password without its value', () => {

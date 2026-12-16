@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { SpanKind, trace } from '@opentelemetry/api';
 import { ACCESS_EVENTS, assignmentsChangedPayload, roleChangedPayload } from '@workspace/contracts';
 import type { Logger } from '@workspace/logger';
 import {
@@ -7,6 +8,8 @@ import {
   connectBroker,
   EVENTS_EXCHANGE,
   parseEnvelope,
+  restoreTraceContext,
+  traceHeaders,
   type BrokerConnection,
   type BrokerOptions,
 } from '@workspace/messaging';
@@ -65,6 +68,44 @@ export function applyAccessEvent(
   return 'ignored';
 }
 
+/**
+ * applyAccessEvent in a consumer span that continues the publisher's trace, so a request that
+ * changed decisions shows, in one trace, every service that forgot them (docs/adr/0017). The span's
+ * name is fixed: the message's type is the publisher's word, and the outcome says what it meant.
+ */
+export function processAccessEvent(
+  client: AccessClient,
+  message: Pick<ConsumeMessage, 'content' | 'properties'>,
+  queue: string,
+): ReturnType<typeof applyAccessEvent> {
+  const headers: unknown = message.properties.headers;
+  const span = trace.getTracer('@workspace/authz').startSpan(
+    'process access event',
+    {
+      kind: SpanKind.CONSUMER,
+      attributes: {
+        'messaging.system': 'rabbitmq',
+        'messaging.operation.type': 'process',
+        'messaging.destination.name': queue,
+      },
+    },
+    restoreTraceContext(
+      traceHeaders(
+        typeof headers === 'object' && headers !== null
+          ? (headers as Readonly<Record<string, unknown>>)
+          : undefined,
+      ),
+    ),
+  );
+  try {
+    const outcome = applyAccessEvent(client, message);
+    span.setAttribute('decision_cache.outcome', outcome);
+    return outcome;
+  } finally {
+    span.end();
+  }
+}
+
 export function startDecisionCacheInvalidation(
   options: DecisionCacheInvalidationOptions,
 ): DecisionCacheInvalidation {
@@ -95,7 +136,7 @@ export function startDecisionCacheInvalidation(
         queue,
         (message) => {
           if (message === null) return;
-          if (applyAccessEvent(client, message) === 'ignored') {
+          if (processAccessEvent(client, message, queue) === 'ignored') {
             log.info({ type: message.properties.type as unknown }, 'access event ignored');
           }
         },

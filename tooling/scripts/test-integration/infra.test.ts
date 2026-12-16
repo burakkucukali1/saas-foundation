@@ -1,8 +1,9 @@
 // Integration tests against the running local infrastructure: `pnpm env:init && pnpm infra:up`, then
 // `pnpm infra:test`. Credentials come from .env and are never printed.
+import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   compose,
   composeContext,
@@ -12,7 +13,21 @@ import {
 } from '../src/infra/compose.ts';
 import { readEnvFile } from '../src/infra/env-file.ts';
 
-const SERVICES = ['tenancy', 'access', 'entitlement', 'audit', 'notification'] as const;
+/**
+ * The provisioned services: the scripts' own list, and those compose adds through EXTRA_SERVICES (the
+ * sample's block, docs/adr/0017), so the checks cover them as well.
+ */
+const SERVICES: readonly string[] = [
+  'tenancy',
+  'access',
+  'entitlement',
+  'audit',
+  'notification',
+  ...(/^\s+EXTRA_SERVICES: (.+)$/m
+    .exec(readFileSync(path.join(import.meta.dirname, '../../../infra/compose.yaml'), 'utf8'))?.[1]
+    ?.trim()
+    .split(/\s+/) ?? []),
+];
 
 let context: ComposeContext;
 let env: Readonly<Record<string, string>>;
@@ -66,7 +81,7 @@ function lines(output: string): string[] {
   return trimmed === '' ? [] : trimmed.split('\n');
 }
 
-const SERVICE_ROLE = "rolname ~ '^(tenancy|access|entitlement|audit|notification)_(migrator|app)$'";
+const SERVICE_ROLE = `rolname ~ '^(${SERVICES.join('|')})_(migrator|app)$'`;
 
 async function token(username: string, password: string): Promise<Response> {
   const url = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${context.config.name}/protocol/openid-connect/token`;
@@ -138,7 +153,7 @@ describe('PostgreSQL roles and databases', () => {
       'postgres',
       secret('POSTGRES_SUPERUSER_PASSWORD'),
       'postgres',
-      "SELECT datname || ':' || pg_get_userbyid(datdba) FROM pg_database WHERE datname IN ('tenancy','access','entitlement','audit','notification') ORDER BY 1",
+      `SELECT datname || ':' || pg_get_userbyid(datdba) FROM pg_database WHERE datname IN (${SERVICES.map((service) => `'${service}'`).join(',')}) ORDER BY 1`,
     );
     expect(result.stdout.trim().split('\n')).toEqual(
       [...SERVICES].sort().map((service) => `${service}:${service}_migrator`),
@@ -532,6 +547,101 @@ describe('Observability', () => {
       expect(body.status, body.message).toBe('OK');
     },
   );
+});
+
+/** GET from Grafana's API with the local admin login; the parsed JSON body. */
+async function grafana(pathAndQuery: string): Promise<unknown> {
+  const response = await fetch(`http://127.0.0.1:${context.ports.GRAFANA_PORT}${pathAndQuery}`, {
+    headers: {
+      authorization: basicAuth(secret('GRAFANA_ADMIN_USER'), secret('GRAFANA_ADMIN_PASSWORD')),
+      accept: 'application/json',
+    },
+    signal: AbortSignal.timeout(10_000),
+  });
+  expect(response.status, pathAndQuery).toBe(200);
+  return response.json();
+}
+
+/** Runs PromQL through Grafana's Prometheus data source; throws when Prometheus refuses it. */
+async function promql(
+  query: string,
+): Promise<{ metric: Record<string, string>; value: unknown }[]> {
+  const body = (await grafana(
+    `/api/datasources/proxy/uid/prometheus/api/v1/query?${new URLSearchParams({ query }).toString()}`,
+  )) as { status: string; data: { result: { metric: Record<string, string>; value: unknown }[] } };
+  expect(body.status, query).toBe('success');
+  return body.data.result;
+}
+
+const DASHBOARD_UID = 'services-overview';
+const ALERT_RULE_UIDS = ['dead-letters-waiting', 'server-errors-high'];
+
+interface Panel {
+  readonly title: string;
+  readonly datasource: { readonly uid: string };
+  readonly targets: readonly { readonly expr: string }[];
+}
+
+describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
+  it('provisions the services dashboard from its file, with panels on the provisioned data sources', async () => {
+    const body = (await grafana(`/api/dashboards/uid/${DASHBOARD_UID}`)) as {
+      meta: { provisioned: boolean };
+      dashboard: { panels: Panel[] };
+    };
+    expect(body.meta.provisioned).toBe(true);
+    expect(body.dashboard.panels.length).toBeGreaterThan(0);
+    for (const panel of body.dashboard.panels) {
+      expect(['prometheus', 'loki', 'tempo'], panel.title).toContain(panel.datasource.uid);
+    }
+  });
+
+  it('has only PromQL that Prometheus accepts in the dashboard', async () => {
+    const body = (await grafana(`/api/dashboards/uid/${DASHBOARD_UID}`)) as {
+      dashboard: { panels: Panel[] };
+    };
+    const queries = body.dashboard.panels
+      .filter((panel) => panel.datasource.uid === 'prometheus')
+      .flatMap((panel) => panel.targets.map((target) => target.expr));
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) await promql(query);
+  });
+
+  it('provisions the alert rules from the file, and Grafana evaluates each without error', async () => {
+    const rules = (await grafana('/api/v1/provisioning/alert-rules')) as {
+      uid: string;
+      provenance: string;
+    }[];
+    for (const uid of ALERT_RULE_UIDS) {
+      expect(rules.find((rule) => rule.uid === uid)?.provenance, uid).toBe('file');
+    }
+    // Rules are evaluated every minute; wait for a first evaluation of each.
+    await vi.waitFor(
+      async () => {
+        const state = (await grafana('/api/prometheus/grafana/api/v1/rules')) as {
+          data: { groups: { rules: { name: string; health: string; lastError?: string }[] }[] };
+        };
+        const healths = state.data.groups
+          .flatMap((group) => group.rules)
+          .map(
+            (rule) => `${rule.name}: ${rule.health}${rule.lastError ? ` (${rule.lastError})` : ''}`,
+          );
+        expect(healths).toEqual(
+          expect.arrayContaining(['Dead letters waiting: ok', 'Server errors above 5 %: ok']),
+        );
+      },
+      { timeout: 150_000, interval: 5000 },
+    );
+  }, 180_000);
+
+  it('scrapes per-queue depth from RabbitMQ, which the dead-letter alert needs', async () => {
+    await vi.waitFor(
+      async () => {
+        const up = await promql('up{job="rabbitmq-queues"}');
+        expect(up.map((series) => series.value)).toEqual([[expect.anything(), '1']]);
+      },
+      { timeout: 60_000, interval: 3000 },
+    );
+  }, 90_000);
 });
 
 describe('Mailpit', () => {

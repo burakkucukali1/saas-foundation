@@ -13,7 +13,13 @@ export type {
 } from './openapi.ts';
 export { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
 export type { FieldProblem, HttpProblemOptions, ProblemDetails } from './problem.ts';
-export { getRequestContext, HEALTH_PATH_PREFIX, REQUEST_ID_HEADER } from './request-context.ts';
+export {
+  bindRequestTenant,
+  getRequestContext,
+  HEALTH_PATH_PREFIX,
+  REQUEST_ID_HEADER,
+  TENANT_SPAN_ATTRIBUTE,
+} from './request-context.ts';
 export type { RequestContext } from './request-context.ts';
 export { SERVER_TIMEOUTS, startServer } from './server.ts';
 export type { RunningServer, ServerTimeouts, StartServerOptions } from './server.ts';

@@ -9,6 +9,14 @@ scrape_configs:
   - job_name: rabbitmq
     static_configs:
       - targets: ['rabbitmq:15692']
+  # Per-queue depth (rabbitmq_detailed_queue_messages{queue}), for the dead-letter alert and the
+  # queue panel (infra/grafana). Only this family: the detailed endpoint returns nothing by default.
+  - job_name: rabbitmq-queues
+    metrics_path: /metrics/detailed
+    params:
+      family: [queue_coarse_metrics]
+    static_configs:
+      - targets: ['rabbitmq:15692']
   - job_name: keycloak
     metrics_path: /metrics
     static_configs:

@@ -4,6 +4,24 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 10: observability end to end
+
+- `@workspace/telemetry` (ADR 0017): `./web` (`startWebTelemetry`) for Next.js; the trace pipeline moved to `pipeline.ts`; resource detectors limited to service, instance, host and environment (no process owner or command line).
+- `@workspace/http`: `bindRequestTenant`; `registerOperations` binds a `tenantId` path parameter, so request logs carry `tenantId` and spans `tenant.id`.
+- `@workspace/authz`: `processAccessEvent`; the decision-cache listener traces each access event as a consumer span.
+- `@workspace/messaging`: exports `traceHeaders` and `restoreTraceContext`.
+- `@workspace/web-core`: the API client sends `DELETE`.
+- `apps/web`: OpenTelemetry (`src/instrumentation.ts`); role deletion (`DELETE /api/tenants/{slug}/roles/{id}`, Origin-checked) with a button in the roles panel.
+- `infra/`:
+  - Grafana dashboard "Services overview" and alert rules "Dead letters waiting" and "Server errors above 5 %", provisioned from files;
+  - Prometheus scrapes RabbitMQ's per-queue depth;
+  - the sample's database and broker user (marked blocks in `.env.example` and `infra/compose.yaml`).
+- `tooling/scripts`:
+  - `web:dev|web:e2e` start the services with telemetry and also start the sample (port `portBase+402`);
+  - `web:e2e` passes Grafana's local login to the tests;
+  - `project:remove-sample` deletes the sample blocks.
+- After pulling: `pnpm env:init`, `pnpm infra:up`, `pnpm infra:provision`.
+
 ### Stage 9: frontend foundation
 
 - `packages/design-tokens` (new, ADR 0016): `tokens.json`, the single theme file, parsed with Zod; `themeCss()` writes Tailwind v4's `@theme` block, which removes Tailwind's defaults.

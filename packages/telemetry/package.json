@@ -3,10 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "OpenTelemetry setup: traces, metrics and logs over OTLP, started with node --import.",
+  "description": "OpenTelemetry setup: traces, metrics and logs over OTLP, started with node --import (services) or from instrumentation.ts (the web app).",
   "exports": {
     ".": "./src/index.ts",
-    "./register": "./src/register.ts"
+    "./register": "./src/register.ts",
+    "./web": "./src/web.ts"
   },
   "scripts": {
     "lint": "eslint .",
@@ -21,6 +22,8 @@
     "@opentelemetry/instrumentation-http": "0.302.0",
     "@opentelemetry/instrumentation-pg": "0.79.1",
     "@opentelemetry/instrumentation-pino": "0.72.1",
+    "@opentelemetry/instrumentation-undici": "0.36.1",
+    "@opentelemetry/resources": "3.1.2",
     "@opentelemetry/sdk-node": "0.302.0",
     "@opentelemetry/sdk-trace": "3.1.2",
     "@workspace/logger": "workspace:*",

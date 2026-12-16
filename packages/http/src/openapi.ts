@@ -1,7 +1,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
-import { HEALTH_PATH_PREFIX } from './request-context.ts';
+import { bindRequestTenant, HEALTH_PATH_PREFIX } from './request-context.ts';
 import { parseBody, parseParams, parseQuery } from './validation.ts';
 
 // One description of each operation drives both the Express routes and the OpenAPI document, so the
@@ -330,6 +330,13 @@ export function buildOpenApiDocument(
  * invalid) before the handler runs, so a handler cannot validate against a different schema than
  * the published one.
  */
+/** The parsed `tenantId` path parameter, if the operation has one. */
+function tenantIdOf(params: unknown): string | undefined {
+  if (typeof params !== 'object' || params === null || !('tenantId' in params)) return undefined;
+  const { tenantId } = params;
+  return typeof tenantId === 'string' ? tenantId : undefined;
+}
+
 export function registerOperations<const Operations extends readonly ApiOperation[]>(
   router: Pick<Router, HttpMethod>,
   operations: Operations,
@@ -362,6 +369,8 @@ export function registerOperations<const Operations extends readonly ApiOperatio
         query: operation.query === undefined ? undefined : parseQuery(operation.query, request),
         body: operation.body === undefined ? undefined : parseBody(operation.body, request),
       };
+      const tenantId = tenantIdOf(input.params);
+      if (tenantId !== undefined) bindRequestTenant(tenantId);
       if (guard !== undefined) await guard(input, request, response);
       await handler(input, request, response);
     });

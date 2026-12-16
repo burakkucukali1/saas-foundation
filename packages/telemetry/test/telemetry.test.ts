@@ -33,7 +33,7 @@ interface Export {
 }
 
 import { redactingSpanProcessor } from '../src/span-redaction.ts';
-import { traceSpanProcessors } from '../src/telemetry.ts';
+import { resourceDetectors, traceSpanProcessors } from '../src/telemetry.ts';
 import { FIXTURE_SECRETS, INCOMING_TRACE_ID } from './fixtures/secrets.ts';
 
 const REGISTER = pathToFileURL(path.join(import.meta.dirname, '..', 'src', 'register.ts')).href;
@@ -121,6 +121,20 @@ describe('telemetry preload', () => {
     expect(handler?.traceId).toBe(traceId);
   });
 
+  it('describes the service and its host, but not the process owner or command line', () => {
+    const resources = received.flatMap((item) => [
+      ...(item.resourceSpans ?? []).map((resource) => resource.resource),
+      ...(item.resourceLogs ?? []).map((resource) => resource.resource),
+    ]);
+    expect(resources.length).toBeGreaterThan(0);
+    for (const resource of resources) {
+      const keys = resource.attributes.map((entry) => entry.key);
+      expect(keys).toContain('host.name');
+      expect(keys).toContain('service.instance.id');
+      expect(keys.filter((key) => key.startsWith('process.') || key.startsWith('os.'))).toEqual([]);
+    }
+  });
+
   it('does not trace health probes', () => {
     expect(serverSpan()).toBeDefined();
     const health = spans().filter((span) =>
@@ -181,6 +195,13 @@ describe('telemetry preload', () => {
       ),
     );
     expect(names.some((name) => name.startsWith('http.server.'))).toBe(true);
+  });
+});
+
+describe('resourceDetectors', () => {
+  it('leaves the choice to the SDK when OTEL_NODE_RESOURCE_DETECTORS is set', () => {
+    expect(resourceDetectors({ OTEL_NODE_RESOURCE_DETECTORS: 'all' })).toBeUndefined();
+    expect(resourceDetectors({})).toHaveLength(4);
   });
 });
 
