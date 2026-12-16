@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped)
 
 ## Context
 

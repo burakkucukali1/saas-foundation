@@ -1,14 +1,10 @@
+import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
+import { NORTH, signInAsAlice, SOUTH, unique, WEST } from './support.ts';
 
 // Tenant isolation through the whole stack: the web app, Keycloak, and the tenancy and access
-// services as local processes. `pnpm web:e2e` provisions the tenants first
-// (tooling/scripts/src/web/e2e-fixtures.ts): alice owns North and South, bob owns West.
-
-const password = process.env['E2E_USER_PASSWORD'] ?? '';
-const NORTH = { slug: 'e2e-north', name: 'North (e2e)' };
-const SOUTH = { slug: 'e2e-south', name: 'South (e2e)' };
-const WEST = { slug: 'e2e-west', name: 'West (e2e)' };
+// services as local processes.
 
 /** Content-Security-Policy violations the browser reported on a page. */
 function watchPolicy(page: Page): string[] {
@@ -20,19 +16,6 @@ function watchPolicy(page: Page): string[] {
   });
   return violations;
 }
-
-async function signInAsAlice(page: Page, path: string): Promise<void> {
-  expect(password, 'E2E_USER_PASSWORD (run with pnpm web:e2e)').not.toBe('');
-  await page.goto(path);
-  await expect(page.locator('#kc-form-login')).toBeVisible();
-  await page.locator('#username').fill('alice');
-  await page.locator('#password').fill(password);
-  await page.locator('#kc-login').click();
-}
-
-/** A role name nobody else uses, so runs against the same local data stay apart. */
-const unique = (prefix: string): string =>
-  `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 
 async function createRole(page: Page, name: string): Promise<void> {
   await page.getByLabel('Name', { exact: true }).fill(name);
@@ -76,6 +59,14 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
   await expect(page.getByText(southRole)).toHaveCount(0);
 
+  // Deleting removes each role from its own tenant (and leaves no test roles behind).
+  await page.getByRole('button', { name: `Delete role ${northRole}` }).click();
+  await expect(page.getByText(northRole)).toHaveCount(0);
+  await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
+  await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+  await page.getByRole('button', { name: `Delete role ${southRole}` }).click();
+  await expect(page.getByText(southRole)).toHaveCount(0);
+
   expect(violations).toEqual([]);
 });
 
@@ -112,9 +103,53 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
   const nowhere = await write('no-such-tenant');
   expect(intrusion.status()).toBe(404);
   expect(await intrusion.json()).toEqual(await nowhere.json());
+
+  // And deleting in it, too.
+  const remove = (slug: string) =>
+    page.request.delete(`/api/tenants/${slug}/roles/${randomUUID()}`, {
+      headers: { origin: String(baseURL) },
+    });
+  const foreignDelete = await remove(WEST.slug);
+  const nowhereDelete = await remove('no-such-tenant');
+  expect(foreignDelete.status()).toBe(404);
+  expect(await foreignDelete.json()).toEqual(await nowhereDelete.json());
 });
 
-test('a role cannot be created by a request from another site or as a form', async ({
+test("a role of one of alice's tenants cannot be deleted through her other tenant", async ({
+  page,
+  baseURL,
+}) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  const headers = { origin: String(baseURL) };
+  const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
+    headers: { ...headers, 'content-type': 'application/json' },
+    data: JSON.stringify({ name: unique('crossing'), permissions: ['access.roles.read'] }),
+  });
+  expect(created.status()).toBe(201);
+  const { id: roleId } = (await created.json()) as { id: string };
+  try {
+    // South is alice's too, but the role is North's: the web app asks in South, which has no such role.
+    const crossing = await page.request.delete(`/api/tenants/${SOUTH.slug}/roles/${roleId}`, {
+      headers,
+    });
+    expect(crossing.status()).toBe(404);
+    const northRoles = await page.request.get(`/api/tenants/${NORTH.slug}/roles`);
+    expect(JSON.stringify(await northRoles.json())).toContain(roleId);
+    // A role id that is not one is not found either.
+    const malformed = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/not-a-uuid`, {
+      headers,
+    });
+    expect(malformed.status()).toBe(404);
+  } finally {
+    const removed = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/${roleId}`, {
+      headers,
+    });
+    expect(removed.status()).toBe(204);
+  }
+});
+
+test('a role cannot be created or deleted by a request from another site or as a form', async ({
   page,
   request,
   baseURL,
@@ -146,6 +181,15 @@ test('a role cannot be created by a request from another site or as a form', asy
     data: body,
   });
   expect(anonymous.status()).toBe(401);
+  // A DELETE needs our Origin, and a session.
+  const roleUrl = `${url}/${randomUUID()}`;
+  const foreignDelete = await page.request.delete(roleUrl, {
+    headers: { origin: 'http://evil.example.test' },
+  });
+  expect(foreignDelete.status()).toBe(403);
+  expect((await page.request.delete(roleUrl)).status()).toBe(403);
+  const anonymousDelete = await request.delete(roleUrl, { headers: { origin: String(baseURL) } });
+  expect(anonymousDelete.status()).toBe(401);
 });
 
 test('the pages pass the axe checks and carry the security headers', async ({ page }) => {

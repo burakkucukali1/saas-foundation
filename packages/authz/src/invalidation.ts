@@ -1,12 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { ACCESS_EVENTS, assignmentsChangedPayload, roleChangedPayload } from '@workspace/contracts';
+import { TENANT_SPAN_ATTRIBUTE } from '@workspace/http';
 import type { Logger } from '@workspace/logger';
 import {
   assertBrokerUser,
   connectBroker,
   EVENTS_EXCHANGE,
   parseEnvelope,
+  restoreTraceContext,
+  traceHeaders,
   type BrokerConnection,
   type BrokerOptions,
 } from '@workspace/messaging';
@@ -38,31 +42,85 @@ export interface DecisionCacheInvalidation {
   stop(): Promise<void>;
 }
 
-/** What one access event means for the cache; ignored events change nothing. */
-export function applyAccessEvent(
+type AccessEventOutcome = 'forgot-subject' | 'forgot-tenant' | 'ignored';
+
+/** The outcome, and the tenant of an event that was applied. */
+function handleAccessEvent(
   client: AccessClient,
   message: Pick<ConsumeMessage, 'content' | 'properties'>,
-): 'forgot-subject' | 'forgot-tenant' | 'ignored' {
+): { readonly outcome: AccessEventOutcome; readonly tenantId?: string } {
+  const ignored = { outcome: 'ignored' } as const;
   // Only the access service may say that decisions changed; user_id is checked by the broker.
-  if (message.properties.userId !== ACCESS_PUBLISHER) return 'ignored';
+  if (message.properties.userId !== ACCESS_PUBLISHER) return ignored;
   let event;
   try {
     event = parseEnvelope(message.content);
   } catch {
-    return 'ignored';
+    return ignored;
   }
   if (event.type === ACCESS_EVENTS.assignmentsChanged) {
     const payload = assignmentsChangedPayload.safeParse(event.payload);
-    if (!payload.success) return 'ignored';
+    if (!payload.success) return ignored;
     client.forgetSubject(event.tenantId, payload.data.subject);
-    return 'forgot-subject';
+    return { outcome: 'forgot-subject', tenantId: event.tenantId };
   }
   if (event.type === ACCESS_EVENTS.roleChanged) {
-    if (!roleChangedPayload.safeParse(event.payload).success) return 'ignored';
+    if (!roleChangedPayload.safeParse(event.payload).success) return ignored;
     client.forgetTenant(event.tenantId);
-    return 'forgot-tenant';
+    return { outcome: 'forgot-tenant', tenantId: event.tenantId };
   }
-  return 'ignored';
+  return ignored;
+}
+
+/** What one access event means for the cache; ignored events change nothing. */
+export function applyAccessEvent(
+  client: AccessClient,
+  message: Pick<ConsumeMessage, 'content' | 'properties'>,
+): AccessEventOutcome {
+  return handleAccessEvent(client, message).outcome;
+}
+
+/**
+ * applyAccessEvent in a consumer span that continues the publisher's trace, so a request that
+ * changed decisions shows, in one trace, every service that forgot them (docs/adr/0017). The span's
+ * name is fixed: the message's type is the publisher's word, and the outcome says what it meant.
+ * An applied event's tenant goes on the span as `tenant.id`, as on the services' request spans.
+ */
+export function processAccessEvent(
+  client: AccessClient,
+  message: Pick<ConsumeMessage, 'content' | 'properties'>,
+  queue: string,
+): AccessEventOutcome {
+  const headers: unknown = message.properties.headers;
+  const span = trace.getTracer('@workspace/authz').startSpan(
+    'process access event',
+    {
+      kind: SpanKind.CONSUMER,
+      attributes: {
+        'messaging.system': 'rabbitmq',
+        'messaging.operation.type': 'process',
+        'messaging.destination.name': queue,
+      },
+    },
+    restoreTraceContext(
+      traceHeaders(
+        typeof headers === 'object' && headers !== null
+          ? (headers as Readonly<Record<string, unknown>>)
+          : undefined,
+      ),
+    ),
+  );
+  try {
+    const { outcome, tenantId } = handleAccessEvent(client, message);
+    span.setAttribute('decision_cache.outcome', outcome);
+    if (tenantId !== undefined) span.setAttribute(TENANT_SPAN_ATTRIBUTE, tenantId);
+    return outcome;
+  } catch (error) {
+    span.setStatus({ code: SpanStatusCode.ERROR });
+    throw error;
+  } finally {
+    span.end();
+  }
 }
 
 export function startDecisionCacheInvalidation(
@@ -95,7 +153,7 @@ export function startDecisionCacheInvalidation(
         queue,
         (message) => {
           if (message === null) return;
-          if (applyAccessEvent(client, message) === 'ignored') {
+          if (processAccessEvent(client, message, queue) === 'ignored') {
             log.info({ type: message.properties.type as unknown }, 'access event ignored');
           }
         },

@@ -71,6 +71,15 @@ export async function reportFailure(what: string, error: unknown): Promise<void>
   );
 }
 
+/**
+ * Deletes a role of the tenant (needs access.roles.manage and the role's permissions). The access
+ * service then tells the services caching its decisions (access.role.changed.v1).
+ */
+export async function deleteRole(tenant: Tenant, roleId: string): Promise<void> {
+  const access = await client('access');
+  await access.request('DELETE', apiPath`/v1/tenants/${tenant.id}/roles/${roleId}`);
+}
+
 /** Creates a role of the tenant (needs access.roles.manage and the role's permissions). */
 export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
   const access = await client('access');

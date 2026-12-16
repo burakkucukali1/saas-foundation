@@ -11,6 +11,8 @@ const dotenv = {
   REDIS_WEB_PASSWORD: 'fictional/pass+word',
   SESSION_ENCRYPTION_KEY: 'fictional-session-key-0123456789abcdef',
   LOCAL_TEST_USER_PASSWORD: 'fictional-user-password',
+  GRAFANA_ADMIN_USER: 'fictional-admin',
+  GRAFANA_ADMIN_PASSWORD: 'fictional-grafana-password',
 };
 
 describe('web app environment', () => {
@@ -37,13 +39,19 @@ describe('web app environment', () => {
 
   it('does not pass the test user password to the app', () => {
     expect(Object.values(webEnv(context, dotenv))).not.toContain('fictional-user-password');
-    expect(e2eEnv(dotenv)).toEqual({ E2E_USER_PASSWORD: 'fictional-user-password' });
+    expect(e2eEnv(context, dotenv)).toEqual({
+      E2E_USER_PASSWORD: 'fictional-user-password',
+      E2E_GRAFANA_URL: 'http://127.0.0.1:20300',
+      E2E_GRAFANA_USER: 'fictional-admin',
+      E2E_GRAFANA_PASSWORD: 'fictional-grafana-password',
+      WEB_TRUST_INCOMING_TRACE: 'true',
+    });
   });
 
   it('names missing secrets without values', () => {
     expect(() => webEnv(context, { ...dotenv, SESSION_ENCRYPTION_KEY: '' })).toThrow(
       'lacks SESSION_ENCRYPTION_KEY',
     );
-    expect(() => e2eEnv({})).toThrow('LOCAL_TEST_USER_PASSWORD');
+    expect(() => e2eEnv(context, {})).toThrow('LOCAL_TEST_USER_PASSWORD');
   });
 });

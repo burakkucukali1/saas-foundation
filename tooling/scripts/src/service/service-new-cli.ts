@@ -44,6 +44,8 @@ Next steps:
   to the rabbitmq service in infra/compose.yaml and to .env.example (unless it is already provisioned);
   the service's RABBITMQ_URL uses the user ${name}
 - Then pnpm env:init and pnpm infra:provision
+- Local runs (optional): add it to LOCAL_SERVICES in tooling/scripts/src/web/local-services.ts with
+  a port in tooling/scripts/src/infra/ports.ts, so pnpm web:dev|web:e2e start it (docs/adr/0017)
 - pnpm verify, pnpm test:integration`);
 } catch (error) {
   console.error(`service:new failed: ${error instanceof Error ? error.message : String(error)}`);

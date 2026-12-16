@@ -45,7 +45,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm infra:check`           | Check that every container is running and healthy                                        |
 | `pnpm infra:test`            | Integration tests against the running infrastructure                                     |
 | `pnpm infra:provision`       | Re-run database and broker provisioning (idempotent; after adding a service or password) |
-| `pnpm infra:logs`            | Last 200 log lines of every container                                                    |
+| `pnpm infra:logs`            | Last 200 log lines of every container; `--full [service ...]` for every line of some     |
 | `pnpm infra:down`            | Stop the infrastructure (data is kept)                                                   |
 | `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                                    |
 | `pnpm web:dev`               | Web app in development mode against the local infrastructure                             |

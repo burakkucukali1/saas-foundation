@@ -87,9 +87,16 @@ describe('infra/compose.yaml', () => {
       if (list === undefined) throw new Error(`No SERVICES list in ${relative}`);
       return list.trim().split(/\s+/);
     };
-    const postgres = servicesOf('postgres/init/10-service-databases.sh');
-    expect(postgres.length).toBeGreaterThan(0);
-    expect(servicesOf('rabbitmq/provision.sh')).toEqual(postgres);
+    const base = servicesOf('postgres/init/10-service-databases.sh');
+    expect(base.length).toBeGreaterThan(0);
+    expect(servicesOf('rabbitmq/provision.sh')).toEqual(base);
+    // EXTRA_SERVICES (the sample's block) adds the same services to both containers.
+    const extras = [...COMPOSE_TEXT.matchAll(/^\s+EXTRA_SERVICES: (.+)$/gm)].map((m) =>
+      (m[1] ?? '').trim().split(/\s+/),
+    );
+    expect(extras.length === 0 || extras.length === 2).toBe(true);
+    expect(extras[0]).toEqual(extras[1]);
+    const postgres = [...base, ...(extras[0] ?? [])];
     const passwords = (pattern: RegExp): string[] =>
       [...COMPOSE_TEXT.matchAll(pattern)].map((m) => (m[1] ?? '').toLowerCase());
     expect(passwords(/^\s+RABBITMQ_(\w+)_PASSWORD: /gm)).toEqual(postgres);

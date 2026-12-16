@@ -4,6 +4,33 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 10: observability end to end
+
+- `@workspace/telemetry` (ADR 0017):
+  - `./web` (`startWebTelemetry`, `shutdownWebTelemetry`) for Next.js; it ignores the browser's `traceparent` unless `WEB_TRUST_INCOMING_TRACE=true`;
+  - the trace pipeline moved to `pipeline.ts`;
+  - W3C trace context only (no baggage), and every trace recorded whatever the caller's sampled flag (`tracePropagator`, `traceSampler`, `edgePropagator`);
+  - span names keep no URL or query string;
+  - resource detectors limited to service, instance and environment (no host, process owner or command line).
+- `@workspace/http`: `bindRequestTenant`; `registerOperations` binds a `tenantId` path parameter, so request logs carry `tenantId` and spans `tenant.id`. `TENANT_PARAM` moved here from `@workspace/authz` (re-exported there). `RequestContext` has no tenant field.
+- `@workspace/authz`: `processAccessEvent`; the decision-cache listener traces each access event as a consumer span, with `tenant.id`.
+- tenancy service: `GET /tenants/{slug}` binds the resolved tenant to its request log.
+- `@workspace/messaging`: exports `traceHeaders` and `restoreTraceContext`.
+- `@workspace/web-core`: the API client sends `DELETE`.
+- `apps/web`: OpenTelemetry (`src/instrumentation.ts`); role deletion (`DELETE /api/tenants/{slug}/roles/{id}`, Origin-checked) with a button in the roles panel.
+- `infra/`:
+  - Grafana dashboard "Services overview" and alert rules "Dead letters waiting" and "Server errors above 5 %", provisioned from files;
+  - Prometheus scrapes RabbitMQ's per-queue depth, without the decision-cache queues;
+  - the sample's database and broker user (marked blocks in `.env.example` and `infra/compose.yaml`).
+- `tooling/scripts`:
+  - `web:dev|web:e2e` start the services with telemetry (metrics every 15 s) and also start the sample (port `portBase+402`); the migrator's connection string goes to the migration step only;
+  - `web:e2e` passes Grafana's local login to the tests, not to the web app;
+  - `infra:logs --full [service ...]` prints every line of the named containers;
+  - `infra:test` checks that a log record sent to the collector reaches Loki;
+  - `project:remove-sample` deletes the sample blocks (`#` and `//` comments), also in `ports.ts`, `local-services.ts` and the observability test; `copy:drill` checks that none is left.
+- CI: the "Local infrastructure" job frees disk space before `infra:up` (Loki refuses writes above 90 % disk usage) and prints disk usage and full Loki, Tempo and collector logs on failure.
+- After pulling: `pnpm env:init`, `pnpm infra:up`, `pnpm infra:provision`.
+
 ### Stage 9: frontend foundation
 
 - `packages/design-tokens` (new, ADR 0016): `tokens.json`, the single theme file, parsed with Zod; `themeCss()` writes Tailwind v4's `@theme` block, which removes Tailwind's defaults.

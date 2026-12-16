@@ -36,6 +36,11 @@
         "created": "Role created.",
         "failed": "The role could not be created.",
         "exists": "A role with this name exists already."
+      },
+      "delete": {
+        "submit": "Delete",
+        "label": "Delete role {name}",
+        "failed": "The role could not be deleted."
       }
     }
   },

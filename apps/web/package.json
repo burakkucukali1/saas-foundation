@@ -21,6 +21,7 @@
     "@tanstack/react-query": "5.108.7",
     "@workspace/design-tokens": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/telemetry": "workspace:*",
     "@workspace/ui": "workspace:*",
     "@workspace/web-core": "workspace:*",
     "next": "16.5.1",

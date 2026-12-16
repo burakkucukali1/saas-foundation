@@ -1,20 +1,35 @@
-// The services the web app calls (tenancy and access), run as local processes against the local
-// infrastructure for `pnpm web:dev|web:start|web:e2e` (docs/adr/0016). Each is migrated, started, and
-// waited for until /health/ready answers. Passwords come from .env and go to the child processes
-// only, never to the output. Node built-ins only.
+// The services the web app calls (tenancy and access), and services made from the template that
+// consume their events, run as local processes against the local infrastructure for
+// `pnpm web:dev|web:start|web:e2e` (docs/adr/0016, 0017). Each is migrated, started, and waited for
+// until /health/ready answers. Passwords come from .env and go to the child processes only, never to
+// the output. Node built-ins only.
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { ComposeContext } from '../infra/compose.ts';
 import type { PortName } from '../infra/ports.ts';
 
 export interface LocalService {
-  readonly name: 'tenancy' | 'access';
+  readonly name: string;
+  /** Its folder, relative to the repository root. */
+  readonly dir: string;
   readonly port: PortName;
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
-  { name: 'tenancy', port: 'TENANCY_PORT' },
-  { name: 'access', port: 'ACCESS_PORT' },
+  { name: 'tenancy', dir: 'services/tenancy', port: 'TENANCY_PORT' },
+  { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
+  // >>> sample: `pnpm project:remove-sample` deletes this block
+  // Made from the template, it consumes the access service's events (its decision cache), so a
+  // request's trace reaches a consumer locally too.
+  { name: 'sample', dir: 'examples/sample', port: 'SAMPLE_PORT' },
+  // <<< sample
+];
+
+/** The command line after `node`: the preload instruments the service before it loads. */
+export const SERVICE_ARGS: readonly string[] = [
+  '--import',
+  '@workspace/telemetry/register',
+  'src/main.ts',
 ];
 
 function required(dotenv: Readonly<Record<string, string>>, keys: readonly string[]): void {
@@ -24,31 +39,73 @@ function required(dotenv: Readonly<Record<string, string>>, keys: readonly strin
   }
 }
 
-/** The environment of one service, for its migration and for the service itself. */
+/**
+ * OpenTelemetry settings for a local process: traces, metrics and logs go over OTLP/HTTP to the
+ * collector of the local infrastructure, which forwards them to Tempo, Prometheus and Loki
+ * (docs/adr/0017). The web app gets the same, under its own service name.
+ */
+export function localTelemetryEnv(
+  serviceName: string,
+  context: Pick<ComposeContext, 'ports'>,
+): Readonly<Record<string, string>> {
+  return {
+    OTEL_SERVICE_NAME: serviceName,
+    OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${String(context.ports.OTEL_HTTP_PORT)}`,
+    OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
+    // As often as Prometheus scrapes (infra/prometheus), not the SDK's default of a minute.
+    OTEL_METRIC_EXPORT_INTERVAL: '15000',
+  };
+}
+
+/** The URL of one of the service's database roles, with its password from .env. */
+function postgresUrl(
+  service: LocalService,
+  role: 'app' | 'migrator',
+  context: Pick<ComposeContext, 'ports'>,
+  dotenv: Readonly<Record<string, string>>,
+): string {
+  const password = dotenv[`${service.name.toUpperCase()}_${role.toUpperCase()}_PASSWORD`] ?? '';
+  // 127.0.0.1, not localhost: the containers bind to IPv4, and localhost may resolve to ::1.
+  return `postgresql://${service.name}_${role}:${encodeURIComponent(password)}@127.0.0.1:${String(context.ports.POSTGRES_PORT)}/${service.name}`;
+}
+
+/**
+ * The environment of a service's migration step: the migrator role, which owns the schema. Only the
+ * migration step gets it; the running service has no use for it (least privilege).
+ */
+export function localMigrationEnv(
+  service: LocalService,
+  context: Pick<ComposeContext, 'ports'>,
+  dotenv: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  required(dotenv, [`${service.name.toUpperCase()}_MIGRATOR_PASSWORD`]);
+  return {
+    LOG_LEVEL: 'info',
+    MIGRATION_DATABASE_URL: postgresUrl(service, 'migrator', context, dotenv),
+  };
+}
+
+/** The environment of the running service. */
 export function localServiceEnv(
   service: LocalService,
   context: Pick<ComposeContext, 'config' | 'ports'>,
   dotenv: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
   const upper = service.name.toUpperCase();
-  required(dotenv, [
-    `${upper}_APP_PASSWORD`,
-    `${upper}_MIGRATOR_PASSWORD`,
-    `RABBITMQ_${upper}_PASSWORD`,
-  ]);
-  const { POSTGRES_PORT, RABBITMQ_AMQP_PORT, KEYCLOAK_PORT } = context.ports;
-  // 127.0.0.1, not localhost: the containers bind to IPv4, and localhost may resolve to ::1.
-  const postgres = (role: 'app' | 'migrator'): string =>
-    `postgresql://${service.name}_${role}:${encodeURIComponent(dotenv[`${upper}_${role.toUpperCase()}_PASSWORD`] ?? '')}@127.0.0.1:${String(POSTGRES_PORT)}/${service.name}`;
+  required(dotenv, [`${upper}_APP_PASSWORD`, `RABBITMQ_${upper}_PASSWORD`]);
+  const { RABBITMQ_AMQP_PORT, KEYCLOAK_PORT, ACCESS_PORT } = context.ports;
   return {
     PORT: String(context.ports[service.port]),
     HOST: '127.0.0.1',
-    LOG_LEVEL: 'warn',
-    DATABASE_URL: postgres('app'),
-    MIGRATION_DATABASE_URL: postgres('migrator'),
+    // Request lines are info: they are what Loki is queried for (by tenantId).
+    LOG_LEVEL: 'info',
+    DATABASE_URL: postgresUrl(service, 'app', context, dotenv),
     RABBITMQ_URL: `amqp://${service.name}:${encodeURIComponent(dotenv[`RABBITMQ_${upper}_PASSWORD`] ?? '')}@127.0.0.1:${String(RABBITMQ_AMQP_PORT)}`,
     // KC_HOSTNAME in infra/compose.yaml makes this the issuer of every token.
     OIDC_ISSUER: `http://localhost:${String(KEYCLOAK_PORT)}/realms/${context.config.name}`,
+    // Services made from the template ask the access service for decisions (docs/adr/0013).
+    ACCESS_URL: `http://127.0.0.1:${String(ACCESS_PORT)}`,
+    ...localTelemetryEnv(service.name, context),
   };
 }
 
@@ -78,6 +135,8 @@ async function waitUntilReady(url: string, child: ChildProcess, timeoutMs: numbe
 }
 
 export interface RunningServices {
+  /** The names of the services started. */
+  readonly names: readonly string[];
   stop(): void;
 }
 
@@ -87,20 +146,25 @@ export async function startLocalServices(
   dotenv: Readonly<Record<string, string>>,
 ): Promise<RunningServices> {
   const children: ChildProcess[] = [];
+  const started = LOCAL_SERVICES;
   const stop = (): void => {
     for (const child of children) if (child.exitCode === null) child.kill();
   };
   try {
-    for (const service of LOCAL_SERVICES) {
-      const cwd = path.join(context.root, 'services', service.name);
-      const env = { ...process.env, ...localServiceEnv(service, context, dotenv) };
+    for (const service of started) {
+      const cwd = path.join(context.root, service.dir);
       const migrate = spawnSync(process.execPath, ['src/migrate.ts'], {
         cwd,
-        env,
+        env: { ...process.env, ...localMigrationEnv(service, context, dotenv) },
         stdio: 'inherit',
       });
       if (migrate.status !== 0) throw new Error(`${service.name}: migration failed`);
-      const child = spawn(process.execPath, ['src/main.ts'], { cwd, env, stdio: 'inherit' });
+      // As in the service's `start` script and image.
+      const child = spawn(process.execPath, SERVICE_ARGS, {
+        cwd,
+        env: { ...process.env, ...localServiceEnv(service, context, dotenv) },
+        stdio: 'inherit',
+      });
       children.push(child);
       const url = `http://127.0.0.1:${String(context.ports[service.port])}/health/ready`;
       await waitUntilReady(url, child, 60_000).catch((error: unknown) => {
@@ -114,5 +178,5 @@ export async function startLocalServices(
     stop();
     throw error;
   }
-  return { stop };
+  return { names: started.map((service) => service.name), stop };
 }

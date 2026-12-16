@@ -3,6 +3,7 @@ export type { AccessCheck, AccessClient, AccessClientOptions } from './access-cl
 export {
   ACCESS_PUBLISHER,
   applyAccessEvent,
+  processAccessEvent,
   startDecisionCacheInvalidation,
 } from './invalidation.ts';
 export type {

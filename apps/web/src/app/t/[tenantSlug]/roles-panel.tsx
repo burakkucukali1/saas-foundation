@@ -25,7 +25,7 @@ import {
   type NewRole,
 } from '../../../lib/tenant-schemas.ts';
 
-// The roles of one tenant, read and created through the backend-for-frontend (/api/tenants/...),
+// The roles of one tenant, read, created and deleted through the backend-for-frontend (/api/tenants/...),
 // which adds the user's token on the server. The access service decides what the user may do.
 
 function bff(): ReturnType<typeof createApiClient> {
@@ -54,6 +54,14 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
       }),
     onSuccess: async () => {
       setName('');
+      await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
+    },
+  });
+
+  const remove = useMutation({
+    mutationFn: (roleId: string) =>
+      bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/roles/${roleId}`),
+    onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
     },
   });
@@ -103,14 +111,28 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                   {roles.data.items.map((role) => (
                     <li key={role.id} className="flex items-center justify-between gap-2">
                       <span>{role.name}</span>
-                      <span className="text-sm text-muted-foreground">
-                        {t('permissionCount', { count: role.permissions.length })}
+                      <span className="flex items-center gap-2">
+                        <span className="text-sm text-muted-foreground">
+                          {t('permissionCount', { count: role.permissions.length })}
+                        </span>
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={remove.isPending}
+                          aria-label={t('delete.label', { name: role.name })}
+                          onClick={() => {
+                            remove.mutate(role.id);
+                          }}
+                        >
+                          {t('delete.submit')}
+                        </Button>
                       </span>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
+            {remove.isError && <Alert variant="danger">{t('delete.failed')}</Alert>}
             <form className="flex flex-col gap-3" onSubmit={submit} noValidate>
               <h3 className="text-sm font-medium">{t('create.title')}</h3>
               <div className="flex flex-col gap-1">

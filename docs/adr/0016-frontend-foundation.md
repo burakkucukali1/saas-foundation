@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0017 (the sample service runs locally; role deletion)
 
 ## Context
 
@@ -51,7 +52,7 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
   - A tenant the user is not a member of is "not found" (404). The answer is the same whether the tenant exists or not, in pages and in the API.
   - The slug is only a name to look up; the tenant id always comes from the tenancy service (docs/adr/0010).
 - **Server-only modules:** `src/server/tenant-data.ts` gives pages data and never a token. The dependency rule `pages-get-no-tokens` now allows `session.ts` and `tenant-data.ts` only, and covers every `.ts` and `.tsx` file under `src/app` except route handlers (`route.ts`), which need the token. `access-token.ts` and `route-responses.ts` import `server-only`, so a client component that imports them fails to build.
-- **The sample page** shows the tenant's roles from the access service, and creates one. The tenant's own data then differs between tenants without the sample service, which the local infrastructure does not run (docs/adr/0003: the sample stays deletable, and nothing in `apps/web` refers to it).
+- **The sample page** shows the tenant's roles from the access service, and creates one. The tenant's own data then differs between tenants without the sample service, which the local infrastructure does not run (docs/adr/0003: the sample stays deletable, and nothing in `apps/web` refers to it). Stage 10: the sample now runs locally as a consumer of the access service's events; the only mention of it in `apps/web` is a removable block in the observability test (docs/adr/0017).
 - **The browser's JSON routes:** `/api/tenants/{slug}/roles` (GET, POST).
   - **No CSRF token.** A state-changing request must have our own `Origin` and `content-type: application/json`. A cross-site form cannot send JSON, and a cross-site script cannot send it without a CORS preflight, which this app never answers. Together with SameSite=Lax, this replaces the CSRF tokens deferred from docs/adr/0009.
   - A body must declare its `Content-Length`, at most 16 KiB; otherwise the route answers 413 before reading it.
@@ -64,7 +65,7 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
 
 ### Local services
 
-`pnpm web:dev|web:start|web:e2e` migrate and start the tenancy and access services as local processes against the local infrastructure (`tooling/scripts/src/web/local-services.ts`). They listen on ports `portBase+400` and `+401`, and the runner waits for `/health/ready`. `web:e2e` then provisions three fictional tenants through the real provisioning CLI (`e2e-fixtures.ts`): alice owns `e2e-north` and `e2e-south`, and bob owns `e2e-west`.
+`pnpm web:dev|web:start|web:e2e` migrate and start the tenancy and access services as local processes against the local infrastructure (`tooling/scripts/src/web/local-services.ts`). They listen on ports `portBase+400` and `+401`, and the runner waits for `/health/ready`. Stage 10: the sample service runs too, on `portBase+402`, and every process has the telemetry preload (docs/adr/0017). `web:e2e` then provisions three fictional tenants through the real provisioning CLI (`e2e-fixtures.ts`): alice owns `e2e-north` and `e2e-south`, and bob owns `e2e-west`.
 
 ### Dependencies
 
@@ -113,4 +114,4 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
   - Radix primitives come with the first component that needs one.
   - `Strict-Transport-Security` is left to the hosting's TLS terminator, which knows the domain; local development is plain HTTP.
   - The theme script of the web app runs `packages/design-tokens/src/generate-cli.ts` by relative path; a bin entry comes if a second app needs it.
-- **Accepted:** the end-to-end tests add roles with unique names and do not delete them (the access service has no delete yet), so the local e2e tenants collect roles. `pnpm infra:down` with its volumes resets them.
+- **Accepted:** the end-to-end tests add roles with unique names and do not delete them (the web app has no delete yet), so the local e2e tenants collect roles. `pnpm infra:down` with its volumes resets them. **Done in Stage 10:** the web app deletes roles, and the tests delete theirs (docs/adr/0017).

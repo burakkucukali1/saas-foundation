@@ -40,6 +40,12 @@ services:
       AUDIT_APP_PASSWORD: ${AUDIT_APP_PASSWORD:?}
       NOTIFICATION_MIGRATOR_PASSWORD: ${NOTIFICATION_MIGRATOR_PASSWORD:?}
       NOTIFICATION_APP_PASSWORD: ${NOTIFICATION_APP_PASSWORD:?}
+      # >>> sample: `pnpm project:remove-sample` deletes this block
+      # The sample service, run locally by `pnpm web:dev|web:e2e` (docs/adr/0017).
+      EXTRA_SERVICES: sample
+      SAMPLE_MIGRATOR_PASSWORD: ${SAMPLE_MIGRATOR_PASSWORD:?}
+      SAMPLE_APP_PASSWORD: ${SAMPLE_APP_PASSWORD:?}
+      # <<< sample
       KEYCLOAK_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?}
     volumes:
       - postgres-data:/var/lib/postgresql
@@ -67,6 +73,10 @@ services:
       RABBITMQ_ENTITLEMENT_PASSWORD: ${RABBITMQ_ENTITLEMENT_PASSWORD:?}
       RABBITMQ_AUDIT_PASSWORD: ${RABBITMQ_AUDIT_PASSWORD:?}
       RABBITMQ_NOTIFICATION_PASSWORD: ${RABBITMQ_NOTIFICATION_PASSWORD:?}
+      # >>> sample: `pnpm project:remove-sample` deletes this block
+      EXTRA_SERVICES: sample
+      RABBITMQ_SAMPLE_PASSWORD: ${RABBITMQ_SAMPLE_PASSWORD:?}
+      # <<< sample
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./rabbitmq:/opt/provision:ro

@@ -39,8 +39,22 @@ export function webEnv(
   };
 }
 
-/** For the end-to-end tests only: the password of the fictional local users. */
-export function e2eEnv(dotenv: Readonly<Record<string, string>>): Readonly<Record<string, string>> {
-  required(dotenv, ['LOCAL_TEST_USER_PASSWORD']);
-  return { E2E_USER_PASSWORD: dotenv['LOCAL_TEST_USER_PASSWORD'] ?? '' };
+/**
+ * For the end-to-end tests only: the password of the fictional local users, and Grafana's local
+ * admin login, through which the observability tests read Tempo and Loki (apps/web/e2e).
+ */
+export function e2eEnv(
+  context: Pick<ComposeContext, 'ports'>,
+  dotenv: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  required(dotenv, ['LOCAL_TEST_USER_PASSWORD', 'GRAFANA_ADMIN_USER', 'GRAFANA_ADMIN_PASSWORD']);
+  return {
+    E2E_USER_PASSWORD: dotenv['LOCAL_TEST_USER_PASSWORD'] ?? '',
+    E2E_GRAFANA_URL: `http://127.0.0.1:${String(context.ports.GRAFANA_PORT)}`,
+    E2E_GRAFANA_USER: dotenv['GRAFANA_ADMIN_USER'] ?? '',
+    E2E_GRAFANA_PASSWORD: dotenv['GRAFANA_ADMIN_PASSWORD'] ?? '',
+    // The observability tests send a traceparent and look its trace up; outside the tests the web
+    // app ignores trace context from the browser (@workspace/telemetry/web).
+    WEB_TRUST_INCOMING_TRACE: 'true',
+  };
 }

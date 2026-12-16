@@ -23,5 +23,8 @@ export default defineConfig({
     url: baseURL,
     reuseExistingServer: false,
     timeout: 180_000,
+    // The tests' logins stay with the tests: the web app has no use for them. Playwright puts these
+    // over the inherited environment.
+    env: { E2E_USER_PASSWORD: '', E2E_GRAFANA_USER: '', E2E_GRAFANA_PASSWORD: '' },
   },
 });

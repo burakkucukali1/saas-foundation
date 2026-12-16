@@ -7,7 +7,7 @@ import path from 'node:path';
 import { composeContext, ENV_FILE } from '../infra/compose.ts';
 import { readEnvFile } from '../infra/env-file.ts';
 import { provisionE2eTenants } from './e2e-fixtures.ts';
-import { localServiceUrls, startLocalServices } from './local-services.ts';
+import { localServiceUrls, localTelemetryEnv, startLocalServices } from './local-services.ts';
 import { e2eEnv, webEnv } from './web-env.ts';
 
 /** Scripts of apps/web to run, in order, for each command. */
@@ -24,11 +24,12 @@ if (!isCommand(command)) {
 }
 const context = composeContext();
 const dotenv = readEnvFile(path.join(context.root, ENV_FILE));
-const env = {
+const env: Record<string, string | undefined> = {
   ...process.env,
   ...webEnv(context, dotenv),
   ...localServiceUrls(context),
-  ...(command === 'e2e' ? e2eEnv(dotenv) : {}),
+  ...localTelemetryEnv('web', context),
+  ...(command === 'e2e' ? e2eEnv(context, dotenv) : {}),
 };
 
 let status = 1;

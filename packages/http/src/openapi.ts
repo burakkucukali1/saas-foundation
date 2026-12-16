@@ -1,7 +1,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
-import { HEALTH_PATH_PREFIX } from './request-context.ts';
+import { bindRequestTenant, HEALTH_PATH_PREFIX } from './request-context.ts';
 import { parseBody, parseParams, parseQuery } from './validation.ts';
 
 // One description of each operation drives both the Express routes and the OpenAPI document, so the
@@ -323,6 +323,16 @@ export function buildOpenApiDocument(
   };
 }
 
+/** The path parameter that carries the tenant of an operation (`/tenants/:tenantId/...`). */
+export const TENANT_PARAM = 'tenantId';
+
+/** The parsed tenant path parameter, if the operation has one. */
+function tenantIdOf(params: unknown): string | undefined {
+  if (typeof params !== 'object' || params === null) return undefined;
+  const tenantId: unknown = Object.entries(params).find(([name]) => name === TENANT_PARAM)?.[1];
+  return typeof tenantId === 'string' ? tenantId : undefined;
+}
+
 /**
  * Registers one handler per operation, at the operation's method and path. The handler map is keyed
  * by operationId, so a missing or extra handler is a type error; it is also checked at run time.
@@ -362,6 +372,8 @@ export function registerOperations<const Operations extends readonly ApiOperatio
         query: operation.query === undefined ? undefined : parseQuery(operation.query, request),
         body: operation.body === undefined ? undefined : parseBody(operation.body, request),
       };
+      const tenantId = tenantIdOf(input.params);
+      if (tenantId !== undefined) bindRequestTenant(tenantId);
       if (guard !== undefined) await guard(input, request, response);
       await handler(input, request, response);
     });

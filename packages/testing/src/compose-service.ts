@@ -44,3 +44,17 @@ export function readProjectName(root: string): string {
 export function unescapeCompose(text: string): string {
   return text.replaceAll('$$', '$');
 }
+
+/**
+ * The services a compose service's environment adds through EXTRA_SERVICES (the sample's block,
+ * docs/adr/0017). The test containers pass them on with their own extras, so the services that
+ * infra/ provisions locally are provisioned in tests too.
+ */
+export function composeExtraServices(environment: Readonly<Record<string, string>>): string[] {
+  const value = environment['EXTRA_SERVICES'] ?? '';
+  const names = value.trim() === '' ? [] : value.trim().split(/\s+/);
+  const invalid = names.filter((name) => !/^[a-z][a-z0-9]{1,29}$/.test(name));
+  if (invalid.length > 0)
+    throw new Error(`Invalid EXTRA_SERVICES in compose: ${invalid.join(', ')}`);
+  return names;
+}

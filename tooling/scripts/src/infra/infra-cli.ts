@@ -13,6 +13,7 @@ import {
   RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
 import { stopOnlyPlaceholders } from './env-file.ts';
+import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
 const command = process.argv[2];
@@ -131,7 +132,12 @@ switch (command) {
     process.exitCode = compose(context, ['down'], { env: stopOnly() }).status ?? 1;
     break;
   case 'logs':
-    process.exitCode = compose(context, ['logs', '--no-color', '--tail', '200']).status ?? 1;
+    try {
+      process.exitCode = compose(context, logsArgs(process.argv.slice(3))).status ?? 1;
+    } catch (error) {
+      console.error(error instanceof Error ? error.message : error);
+      process.exitCode = 2;
+    }
     break;
   case 'reset':
     // Deletes the local data volumes of this project only (databases, broker, dashboards state).
@@ -144,6 +150,8 @@ switch (command) {
     process.exitCode = compose(context, ['down', '--volumes'], { env: stopOnly() }).status ?? 1;
     break;
   default:
-    console.error('Usage: infra-cli.ts up|down|check [timeoutSeconds]|logs|reset --yes');
+    console.error(
+      'Usage: infra-cli.ts up|down|check [timeoutSeconds]|logs [--full] [service ...]|reset --yes',
+    );
     process.exitCode = 1;
 }

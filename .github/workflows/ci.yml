@@ -156,16 +156,31 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Generate throwaway local secrets
         run: pnpm env:init
+      # Loki refuses every write once the disk under its write-ahead log is more than 90 % full
+      # (docs/adr/0017). The runner image's toolchains that no job here uses take most of the disk.
+      - name: Free disk space (unused preinstalled toolchains)
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
       - run: pnpm infra:up
       - run: pnpm infra:check
-      - run: pnpm infra:test
+      # Before infra:test, so that its Loki check runs with the disk as full as during web:e2e.
       - name: Install Chromium for the end-to-end tests
         run: pnpm --filter @workspace/web exec playwright install --with-deps chromium
+      - name: Disk usage before the tests
+        run: df -h /
+      - run: pnpm infra:test
       - name: End-to-end tests (login, tenant isolation, axe, headers; services as local processes)
         run: pnpm web:e2e
+      # This log is public. The local secrets here are throwaway (pnpm env:init above) and must never
+      # be real; loki, tempo and otel-collector, printed in full, get no credentials at all.
       - name: Container logs (on failure)
         if: failure()
-        run: pnpm infra:logs
+        run: |
+          df -h /
+          pnpm infra:logs
+          pnpm infra:logs --full loki tempo otel-collector
       - name: Tear down
         if: always()
         run: pnpm infra:reset --yes

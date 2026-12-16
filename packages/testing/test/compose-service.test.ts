@@ -2,7 +2,12 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { readComposeService, readProjectName, unescapeCompose } from '../src/compose-service.ts';
+import {
+  composeExtraServices,
+  readComposeService,
+  readProjectName,
+  unescapeCompose,
+} from '../src/compose-service.ts';
 import { findRepositoryRoot } from '../src/postgres.ts';
 import { rabbitMqServices } from '../src/rabbitmq.ts';
 import { redisUsers } from '../src/redis.ts';
@@ -36,6 +41,25 @@ describe('readComposeService', () => {
     expect(() => readComposeService(root, 'no-such-service')).toThrow(
       'infra/compose.yaml has no usable no-such-service service',
     );
+  });
+});
+
+describe('composeExtraServices', () => {
+  it('reads the same services for both provisioning scripts, each with its passwords', () => {
+    const postgres = readComposeService(root, 'postgres').environment;
+    const rabbitmq = readComposeService(root, 'rabbitmq').environment;
+    const extras = composeExtraServices(postgres);
+    expect(composeExtraServices(rabbitmq)).toEqual(extras);
+    for (const name of extras) {
+      expect(Object.keys(postgres)).toContain(`${name.toUpperCase()}_APP_PASSWORD`);
+      expect(Object.keys(rabbitmq)).toContain(`RABBITMQ_${name.toUpperCase()}_PASSWORD`);
+    }
+  });
+
+  it('reads none when unset, and refuses an invalid name', () => {
+    expect(composeExtraServices({})).toEqual([]);
+    expect(composeExtraServices({ EXTRA_SERVICES: ' a1 b2 ' })).toEqual(['a1', 'b2']);
+    expect(() => composeExtraServices({ EXTRA_SERVICES: 'Sample' })).toThrow('Invalid');
   });
 });
 
@@ -84,6 +108,8 @@ describe('rabbitMqServices', () => {
       'entitlement',
       'audit',
       'notification',
+      // The sample's block (docs/adr/0017); `pnpm project:remove-sample` deletes it.
+      ...(composeExtraServices(rabbitmq.environment).includes('sample') ? ['sample'] : []),
     ]);
   });
 

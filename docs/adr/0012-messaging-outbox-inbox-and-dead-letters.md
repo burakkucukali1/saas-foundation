@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0017 (the dead-letter alert)
 
 ## Context
 
@@ -127,7 +128,7 @@ Two findings shaped the design. Both were checked against RabbitMQ 4.4.1, the pi
 - **Deferred:**
   - **Inbox retention.** Rows are kept forever; a pruning job is needed before volumes grow, with an index on `processed_at` for it.
   - **Removed bindings.** An event type no longer handled stays bound until someone removes the binding; its messages go to the dead-letter queue (`no-handler`).
-  - **Dead-letter queues.** Nothing replays them or alerts on them yet (Stage 10: metrics and alerts). They have no length limit, and any service can send refused messages into another service's dead-letter queue through `events`; each costs a parse, an error log line and a dead letter. Alerts on dead-letter queue size and a broker `max_message_size` near the consumers' limit come with Stage 10.
+  - **Dead-letter queues.** Nothing replays them or alerts on them yet (Stage 10: metrics and alerts). They have no length limit, and any service can send refused messages into another service's dead-letter queue through `events`; each costs a parse, an error log line and a dead letter. Alerts on dead-letter queue size and a broker `max_message_size` near the consumers' limit come with Stage 10. **Stage 10:** the alert "Dead letters waiting" and the dead-letter panel are provisioned (docs/adr/0017); `max_message_size` is still open.
   - **Retry delay.** It is fixed per queue: queue arguments cannot change once declared, so a new delay needs a new consumer name or a broker policy.
   - **`tenancy`.** It has no outbox yet; it gets the messaging migration when it first publishes (Stage 8). **Done in Stage 8:** tenancy has the same messaging migration; its provisioning CLI relays the outbox (docs/adr/0015).
 - **Accepted:**

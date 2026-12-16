@@ -36,6 +36,11 @@
         "created": "Rolle angelegt.",
         "failed": "Die Rolle konnte nicht angelegt werden.",
         "exists": "Eine Rolle mit diesem Namen gibt es schon."
+      },
+      "delete": {
+        "submit": "Löschen",
+        "label": "Rolle {name} löschen",
+        "failed": "Die Rolle konnte nicht gelöscht werden."
       }
     }
   },

@@ -109,6 +109,25 @@ describe('redactingSpanProcessor', () => {
     });
     expect(exported.status).toEqual({ code: SpanStatusCode.ERROR, message: '[REDACTED]' });
   });
+
+  it('keeps only the origin of a URL in the span name, as a fetch span of the web app has it', () => {
+    const name =
+      'fetch DELETE http://127.0.0.1:15401/v1/tenants/0b9f6c1e-4d0a-4f7e-9c41-2f0d1c7a5e10/roles/7d3c2b1a-9e8f-4a6b-8c5d-1e2f3a4b5c6d?state=fictional-state';
+    const span = tracer.startSpan(name);
+    span.setAttribute('next.span_name', name);
+    span.end();
+
+    const exported = exportedSpan();
+    expect(exported.name).toBe('fetch DELETE http://127.0.0.1:15401/[REDACTED]');
+    expect(exported.attributes['next.span_name']).toBe(exported.name);
+  });
+
+  it('drops the query string from a span name made of a method and a path', () => {
+    const span = tracer.startSpan('GET /auth/callback?code=fictional-code&state=fictional-state');
+    span.end();
+
+    expect(exportedSpan().name).toBe('GET /auth/callback');
+  });
 });
 
 describe('HEALTH_PATH_PREFIX', () => {

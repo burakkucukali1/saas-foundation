@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0008 (Redis), docs/adr/0011 (backfills under row-level security), docs/adr/0012 (broker users and the events exchange)
+- Amended by: docs/adr/0008 (Redis), docs/adr/0011 (backfills under row-level security), docs/adr/0012 (broker users and the events exchange); docs/adr/0017 (Grafana dashboards and alert rules from files; per-queue RabbitMQ metrics)
 
 ## Context
 
