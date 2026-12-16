@@ -25,7 +25,10 @@ Foundation changes that products copied from this repository may want to port (d
 - `tooling/scripts`:
   - `web:dev|web:e2e` start the services with telemetry (metrics every 15 s) and also start the sample (port `portBase+402`); the migrator's connection string goes to the migration step only;
   - `web:e2e` passes Grafana's local login to the tests, not to the web app;
+  - `infra:logs --full [service ...]` prints every line of the named containers;
+  - `infra:test` checks that a log record sent to the collector reaches Loki;
   - `project:remove-sample` deletes the sample blocks (`#` and `//` comments), also in `ports.ts`, `local-services.ts` and the observability test; `copy:drill` checks that none is left.
+- CI: the "Local infrastructure" job frees disk space before `infra:up` (Loki refuses writes above 90 % disk usage) and prints disk usage and full Loki, Tempo and collector logs on failure.
 - After pulling: `pnpm env:init`, `pnpm infra:up`, `pnpm infra:provision`.
 
 ### Stage 9: frontend foundation

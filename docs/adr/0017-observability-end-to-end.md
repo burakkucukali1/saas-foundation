@@ -83,6 +83,14 @@ Before this stage:
   - No contact point is provisioned: locally the rules only show their state. A product adds its contact points and notification policy with its hosting.
 - **Prometheus scrapes RabbitMQ's per-queue depth** (`/metrics/detailed?family=queue_coarse_metrics`, `rabbitmq_detailed_queue_messages{queue}`), which the dead-letter alert needs. It drops the decision-cache queues: every service instance declares its own, with a random name and anew on each reconnect, so they would make a new series each time.
 
+### Loki's disk guard in CI
+
+- Loki 3.7 refuses every write once the disk under its write-ahead log is more than 90 % full (`-ingester.wal-disk-full-threshold`, default 0.9). It answers `503 Ingester is shutting down` while it keeps answering queries, so logs never arrive and tests only time out.
+- The guard stays as it is: it protects every copied product.
+- **CI frees disk instead.** Before `pnpm infra:up`, the "Local infrastructure" job removes preinstalled toolchains it never uses (.NET, Android SDK, GHC, CodeQL). It prints the disk usage before and after, before the end-to-end tests, and on failure.
+- On failure the job also prints every line of Loki, Tempo and the collector (`pnpm infra:logs --full <service ...>`).
+- `pnpm infra:test` sends a log record through the collector and reads it back from Loki. A Loki that refuses writes fails there, with the cause in the collector's log.
+
 ### Reading Tempo and Loki in tests
 
 - The tests read Tempo and Loki through Grafana's data source proxy, with the local Grafana admin login that `pnpm web:e2e` passes to the test process. No new host ports.

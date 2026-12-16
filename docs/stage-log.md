@@ -168,6 +168,11 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - Security: 1 medium, 5 low, all fixed.
   - Tests: 3 high, 5 medium, all fixed; 6 of 7 low fixed.
   - Architecture: 1 high, 4 medium, all fixed; 5 of 7 low fixed.
+- CI on the pull request:
+  - The first attempts failed on Docker Hub pulls (refused logins and rate limits on the shared runners); a later attempt pulled the images.
+  - Then two observability tests timed out: Loki refused every log write with "Ingester is shutting down", Loki 3.7's answer when the disk under its write-ahead log is more than 90 % full.
+  - The CI job now frees disk space before `infra:up` and prints disk usage and full Loki, Tempo and collector logs on failure.
+  - `infra:test` reads a log record back from Loki.
 - Re-reviews of the fixes: no critical or high finding.
   - Tests: 3 medium and 2 of 3 low fixed. The web redaction test now waits for both requests' spans; the HTTP metric labels are checked; the metric test sends its own request.
   - Architecture: 4 low, all addressed: ADR 0013 and 0005 marked as amended; `edgePropagator` no longer exported to the services; both marker styles explained; shell inheritance noted.

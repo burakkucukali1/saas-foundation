@@ -600,6 +600,60 @@ interface Panel {
   readonly targets: readonly { readonly expr: string }[];
 }
 
+describe('Logs through the collector', () => {
+  // Loki refuses writes, with "Ingester is shutting down", when the disk under its write-ahead log
+  // is more than 90 % full; it still answers queries. Only a write read back shows that it ingests.
+  it('stores a log record sent to the collector in Loki, where Grafana finds it', async () => {
+    const marker = `fictional-infra-test-${randomUUID()}`;
+    const pushed = await fetch(`http://127.0.0.1:${context.ports.OTEL_HTTP_PORT}/v1/logs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        resourceLogs: [
+          {
+            resource: {
+              attributes: [{ key: 'service.name', value: { stringValue: 'infra-test' } }],
+            },
+            scopeLogs: [
+              {
+                logRecords: [
+                  {
+                    timeUnixNano: String(BigInt(Date.now()) * 1_000_000n),
+                    severityText: 'INFO',
+                    body: { stringValue: marker },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+    expect(pushed.status).toBe(200);
+
+    await vi.waitFor(
+      async () => {
+        const end = BigInt(Date.now()) * 1_000_000n;
+        const search = new URLSearchParams({
+          query: `{service_name="infra-test"} |= "${marker}"`,
+          start: String(end - 600n * 1_000_000_000n),
+          end: String(end),
+          limit: '10',
+        }).toString();
+        const body = (await grafana(
+          `/api/datasources/proxy/uid/loki/loki/api/v1/query_range?${search}`,
+        )) as { data: { result: { values: [string, string][] }[] } };
+        const lines = body.data.result.flatMap((stream) => stream.values.map(([, line]) => line));
+        expect(lines, 'the record in Loki (see the collector log if Loki refused it)').toContain(
+          marker,
+        );
+      },
+      { timeout: 60_000, interval: 2000 },
+    );
+  }, 90_000);
+});
+
 describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
   it('provisions the services dashboard from its file, with panels on the provisioned data sources', async () => {
     const body = (await grafana(`/api/dashboards/uid/${DASHBOARD_UID}`)) as {
