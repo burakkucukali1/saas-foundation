@@ -102,6 +102,26 @@ describe('postgresTenantDirectory', () => {
     await expect(directory.listForMember(ALICE, 1)).resolves.toEqual([ATLAS]);
     await expect(directory.listForMember(NOBODY, 10)).resolves.toEqual([]);
   });
+
+  it.each(['provisioning', 'failed'])(
+    'neither finds nor lists a %s tenant, even for its member',
+    async (status) => {
+      const hidden: Tenant = { ...ATLAS, id: 'c3c3c3c3-0000-4000-8000-0000000000c3', slug: 'cove' };
+      await provision(hidden, [ALICE]);
+      try {
+        await withTenantTransaction(app(), hidden.id, (client) =>
+          client.query('UPDATE tenants SET status = $2 WHERE id = $1', [hidden.id, status]),
+        );
+        const directory = postgresTenantDirectory(app());
+        await expect(directory.findForMember(ALICE, 'cove')).resolves.toBeUndefined();
+        await expect(directory.listForMember(ALICE, 10)).resolves.toEqual([ATLAS, BOREAS]);
+      } finally {
+        await withTenantTransaction(app(), hidden.id, (client) =>
+          client.query('DELETE FROM tenants WHERE id = $1', [hidden.id]),
+        );
+      }
+    },
+  );
 });
 
 describe('row-level security on tenants and memberships', () => {

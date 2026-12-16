@@ -34,4 +34,5 @@ export const memberRemovedPayload = z.strictObject({ subject: subjectSchema });
 export const tenantProvisionedPayload = z.strictObject({ placement: z.enum(PLACEMENTS) });
 
 export type MemberAddedPayload = z.infer<typeof memberAddedPayload>;
+export type MemberRemovedPayload = z.infer<typeof memberRemovedPayload>;
 export type TenantProvisionedPayload = z.infer<typeof tenantProvisionedPayload>;

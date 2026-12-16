@@ -847,6 +847,9 @@ importers:
       '@workspace/config':
         specifier: workspace:*
         version: link:../../packages/config
+      '@workspace/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
       '@workspace/db':
         specifier: workspace:*
         version: link:../../packages/db
@@ -856,9 +859,18 @@ importers:
       '@workspace/logger':
         specifier: workspace:*
         version: link:../../packages/logger
+      '@workspace/messaging':
+        specifier: workspace:*
+        version: link:../../packages/messaging
       '@workspace/telemetry':
         specifier: workspace:*
         version: link:../../packages/telemetry
+      amqplib:
+        specifier: 2.4.4
+        version: 2.4.4
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       zod:
         specifier: 4.6.7
         version: 4.6.7
@@ -875,6 +887,9 @@ importers:
       '@workspace/eslint-config':
         specifier: workspace:*
         version: link:../../tooling/eslint-config
+      '@workspace/tenancy':
+        specifier: workspace:*
+        version: link:../../packages/tenancy
       '@workspace/testing':
         specifier: workspace:*
         version: link:../../packages/testing
@@ -884,9 +899,6 @@ importers:
       eslint:
         specifier: 10.17.0
         version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
-      pg:
-        specifier: 8.23.1
-        version: 8.23.1
       testcontainers:
         specifier: 12.2.2
         version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)

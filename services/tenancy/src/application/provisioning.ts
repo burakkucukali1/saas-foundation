@@ -1,0 +1,278 @@
+// Tenant provisioning as an orchestrated saga (docs/adr/0015). The orchestrator is the operator's
+// CLI; the saga's state is in the tenancy database, so every run can see how far an earlier one got.
+// Ports: the store (registry, saga state, outbox), the silo databases and the access service's
+// confirmations. Each has one implementation in infrastructure and one fake in the tests.
+import {
+  isSameRequest,
+  remainingSteps,
+  validateProvisioningRequest,
+  type ProvisioningRequest,
+  type ProvisioningSaga,
+  type ProvisioningStep,
+} from '../domain/provisioning.ts';
+import type { Placement } from '../domain/tenant.ts';
+
+/** Releases a lock taken by ProvisioningStore.lock. */
+export type Release = () => Promise<void>;
+
+/** Port: the tenant registry and the saga's state, in the tenancy database. */
+export interface ProvisioningStore {
+  /** Takes the slug's provisioning lock until released; undefined when another run holds it. */
+  lock(slug: string): Promise<Release | undefined>;
+  /** The provisioning of the tenant with this slug; undefined when no saga has that slug. */
+  findBySlug(slug: string): Promise<ProvisioningSaga | undefined>;
+  /**
+   * The tenant (status provisioning) and its saga, with the step register done. Throws SlugTakenError
+   * when the slug is in use, and writes nothing then.
+   */
+  register(tenantId: string, request: ProvisioningRequest, at: Date): Promise<void>;
+  /** A failed saga runs again from the start: tenant provisioning, no step done, one more attempt. */
+  restart(tenantId: string, at: Date): Promise<void>;
+  completeStep(tenantId: string, step: ProvisioningStep, at: Date): Promise<void>;
+  /** The owner's membership and `tenancy.member.added.v1`; returns the event id the reply names. */
+  addOwner(tenantId: string, subject: string, correlationId: string, at: Date): Promise<string>;
+  /** Removes the membership and publishes `tenancy.member.removed.v1` (also when none existed). */
+  removeOwner(tenantId: string, subject: string, correlationId: string, at: Date): Promise<void>;
+  /** In one transaction: the tenant active, the saga completed, `tenancy.tenant.provisioned.v1`. */
+  activate(tenantId: string, placement: Placement, correlationId: string, at: Date): Promise<void>;
+  /** The tenant failed and the saga too, with the reason; no step counts as done any more. */
+  fail(tenantId: string, reason: string, at: Date): Promise<void>;
+}
+
+/** Port: the silo databases of the tenant-data services. Both methods can run again without harm. */
+export interface SiloDatabases {
+  /** Creates and migrates the tenant's database of every tenant-data service; returns their names. */
+  create(tenantId: string): Promise<readonly string[]>;
+  drop(tenantId: string): Promise<void>;
+}
+
+/** Port: the access service's answers to membership events. */
+export interface OwnerConfirmations {
+  /** Resolves when access confirms the event `requestId`; throws OwnerNotConfirmedError on timeout. */
+  waitFor(requestId: string): Promise<void>;
+}
+
+export class SlugTakenError extends Error {
+  constructor() {
+    super('The slug is taken.');
+    this.name = 'SlugTakenError';
+  }
+}
+
+/** The slug belongs to another request or to a tenant that was not provisioned by this saga. */
+export class ProvisioningConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProvisioningConflictError';
+  }
+}
+
+export class ProvisioningInProgressError extends Error {
+  constructor() {
+    super('Another run is provisioning this slug. Try again when it has finished.');
+    this.name = 'ProvisioningInProgressError';
+  }
+}
+
+export class OwnerNotConfirmedError extends Error {
+  constructor(timeoutMs: number) {
+    super(
+      `The access service did not confirm the owner within ${String(timeoutMs)} ms. Is it running?`,
+    );
+    this.name = 'OwnerNotConfirmedError';
+  }
+}
+
+/** The run failed and was compensated; the tenant is marked failed. Running again retries it. */
+export class ProvisioningFailedError extends Error {
+  readonly tenantId: string;
+  constructor(tenantId: string, cause: unknown) {
+    super(`Provisioning failed and was rolled back: ${describe(cause)}`, { cause });
+    this.name = 'ProvisioningFailedError';
+    this.tenantId = tenantId;
+  }
+}
+
+/** For tests only: makes a step fail, to prove the compensation. */
+export class InjectedFailure extends Error {
+  constructor(step: ProvisioningStep) {
+    super(`Injected failure at step ${step}.`);
+    this.name = 'InjectedFailure';
+  }
+}
+
+export type ProvisioningOutcome = 'created' | 'resumed' | 'retried' | 'existing';
+
+export interface ProvisioningResult {
+  readonly tenantId: string;
+  readonly slug: string;
+  readonly placement: Placement;
+  readonly outcome: ProvisioningOutcome;
+  /** The silo databases created or confirmed in this run (empty for pool tenants and `existing`). */
+  readonly databases: readonly string[];
+}
+
+export interface ProvisioningDependencies {
+  readonly store: ProvisioningStore;
+  readonly silos: SiloDatabases;
+  readonly confirmations: OwnerConfirmations;
+  readonly clock: () => Date;
+  readonly newId: () => string;
+  /**
+   * Tests only. The failure strikes at the end of the step's work, before the step is recorded, so
+   * the compensation must undo a step that is half done. At `activate`, whose work and record are one
+   * transaction, it strikes before that transaction.
+   */
+  readonly faults?: { readonly failAt?: ProvisioningStep };
+}
+
+/** The declared return type of provisioningUseCases, not a port: there is one implementation. */
+export interface ProvisioningUseCases {
+  /**
+   * Provisions a tenant, or finishes or retries an earlier run with the same request. Throws
+   * ProvisioningRuleError, ProvisioningConflictError, ProvisioningInProgressError, or
+   * ProvisioningFailedError after compensating.
+   */
+  provision(request: ProvisioningRequest): Promise<ProvisioningResult>;
+}
+
+const MAX_REASON_LENGTH = 1000;
+
+function describe(error: unknown): string {
+  const text = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
+  return text.slice(0, MAX_REASON_LENGTH);
+}
+
+export function provisioningUseCases(dependencies: ProvisioningDependencies): ProvisioningUseCases {
+  const { store, silos, confirmations, clock, newId } = dependencies;
+  const failAt = dependencies.faults?.failAt;
+
+  function injectAt(step: ProvisioningStep): void {
+    if (failAt === step) throw new InjectedFailure(step);
+  }
+
+  /** Runs one step; returns the silo databases it touched. */
+  async function runStep(
+    step: ProvisioningStep,
+    tenantId: string,
+    request: ProvisioningRequest,
+    correlationId: string,
+  ): Promise<readonly string[]> {
+    switch (step) {
+      case 'register':
+        // Records itself: the tenant and the saga's state, with this step done.
+        await store.register(tenantId, request, clock());
+        injectAt(step);
+        return [];
+      case 'databases': {
+        const databases = request.placement === 'silo' ? await silos.create(tenantId) : [];
+        injectAt(step);
+        return databases;
+      }
+      case 'owner': {
+        const requestId = await store.addOwner(tenantId, request.owner, correlationId, clock());
+        await confirmations.waitFor(requestId);
+        injectAt(step);
+        return [];
+      }
+      case 'activate':
+        injectAt(step);
+        await store.activate(tenantId, request.placement, correlationId, clock());
+        return [];
+    }
+  }
+
+  /** Undoes the steps in reverse; each undo can run again without harm. */
+  async function compensate(
+    steps: readonly ProvisioningStep[],
+    tenantId: string,
+    request: ProvisioningRequest,
+    correlationId: string,
+  ): Promise<void> {
+    for (const step of [...steps].reverse()) {
+      if (step === 'owner') {
+        await store.removeOwner(tenantId, request.owner, correlationId, clock());
+      } else if (step === 'databases' && request.placement === 'silo') {
+        await silos.drop(tenantId);
+      }
+      // register: the tenant stays, marked failed, so the slug's history is kept.
+      // activate: the pivot. Once it has committed nothing is compensated.
+    }
+  }
+
+  async function run(
+    saga: Pick<ProvisioningSaga, 'tenantId' | 'request' | 'completedSteps'>,
+    outcome: ProvisioningOutcome,
+  ): Promise<ProvisioningResult> {
+    const { tenantId, request } = saga;
+    const correlationId = `provision-${newId()}`;
+    const done: ProvisioningStep[] = [...saga.completedSteps];
+    const databases: string[] = [];
+    let current: ProvisioningStep | undefined;
+    try {
+      for (const step of remainingSteps(saga.completedSteps)) {
+        current = step;
+        databases.push(...(await runStep(step, tenantId, request, correlationId)));
+        // register and activate record themselves, in their own transaction.
+        if (step !== 'register' && step !== 'activate') {
+          await store.completeStep(tenantId, step, clock());
+        }
+        done.push(step);
+        current = undefined;
+      }
+    } catch (error) {
+      // Nothing was written: the slug belongs to a tenant this run did not register.
+      if (error instanceof SlugTakenError) {
+        throw new ProvisioningConflictError('The slug is taken by another tenant.');
+      }
+      const touched = current === undefined ? done : [...done, current];
+      try {
+        await compensate(touched, tenantId, request, correlationId);
+        await store.fail(tenantId, describe(error), clock());
+      } catch (compensationError) {
+        // The saga stays as it is: running it again resumes or retries from its recorded state.
+        throw new ProvisioningFailedError(
+          tenantId,
+          new AggregateError([error, compensationError], 'The compensation failed too.'),
+        );
+      }
+      throw new ProvisioningFailedError(tenantId, error);
+    }
+    return { tenantId, slug: request.slug, placement: request.placement, outcome, databases };
+  }
+
+  return {
+    async provision(input) {
+      const request = validateProvisioningRequest(input);
+      const release = await store.lock(request.slug);
+      if (release === undefined) throw new ProvisioningInProgressError();
+      try {
+        const existing = await store.findBySlug(request.slug);
+        if (existing === undefined) {
+          return await run({ tenantId: newId(), request, completedSteps: [] }, 'created');
+        }
+        if (!isSameRequest(existing.request, request)) {
+          throw new ProvisioningConflictError(
+            'The slug was provisioned with another name, owner or placement.',
+          );
+        }
+        if (existing.status === 'active') {
+          return {
+            tenantId: existing.tenantId,
+            slug: request.slug,
+            placement: request.placement,
+            outcome: 'existing',
+            databases: [],
+          };
+        }
+        if (existing.state === 'failed') {
+          await store.restart(existing.tenantId, clock());
+          return await run({ ...existing, completedSteps: ['register'] }, 'retried');
+        }
+        return await run(existing, 'resumed');
+      } finally {
+        await release();
+      }
+    },
+  };
+}

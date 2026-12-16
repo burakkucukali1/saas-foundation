@@ -27,3 +27,65 @@ export const migrationConfig = z.object({
   /** The migrator role (`<name>_migrator`), which owns the schema. */
   MIGRATION_DATABASE_URL: postgresUrl,
 });
+
+const SILO_SERVICE_NAME = /^[a-z][a-z0-9]{1,29}$/;
+
+/**
+ * Environment of the provisioning CLI (src/cli.ts, docs/adr/0015). It writes through the app role,
+ * like the service, and publishes the outbox's events itself. Connection strings carry passwords:
+ * never log them.
+ */
+export const provisioningConfig = z.object({
+  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  /** The app role (`<name>_app`). */
+  DATABASE_URL: postgresUrl,
+  /** The service's broker user (`<name>`): publishes the outbox and hears the access service's answers. */
+  RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
+  /** How long to wait for the access service to confirm the owner. */
+  OWNER_CONFIRMATION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(600_000).default(30_000),
+  /**
+   * Silo tenants only: a role that may create databases owned by the services' migrators (locally
+   * the superuser), on the maintenance database `postgres`.
+   */
+  ADMIN_DATABASE_URL: postgresUrl.optional(),
+  /**
+   * Silo tenants only: the tenant-data services, as `name=migrations folder` separated by commas.
+   * Each needs `<NAME>_MIGRATION_DATABASE_URL`, its migrator's connection string.
+   */
+  SILO_SERVICES: z.string().default(''),
+});
+
+export type ProvisioningConfig = z.output<typeof provisioningConfig>;
+
+export interface SiloServiceConfig {
+  readonly name: string;
+  readonly migrations: string;
+  readonly migrationUrl: string;
+}
+
+/** Parses SILO_SERVICES and the migrators' URLs; throws an Error that names the problem, never a value. */
+export function siloServices(
+  config: Pick<ProvisioningConfig, 'SILO_SERVICES'>,
+  env: Readonly<Record<string, string | undefined>>,
+): SiloServiceConfig[] {
+  const services: SiloServiceConfig[] = [];
+  for (const entry of config.SILO_SERVICES.split(',').map((item) => item.trim())) {
+    if (entry === '') continue;
+    const separator = entry.indexOf('=');
+    const name = entry.slice(0, Math.max(separator, 0));
+    const migrations = entry.slice(separator + 1).trim();
+    if (separator < 1 || !SILO_SERVICE_NAME.test(name) || migrations === '') {
+      throw new Error(
+        'SILO_SERVICES must list `name=migrations folder` entries, separated by commas.',
+      );
+    }
+    if (name === SERVICE_NAME || services.some((service) => service.name === name)) {
+      throw new Error(`SILO_SERVICES names ${name} twice or names the tenancy service.`);
+    }
+    const variable = `${name.toUpperCase()}_MIGRATION_DATABASE_URL`;
+    const parsed = postgresUrl.safeParse(env[variable]);
+    if (!parsed.success) throw new Error(`${variable} must be a PostgreSQL connection string.`);
+    services.push({ name, migrations, migrationUrl: parsed.data });
+  }
+  return services;
+}

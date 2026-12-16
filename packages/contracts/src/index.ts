@@ -27,4 +27,9 @@ export {
   TENANCY_EVENTS,
   tenantProvisionedPayload,
 } from './tenancy-v1.ts';
-export type { MemberAddedPayload, Placement, TenantProvisionedPayload } from './tenancy-v1.ts';
+export type {
+  MemberAddedPayload,
+  MemberRemovedPayload,
+  Placement,
+  TenantProvisionedPayload,
+} from './tenancy-v1.ts';

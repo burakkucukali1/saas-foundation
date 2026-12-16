@@ -11,15 +11,20 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts"
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "cli": "node src/cli.ts"
   },
   "dependencies": {
     "@workspace/auth": "workspace:*",
     "@workspace/config": "workspace:*",
+    "@workspace/contracts": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/http": "workspace:*",
     "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
     "@workspace/telemetry": "workspace:*",
+    "amqplib": "2.4.4",
+    "pg": "8.23.1",
     "zod": "4.6.7"
   },
   "devDependencies": {
@@ -27,10 +32,10 @@
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@workspace/eslint-config": "workspace:*",
+    "@workspace/tenancy": "workspace:*",
     "@workspace/testing": "workspace:*",
     "@workspace/tsconfig": "workspace:*",
     "eslint": "10.17.0",
-    "pg": "8.23.1",
     "testcontainers": "12.2.2",
     "typescript": "6.0.3",
     "vitest": "5.1.2"
