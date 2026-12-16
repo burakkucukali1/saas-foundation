@@ -150,6 +150,8 @@ describe('classifyGitCommand', () => {
   it.each([
     'gh pr view 12',
     'gh pr checks stage/7-access --watch',
+    'gh pr view 8 --json state,mergedAt,headRefName,baseRefName',
+    'gh pr view stage/a --json baseRefName,headRefName,isCrossRepository',
     'gh pr list --head stage/7-access',
     'gh run view 1 --log-failed',
   ])('allows reading gh commands: %s', (command) => {

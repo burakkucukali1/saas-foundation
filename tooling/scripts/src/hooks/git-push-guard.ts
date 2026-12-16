@@ -214,14 +214,12 @@ function classifyGh(rest: readonly string[]): string | undefined {
   if (group === '--version' || group === 'version' || group === '--help' || group === 'help') {
     return undefined;
   }
-  if (group === 'pr' || rest.includes('pr')) {
-    if (subcommand === 'create' || rest.includes('create')) {
-      return isAllowedPrCreate(rest) ? undefined : PR_CREATE_REFUSED;
-    }
-    if (subcommand === 'merge' || rest.some((word) => /merge/i.test(word))) {
-      return isAllowedPrMerge(rest) ? undefined : MERGE_REFUSED;
-    }
-    return group === 'pr' && READ_ONLY_PR.has(subcommand) ? undefined : PR_CHANGE_REFUSED;
+  // Only the subcommand decides, so a read may name fields such as `mergedAt`. Anything before
+  // `pr` (a global flag) leaves `group` as something else, which the allowlist below refuses.
+  if (group === 'pr') {
+    if (subcommand === 'create') return isAllowedPrCreate(rest) ? undefined : PR_CREATE_REFUSED;
+    if (subcommand === 'merge') return isAllowedPrMerge(rest) ? undefined : MERGE_REFUSED;
+    return READ_ONLY_PR.has(subcommand) ? undefined : PR_CHANGE_REFUSED;
   }
   if (group === 'api') {
     // REST `.../merge`, GraphQL mergePullRequest and enablePullRequestAutoMerge.
