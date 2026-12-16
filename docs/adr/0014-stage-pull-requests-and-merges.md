@@ -1,0 +1,71 @@
+# 0014. Let Claude open and squash-merge stage pull requests under fixed conditions
+
+- Status: Accepted
+- Date: 2026-12-16
+
+## Context
+
+Until now, Claude Code could push a stage branch (`git push -u origin stage/<name>`). The user opened, reviewed and merged every pull request. The repository is on GitHub Free and has no branch protection (Stage 0 decision). So the local rules are the only guard for `main`:
+
+- the PreToolUse hook (`tooling/scripts/src/hooks/git-push-guard.ts`);
+- the permission rules in `.claude/settings.json`;
+- the working agreements in `CLAUDE.md`.
+
+The user now wants stages to move on without waiting for them on every merge. They still want a stop at real decisions and at repeated CI failures.
+
+## Decision
+
+Claude may open a stage branch's pull request into `main`, wait for CI, and squash-merge it. It may merge only if **all** of these hold:
+
+1. Every CI job succeeded.
+2. Every reviewer agent ran to completion. A reviewer cut off by a rate limit or any other limit counts as not run.
+3. No critical or high finding is left open.
+
+Exact forms. Everything else stays refused by the hook, and the main cases by deny rules too:
+
+| Action                | Allowed form                                                                                                                                          |
+| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push                  | `git push -u origin stage/<name>` (unchanged)                                                                                                         |
+| Open the pull request | `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`. Title words may not start with `-`, so no other flag can be added. |
+| Wait for CI           | `gh pr checks stage/<name> --watch`. Read-only.                                                                                                       |
+| Merge                 | `gh pr merge stage/<name> --squash --delete-branch`, and nothing else: no `--admin`, `--auto`, `--merge` or `--rebase`.                               |
+
+The following stay refused:
+
+- pushes to `main`;
+- force pushes and `+refspec`;
+- deleting remote branches in any other way;
+- other pull request changes (`edit`, `close`, `reopen`, `review`, `comment`, `ready`);
+- `gh` with `-R`/`--repo`/`--hostname`, and setting `GH_REPO`, `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_DIR` or `GIT_WORK_TREE`;
+- changing the remotes (`git remote add`, `set-url`, `rename`, `git config remote.<name>.url`);
+- a push, pull request or merge in a command that also changes directory (`cd`, `pushd`, `Set-Location`), or from a working directory outside the project (the hook compares its input's `cwd` with `CLAUDE_PROJECT_DIR`);
+- `gh api` with any method but GET, with a body (`-f`, `-F`, `--field`, `--raw-field`, `--input`, which make gh use POST), or on `graphql`;
+- merging through the REST or GraphQL API;
+- every other `gh` command unless it is known to read. The read-only allowlist: `pr view|list|status|checks|diff`, `run view|list|watch`, `workflow view|list`, `issue view|list|status`, `repo view`, `release view|list`, `auth status`, `--version` and `help`. So `gh alias`, `gh repo edit|delete|set-default`, `gh secret`, `gh workflow run` and `gh run rerun` are refused;
+- git or gh run through a variable (`$G pr merge`).
+
+- `gh api` flags combined into one short-flag group (`-iXPATCH`, `-iFsha=...`), and a second method flag after `-X GET`;
+- shell indirection in any command that mentions git, gh, push, merge, the API or remotes: command substitution (`$(`), `${`, brace expansion (`{git,push}`), globs inside a word (`gi[t]`), function definitions, `alias`, `eval`, `xargs`, PowerShell `& (...)`, `iex`, `Invoke-Expression`, `Set-Alias`;
+- writing or reading `.git/config`, `.git/config.worktree`, `.git/hooks/**`, `~/.gitconfig` and `~/.config/git/config` with any tool, and `git config core.hooksPath`, since they could redirect the allowed push;
+- `gh auth status --show-token`, which would print the token.
+
+Quotes, backticks and backslashes are removed before matching, so `g''h`, ``g`h`` and `g\h` read as `gh`.
+
+The PR and merge commands are allowed in Bash only; their PowerShell forms stay denied.
+
+**Workflow:**
+
+1. Before merging, Claude confirms with `gh pr view stage/<name> --json baseRefName,headRefName,isCrossRepository` that the base is `main` and that the pull request does not come from a fork.
+2. After a merge, Claude runs `git switch main` and `git pull`, deletes the local stage branch, and starts the next stage as planned.
+3. Claude appends a short summary of each stage to `docs/stage-log.md`: what changed, decisions taken, what is deferred. The summary goes into the stage's own pull request, so it lands with the merge, because `main` is never written directly.
+4. When CI is red, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
+5. Claude also stops and waits when a step needs a task only the user can do, or a decision that cannot be undone.
+
+## Consequences
+
+- Stages land without the user's hands on every merge. The user reviews afterwards, from the squash commit and the stage log. The guard gives no protection against a wrong change that passes CI and the reviewers. The three merge conditions and the user's later review are the safeguard.
+- The hook cannot check that a pull request's base is `main` at merge time. It relies on three things: pull requests are opened only by the allowed `gh pr create --base main` form, `gh pr edit` is refused, and the `gh pr view` check in workflow step 1. A pull request opened elsewhere, for example in the web UI, is covered only by that check.
+- The guard is best effort: a shell can hide a command in ways no pattern finds, for example a script file that runs `gh`. It stops accidents and casual bypasses, not a determined one.
+- The merge conditions are a working agreement, not something the hook can check. The hook only limits the form of the commands.
+- If the repository gains branch protection (for example on a paid plan), required checks should enforce the CI condition on GitHub's side as well.
+- Verified by `tooling/scripts/test/git-push-guard.test.ts`. It covers the allowed forms, every refused variant listed above, and the read-only `gh` commands.

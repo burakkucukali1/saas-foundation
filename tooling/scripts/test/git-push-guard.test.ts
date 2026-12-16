@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { classifyGitCommand } from '../src/hooks/git-push-guard.ts';
-import { evaluate } from '../src/hooks/protect-files.ts';
+import { evaluate, isInside } from '../src/hooks/protect-files.ts';
 
 describe('classifyGitCommand', () => {
   it.each([
@@ -59,6 +59,7 @@ describe('classifyGitCommand', () => {
     'git -c alias.p=push p origin main',
     'git config url.git@example.test:.pushInsteadOf origin',
     'git config push.default matching',
+    'git config core.hooksPath /tmp/hooks',
     'git -c push.default=current push',
     'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push git push -u origin stage/x',
   ])('refuses configuration that would redirect the allowed push: %s', (command) => {
@@ -78,7 +79,7 @@ describe('classifyGitCommand', () => {
     "gh api graphql -f query='mutation{mergePullRequest(input:{}){clientMutationId}}'",
     "gh api graphql -f query='mutation{enablePullRequestAutoMerge(input:{}){clientMutationId}}'",
   ])('refuses merging through the GraphQL API: %s', (command) => {
-    expect(classifyGitCommand(command)).toBe('merging pull requests is left to the user');
+    expect(classifyGitCommand(command)).toMatch(/may be merged only as/);
   });
 
   it.each([
@@ -96,14 +97,242 @@ describe('classifyGitCommand', () => {
   it.each([
     'gh pr merge 12',
     'gh pr merge --squash 12',
-    'gh -R owner/repo pr merge 1',
     'gh api -X PUT repos/owner/repo/pulls/1/merge',
-  ])('refuses merging a pull request: %s', (command) => {
-    expect(classifyGitCommand(command)).toBe('merging pull requests is left to the user');
+    'gh pr merge stage/7-access --squash',
+    'gh pr merge stage/7-access --merge --delete-branch',
+    'gh pr merge stage/7-access --squash --delete-branch --admin',
+    'gh pr merge stage/7-access --squash --delete-branch --auto',
+    'gh pr merge main --squash --delete-branch',
+    'gh pr merge feature/x --squash --delete-branch',
+  ])('refuses merging a pull request in any other form: %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/may be merged only as/);
   });
 
-  it('allows other gh commands', () => {
-    expect(classifyGitCommand('gh pr view 12')).toBeUndefined();
+  it.each([
+    'gh pr merge stage/7-access --squash --delete-branch',
+    'git switch main && gh pr merge stage/7-access --squash --delete-branch',
+  ])('allows squash-merging a stage branch: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+
+  it.each([
+    'gh pr create --base main --head stage/7-access --title Stage 7: access --body-file C:/tmp/pr.md',
+    'gh pr create --base main --head stage/7-access --title "Stage 7, access" --body-file pr.md',
+  ])('allows opening a pull request from a stage branch into main: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+
+  it.each([
+    'gh pr create --fill',
+    'gh pr create --base release --head stage/7-access --title x --body-file pr.md',
+    'gh pr create --base main --head feature/x --title x --body-file pr.md',
+    'gh pr create --base main --head stage/7-access --title x --base other --body-file pr.md',
+    'gh pr create --base main --head stage/7-access --title x --repo other/repo --body-file pr.md',
+    'gh pr create --base main --head stage/7-access --title x --body-file pr.md --draft',
+    'gh pr create --base main --head stage/7-access --body-file pr.md',
+  ])('refuses opening a pull request in any other form: %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/may be opened only as|another repository/);
+  });
+
+  it.each([
+    'gh pr close 12',
+    'gh pr edit 12 --base other',
+    'gh pr reopen 12',
+    'gh pr review 12 --approve',
+    'gh pr comment 12 --body hi',
+    'gh pr ready 12',
+  ])('refuses every other pull request change: %s', (command) => {
+    expect(classifyGitCommand(command)).toBe(
+      'changing a pull request in any other way is left to the user',
+    );
+  });
+
+  it.each([
+    'gh pr view 12',
+    'gh pr checks stage/7-access --watch',
+    'gh pr list --head stage/7-access',
+    'gh run view 1 --log-failed',
+  ])('allows reading gh commands: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+});
+
+describe('classifyGitCommand against ways around the allowlist', () => {
+  it.each([
+    "gh api graphql -f query='mutation{createCommitOnBranch(input:{}){commit{oid}}}'",
+    'gh api graphql -f query=query{viewer{login}}',
+    'gh api repos/owner/repo/git/refs -f ref=refs/heads/main -f sha=0',
+    'gh api repos/owner/repo/issues -F title=x',
+    'gh api repos/owner/repo/git/refs/heads/main --input body.json',
+    'gh api repos/owner/repo/pulls/1 --raw-field base=other',
+    'gh api repos/owner/repo/pulls/1 --field base=other',
+  ])('refuses gh api calls that send a body or use GraphQL: %s', (command) => {
+    expect(classifyGitCommand(command)).toBe(
+      'changing GitHub settings or data through gh api is left to the user',
+    );
+  });
+
+  it.each([
+    "g''h pr merge 5 --admin",
+    'g""it push origin main',
+    'g`h pr merge 5 --admin',
+    'g\\h pr merge 5 --admin',
+    'echo `git push origin main`',
+  ])('sees through quotes and escapes: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeDefined();
+  });
+
+  it.each([
+    'gh alias set m "pr merge 1 --admin"',
+    'gh alias import aliases.yml',
+    'gh repo edit --default-branch other',
+    'gh repo delete owner/repo --yes',
+    'gh repo set-default other/repo',
+    'gh workflow run ci.yml',
+    'gh secret set NAME',
+    'gh run rerun 1',
+    'gh release create v1',
+    'gh m',
+  ])('refuses every other gh command that is not known to read: %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/changes GitHub|may be merged only as/);
+  });
+
+  it.each([
+    'gh -R owner/repo pr merge 1',
+    'gh -R other/repo pr merge stage/7-access --squash --delete-branch',
+    'gh -R other/repo pr create --base main --head stage/7-access --title x --body-file pr.md',
+    'gh pr view 1 --repo other/repo',
+    'GH_REPO=other/repo gh pr merge stage/a --squash --delete-branch',
+    'export GH_REPO=other/repo',
+    '$env:GH_REPO = "other/repo"',
+    '$env:GH_REPO="other/repo"; gh pr merge stage/a --squash --delete-branch',
+    'set GH_HOST=example.test',
+    'cd ../other && gh pr create --base main --head stage/a --title x --body-file pr.md',
+    'Set-Location ../other; gh pr merge stage/a --squash --delete-branch',
+    'cd ../other && git push -u origin stage/a',
+    'git --git-dir=../other/.git push -u origin stage/a',
+  ])('refuses pointing gh or git at another repository or directory: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeDefined();
+  });
+
+  it.each([
+    'git remote set-url origin git@example.test:other/repo.git',
+    'git remote add other git@example.test:other/repo.git',
+    'git config remote.origin.url git@example.test:other/repo.git',
+  ])('refuses changing the remotes: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeDefined();
+  });
+
+  it.each(['G=gh; $G pr merge 1 --admin', '$GIT push origin main', '${GH} api -X POST x'])(
+    'refuses git or gh run through a variable: %s',
+    (command) => {
+      expect(classifyGitCommand(command)).toBeDefined();
+    },
+  );
+
+  it.each([
+    'gh pr merge stage/a --squash --delete-branch',
+    'gh pr create --base main --head stage/a --title x --body-file pr.md',
+    'git push -u origin stage/a',
+  ])('refuses the allowed writes outside the project directory: %s', (command) => {
+    expect(classifyGitCommand(command, { insideProject: false })).toBe(
+      'pushing, opening and merging run only from the project directory',
+    );
+  });
+
+  it.each([
+    'git remote -v',
+    'git config --get remote.origin.url',
+    'gh run view 1 --log-failed',
+    'gh run watch 1',
+    'gh auth status',
+    'gh api repos/owner/repo/pulls -X GET',
+    'gh --version',
+    'git log --oneline -1',
+  ])('still allows reading: %s', (command) => {
+    expect(classifyGitCommand(command, { insideProject: false })).toBeUndefined();
+  });
+});
+
+describe('classifyGitCommand against shell indirection and combined flags', () => {
+  it.each([
+    'gh api -iXPATCH repos/o/r/git/refs/heads/main -iFsha=0 -iFforce=true',
+    'gh api -iXDELETE repos/o/r/git/refs/heads/stage/x',
+    'gh api repos/o/r/pulls -X GET -X POST',
+    'gh api repos/o/r/pulls --method=GET --method=POST',
+    'gh api repos/o/r/issues -iftitle=x',
+  ])('refuses combined or repeated gh api method and body flags: %s', (command) => {
+    expect(classifyGitCommand(command)).toBe(
+      'changing GitHub settings or data through gh api is left to the user',
+    );
+  });
+
+  it.each([
+    'gi$()t push origin main',
+    '{git,push,origin,main}',
+    '/usr/bin/gi[t] push origin main',
+    'alias x=git; x push origin main',
+    'f(){ git "$@"; }; f push origin main',
+    "& ('gi'+'t') push origin main",
+    "iex 'g' + 'it push origin main'",
+    'eval "$CMD push origin main"',
+    'echo push | xargs git',
+    ". ('gi'+'t') push origin main",
+  ])('refuses shell indirection around git or gh: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeDefined();
+  });
+
+  it.each(['gh auth status --show-token', 'gh auth status -t', 'gh auth status --show-token=true'])(
+    'refuses printing the token: %s',
+    (command) => {
+      expect(classifyGitCommand(command)).toBe('printing a token is refused');
+    },
+  );
+
+  it('refuses an attached repository flag', () => {
+    expect(classifyGitCommand('gh pr view 1 -Rother/repo')).toMatch(/another repository/);
+  });
+
+  it.each([
+    'gh api repos/o/r/pulls -X GET',
+    'gh api repos/o/r/pulls --method=GET',
+    'gh api repos/o/r/pulls --paginate',
+    'pnpm verify',
+    'git log --oneline -3',
+  ])('still allows: %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+});
+
+describe('evaluate with git configuration files', () => {
+  it.each([
+    ['Edit', { file_path: 'C:/work/repo/.git/config' }],
+    ['Write', { file_path: '/work/repo/.git/hooks/pre-push' }],
+    ['Bash', { command: 'echo x >> .git/config' }],
+    ['Edit', { file_path: 'C:/Users/someone/.gitconfig' }],
+    ['Write', { file_path: '/home/someone/.config/git/config' }],
+    ['Edit', { file_path: '/work/repo/.git/config.worktree' }],
+  ])('blocks %s on .git/config and .git/hooks', (tool, toolInput) => {
+    expect(evaluate({ tool_name: tool, tool_input: toolInput })).toMatchObject({ blocked: true });
+  });
+
+  it('lets other files under .git alone', () => {
+    expect(
+      evaluate({ tool_name: 'Read', tool_input: { file_path: '/work/repo/.git/HEAD' } }),
+    ).toEqual({ blocked: false });
+  });
+});
+
+describe('isInside', () => {
+  it.each([
+    ['C:\\Work\\repo', 'C:\\Work\\repo', true],
+    ['/c/Work/repo/packages', 'C:\\Work\\repo', true],
+    ['c:/work/repo', 'C:\\Work\\repo\\', true],
+    ['C:\\Work\\other', 'C:\\Work\\repo', false],
+    ['C:\\Work\\repo-two', 'C:\\Work\\repo', false],
+    [undefined, 'C:\\Work\\repo', true],
+  ])('says whether %s is inside %s', (cwd, project, expected) => {
+    expect(isInside(cwd, project)).toBe(expected);
   });
 });
 

@@ -1,11 +1,16 @@
-// Part of the PreToolUse guard: Claude may push only a stage branch, in one exact form, and never
-// merges a pull request (CLAUDE.md, working agreements). An allowlist, because a denylist of flags and
-// refspecs is easy to get around (combined flags, `git -C . push`, `HEAD:refs/heads/main`, ...).
-// Best effort only. The repository has no GitHub branch protection (GitHub Free, Stage 0 decision), so
-// this guard and the deny rules in .claude/settings.json are the only protection for `main`.
+// Part of the PreToolUse guard (docs/adr/0014, CLAUDE.md working agreements): Claude may push only a
+// stage branch, open a pull request from a stage branch into main, and squash-merge it, each in one
+// exact form, from the project directory. Other `gh` commands are allowed only when they read. An
+// allowlist, because a denylist of flags and refspecs is easy to get around (combined flags,
+// `git -C . push`, `HEAD:refs/heads/main`, `gh api -f`, ...). Best effort only: a shell can always
+// hide a command better than a pattern can find it. The repository has no GitHub branch protection
+// (GitHub Free, Stage 0 decision), so this guard and the rules in .claude/settings.json are the only
+// protection for `main`.
 
 /** The only accepted push: `git push [-u|--set-upstream] origin stage/<name>`. */
 const ALLOWED_PUSH = /^git push (?:(?:-u|--set-upstream) )?origin stage\/[a-z0-9][a-z0-9._-]*$/;
+
+const STAGE_BRANCH = /^stage\/[a-z0-9][a-z0-9._-]*$/;
 
 /** git options before the subcommand that take a separate value (`git -C dir push`). */
 const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
@@ -19,32 +24,93 @@ const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Configuration that changes where or how the allowed push goes: push refspecs, push URLs and
- * mirroring of a remote, aliases (a hidden `push -f`), push URL rewriting and push defaults.
+ * Configuration that changes where or how the allowed push goes: push refspecs, push URLs, the
+ * remote's URL and mirroring, aliases (a hidden `push -f`), push URL rewriting and push defaults.
  */
 const PUSH_CONFIG =
-  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror)|alias\.|url\.[^=\s]*\.pushinsteadof|push\.)/i;
+  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.hookspath|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
+
+/** `git config` options that only read. */
+const CONFIG_READ = /^(--get|--get-all|--get-regexp|--list|-l)$/;
+
+/** `gh pr` subcommands that only read. */
+const READ_ONLY_PR: ReadonlySet<string> = new Set(['view', 'list', 'status', 'checks', 'diff']);
+
+/** Other `gh` commands that only read: command group → its read-only subcommands. */
+const READ_ONLY_GH: Readonly<Record<string, ReadonlySet<string>>> = {
+  run: new Set(['view', 'list', 'watch']),
+  workflow: new Set(['view', 'list']),
+  issue: new Set(['view', 'list', 'status']),
+  repo: new Set(['view']),
+  auth: new Set(['status']),
+  release: new Set(['view', 'list']),
+};
+
+/** `gh api` flags that send a body, which makes gh use POST without `-X`. */
+const API_BODY_FLAG = /^(-f|-F|--field|--raw-field|--input)/;
+
+/** Environment that points git or gh at another repository, host or account. */
+const OTHER_TARGET =
+  /(^|[:$])(GH_REPO|GH_HOST|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_DIR|GIT_WORK_TREE)\b/i;
+
+/** Commands that change the directory, so a later `gh` or `git` acts on another repository. */
+const CHANGES_DIRECTORY = /^(cd|pushd|popd|chdir|set-location|sl|push-location)$/i;
 
 const PUSH_REFUSED =
   'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec)';
-const MERGE_REFUSED = 'merging pull requests is left to the user';
+const MERGE_REFUSED =
+  'a pull request may be merged only as `gh pr merge stage/<name> --squash --delete-branch`';
+const PR_CREATE_REFUSED =
+  'a pull request may be opened only as `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`';
+const PR_CHANGE_REFUSED = 'changing a pull request in any other way is left to the user';
 const GH_API_REFUSED = 'changing GitHub settings or data through gh api is left to the user';
+const GH_REFUSED = 'this gh command changes GitHub, which is left to the user';
+const TARGET_REFUSED =
+  'pointing git or gh at another repository, host, account or directory is refused';
+const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
+const OUTSIDE_REFUSED = 'pushing, opening and merging run only from the project directory';
+const TOKEN_REFUSED = 'printing a token is refused';
+const META_REFUSED =
+  'shell indirection (command substitution, brace expansion, aliases, functions, eval) in a command that pushes, merges or calls git or gh is refused';
 
-/** Splits a command line into simple commands. Quotes are ignored, so `sh -c "..."` is split too. */
+/** Words that make a command worth the stricter check below, after quotes and escapes are gone. */
+const SENSITIVE = /push|merge|\bapi\b|\bgh\b|\bgit\b|remote|insteadof/i;
+
+/**
+ * Ways a shell can build a command name the patterns cannot see: `gi$()t`, `${G}`, `{git,push}`,
+ * `gi[t]`, `alias x=git`, `f(){ git "$@"; }`, `eval`, PowerShell `& ('gi'+'t')` and `iex`.
+ */
+const META =
+  /\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
+
+export interface GuardContext {
+  /** False when the command runs outside the project directory. */
+  readonly insideProject?: boolean;
+}
+
+/**
+ * Splits a command line into simple commands. Quotes and backticks are removed, as the shell would,
+ * so `g''h` and PowerShell's ``g`h`` read as `gh`; `sh -c "..."` is split as well.
+ */
 function segments(command: string): string[][] {
   return command
-    .split(/;|&&|\|\||[|&\n()`]|\$\(/)
-    .map((segment) =>
-      segment
-        .replace(/['"]/g, ' ')
-        .split(/\s+/)
-        .filter((word) => word !== ''),
-    )
+    .replace(/['"`]/g, '')
+    .split(/;|&&|\|\||[|&\n()]|\$\(/)
+    .map((segment) => segment.split(/\s+/).filter((word) => word !== ''))
     .filter((words) => words.length > 0);
 }
 
+/** The word as a shell may read it: with and without backslash escapes (`g\h`). */
+function variants(word: string): string[] {
+  return [word, word.replace(/\\/g, '')];
+}
+
 function isGit(word: string): boolean {
-  return /(^|[\\/])git(\.exe)?$/i.test(word);
+  return variants(word).some((variant) => /(^|[\\/])git(\.exe)?$/i.test(variant));
+}
+
+function isGh(word: string): boolean {
+  return variants(word).some((variant) => /(^|[\\/])gh(\.exe)?$/i.test(variant));
 }
 
 function classifyGit(words: readonly string[]): string | undefined {
@@ -63,45 +129,161 @@ function classifyGit(words: readonly string[]): string | undefined {
   if (words.some((word) => /^GIT_CONFIG_/i.test(word))) {
     return 'git configuration through GIT_CONFIG_* variables is refused';
   }
-  const setsConfig = subcommand === 'config' || globalOptions.includes('-c');
+  const setsConfig =
+    (subcommand === 'config' && !words.some((word) => CONFIG_READ.test(word))) ||
+    globalOptions.includes('-c');
   if (setsConfig && words.some((word) => PUSH_CONFIG.test(word))) {
     return 'changing push, remote or alias configuration is left to the user';
+  }
+  if (
+    subcommand === 'remote' &&
+    words.slice(index + 1).some((w) => /^(add|set-url|rename)$/.test(w))
+  ) {
+    return 'changing the remotes is left to the user';
   }
   if (subcommand === 'send-pack' || (subcommand === 'subtree' && words.includes('push'))) {
     return PUSH_REFUSED;
   }
   if (subcommand !== 'push') return undefined;
   const normalized = ['git', ...words.slice(index)].join(' ');
-  return ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
+  return globalOptions.length === 0 && ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
 }
 
-/** The HTTP method of a `gh api` call, if one is given (`-X POST`, `-XPOST`, `--method=PUT`). */
-function apiMethod(words: readonly string[]): string | undefined {
-  const index = words.findIndex((word) => /^(-X|--method)/.test(word));
-  if (index === -1) return undefined;
-  const inline = (words[index] ?? '').replace(/^(-X|--method=?)/, '');
-  return inline === '' ? words[index + 1] : inline;
+/**
+ * `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`. Title words may
+ * not start with `-`, so the title cannot carry another flag (`--repo`, a second `--base`).
+ */
+function isAllowedPrCreate(rest: readonly string[]): boolean {
+  const [pr, create, base, main, head, branch, title, ...tail] = rest;
+  if (pr !== 'pr' || create !== 'create') return false;
+  if (base !== '--base' || main !== 'main' || head !== '--head') return false;
+  if (branch === undefined || !STAGE_BRANCH.test(branch) || title !== '--title') return false;
+  const bodyFlag = tail.length - 2;
+  const titleWords = tail.slice(0, bodyFlag);
+  return (
+    titleWords.length > 0 &&
+    titleWords.every((word) => !word.startsWith('-')) &&
+    tail[bodyFlag] === '--body-file' &&
+    !(tail[bodyFlag + 1] ?? '-').startsWith('-')
+  );
 }
 
-function classifyGh(words: readonly string[]): string | undefined {
-  const gh = words.findIndex((word) => /(^|[\\/])gh(\.exe)?$/i.test(word));
-  if (gh === -1) return undefined;
-  const rest = words.slice(gh + 1);
-  // Covers `pr merge`, REST `.../merge`, and GraphQL mergePullRequest / enablePullRequestAutoMerge.
-  if (rest.some((word) => /merge/i.test(word))) return MERGE_REFUSED;
-  if (rest.includes('api')) {
-    const method = apiMethod(rest);
-    const writes = method !== undefined && method.toUpperCase() !== 'GET';
-    if (writes || rest.some((word) => /rulesets|\/protection/i.test(word))) return GH_API_REFUSED;
+/** `gh pr merge stage/<name> --squash --delete-branch`: nothing else, so no `--admin` or `--auto`. */
+function isAllowedPrMerge(rest: readonly string[]): boolean {
+  const [pr, merge, branch, squash, deleteBranch, ...tail] = rest;
+  return (
+    pr === 'pr' &&
+    merge === 'merge' &&
+    branch !== undefined &&
+    STAGE_BRANCH.test(branch) &&
+    squash === '--squash' &&
+    deleteBranch === '--delete-branch' &&
+    tail.length === 0
+  );
+}
+
+/**
+ * Whether every method flag of a `gh api` call says GET. Only `-X GET`, `-XGET`, `--method GET`
+ * and `--method=GET` are understood; combined short flags (`-iXPATCH`) count as another method.
+ */
+function onlyGetMethods(words: readonly string[]): boolean {
+  return words.every((word, index) => {
+    if (word === '-X' || word === '--method') return words[index + 1]?.toUpperCase() === 'GET';
+    if (/^(-X|--method=)/.test(word))
+      return word.replace(/^(-X|--method=)/, '').toUpperCase() === 'GET';
+    // Any other short-flag group that holds X, f or F: a method or a body field.
+    return !/^-[A-Za-z]*[XfF]/.test(word) || word.startsWith('--');
+  });
+}
+
+/** `gh api` that only reads: no method but GET, no body, no GraphQL (queries and mutations alike). */
+function isReadOnlyApi(rest: readonly string[]): boolean {
+  if (!onlyGetMethods(rest)) return false;
+  if (rest.some((word) => API_BODY_FLAG.test(word))) return false;
+  if (rest.some((word) => /^graphql$/i.test(word))) return false;
+  return !rest.some((word) => /rulesets|\/protection/i.test(word));
+}
+
+/** Returns why the `gh` command is refused, or undefined when it may run. */
+function classifyGh(rest: readonly string[]): string | undefined {
+  const [group = '', subcommand = ''] = rest;
+  // Global flags (`-R other/repo`, `--hostname`) are refused with every command.
+  if (rest.some((word) => /^(-R|--repo|--hostname)/.test(word))) return TARGET_REFUSED;
+  // `gh auth status --show-token` would print the token into the conversation.
+  if (rest.some((word) => /^(-t|--show-token)(=|$)/.test(word))) return TOKEN_REFUSED;
+  if (group === '--version' || group === 'version' || group === '--help' || group === 'help') {
+    return undefined;
   }
+  if (group === 'pr' || rest.includes('pr')) {
+    if (subcommand === 'create' || rest.includes('create')) {
+      return isAllowedPrCreate(rest) ? undefined : PR_CREATE_REFUSED;
+    }
+    if (subcommand === 'merge' || rest.some((word) => /merge/i.test(word))) {
+      return isAllowedPrMerge(rest) ? undefined : MERGE_REFUSED;
+    }
+    return group === 'pr' && READ_ONLY_PR.has(subcommand) ? undefined : PR_CHANGE_REFUSED;
+  }
+  if (group === 'api') {
+    // REST `.../merge`, GraphQL mergePullRequest and enablePullRequestAutoMerge.
+    if (rest.some((word) => /merge/i.test(word))) return MERGE_REFUSED;
+    return isReadOnlyApi(rest) ? undefined : GH_API_REFUSED;
+  }
+  return READ_ONLY_GH[group]?.has(subcommand) === true ? undefined : GH_REFUSED;
+}
+
+/** The command word of a simple command, after `VAR=value` assignments and `env`. */
+function commandWord(words: readonly string[]): string | undefined {
+  return words.find((word) => !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) && word !== 'env');
+}
+
+/** Returns why the shell command is refused, or undefined when it may run. */
+export function classifyGitCommand(
+  command: string,
+  context: GuardContext = {},
+): string | undefined {
+  const all = segments(command);
+  const reason = classifySegments(all, context);
+  if (reason !== undefined) return reason;
+  // Checked after the plain patterns, so their more specific reasons come first.
+  const plain = command.replace(/['"`\\]/g, '');
+  if (SENSITIVE.test(plain) && META.test(command)) return META_REFUSED;
   return undefined;
 }
 
-/** Returns why the shell command is refused, or undefined when it does not push or merge. */
-export function classifyGitCommand(command: string): string | undefined {
-  for (const words of segments(command)) {
-    const reason = classifyGit(words) ?? classifyGh(words);
+function classifySegments(
+  all: readonly (readonly string[])[],
+  context: GuardContext,
+): string | undefined {
+  let writes = false;
+  let changesDirectory = false;
+  for (const words of all) {
+    const first = commandWord(words) ?? '';
+    if (CHANGES_DIRECTORY.test(first)) changesDirectory = true;
+    const usesGit = words.some(isGit);
+    const gh = words.findIndex(isGh);
+    if ((usesGit || gh !== -1) && words.some((word) => OTHER_TARGET.test(word))) {
+      return TARGET_REFUSED;
+    }
+    if (first.includes('$') && words.some((w) => /^(push|pr|api|merge|alias|repo)$/.test(w))) {
+      return INDIRECT_REFUSED;
+    }
+    // Setting one of them at all, since a shell session keeps it (`export GH_REPO=...`,
+    // `$env:GH_REPO = ...`, `set GH_REPO=...`).
+    if (
+      words.some(
+        (word, i) => OTHER_TARGET.test(word) && (word.includes('=') || words[i + 1] === '='),
+      )
+    ) {
+      return TARGET_REFUSED;
+    }
+    const reason = classifyGit(words) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
+    // Past the checks above, a git segment with `push` is the allowed push, and a gh segment with
+    // `create` or `merge` is the allowed pull request command.
+    if (usesGit && words.includes('push')) writes = true;
+    if (gh !== -1 && words.some((w) => w === 'create' || w === 'merge')) writes = true;
   }
+  if (writes && changesDirectory) return TARGET_REFUSED;
+  if (writes && context.insideProject === false) return OUTSIDE_REFUSED;
   return undefined;
 }

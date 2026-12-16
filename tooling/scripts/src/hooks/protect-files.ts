@@ -45,6 +45,18 @@ export function classifyPath(filePath: string): string | undefined {
   for (const { pattern, label } of SECRET_NAMES) {
     if (pattern.test(base)) return `${label} (${base})`;
   }
+  // A repository's own configuration and hooks: changing them redirects the allowed push.
+  const gitDir = segments.findIndex((segment) => segment.toLowerCase() === '.git');
+  if (gitDir !== -1) {
+    const inside = segments.slice(gitDir + 1).map((segment) => segment.toLowerCase());
+    if (inside[0] === 'config' || inside[0] === 'config.worktree' || inside[0] === 'hooks')
+      return `git ${inside[0]} (.git/${inside.join('/')})`;
+  }
+  // The user's own git configuration, which can redirect a push as well (pushInsteadOf, pushurl).
+  const lower = segments.map((segment) => segment.toLowerCase());
+  if (base.toLowerCase() === '.gitconfig' || lower.slice(-3).join('/') === '.config/git/config') {
+    return `user git configuration (${base})`;
+  }
   const secretDir = segments.slice(0, -1).find((segment) => SECRET_DIRS.has(segment.toLowerCase()));
   return secretDir === undefined ? undefined : `file inside a '${secretDir}' directory`;
 }
@@ -52,6 +64,26 @@ export function classifyPath(filePath: string): string | undefined {
 /** Splits a shell command into path-like tokens. Heuristic: quoting and redirection are treated as separators. */
 export function tokenize(command: string): string[] {
   return command.split(/[\s'"`=<>|;&()]+/).filter((token) => token !== '');
+}
+
+/** A path compared across Windows, Git Bash and POSIX spellings (`C:\a`, `/c/a`, `c:/a`). */
+function normalizePath(value: string): string {
+  return value
+    .replace(/\\/g, '/')
+    .replace(/^\/([a-z])\//i, '$1:/')
+    .replace(/\/+$/, '')
+    .toLowerCase();
+}
+
+/**
+ * Whether the tool runs inside the project directory. Unknown when the hook input or the
+ * environment does not say, which counts as inside: the guard's other checks still apply.
+ */
+export function isInside(cwd: string | undefined, projectDir: string | undefined): boolean {
+  if (cwd === undefined || projectDir === undefined || projectDir === '') return true;
+  const directory = normalizePath(cwd);
+  const project = normalizePath(projectDir);
+  return directory === project || directory.startsWith(`${project}/`);
 }
 
 export function evaluate(input: unknown): Verdict {
@@ -62,7 +94,9 @@ export function evaluate(input: unknown): Verdict {
 
   if (SHELL_TOOLS.has(tool)) {
     const command = getString(toolInput, 'command') ?? '';
-    const gitReason = classifyGitCommand(command);
+    const gitReason = classifyGitCommand(command, {
+      insideProject: isInside(getString(input, 'cwd'), process.env['CLAUDE_PROJECT_DIR']),
+    });
     if (gitReason !== undefined) return { blocked: true, reason: gitReason, kind: 'git' };
     for (const token of tokenize(command)) {
       const reason = classifyPath(token);

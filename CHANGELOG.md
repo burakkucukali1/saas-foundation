@@ -21,6 +21,7 @@ Foundation changes that products copied from this repository may want to port (d
 - `@workspace/auth`: `issuerUrl`, the configuration schema of `OIDC_ISSUER`, moved from the tenancy service.
 - Service template and `examples/sample`: authentication and a permission on every operation (`<service>.notes.read`, `<service>.notes.write`; reading one note may be allowed for that note alone). New variables `OIDC_ISSUER`, `TOKEN_AUDIENCE` and `ACCESS_URL`. The "do not expose a generated service" warning is gone. The image test checks 401 and publishes through the outbox directly.
 - `pnpm service:new` adds the new service's permission block to the catalog; `pnpm project:remove-sample` removes the sample's. `authz` and `contracts` are now reserved service names.
+- Workflow (ADR 0014): Claude may open a stage branch's pull request into `main` and squash-merge it once every CI job passed, every reviewer ran to completion and no critical or high finding is open. The PreToolUse hook and `.claude/settings.json` allow only the exact `gh pr create`, `gh pr checks` and `gh pr merge` forms. `docs/stage-log.md` records each stage.
 
 ### Stage 6: messaging
 
