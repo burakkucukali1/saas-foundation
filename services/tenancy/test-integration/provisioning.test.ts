@@ -598,6 +598,20 @@ describe('the PostgreSQL provisioning store', () => {
     });
   });
 
+  it('refuses to activate a tenant whose saga is compensating, even while it is still provisioning', async () => {
+    const store = postgresProvisioningStore(tenancy());
+    const tenantId = randomUUID();
+    await store.register(tenantId, request('halfway-ridge', 'pool'), new Date());
+    expect(await store.beginCompensation(tenantId, new Date())).toBe(true);
+    await expect(store.activate(tenantId, 'pool', 'store-it', new Date())).rejects.toThrow(
+      'The provisioning saga is not running.',
+    );
+    expect(await provisionedEvents(tenantId)).toEqual([]);
+    const { tenant, saga } = await registry(tenantId);
+    expect(tenant).toMatchObject({ status: 'provisioning' });
+    expect(saga).toMatchObject({ state: 'compensating' });
+  });
+
   it('refuses to activate a failed tenant, and keeps no connection string in its last error', async () => {
     const store = postgresProvisioningStore(tenancy());
     const tenantId = randomUUID();

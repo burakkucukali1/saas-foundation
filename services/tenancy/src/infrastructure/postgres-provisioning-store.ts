@@ -254,14 +254,20 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
 
     async activate(tenantId, placement, correlationId, at) {
       await withTenantTransaction(pool, tenantId, async (client) => {
-        const { rows } = await client.query<{ status: string }>(
-          'SELECT status FROM tenants WHERE id = $1 FOR UPDATE',
+        // The tenant's row lock orders this against beginCompensation, which takes it too.
+        const { rows } = await client.query<{ status: string; state: string | null }>(
+          `SELECT t.status, s.state
+             FROM tenants t LEFT JOIN provisioning_sagas s ON s.tenant_id = t.id
+            WHERE t.id = $1
+              FOR UPDATE OF t`,
           [tenantId],
         );
         const status = rows[0]?.status;
         // Active already: an earlier activation committed, and its event is in the outbox.
         if (status === 'active') return;
         if (status !== 'provisioning') throw new Error('The tenant is not being provisioned.');
+        // A compensating saga is being undone: never activate it, even from a second run.
+        if (rows[0]?.state !== 'running') throw new Error('The provisioning saga is not running.');
         await client.query(`UPDATE tenants SET status = 'active' WHERE id = $1`, [tenantId]);
         await client.query(
           `UPDATE provisioning_sagas

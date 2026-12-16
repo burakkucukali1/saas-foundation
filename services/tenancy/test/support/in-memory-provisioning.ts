@@ -148,6 +148,9 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
       if (item.status !== 'provisioning') {
         return Promise.reject(new Error('The tenant is not being provisioned.'));
       }
+      if (item.state !== 'running') {
+        return Promise.reject(new Error('The provisioning saga is not running.'));
+      }
       Object.assign(item, {
         status: 'active',
         state: 'completed',
