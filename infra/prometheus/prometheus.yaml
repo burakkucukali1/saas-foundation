@@ -17,6 +17,13 @@ scrape_configs:
       family: [queue_coarse_metrics]
     static_configs:
       - targets: ['rabbitmq:15692']
+    metric_relabel_configs:
+      # Every service instance declares its own decision-cache queue, named with a random id, anew
+      # on each reconnect (docs/adr/0013): one series per instance and reconnect, and messages there
+      # are consumed at once. They are not kept.
+      - source_labels: [queue]
+        regex: '.+\.decision-cache\..+'
+        action: drop
   - job_name: keycloak
     metrics_path: /metrics
     static_configs:

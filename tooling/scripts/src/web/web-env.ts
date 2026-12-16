@@ -53,5 +53,8 @@ export function e2eEnv(
     E2E_GRAFANA_URL: `http://127.0.0.1:${String(context.ports.GRAFANA_PORT)}`,
     E2E_GRAFANA_USER: dotenv['GRAFANA_ADMIN_USER'] ?? '',
     E2E_GRAFANA_PASSWORD: dotenv['GRAFANA_ADMIN_PASSWORD'] ?? '',
+    // The observability tests send a traceparent and look its trace up; outside the tests the web
+    // app ignores trace context from the browser (@workspace/telemetry/web).
+    WEB_TRUST_INCOMING_TRACE: 'true',
   };
 }

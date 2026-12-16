@@ -6,20 +6,26 @@ Foundation changes that products copied from this repository may want to port (d
 
 ### Stage 10: observability end to end
 
-- `@workspace/telemetry` (ADR 0017): `./web` (`startWebTelemetry`) for Next.js; the trace pipeline moved to `pipeline.ts`; resource detectors limited to service, instance, host and environment (no process owner or command line).
-- `@workspace/http`: `bindRequestTenant`; `registerOperations` binds a `tenantId` path parameter, so request logs carry `tenantId` and spans `tenant.id`.
-- `@workspace/authz`: `processAccessEvent`; the decision-cache listener traces each access event as a consumer span.
+- `@workspace/telemetry` (ADR 0017):
+  - `./web` (`startWebTelemetry`, `shutdownWebTelemetry`) for Next.js; it ignores the browser's `traceparent` unless `WEB_TRUST_INCOMING_TRACE=true`;
+  - the trace pipeline moved to `pipeline.ts`;
+  - W3C trace context only (no baggage), and every trace recorded whatever the caller's sampled flag (`tracePropagator`, `traceSampler`, `edgePropagator`);
+  - span names keep no URL or query string;
+  - resource detectors limited to service, instance and environment (no host, process owner or command line).
+- `@workspace/http`: `bindRequestTenant`; `registerOperations` binds a `tenantId` path parameter, so request logs carry `tenantId` and spans `tenant.id`. `TENANT_PARAM` moved here from `@workspace/authz` (re-exported there). `RequestContext` has no tenant field.
+- `@workspace/authz`: `processAccessEvent`; the decision-cache listener traces each access event as a consumer span, with `tenant.id`.
+- tenancy service: `GET /tenants/{slug}` binds the resolved tenant to its request log.
 - `@workspace/messaging`: exports `traceHeaders` and `restoreTraceContext`.
 - `@workspace/web-core`: the API client sends `DELETE`.
 - `apps/web`: OpenTelemetry (`src/instrumentation.ts`); role deletion (`DELETE /api/tenants/{slug}/roles/{id}`, Origin-checked) with a button in the roles panel.
 - `infra/`:
   - Grafana dashboard "Services overview" and alert rules "Dead letters waiting" and "Server errors above 5 %", provisioned from files;
-  - Prometheus scrapes RabbitMQ's per-queue depth;
+  - Prometheus scrapes RabbitMQ's per-queue depth, without the decision-cache queues;
   - the sample's database and broker user (marked blocks in `.env.example` and `infra/compose.yaml`).
 - `tooling/scripts`:
-  - `web:dev|web:e2e` start the services with telemetry and also start the sample (port `portBase+402`);
-  - `web:e2e` passes Grafana's local login to the tests;
-  - `project:remove-sample` deletes the sample blocks.
+  - `web:dev|web:e2e` start the services with telemetry (metrics every 15 s) and also start the sample (port `portBase+402`); the migrator's connection string goes to the migration step only;
+  - `web:e2e` passes Grafana's local login to the tests, not to the web app;
+  - `project:remove-sample` deletes the sample blocks (`#` and `//` comments), also in `ports.ts`, `local-services.ts` and the observability test; `copy:drill` checks that none is left.
 - After pulling: `pnpm env:init`, `pnpm infra:up`, `pnpm infra:provision`.
 
 ### Stage 9: frontend foundation

@@ -107,7 +107,31 @@ beforeAll(async () => {
         {
           tenantNotes: (_input, _request, response) => {
             getRequestContext()?.logger.info('listing notes');
-            response.json({ tenantId: getRequestContext()?.tenantId });
+            response.json({ notes: [] });
+          },
+        },
+      );
+      registerOperations(
+        router,
+        [
+          {
+            operationId: 'tenantSecrets',
+            method: 'get',
+            path: '/v1/tenants/:tenantId/vault',
+            summary: 'Refused for everyone',
+            permission: 'fictional.vault.read',
+            params: z.strictObject({ tenantId: z.uuid() }),
+            responses: { 200: { description: 'Never sent' } },
+          },
+        ],
+        {
+          tenantSecrets: (_input, _request, response) => {
+            response.status(204).end();
+          },
+        },
+        {
+          authorize: () => () => {
+            throw new HttpProblem(403, { detail: 'Not allowed.' });
           },
         },
       );
@@ -339,11 +363,17 @@ describe('logging and headers', () => {
   it('logs the tenant of an operation with a tenantId path parameter on every line of the request', async () => {
     const tenantId = '7d0c6b1e-2f4a-4c1d-9a3e-5b6f7a8c9d0e';
     const response = await fetch(`${baseUrl}/v1/tenants/${tenantId}/notes`);
-    expect(await response.json()).toEqual({ tenantId });
+    expect(await response.json()).toEqual({ notes: [] });
     const line = await completedLine();
     expect(line['tenantId']).toBe(tenantId);
     expect(line['route']).toBe('/v1/tenants/:tenantId/notes');
     expect(logLines.find((entry) => entry['msg'] === 'listing notes')?.['tenantId']).toBe(tenantId);
+  });
+
+  it('logs a request the authorization check refused under the tenant it asked for', async () => {
+    const tenantId = '2c4e6a8b-0d1f-4a3c-8e5b-7d9f1a3c5e70';
+    expect((await fetch(`${baseUrl}/v1/tenants/${tenantId}/vault`)).status).toBe(403);
+    expect(await completedLine()).toMatchObject({ tenantId, status: 403 });
   });
 
   it('logs no tenant for a tenantId that fails its schema, nor for plain routes', async () => {

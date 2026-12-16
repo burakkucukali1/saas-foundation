@@ -17,8 +17,10 @@ export const PORT_OFFSETS = {
   /** The tenancy and access services, run as local processes for the web app (tooling/scripts/src/web). */
   TENANCY_PORT: 400,
   ACCESS_PORT: 401,
-  /** The sample service (examples/sample), run the same way while it exists (docs/adr/0017). */
+  // >>> sample: `pnpm project:remove-sample` deletes this block
+  /** The sample service (examples/sample), run the same way (docs/adr/0017). */
   SAMPLE_PORT: 402,
+  // <<< sample
 } as const;
 
 export type PortName = keyof typeof PORT_OFFSETS;
@@ -28,7 +30,9 @@ export const HOST_PROCESS_PORTS: readonly PortName[] = [
   'WEB_PORT',
   'TENANCY_PORT',
   'ACCESS_PORT',
+  // >>> sample: `pnpm project:remove-sample` deletes this block
   'SAMPLE_PORT',
+  // <<< sample
 ];
 export type InfraPorts = Readonly<Record<PortName, number>>;
 

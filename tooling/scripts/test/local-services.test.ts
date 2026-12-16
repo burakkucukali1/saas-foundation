@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
 import { E2E_TENANTS, jwtSubject } from '../src/web/e2e-fixtures.ts';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import {
   LOCAL_SERVICES,
+  localMigrationEnv,
   localServiceEnv,
-  localServicesIn,
   localServiceUrls,
+  SERVICE_ARGS,
 } from '../src/web/local-services.ts';
 
 const context = {
@@ -34,11 +32,11 @@ describe('the local services', () => {
     expect(env['DATABASE_URL']).toBe(
       'postgresql://tenancy_app:fictional%2Fapp%20pass@127.0.0.1:15432/tenancy',
     );
-    expect(env['MIGRATION_DATABASE_URL']).toContain('tenancy_migrator:fictional-migrator@');
     expect(env['RABBITMQ_URL']).toBe('amqp://tenancy:fictional-broker@127.0.0.1:15672');
     expect(env['OIDC_ISSUER']).toBe('http://localhost:15080/realms/example-product');
     expect(env['OTEL_SERVICE_NAME']).toBe('tenancy');
     expect(env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://127.0.0.1:15318');
+    expect(env['OTEL_METRIC_EXPORT_INTERVAL']).toBe('15000');
     expect(env['LOG_LEVEL']).toBe('info');
     expect(localServiceEnv(access, context, dotenv)['OTEL_SERVICE_NAME']).toBe('access');
     expect(localServiceEnv(access, context, dotenv)['DATABASE_URL']).toContain(
@@ -63,19 +61,33 @@ describe('the local services', () => {
     }
   });
 
-  it('start the sample only while its folder exists', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'local-services-'));
-    try {
-      expect(localServicesIn(root).map((service) => service.name)).toEqual(['tenancy', 'access']);
-      mkdirSync(path.join(root, 'examples', 'sample'), { recursive: true });
-      expect(localServicesIn(root).map((service) => service.name)).toEqual([
-        'tenancy',
-        'access',
-        'sample',
-      ]);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+  it('give the migrator role to the migration step only, never to the running service', () => {
+    const [tenancy] = LOCAL_SERVICES;
+    if (tenancy === undefined) throw new Error('no service');
+    const migration = localMigrationEnv(tenancy, context, dotenv);
+    expect(migration).toEqual({
+      LOG_LEVEL: 'info',
+      MIGRATION_DATABASE_URL:
+        'postgresql://tenancy_migrator:fictional-migrator@127.0.0.1:15432/tenancy',
+    });
+    expect(JSON.stringify(localServiceEnv(tenancy, context, dotenv))).not.toContain('migrator');
+  });
+
+  it('run every service on its own port, under its own name, with the telemetry preload', () => {
+    const passwords = Object.fromEntries(
+      LOCAL_SERVICES.flatMap((service) => {
+        const upper = service.name.toUpperCase();
+        return [`${upper}_APP_PASSWORD`, `RABBITMQ_${upper}_PASSWORD`].map((key) => [key, 'x']);
+      }),
+    );
+    const ports = LOCAL_SERVICES.map((service) => {
+      const env = localServiceEnv(service, context, passwords);
+      expect(env['OTEL_SERVICE_NAME']).toBe(service.name);
+      expect(env['RABBITMQ_URL']).toMatch(new RegExp(`^amqp://${service.name}:`));
+      return env['PORT'];
+    });
+    expect(new Set(ports).size).toBe(LOCAL_SERVICES.length);
+    expect(SERVICE_ARGS).toEqual(['--import', '@workspace/telemetry/register', 'src/main.ts']);
   });
 
   it('names a missing password without its value', () => {

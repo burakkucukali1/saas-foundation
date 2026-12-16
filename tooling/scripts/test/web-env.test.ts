@@ -44,6 +44,7 @@ describe('web app environment', () => {
       E2E_GRAFANA_URL: 'http://127.0.0.1:20300',
       E2E_GRAFANA_USER: 'fictional-admin',
       E2E_GRAFANA_PASSWORD: 'fictional-grafana-password',
+      WEB_TRUST_INCOMING_TRACE: 'true',
     });
   });
 

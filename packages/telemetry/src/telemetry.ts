@@ -4,9 +4,20 @@ import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { NodeSDK } from '@opentelemetry/sdk-node';
-import { resourceDetectors, traceSpanProcessors } from './pipeline.ts';
+import {
+  resourceDetectors,
+  traceSampler,
+  traceSpanProcessors,
+  tracePropagator,
+} from './pipeline.ts';
 
-export { resourceDetectors, traceSpanProcessors } from './pipeline.ts';
+export {
+  edgePropagator,
+  resourceDetectors,
+  traceSampler,
+  traceSpanProcessors,
+  tracePropagator,
+} from './pipeline.ts';
 
 /** Packages patched by the instrumentations below; the ESM loader hook intercepts only these. */
 export const INSTRUMENTED_MODULES = ['http', 'https', 'express', 'pg', 'pino'] as const;
@@ -29,8 +40,12 @@ export function isHealthProbe(request: IncomingMessage): boolean {
 export function startTelemetry(): void {
   if (sdk !== undefined) return;
   const detectors = resourceDetectors();
+  const propagator = tracePropagator();
+  const sampler = traceSampler();
   sdk = new NodeSDK({
     ...(detectors === undefined ? {} : { resourceDetectors: detectors }),
+    ...(propagator === undefined ? {} : { textMapPropagator: propagator }),
+    ...(sampler === undefined ? {} : { sampler }),
     spanProcessors: traceSpanProcessors(),
     instrumentations: [
       new HttpInstrumentation({ ignoreIncomingRequestHook: isHealthProbe }),

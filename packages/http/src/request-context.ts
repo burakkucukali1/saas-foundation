@@ -13,14 +13,16 @@ export interface RequestContext {
   readonly requestId: string;
   /** Logger bound to this request (carries `requestId`, and `tenantId` once it is known). */
   readonly logger: Logger;
-  /** The tenant in the request's path, once its parameters are parsed (bindRequestTenant). */
-  readonly tenantId?: string;
 }
 
 interface MutableRequestContext {
   readonly requestId: string;
   logger: Logger;
-  tenantId?: string;
+  /**
+   * The tenant the request asked for, as the client sent it: not authorized, and so kept internal.
+   * Handlers get their tenant from the authorization guard, never from here.
+   */
+  requestedTenantId?: string;
 }
 
 const storage = new AsyncLocalStorage<MutableRequestContext>();
@@ -42,8 +44,8 @@ export const TENANT_SPAN_ATTRIBUTE = 'tenant.id';
  */
 export function bindRequestTenant(tenantId: string): void {
   const context = storage.getStore();
-  if (context === undefined || context.tenantId === tenantId) return;
-  context.tenantId = tenantId;
+  if (context === undefined || context.requestedTenantId === tenantId) return;
+  context.requestedTenantId = tenantId;
   context.logger = context.logger.child({ tenantId });
   trace.getActiveSpan()?.setAttribute(TENANT_SPAN_ATTRIBUTE, tenantId);
 }

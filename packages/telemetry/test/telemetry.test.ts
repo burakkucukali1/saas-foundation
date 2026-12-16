@@ -121,17 +121,18 @@ describe('telemetry preload', () => {
     expect(handler?.traceId).toBe(traceId);
   });
 
-  it('describes the service and its host, but not the process owner or command line', () => {
+  it('describes the service instance, but not the host, the process owner or the command line', () => {
     const resources = received.flatMap((item) => [
       ...(item.resourceSpans ?? []).map((resource) => resource.resource),
       ...(item.resourceLogs ?? []).map((resource) => resource.resource),
+      ...(item.resourceMetrics ?? []).map((resource) => resource.resource),
     ]);
     expect(resources.length).toBeGreaterThan(0);
     for (const resource of resources) {
       const keys = resource.attributes.map((entry) => entry.key);
-      expect(keys).toContain('host.name');
       expect(keys).toContain('service.instance.id');
-      expect(keys.filter((key) => key.startsWith('process.') || key.startsWith('os.'))).toEqual([]);
+      const personal = keys.filter((key) => /^(host|process|os)\./.test(key));
+      expect(personal).toEqual([]);
     }
   });
 
@@ -188,20 +189,22 @@ describe('telemetry preload', () => {
     expect(JSON.stringify(spans())).toContain('lookup failed for [REDACTED]');
   });
 
-  it('exports HTTP server metrics', () => {
+  it('exports the HTTP server duration metric under its stable name', () => {
     const names = received.flatMap((item) =>
       (item.resourceMetrics ?? []).flatMap((resource) =>
         resource.scopeMetrics.flatMap((scope) => scope.metrics.map((metric) => metric.name)),
       ),
     );
-    expect(names.some((name) => name.startsWith('http.server.'))).toBe(true);
+    // The stable name, in seconds: the dashboard and the alert rules query its Prometheus form,
+    // http_server_request_duration_seconds.
+    expect(names).toContain('http.server.request.duration');
   });
 });
 
 describe('resourceDetectors', () => {
   it('leaves the choice to the SDK when OTEL_NODE_RESOURCE_DETECTORS is set', () => {
     expect(resourceDetectors({ OTEL_NODE_RESOURCE_DETECTORS: 'all' })).toBeUndefined();
-    expect(resourceDetectors({})).toHaveLength(4);
+    expect(resourceDetectors({})).toHaveLength(3);
   });
 });
 

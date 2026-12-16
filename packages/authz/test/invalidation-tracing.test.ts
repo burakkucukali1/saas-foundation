@@ -1,10 +1,11 @@
-import { propagation, SpanKind, trace } from '@opentelemetry/api';
+import { propagation, SpanKind, SpanStatusCode, trace } from '@opentelemetry/api';
 import { W3CTraceContextPropagator } from '@opentelemetry/core';
 import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
   TracerProvider,
 } from '@opentelemetry/sdk-trace';
+import type { ConsumeMessage, MessageProperties } from 'amqplib';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { processAccessEvent, type AccessClient } from '../src/index.ts';
 
@@ -40,7 +41,32 @@ const client: AccessClient = {
   size: 0,
 };
 
-function roleChanged(headers: Record<string, unknown> | undefined) {
+function properties(
+  userId: string,
+  headers: Record<string, unknown> | undefined,
+): MessageProperties {
+  return {
+    contentType: undefined,
+    contentEncoding: undefined,
+    headers,
+    deliveryMode: undefined,
+    priority: undefined,
+    correlationId: undefined,
+    replyTo: undefined,
+    expiration: undefined,
+    messageId: undefined,
+    timestamp: undefined,
+    type: undefined,
+    userId,
+    appId: undefined,
+    clusterId: undefined,
+  };
+}
+
+function roleChanged(
+  headers: Record<string, unknown> | undefined,
+  userId = 'access',
+): Pick<ConsumeMessage, 'content' | 'properties'> {
   return {
     content: Buffer.from(
       JSON.stringify({
@@ -52,7 +78,7 @@ function roleChanged(headers: Record<string, unknown> | undefined) {
         payload: { roleId: '6a7b8c9d-0e1f-4a2b-8c3d-4e5f6a7b8c9d' },
       }),
     ),
-    properties: { userId: 'access', headers } as never,
+    properties: properties(userId, headers),
   };
 }
 
@@ -71,6 +97,28 @@ describe('processAccessEvent', () => {
     expect(span?.parentSpanContext?.spanId).toBe(PARENT_SPAN_ID);
     expect(span?.attributes['decision_cache.outcome']).toBe('forgot-tenant');
     expect(span?.attributes['messaging.destination.name']).toBe('sample.decision-cache.q1');
+    expect(span?.attributes['tenant.id']).toBe(TENANT);
+  });
+
+  it('records an event from anyone but the access service as ignored, with no tenant', () => {
+    expect(processAccessEvent(client, roleChanged(undefined, 'sample'), 'q')).toBe('ignored');
+    const [span] = exporter.getFinishedSpans();
+    expect(span?.attributes['decision_cache.outcome']).toBe('ignored');
+    expect(span?.attributes['tenant.id']).toBeUndefined();
+  });
+
+  it('ends the span as failed when forgetting the decisions throws', () => {
+    const failing: AccessClient = {
+      ...client,
+      forgetTenant: () => {
+        throw new Error('fictional failure');
+      },
+    };
+    expect(() => processAccessEvent(failing, roleChanged(undefined), 'q')).toThrow(
+      'fictional failure',
+    );
+    const [span] = exporter.getFinishedSpans();
+    expect(span?.status.code).toBe(SpanStatusCode.ERROR);
   });
 
   it('starts a new trace for a message without trace headers, or with malformed ones', () => {

@@ -2,11 +2,12 @@
 // renames it, removes the samples, installs, formats, verifies, and checks no old name is left. CI runs this
 // on every change.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findLeftovers, readConfig } from './names.ts';
+import { SAMPLE_BLOCK_FILES } from './remove-sample.ts';
 import { repoRoot } from './repo-root.ts';
 
 const { values } = parseArgs({ options: { keep: { type: 'boolean', default: false } } });
@@ -48,6 +49,10 @@ try {
   step('remove the samples', 'node tooling/scripts/src/project/remove-sample-cli.ts', target);
   if (existsSync(path.join(target, 'examples', 'sample'))) {
     throw new Error('examples/sample is still there after project:remove-sample');
+  }
+  for (const file of SAMPLE_BLOCK_FILES) {
+    const text = readFileSync(path.join(target, file), 'utf8');
+    if (/sample/i.test(text)) throw new Error(`${file} still mentions the sample after removal`);
   }
   step('install', 'pnpm install --no-frozen-lockfile', target);
   // New names change line widths; the README's copy steps format after installing, and so does the drill.

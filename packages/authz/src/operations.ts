@@ -2,6 +2,7 @@ import { bearerToken, principalOf } from '@workspace/auth';
 import { isPermission, RESOURCE_TYPE } from '@workspace/contracts';
 import {
   HttpProblem,
+  TENANT_PARAM,
   type ApiOperation,
   type OperationGuard,
   type RegisterOperationsOptions,
@@ -14,8 +15,8 @@ import { AccessUnavailableError, type AccessClient } from './access-client.ts';
 // that the caller holds that permission in that tenant. An operation that declares no permission, a
 // permission outside the catalog or no tenant keeps the service from starting.
 
-/** The path parameter that carries the tenant of every guarded operation. */
-export const TENANT_PARAM = 'tenantId';
+/** The path parameter that carries the tenant of every guarded operation, as @workspace/http has it. */
+export { TENANT_PARAM };
 
 function assertGuardable(operation: ApiOperation): string {
   const { permission, resource } = operation;

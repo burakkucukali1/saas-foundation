@@ -39,9 +39,21 @@ describe('withoutSampleBlocks', () => {
       '      EXTRA_SERVICES: sample',
       '      # <<< sample',
       '      C: 3',
+      '  // >>> sample: in TypeScript',
+      '  SAMPLE_PORT: 402,',
+      '  // <<< sample',
+      "  const note = 'a >>> sample: marker that is not a comment stays';",
       '',
     ].join('\n');
-    expect(withoutSampleBlocks(text)).toBe(['A=1', 'B=2', '      C: 3', ''].join('\n'));
+    expect(withoutSampleBlocks(text)).toBe(
+      [
+        'A=1',
+        'B=2',
+        '      C: 3',
+        "  const note = 'a >>> sample: marker that is not a comment stays';",
+        '',
+      ].join('\n'),
+    );
   });
 
   it('refuses a block that is never closed, rather than deleting the rest of the file', () => {

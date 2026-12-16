@@ -24,7 +24,11 @@ const QUERY_ATTRIBUTE = 'url.query';
  */
 const PATH_ATTRIBUTES = new Set(['url.path', 'http.target']);
 const FULL_URL_ATTRIBUTES = new Set(['url.full', 'http.url']);
+/** Next.js repeats the span name in an attribute. */
+const NAME_ATTRIBUTES = new Set(['next.span_name']);
 const ROUTE_ATTRIBUTE = 'http.route';
+const URL_IN_TEXT = /\b[a-z][a-z0-9+.-]*:\/\/\S*/gi;
+const QUERY_IN_TEXT = /\?[^\s#]*/g;
 
 function routeOf(span: Span): string | undefined {
   const route = span.attributes[ROUTE_ATTRIBUTE];
@@ -38,25 +42,39 @@ function redactFullUrl(value: string, route: string | undefined): string {
   return `${redactString(origin)}${route ?? `/${REDACTED}`}`;
 }
 
+/**
+ * A span name keeps no URL and no query string: Next.js names its fetch spans
+ * `fetch <METHOD> <url>`, and such a name holds ids and tokens. A URL keeps its origin, followed by
+ * the route template when there is one. Span names also become a metric label (Tempo's span
+ * metrics), so a name that held ids would make one series per id.
+ */
+export function redactSpanName(name: string, route?: string): string {
+  const withoutUrls = name.replace(URL_IN_TEXT, (url) => redactFullUrl(url, route));
+  return redactString(withoutUrls.replace(QUERY_IN_TEXT, ''));
+}
+
 export function redactAttribute(key: string, value: unknown, route?: string): unknown {
   if (PERSONAL_ATTRIBUTES.has(key) || key === QUERY_ATTRIBUTE) return REDACTED;
   // Header attributes (http.request.header.cookie, ...) and custom ones: judge by the last segment.
   if (isSensitiveKey(key.split('.').at(-1) ?? key)) return REDACTED;
   if (PATH_ATTRIBUTES.has(key)) return route ?? REDACTED;
   if (typeof value === 'string') {
-    return FULL_URL_ATTRIBUTES.has(key) ? redactFullUrl(value, route) : redactString(value);
+    if (FULL_URL_ATTRIBUTES.has(key)) return redactFullUrl(value, route);
+    if (NAME_ATTRIBUTES.has(key)) return redactSpanName(value, route);
+    return redactString(value);
   }
   if (Array.isArray(value)) return value.map((item: unknown) => redactAttribute(key, item, route));
   return value;
 }
 
 /**
- * Redacts a span before it is exported: its name, attributes, status message and event attributes
- * (for example `exception.message` and `exception.stacktrace`) get the logger's redaction rules.
+ * Redacts a span before it is exported: its name (see redactSpanName), attributes, status message and
+ * event attributes (for example `exception.message` and `exception.stacktrace`) get the logger's
+ * redaction rules.
  */
 export function redactSpan(span: Span): void {
   const route = routeOf(span);
-  const name = redactString(span.name);
+  const name = redactSpanName(span.name, route);
   if (name !== span.name) span.updateName(name);
   for (const [key, value] of Object.entries(span.attributes)) {
     if (value === undefined) continue;

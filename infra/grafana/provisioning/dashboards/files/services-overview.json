@@ -114,7 +114,7 @@
       "targets": [
         {
           "refId": "A",
-          "expr": "{service_name=~\".+\"} | tenantId=~\"${tenant:regex}.*\""
+          "expr": "{service_name=~\".+\"} | tenantId=~`${tenant:regex}.*`"
         }
       ]
     }

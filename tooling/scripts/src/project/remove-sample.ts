@@ -14,20 +14,35 @@ export const SAMPLE_PATHS: readonly string[] = [`${SAMPLE.location}/${SAMPLE.nam
 export const SAMPLE_PERMISSIONS = `${CATALOG_FILE} (the ${SAMPLE.name} permissions)`;
 
 /**
- * Files with blocks for the sample, between a line containing SAMPLE_BLOCK_BEGIN and one containing
- * SAMPLE_BLOCK_END: its local passwords and provisioning (docs/adr/0017).
+ * Files with blocks for the sample: its local passwords and provisioning, its local process and
+ * port, and the consumer the observability test expects in a trace (docs/adr/0017). A block runs
+ * from a comment line (`#` or `//`) starting with SAMPLE_BLOCK_BEGIN to one starting with
+ * SAMPLE_BLOCK_END. Nothing else in these files may mention the sample (remove-sample.test.ts).
  */
-export const SAMPLE_BLOCK_FILES: readonly string[] = ['.env.example', 'infra/compose.yaml'];
-export const SAMPLE_BLOCK_BEGIN = '# >>> sample:';
-export const SAMPLE_BLOCK_END = '# <<< sample';
+export const SAMPLE_BLOCK_FILES: readonly string[] = [
+  '.env.example',
+  'infra/compose.yaml',
+  'tooling/scripts/src/infra/ports.ts',
+  'tooling/scripts/src/web/local-services.ts',
+  'apps/web/e2e/observability.spec.ts',
+];
+export const SAMPLE_BLOCK_BEGIN = '>>> sample:';
+export const SAMPLE_BLOCK_END = '<<< sample';
+
+/** The comment's text, without its `#` or `//` and the spaces around it; undefined otherwise. */
+function commentText(line: string): string | undefined {
+  const match = /^\s*(?:#|\/\/)\s*(.*)$/.exec(line);
+  return match?.[1];
+}
 
 /** The text without its sample blocks, markers included; throws on a block left open. */
 export function withoutSampleBlocks(text: string): string {
   const kept: string[] = [];
   let inside = false;
   for (const line of text.split('\n')) {
-    if (!inside && line.includes(SAMPLE_BLOCK_BEGIN)) inside = true;
-    else if (inside && line.includes(SAMPLE_BLOCK_END)) inside = false;
+    const comment = commentText(line);
+    if (!inside && comment?.startsWith(SAMPLE_BLOCK_BEGIN) === true) inside = true;
+    else if (inside && comment?.startsWith(SAMPLE_BLOCK_END) === true) inside = false;
     else if (!inside) kept.push(line);
   }
   if (inside) throw new Error(`A sample block is not closed with "${SAMPLE_BLOCK_END}".`);

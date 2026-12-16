@@ -11,6 +11,7 @@ export type {
   OperationHandlers,
   RegisterOperationsOptions,
 } from './openapi.ts';
+export { TENANT_PARAM } from './openapi.ts';
 export { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
 export type { FieldProblem, HttpProblemOptions, ProblemDetails } from './problem.ts';
 export {

@@ -1,5 +1,6 @@
 // Integration tests against the running local infrastructure: `pnpm env:init && pnpm infra:up`, then
 // `pnpm infra:test`. Credentials come from .env and are never printed.
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
@@ -562,6 +563,23 @@ async function grafana(pathAndQuery: string): Promise<unknown> {
   return response.json();
 }
 
+/** A call to RabbitMQ's management API with the administrator from .env. */
+async function rabbitManagement(method: string, apiPath: string, body?: unknown): Promise<void> {
+  const response = await fetch(
+    `http://127.0.0.1:${context.ports.RABBITMQ_MANAGEMENT_PORT}/api${apiPath}`,
+    {
+      method,
+      headers: {
+        authorization: basicAuth(secret('RABBITMQ_USER'), secret('RABBITMQ_PASSWORD')),
+        'content-type': 'application/json',
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      signal: AbortSignal.timeout(10_000),
+    },
+  );
+  expect(response.status, `${method} ${apiPath}`).toBeLessThan(300);
+}
+
 /** Runs PromQL through Grafana's Prometheus data source; throws when Prometheus refuses it. */
 async function promql(
   query: string,
@@ -606,6 +624,25 @@ describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
     for (const query of queries) await promql(query);
   });
 
+  it('has only LogQL that Loki accepts in the dashboard, with a tenant filled in', async () => {
+    const body = (await grafana(`/api/dashboards/uid/${DASHBOARD_UID}`)) as {
+      dashboard: { panels: Panel[] };
+    };
+    const queries = body.dashboard.panels
+      .filter((panel) => panel.datasource.uid === 'loki')
+      .flatMap((panel) => panel.targets.map((target) => target.expr));
+    expect(queries.length).toBeGreaterThan(0);
+    for (const query of queries) {
+      expect(query).toContain('${tenant:regex}');
+      const filled = query.split('${tenant:regex}').join('5b7d9f1a-3c5e-4a7c-9e1b-3d5f7a9c1e30');
+      const search = new URLSearchParams({ query: filled, limit: '1' }).toString();
+      const result = (await grafana(
+        `/api/datasources/proxy/uid/loki/loki/api/v1/query_range?${search}`,
+      )) as { status: string };
+      expect(result.status, filled).toBe('success');
+    }
+  });
+
   it('provisions the alert rules from the file, and Grafana evaluates each without error', async () => {
     const rules = (await grafana('/api/v1/provisioning/alert-rules')) as {
       uid: string;
@@ -642,6 +679,37 @@ describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
       { timeout: 60_000, interval: 3000 },
     );
   }, 90_000);
+
+  it("finds a message in a dead-letter queue with the alert's own query, by queue", async () => {
+    const rules = (await grafana('/api/v1/provisioning/alert-rules/dead-letters-waiting')) as {
+      data: { refId: string; model: { expr?: string } }[];
+    };
+    const query = rules.data.find((item) => item.refId === 'A')?.model.expr;
+    if (query === undefined) throw new Error('the dead-letter rule has no query A');
+    const queue = `fictional-${randomUUID()}.dlq`;
+    const vhostQueue = `/queues/%2F/${encodeURIComponent(queue)}`;
+    await rabbitManagement('PUT', vhostQueue, { durable: true, auto_delete: false });
+    try {
+      await rabbitManagement('POST', '/exchanges/%2F/amq.default/publish', {
+        properties: {},
+        routing_key: queue,
+        payload: 'fictional dead letter',
+        payload_encoding: 'string',
+      });
+      await vi.waitFor(
+        async () => {
+          const series = await promql(query);
+          expect(series.find((item) => item.metric['queue'] === queue)?.value).toEqual([
+            expect.anything(),
+            '1',
+          ]);
+        },
+        { timeout: 75_000, interval: 3000 },
+      );
+    } finally {
+      await rabbitManagement('DELETE', vhostQueue);
+    }
+  }, 100_000);
 });
 
 describe('Mailpit', () => {

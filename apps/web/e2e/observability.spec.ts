@@ -4,7 +4,11 @@ import { NORTH, signInAsAlice, unique } from './support.ts';
 
 // Observability end to end (docs/adr/0017): the web app and the local services send traces and logs
 // to the local collector, which forwards them to Tempo and Loki. These tests read both back through
-// Grafana's data source proxy, with the local admin login that `pnpm web:e2e` passes in.
+// Grafana's data source proxy, with the local admin login that `pnpm web:e2e` passes in. A trace
+// passes through span batches, the collector, the outbox and the broker before Tempo has it: each
+// poll waits up to a minute, and a test up to three.
+
+test.describe.configure({ timeout: 180_000 });
 
 const grafana = {
   url: process.env['E2E_GRAFANA_URL'] ?? '',
@@ -51,6 +55,45 @@ function attributeValues(document: unknown, key: string): Set<string> {
   return found;
 }
 
+interface ServiceSpans {
+  readonly service: string;
+  readonly spanNames: readonly string[];
+}
+
+/** The span names of each service in an OTLP JSON trace (Tempo's v2 API). */
+function spansByService(document: unknown): ServiceSpans[] {
+  const found: ServiceSpans[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+      return;
+    }
+    if (typeof node !== 'object' || node === null) return;
+    if ('resource' in node && 'scopeSpans' in node) {
+      const [service] = attributeValues(node.resource, 'service.name');
+      const spanNames = JSON.stringify(node.scopeSpans).match(/"name":"[^"]*"/g) ?? [];
+      found.push({
+        service: String(service),
+        spanNames: spanNames.map((entry) => entry.slice('"name":"'.length, -1)),
+      });
+      return;
+    }
+    for (const child of Object.values(node)) visit(child);
+  };
+  visit(document);
+  return found;
+}
+
+async function prometheus(query: string): Promise<{ metric: Record<string, string> }[]> {
+  const body = await grafanaGet(
+    `/api/datasources/proxy/uid/prometheus/api/v1/query?${new URLSearchParams({ query }).toString()}`,
+  );
+  if (typeof body !== 'object' || body === null || !('data' in body)) return [];
+  const { data } = body;
+  if (typeof data !== 'object' || data === null || !('result' in data)) return [];
+  return Array.isArray(data.result) ? (data.result as { metric: Record<string, string> }[]) : [];
+}
+
 /** The trace from Tempo, once it holds spans of every expected service. */
 async function traceWith(traceId: string, services: readonly string[]): Promise<unknown> {
   let trace: unknown;
@@ -90,16 +133,20 @@ async function loki(query: string): Promise<LokiStream[]> {
 }
 
 /**
- * The service that consumes the access service's events locally (the sample's decision cache), set
- * by `pnpm web:e2e` while the sample exists. A copy without it has no local consumer to trace into.
+ * The services that consume the access service's events locally (their decision caches) and so must
+ * appear in the trace: those that `pnpm web:e2e` starts (tooling/scripts/src/web/local-services.ts).
  */
-const consumer = process.env['E2E_TRACE_CONSUMER'];
+const TRACE_CONSUMERS: readonly string[] = [
+  // >>> sample: `pnpm project:remove-sample` deletes this block
+  'sample',
+  // <<< sample
+];
 
 test('one request makes one trace across the web app, tenancy, access and a consumer, findable in Tempo and Loki by tenant', async ({
   page,
   baseURL,
 }) => {
-  if (consumer === undefined) {
+  if (TRACE_CONSUMERS.length === 0) {
     test.info().annotations.push({
       type: 'consumer',
       description: 'No service made from the template runs locally; the consumer is not checked.',
@@ -121,24 +168,37 @@ test('one request makes one trace across the web app, tenancy, access and a cons
   const response = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/${roleId}`, {
     headers: { origin: String(baseURL), traceparent },
   });
+  if (response.status() !== 204) {
+    // Leaves no role behind in the shared local data.
+    await page.request.delete(`/api/tenants/${NORTH.slug}/roles/${roleId}`, {
+      headers: { origin: String(baseURL) },
+    });
+  }
   expect(response.status()).toBe(204);
 
   // The role's change travels as access.role.changed.v1 from the outbox, through the broker, to the
   // consumer's decision cache: the same trace, from the click to the consumer.
-  const trace = await traceWith(traceId, [
-    'web',
-    'tenancy',
-    'access',
-    ...(consumer === undefined ? [] : [consumer]),
-  ]);
-  if (consumer !== undefined) {
-    expect(JSON.stringify(trace)).toContain('"process access event"');
+  const trace = await traceWith(traceId, ['web', 'tenancy', 'access', ...TRACE_CONSUMERS]);
+  const services = spansByService(trace);
+  for (const consumer of TRACE_CONSUMERS) {
+    const names = services
+      .filter((entry) => entry.service === consumer)
+      .flatMap((entry) => entry.spanNames);
+    expect(names, consumer).toContain('process access event');
   }
   const tenantIds = attributeValues(trace, 'tenant.id');
-  expect(tenantIds.size, 'the access span carries the tenant').toBe(1);
+  expect(tenantIds.size, 'the request and consumer spans carry one tenant').toBe(1);
   const [tenantId] = [...tenantIds];
 
-  // The access service's request line is in Loki under the tenant and the same trace.
+  // Span names are metric labels too (Tempo's span metrics): no ids in them.
+  const spanNames = services.flatMap((entry) => entry.spanNames);
+  expect(spanNames.length).toBeGreaterThan(0);
+  for (const name of spanNames) {
+    expect(name).not.toContain(roleId);
+    expect(name).not.toContain(String(tenantId));
+  }
+
+  // The request lines of tenancy and access are in Loki under the tenant and the same trace.
   await expect
     .poll(
       async () => {
@@ -149,7 +209,7 @@ test('one request makes one trace across the web app, tenancy, access and a cons
       },
       { timeout: 60_000, intervals: [1000, 2000, 5000] },
     )
-    .toContain('access');
+    .toEqual(['access', 'tenancy']);
 });
 
 test('secrets in a request stay out of Loki and Tempo', async () => {
@@ -184,6 +244,56 @@ test('secrets in a request stay out of Loki and Tempo', async () => {
 
   const trace = await traceWith(traceId, ['access']);
   expect(JSON.stringify(trace)).not.toContain(secret.slice(0, 20));
+});
+
+test("the web app's spans keep no query values, codes or tokens", async ({ request }) => {
+  const { traceId, traceparent } = newTraceparent();
+  const fictional = {
+    code: `fictional-code-${randomBytes(8).toString('hex')}`,
+    state: `fictional-state-${randomBytes(8).toString('hex')}`,
+    token: `eyJ${randomBytes(12).toString('base64url')}.eyJ${randomBytes(12).toString('base64url')}.${randomBytes(12).toString('base64url')}`,
+  };
+  await request.get(`/auth/callback?code=${fictional.code}&state=${fictional.state}`, {
+    headers: { traceparent },
+    maxRedirects: 0,
+  });
+  await request.get(`/api/tenants/no-such-tenant/roles?access_token=${fictional.token}`, {
+    headers: { traceparent },
+  });
+
+  const trace = JSON.stringify(await traceWith(traceId, ['web']));
+  for (const value of Object.values(fictional)) expect(trace).not.toContain(value.slice(0, 24));
+});
+
+test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per service', async () => {
+  // Requests reached the access service in the tests above.
+  await expect
+    .poll(
+      async () =>
+        (
+          await prometheus(
+            'sum by (job) (http_server_request_duration_seconds_count{job="access"})',
+          )
+        ).map((series) => series.metric['job']),
+      { timeout: 90_000, intervals: [2000, 5000] },
+    )
+    .toEqual(['access']);
+
+  const rule = await grafanaGet('/api/v1/provisioning/alert-rules/server-errors-high');
+  const query =
+    typeof rule === 'object' && rule !== null && 'data' in rule && Array.isArray(rule.data)
+      ? (rule.data as { refId: string; model: { expr?: string } }[]).find(
+          (item) => item.refId === 'A',
+        )?.model.expr
+      : undefined;
+  expect(query, 'the 5xx rule has a query A').toBeDefined();
+  // A rate needs two exports of the metric (every 15 s locally).
+  await expect
+    .poll(async () => (await prometheus(String(query))).map((series) => series.metric['job']), {
+      timeout: 90_000,
+      intervals: [2000, 5000],
+    })
+    .toContain('access');
 });
 
 test('Prometheus sees the dead-letter queue of a running consumer, which the alert watches', async () => {

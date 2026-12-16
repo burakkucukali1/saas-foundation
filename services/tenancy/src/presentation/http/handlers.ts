@@ -1,7 +1,7 @@
 // Presentation layer: translates HTTP to use cases and back. registerOperations has already parsed
 // params, query and body with the schemas in operations.ts, the same ones openapi.json publishes.
 import { principalOf } from '@workspace/auth';
-import { HttpProblem, type OperationHandlers } from '@workspace/http';
+import { bindRequestTenant, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import { TenantAccessDeniedError, type TenantUseCases } from '../../application/tenants.ts';
 import type { Tenant } from '../../domain/tenant.ts';
@@ -32,6 +32,8 @@ export function tenantHandlers(
         .catch((error: unknown) => {
           throw toHttpProblem(error);
         });
+      // A member's tenant, resolved by the server: its request line can be found by tenant (docs/adr/0017).
+      bindRequestTenant(tenant.id);
       response.json(toJson(tenant));
     },
   };

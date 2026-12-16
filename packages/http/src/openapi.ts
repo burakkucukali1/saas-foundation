@@ -323,6 +323,16 @@ export function buildOpenApiDocument(
   };
 }
 
+/** The path parameter that carries the tenant of an operation (`/tenants/:tenantId/...`). */
+export const TENANT_PARAM = 'tenantId';
+
+/** The parsed tenant path parameter, if the operation has one. */
+function tenantIdOf(params: unknown): string | undefined {
+  if (typeof params !== 'object' || params === null) return undefined;
+  const tenantId: unknown = Object.entries(params).find(([name]) => name === TENANT_PARAM)?.[1];
+  return typeof tenantId === 'string' ? tenantId : undefined;
+}
+
 /**
  * Registers one handler per operation, at the operation's method and path. The handler map is keyed
  * by operationId, so a missing or extra handler is a type error; it is also checked at run time.
@@ -330,13 +340,6 @@ export function buildOpenApiDocument(
  * invalid) before the handler runs, so a handler cannot validate against a different schema than
  * the published one.
  */
-/** The parsed `tenantId` path parameter, if the operation has one. */
-function tenantIdOf(params: unknown): string | undefined {
-  if (typeof params !== 'object' || params === null || !('tenantId' in params)) return undefined;
-  const { tenantId } = params;
-  return typeof tenantId === 'string' ? tenantId : undefined;
-}
-
 export function registerOperations<const Operations extends readonly ApiOperation[]>(
   router: Pick<Router, HttpMethod>,
   operations: Operations,

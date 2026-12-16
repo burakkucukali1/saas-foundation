@@ -35,8 +35,6 @@ const env: Record<string, string | undefined> = {
 let status = 1;
 try {
   const services = await startLocalServices(context, dotenv);
-  // The observability test expects the request's trace to reach this consumer (apps/web/e2e).
-  if (command === 'e2e' && services.names.includes('sample')) env['E2E_TRACE_CONSUMER'] = 'sample';
   const stop = (): void => {
     services.stop();
   };

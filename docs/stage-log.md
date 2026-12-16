@@ -131,13 +131,26 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm web:dev|web:e2e` start the services with telemetry, and also start the sample service as a consumer. Its database and broker user are provisioned locally, in blocks that `project:remove-sample` deletes.
 - The web app deletes roles, so the e2e tests clean up after themselves.
 - Grafana provisions the dashboard "Services overview" and the alert rules "Dead letters waiting" and "Server errors above 5 %" from files. Prometheus scrapes RabbitMQ's per-queue depth.
-- Exported telemetry no longer names the process owner or the command line.
+- Exported telemetry no longer names the host, the process owner or the command line.
+- After the reviews:
+  - The web app ignores trace context from the browser, outside `web:e2e`.
+  - Only W3C trace context is propagated, and every trace is recorded.
+  - Span names keep no URL or query string, so Tempo's span metrics get no ids.
+  - The decision-cache queues are not scraped.
+  - The 5xx rule has a value for every service.
+  - The migrator's connection string reaches only the migration step.
+  - The tests' logins no longer reach the web app.
 
 **Acceptance criteria and their tests**
 
-- One request is one trace across web, tenancy, access and a consumer in Tempo: `apps/web/e2e/observability.spec.ts`. The test deletes a role with a trace id it chose, then finds spans of `web`, `tenancy`, `access` and `sample` (`process access event`). Dropping the undici instrumentation, or the listener's span, fails it.
-- Logs can be queried in Loki by tenant, and redaction holds there: the access request line is found by `tenantId` and trace id. A fake JWT sent as request id, bearer token and query value is `[REDACTED]` in Loki and absent from Loki and Tempo. Removing the logger's JWT pattern fails the test.
-- Dashboards and alert rules are provisioned from files: `pnpm infra:test` checks that the dashboard is provisioned with PromQL that Prometheus accepts, and that both rules come from the file and evaluate with health `ok`. The e2e test checks that Prometheus sees the access service's dead-letter queue.
+- One request is one trace across web, tenancy, access and a consumer in Tempo: `apps/web/e2e/observability.spec.ts`. The test deletes a role with a trace id it chose, then finds spans of `web`, `tenancy`, `access` and `sample`, the sample's own being `process access event`. No span name holds the role's or the tenant's id. Dropping the undici instrumentation, the listener's span or the span-name redaction fails it.
+- Logs can be queried in Loki by tenant, and redaction holds there: the tenancy and access request lines are found by `tenantId` and trace id. A fake JWT sent as request id, bearer token and query value is `[REDACTED]` in Loki and absent from Loki and Tempo. Removing the logger's JWT pattern fails the test. Query values sent to the web app (a fictional OAuth code, state and token) are absent from its spans.
+- Dashboards and alert rules are provisioned from files.
+  - `pnpm infra:test` checks:
+    - the dashboard is provisioned with PromQL that Prometheus accepts and LogQL that Loki accepts;
+    - both rules come from the file and evaluate with health `ok`;
+    - a message in a fictional dead-letter queue shows up in the dead-letter rule's own query.
+  - The e2e test checks that Prometheus has the services' HTTP metric under `job`, that the 5xx rule's query returns a series for access, and that Prometheus sees the access service's dead-letter queue.
 
 **Decisions**
 
@@ -147,10 +160,19 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - the traced request deletes a role, because only a change of decisions is published;
   - the tests read Tempo and Loki through Grafana's proxy;
   - no process or OS resource attributes.
-- ADR 0012 and 0016 amended: the dead-letter alert is done, and the tests now delete their roles.
+  - the web app is the edge: incoming trace context is ignored unless the e2e flag is set; no baggage; every trace recorded;
+  - the unauthorized tenant id stays inside `@workspace/http`;
+  - no host resource attributes; span names without URLs.
+- ADR 0012 and 0016 amended: the dead-letter alert is done, the sample runs locally, and the tests now delete their roles.
+- Reviews: no critical findings.
+  - Security: 1 medium, 5 low, all fixed.
+  - Tests: 3 high, 5 medium, all fixed; 6 of 7 low fixed.
+  - Architecture: 1 high, 4 medium, all fixed; 5 of 7 low fixed.
 
 **Deferred**
 
 - The broker's `max_message_size` (needs a RabbitMQ configuration file).
 - Contact points and notification policies: with hosting.
 - The web app's logs in Loki (Next.js bundles pino).
+- A viewer-only Grafana service account for the tests (the admin login is local only).
+- Checking the traced tenant against an independent source, and which service span carries `tenant.id` (unverified).

@@ -115,6 +115,40 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
   expect(await foreignDelete.json()).toEqual(await nowhereDelete.json());
 });
 
+test("a role of one of alice's tenants cannot be deleted through her other tenant", async ({
+  page,
+  baseURL,
+}) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  const headers = { origin: String(baseURL) };
+  const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
+    headers: { ...headers, 'content-type': 'application/json' },
+    data: JSON.stringify({ name: unique('crossing'), permissions: ['access.roles.read'] }),
+  });
+  expect(created.status()).toBe(201);
+  const { id: roleId } = (await created.json()) as { id: string };
+  try {
+    // South is alice's too, but the role is North's: the web app asks in South, which has no such role.
+    const crossing = await page.request.delete(`/api/tenants/${SOUTH.slug}/roles/${roleId}`, {
+      headers,
+    });
+    expect(crossing.status()).toBe(404);
+    const northRoles = await page.request.get(`/api/tenants/${NORTH.slug}/roles`);
+    expect(JSON.stringify(await northRoles.json())).toContain(roleId);
+    // A role id that is not one is not found either.
+    const malformed = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/not-a-uuid`, {
+      headers,
+    });
+    expect(malformed.status()).toBe(404);
+  } finally {
+    const removed = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/${roleId}`, {
+      headers,
+    });
+    expect(removed.status()).toBe(204);
+  }
+});
+
 test('a role cannot be created or deleted by a request from another site or as a form', async ({
   page,
   request,
