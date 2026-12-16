@@ -86,11 +86,12 @@ export default {
       name: 'pages-get-no-tokens',
       severity: 'error',
       comment:
-        'Pages and layouts reach the backend-for-frontend only through src/server/session.ts, which gives them no tokens, so none can reach a client component (docs/adr/0009).',
-      from: { path: '^apps/([^/]+)/src/app/.+[.]tsx$' },
+        'Pages and layouts reach the backend-for-frontend only through src/server/session.ts and src/server/tenant-data.ts, which give them data and no tokens, so none can reach a client component (docs/adr/0009, 0016).',
+      // Pages and layouts, and the helpers they may import (every .ts under src/app but route.ts).
+      from: { path: '^apps/([^/]+)/src/app/.+[.]tsx?$', pathNot: '/route[.]ts$' },
       to: {
         path: ['^apps/$1/src/server/', npm('redis|@redis/client|openid-client')],
-        pathNot: '^apps/$1/src/server/session[.]ts$',
+        pathNot: '^apps/$1/src/server/(session|tenant-data)[.]ts$',
       },
     },
     {
@@ -118,9 +119,9 @@ export default {
       name: 'source-does-not-use-dev-dependencies',
       severity: 'error',
       comment:
-        'Production code imports only dependencies the image installs (type-only imports are fine).',
+        'Production code imports only dependencies the image installs (type-only imports are fine). A peer dependency, also listed as a dev dependency so the package can be tested, is installed by the app that uses the package.',
       from: { path: SOURCE },
-      to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only'] },
+      to: { dependencyTypes: ['npm-dev'], dependencyTypesNot: ['type-only', 'npm-peer'] },
     },
   ],
   options: {

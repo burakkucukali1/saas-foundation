@@ -14,9 +14,15 @@ export const PORT_OFFSETS = {
   POSTGRES_PORT: 432,
   RABBITMQ_AMQP_PORT: 672,
   RABBITMQ_MANAGEMENT_PORT: 673,
+  /** The tenancy and access services, run as local processes for the web app (tooling/scripts/src/web). */
+  TENANCY_PORT: 400,
+  ACCESS_PORT: 401,
 } as const;
 
 export type PortName = keyof typeof PORT_OFFSETS;
+
+/** Ports of processes that run outside Compose, on this machine. */
+export const HOST_PROCESS_PORTS: readonly PortName[] = ['WEB_PORT', 'TENANCY_PORT', 'ACCESS_PORT'];
 export type InfraPorts = Readonly<Record<PortName, number>>;
 
 export const MIN_PORT_BASE = 1024;

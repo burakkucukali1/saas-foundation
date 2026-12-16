@@ -11,8 +11,12 @@ minimumReleaseAge: 4320
 
 # Dependency install scripts are denied unless listed as true here (docs/adr/0006).
 # Denied: native SSH extras of the Docker client (only used for ssh:// Docker hosts) and a
-# protobufjs version-check script.
+# protobufjs version-check script. Also denied: the install scripts of @parcel/watcher and @swc/core,
+# pulled in by next-intl's message extractor (unused here); both ship prebuilt binaries as optional
+# dependencies, and the scripts only check them or build from source as a fallback (docs/adr/0016).
 allowBuilds:
+  '@parcel/watcher': false
+  '@swc/core': false
   cpu-features: false
   protobufjs: false
   ssh2: false

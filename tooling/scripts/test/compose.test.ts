@@ -10,7 +10,7 @@ import {
   isReady,
   parseComposePs,
 } from '../src/infra/compose.ts';
-import { infraPorts, PORT_OFFSETS } from '../src/infra/ports.ts';
+import { infraPorts, HOST_PROCESS_PORTS, PORT_OFFSETS } from '../src/infra/ports.ts';
 import { listFiles } from '../src/project/names.ts';
 
 const ROOT = path.join(import.meta.dirname, '..', '..', '..');
@@ -63,8 +63,10 @@ describe('infra/compose.yaml', () => {
 
   it('publishes a port for every container port that ports.ts defines, and no other', () => {
     const used = [...COMPOSE_TEXT.matchAll(/127\.0\.0\.1:\$\{(\w+):\?\}/g)].map((m) => m[1]);
-    // WEB_PORT belongs to the web app, which runs outside Compose; Keycloak only refers to it.
-    const containerPorts = Object.keys(PORT_OFFSETS).filter((name) => name !== 'WEB_PORT');
+    // The web app and the services it calls run outside Compose; Keycloak only refers to WEB_PORT.
+    const containerPorts = Object.keys(PORT_OFFSETS).filter(
+      (name) => !(HOST_PROCESS_PORTS as readonly string[]).includes(name),
+    );
     expect(new Set(used)).toEqual(new Set(containerPorts));
   });
 

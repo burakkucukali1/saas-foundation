@@ -1,0 +1,59 @@
+import { dehydrate, HydrationBoundary } from '@tanstack/react-query';
+import { makeQueryClient } from '@workspace/web-core';
+import { TenantSwitcher } from '@workspace/web-core/tenant-switcher';
+import Link from 'next/link';
+import { notFound, redirect } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
+import { rolesQueryKey } from '../../../lib/tenant-schemas.ts';
+import { currentUser } from '../../../server/session.ts';
+import { myTenants, reportFailure, rolesOf, tenantBySlug } from '../../../server/tenant-data.ts';
+import { RolesPanel } from './roles-panel.tsx';
+
+// A tenant's page: /t/{tenantSlug}. The tenancy service resolves the slug and checks the membership;
+// a tenant the user is not a member of is "not found", whether it exists or not (docs/adr/0010).
+export default async function TenantPage({
+  params,
+}: {
+  readonly params: Promise<{ tenantSlug: string }>;
+}): Promise<ReactNode> {
+  const { tenantSlug } = await params;
+  const user = await currentUser();
+  if (user === undefined)
+    redirect(`/auth/login?returnTo=${encodeURIComponent(`/t/${tenantSlug}`)}`);
+  const tenant = await tenantBySlug(tenantSlug);
+  if (tenant === undefined) notFound();
+
+  // A query client of this request only; the browser picks the data up through HydrationBoundary.
+  // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
+  const queryClient = makeQueryClient();
+  const [tenants, t] = await Promise.all([
+    myTenants(),
+    getTranslations('tenant'),
+    queryClient
+      .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
+      .catch((error: unknown) => reportFailure('roles prefetch failed', error)),
+  ]);
+
+  return (
+    <main className="flex flex-col gap-6">
+      <header className="flex flex-col gap-4">
+        <Link className="text-sm text-primary underline underline-offset-4" href="/">
+          {(await getTranslations('app'))('title')}
+        </Link>
+        <TenantSwitcher
+          tenants={tenants.map(({ slug, name }) => ({ slug, name }))}
+          current={tenant.slug}
+          label={t('switcher')}
+          basePath="/t"
+        />
+        <h1 className="text-xl font-semibold" data-testid="tenant-name">
+          {tenant.name}
+        </h1>
+      </header>
+      <HydrationBoundary state={dehydrate(queryClient)}>
+        <RolesPanel tenantSlug={tenant.slug} />
+      </HydrationBoundary>
+    </main>
+  );
+}

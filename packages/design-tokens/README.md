@@ -1,0 +1,8 @@
+# @workspace/design-tokens
+
+The single theme file of the frontend (docs/adr/0016): `tokens.json`. Change its values to restyle every component; its keys are fixed.
+
+- `readTokens(file?)` / `parseTokens(value)`: the theme, parsed with Zod. Colors are `#rrggbb`, lengths `rem`, weights `100`–`900`, fonts plain lists, so the file cannot inject CSS.
+- `themeCss(tokens)`: Tailwind CSS v4's `@theme` block. It starts with `--*: initial`, so Tailwind's own palette and scales are gone and only tokens exist.
+- `ColorToken`, `RadiusToken`, `TextToken`, `Tokens`: types from the schema.
+- `node src/generate-cli.ts <out.css> [theme.json]`: writes the block; the web app runs it before `next dev` and `next build`.

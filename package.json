@@ -36,6 +36,7 @@
     "web:dev": "node tooling/scripts/src/web/web-cli.ts dev",
     "web:start": "node tooling/scripts/src/web/web-cli.ts start",
     "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e",
+    "ui:test": "pnpm --filter @workspace/ui test:browser",
     "cli": "node tooling/scripts/src/tenancy/provisioning-cli.ts"
   },
   "devDependencies": {

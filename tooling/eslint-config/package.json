@@ -7,7 +7,8 @@
     ".": "./index.js"
   },
   "scripts": {
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test": "vitest run"
   },
   "dependencies": {
     "@eslint/js": "10.0.1",
@@ -21,6 +22,7 @@
   },
   "devDependencies": {
     "eslint": "10.17.0",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
   }
 }

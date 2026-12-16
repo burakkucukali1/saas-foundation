@@ -1,0 +1,49 @@
+{
+  "app": {
+    "title": "SaaS Foundation"
+  },
+  "home": {
+    "signIn": "Anmelden",
+    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "signedInAs": "Angemeldet als {username}.",
+    "account": "Ihr Konto",
+    "tenants": "Ihre Mandanten",
+    "noTenants": "Sie sind noch Mitglied keines Mandanten."
+  },
+  "account": {
+    "title": "Ihr Konto",
+    "signedInAs": "Angemeldet als",
+    "signOut": "Abmelden"
+  },
+  "tenant": {
+    "switcher": "Mandant",
+    "roles": {
+      "title": "Rollen",
+      "description": "Die Rollen, die jeder Mandant hat, und die Rollen dieses Mandanten.",
+      "system": "Systemrollen",
+      "own": "Rollen dieses Mandanten",
+      "none": "Dieser Mandant hat noch keine eigenen Rollen.",
+      "loading": "Rollen werden geladen …",
+      "loadFailed": "Die Rollen konnten nicht geladen werden.",
+      "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
+      "create": {
+        "title": "Neue Rolle",
+        "name": "Name",
+        "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben.",
+        "permission": "Berechtigung",
+        "submit": "Rolle anlegen",
+        "submitting": "Wird angelegt …",
+        "created": "Rolle angelegt.",
+        "failed": "Die Rolle konnte nicht angelegt werden.",
+        "exists": "Eine Rolle mit diesem Namen gibt es schon."
+      }
+    }
+  },
+  "errors": {
+    "title": "Etwas ist schiefgegangen.",
+    "retry": "Erneut versuchen",
+    "notFoundTitle": "Nicht gefunden",
+    "notFoundBody": "Diese Seite gibt es nicht, oder Sie sind nicht Mitglied ihres Mandanten.",
+    "backHome": "Zur Startseite"
+  }
+}

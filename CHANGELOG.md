@@ -4,6 +4,22 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 9: frontend foundation
+
+- `packages/design-tokens` (new, ADR 0016): `tokens.json`, the single theme file, parsed with Zod; `themeCss()` writes Tailwind v4's `@theme` block, which removes Tailwind's defaults.
+- `packages/ui` (new): shadcn/ui-style components on token classes only; browser tests for the theme swap and axe (`pnpm ui:test`, CI job `ui`).
+- `packages/web-core` (new): Zod-parsed API client, TanStack Query client, locale helpers for next-intl, tenant switcher, query provider, error fallback.
+- `tooling/eslint-config`: the rule `theme/no-literal-styles` and `themeConfig()`.
+- `apps/web`:
+  - Tailwind with the generated theme, next-intl (`en`, `de`, from Accept-Language), TanStack Query;
+  - tenant pages `/t/{slug}` (membership checked by the tenancy service; others are 404) with the tenant switcher and the tenant's roles;
+  - JSON routes `/api/tenants/{slug}/roles` that require our Origin and a JSON body of at most 16 KiB;
+  - a nonce-based Content-Security-Policy and security headers;
+  - new required configuration `TENANCY_URL` and `ACCESS_URL`;
+  - `src/server/tenant-data.ts` is the second module pages may import.
+- `tooling/scripts`: `web:dev|start|e2e` start the tenancy and access services locally (ports `portBase+400/401`); `web:e2e` provisions fictional tenants through the provisioning CLI.
+- `pnpm-workspace.yaml`: the install scripts of `@swc/core` and `@parcel/watcher` (next-intl's extractor) are denied.
+
 ### Stage 8: tenant provisioning
 
 - `services/tenancy` (ADR 0015):

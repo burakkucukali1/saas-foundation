@@ -34,3 +34,6 @@ Thumbs.db
 # Logs and scratch output of tests
 *.log
 .tmp/
+
+# Generated from the theme file (packages/design-tokens) before next dev and next build
+apps/web/src/app/theme.css

@@ -1,0 +1,40 @@
+{
+  "name": "@workspace/web-core",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Shared core of the web app: typed API client (Zod), TanStack Query client, next-intl locale helpers, tenant switcher, error fallback.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./query-provider": "./src/query-provider.tsx",
+    "./tenant-switcher": "./src/tenant-switcher.tsx",
+    "./error-fallback": "./src/error-fallback.tsx"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@workspace/ui": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "next": "^16.0.0",
+    "react": "^19.0.0"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "5.108.7",
+    "@types/node": "26.6.12",
+    "@types/react": "19.3.3",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "eslint": "10.17.0",
+    "next": "16.5.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
