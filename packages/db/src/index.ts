@@ -8,6 +8,15 @@ export {
 } from './pool.ts';
 export type { CreatePoolOptions } from './pool.ts';
 export {
+  createSiloDatabase,
+  dropSiloDatabase,
+  isServiceDatabase,
+  listSiloDatabases,
+  siloDatabaseName,
+  withDatabase,
+} from './silo.ts';
+export type { SiloDatabaseOptions } from './silo.ts';
+export {
   rowSecurityHoldsAtStartup,
   rowSecurityProblems,
   rowSecurityReadiness,
