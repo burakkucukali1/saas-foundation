@@ -32,6 +32,7 @@ const RESERVED: ReadonlySet<string> = new Set([
   'authz',
   'contracts',
   'messaging',
+  'tenancy',
   // RabbitMQ's built-in user and the local administrator (see infra/rabbitmq/provision.sh).
   'guest',
   'admin',

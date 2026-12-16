@@ -6,7 +6,8 @@ import { noteCreated, type OutgoingEvent } from './events.ts';
 /**
  * Port for storing notes. Two implementations: PostgreSQL (infrastructure) and in memory (tests),
  * so the use cases are tested without a database. Every method is scoped to one tenant: an
- * implementation must never return or change another tenant's notes (docs/adr/0010).
+ * implementation must never return or change another tenant's notes (docs/adr/0010). Each method
+ * throws TenantUnavailableError for a tenant whose data it cannot reach yet.
  */
 export interface NoteRepository {
   /**
@@ -23,6 +24,17 @@ export interface NoteDependencies {
   readonly notes: NoteRepository;
   readonly clock: () => Date;
   readonly newId: () => string;
+}
+
+/**
+ * The tenant's data cannot be reached here: the service has not learned yet where the tenant lives
+ * (it is still being provisioned, docs/adr/0015). Retrying later helps.
+ */
+export class TenantUnavailableError extends Error {
+  constructor() {
+    super('The tenant is not available yet.');
+    this.name = 'TenantUnavailableError';
+  }
 }
 
 export class NoteNotFoundError extends Error {
