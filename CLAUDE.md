@@ -20,7 +20,22 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 ## Working agreements
 
 - Big tasks: plan first, get approval. Work stage by stage on a `stage/*` branch and commit locally.
-- Pushing: only the current stage branch, only after all checks and reviewers pass: `git push -u origin <stage branch>`. This exact form is allowed without a prompt in `.claude/settings.json`; the deny rules and the hook below still block everything else. Never push `main`, never `--force` (or `-f`, `+refspec`), never delete remote branches, never merge a PR. The user opens, reviews and merges the PR. The PreToolUse hook (Bash and PowerShell) allows only `git push [-u] origin stage/<name>`, and refuses merges, push/alias configuration and writing `gh api` calls; it is a safety net only. The repository is on GitHub Free without branch protection (Stage 0 decision), so these local rules are the only guard for `main`: never weaken them.
+- Pushing and merging (docs/adr/0014):
+  - Push only the current stage branch, and only after all checks and reviewers pass: `git push -u origin <stage branch>`.
+  - Then open its pull request with `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`.
+  - Wait for CI with `gh pr checks stage/<name> --watch`.
+  - Before merging, check with `gh pr view stage/<name> --json baseRefName,headRefName,isCrossRepository` that the base is `main` and the pull request is not from a fork.
+  - Merge with `gh pr merge stage/<name> --squash --delete-branch`, and only if all of these hold:
+    - every CI job succeeded;
+    - every reviewer ran to completion (one cut off by a limit counts as not run);
+    - no critical or high finding is open.
+  - After the merge: `git switch main`, `git pull`, delete the local branch, start the next stage.
+  - Each stage's pull request appends its summary (what changed, decisions, what is deferred) to `docs/stage-log.md`.
+  - CI red: read the failed logs and fix. After two failed attempts, stop and wait for the user.
+  - Also stop and wait for a task only the user can do, or for a decision that cannot be undone.
+  - Never push `main`. Never `--force` (or `-f`, `+refspec`). Never delete remote branches other than through the merge. Never change a pull request in any other way. Never make writing `gh api` calls. Use only `gh` commands that read (the allowlist in docs/adr/0014). Never point git or gh at another repository (`-R`, `GH_REPO`, remotes), and never `cd` in a command that pushes, opens or merges.
+  - The PreToolUse hook (`git-push-guard.ts`) allows only these exact forms, and `.claude/settings.json` denies the main variants. Both are a safety net only.
+  - The repository is on GitHub Free without branch protection (Stage 0 decision), so these local rules are the only guard for `main`. Never weaken them beyond docs/adr/0014.
 - Run `pnpm verify` after every change. Never claim something works unless it was run or checked in current official docs; otherwise say "unverified".
 - Never create, read or touch real secrets. Placeholders and fictional data only. `.env*` files are blocked by hooks.
 - Ask before critical operations (deleting data, changing CI permissions, anything outward-facing).
