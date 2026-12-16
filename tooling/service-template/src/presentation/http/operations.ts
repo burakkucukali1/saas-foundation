@@ -1,9 +1,9 @@
 // The HTTP contract: one entry per operation, used for the routes and for openapi.json.
-// NO AUTHENTICATION OR AUTHORIZATION YET: every operation is open to anyone who can reach the
-// service, and the tenant in the path is not checked against the caller's memberships. The database
-// keeps tenants apart (row-level security, docs/adr/0010), but it cannot know who may act for which
-// tenant. Do not expose a generated service before the access stage adds authentication and the
-// membership check.
+// Deny by default (docs/adr/0013): every operation requires a valid access token (Bearer, from
+// Keycloak; docs/adr/0009) and names the permission it needs. The access service decides whether the
+// caller holds it in the tenant of the path, for the resource of `resource` when given; the database
+// keeps tenants apart as well (row-level security, docs/adr/0010). Permissions are defined in the
+// catalog of @workspace/contracts (`<service>.<resource>.<action>`): add new ones there first.
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { BODY_MAX_LENGTH, TITLE_MAX_LENGTH } from '../../domain/note.ts';
@@ -52,6 +52,7 @@ export const noteOperations = [
     body: createNoteBody,
     responses: { 201: { description: 'The created note', schema: noteSchema } },
     problems: [422],
+    permission: '__name__.notes.write',
   },
   {
     operationId: 'getNote',
@@ -61,6 +62,9 @@ export const noteOperations = [
     params: noteParams,
     responses: { 200: { description: 'The note', schema: noteSchema } },
     problems: [404],
+    permission: '__name__.notes.read',
+    // A reader of the whole tenant, or of this one note.
+    resource: { type: 'note', param: 'noteId' },
   },
   {
     operationId: 'listNotes',
@@ -72,5 +76,6 @@ export const noteOperations = [
     responses: {
       200: { description: 'The notes', schema: z.strictObject({ items: z.array(noteSchema) }) },
     },
+    permission: '__name__.notes.read',
   },
 ] as const satisfies readonly ApiOperation[];

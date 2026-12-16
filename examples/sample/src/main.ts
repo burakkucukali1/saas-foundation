@@ -2,6 +2,8 @@
 // adapters, hands them to the use cases and starts the server. Start it with the telemetry preload:
 //   node --import @workspace/telemetry/register src/main.ts
 import { randomUUID } from 'node:crypto';
+import { createAccessTokenVerifier } from '@workspace/auth';
+import { createAccessClient, startDecisionCacheInvalidation } from '@workspace/authz';
 import { loadConfigOrExit } from '@workspace/config';
 import {
   createPool,
@@ -41,6 +43,16 @@ const relay = startOutboxRelay({
   logger,
 });
 
+// Decisions of the access service, cached briefly and forgotten when its events say they changed
+// (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
+const access = createAccessClient({ baseUrl: config.ACCESS_URL });
+const invalidation = startDecisionCacheInvalidation({
+  client: access,
+  service: SERVICE_NAME,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+});
+
 const app = createServiceApp({
   logger,
   notes: noteUseCases({
@@ -48,6 +60,11 @@ const app = createServiceApp({
     clock: () => new Date(),
     newId: randomUUID,
   }),
+  verifier: createAccessTokenVerifier({
+    issuer: config.OIDC_ISSUER,
+    audience: config.TOKEN_AUDIENCE,
+  }),
+  access,
   readiness: { database: databaseReadiness(pool), rowSecurity: rowSecurityReadiness(pool) },
 });
 
@@ -58,6 +75,7 @@ await startServer({
   logger,
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
+    await invalidation.stop();
     await relay.stop();
     await pool.end();
     await shutdownTelemetry();

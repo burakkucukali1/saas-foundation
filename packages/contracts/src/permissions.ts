@@ -1,0 +1,51 @@
+// The permission catalog (docs/adr/0013): every permission any service checks, defined in code.
+// Roles are data (per tenant, in the access service) and refer to these keys; a key removed from
+// here makes every role that still names it show up as flagged, and it grants nothing any more.
+// Never use a removed key again for another meaning: those roles would grant it again unreviewed.
+
+/** `<service>.<resource>.<action>`: the service that checks it comes first. */
+export const PERMISSION_KEY = /^[a-z][a-z0-9]{1,29}\.[a-z][a-z0-9-]{0,62}\.[a-z][a-z0-9-]{0,62}$/;
+
+/** Each permission with what it lets its holder do, for people who build roles. */
+export const PERMISSIONS = {
+  'access.roles.read': "List the tenant's roles",
+  'access.roles.manage': "Create and delete the tenant's roles",
+  'access.assignments.read': 'List who holds which role in the tenant',
+  'access.assignments.manage': 'Give and take back roles in the tenant',
+  // Generated services: `pnpm service:new` adds a block above the end marker, and
+  // `pnpm project:remove-sample` removes the sample's block.
+  // sample:begin
+  'sample.notes.read': 'Read notes',
+  'sample.notes.write': 'Create notes',
+  // sample:end
+  // generated-services:end
+} as const satisfies Readonly<Record<string, string>>;
+
+export type Permission = keyof typeof PERMISSIONS;
+
+export const PERMISSION_KEYS: readonly Permission[] = Object.keys(PERMISSIONS).filter(
+  (key): key is Permission => key in PERMISSIONS,
+);
+
+const KNOWN: ReadonlySet<string> = new Set(PERMISSION_KEYS);
+
+/** True for a permission of the catalog; anything else grants nothing. */
+export function isPermission(value: string): value is Permission {
+  return KNOWN.has(value);
+}
+
+/**
+ * Roles every tenant has without creating them, defined in code. `owner` holds every permission of
+ * the catalog; provisioning gives it to a tenant's first user (Stage 8).
+ */
+export const SYSTEM_ROLES = {
+  owner: { description: 'Everything in the tenant', permissions: PERMISSION_KEYS },
+} as const satisfies Readonly<
+  Record<string, { readonly description: string; readonly permissions: readonly Permission[] }>
+>;
+
+export type SystemRole = keyof typeof SYSTEM_ROLES;
+
+export const SYSTEM_ROLE_KEYS: readonly SystemRole[] = Object.keys(SYSTEM_ROLES).filter(
+  (key): key is SystemRole => key in SYSTEM_ROLES,
+);

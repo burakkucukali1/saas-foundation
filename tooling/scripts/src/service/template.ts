@@ -29,6 +29,8 @@ const RESERVED: ReadonlySet<string> = new Set([
   'testing',
   // More shared packages, whose names a service's workspace package would shadow.
   'auth',
+  'authz',
+  'contracts',
   'messaging',
   // RabbitMQ's built-in user and the local administrator (see infra/rabbitmq/provision.sh).
   'guest',

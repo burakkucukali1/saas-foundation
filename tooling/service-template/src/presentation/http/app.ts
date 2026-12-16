@@ -1,3 +1,5 @@
+import { requireAuthentication, type AccessTokenVerifier } from '@workspace/auth';
+import { authorizeOperations, type AccessClient } from '@workspace/authz';
 import {
   buildOpenApiDocument,
   createHttpApp,
@@ -13,16 +15,26 @@ import { API_INFO, noteOperations } from './operations.ts';
 export interface ServiceAppOptions {
   readonly logger: Logger;
   readonly notes: NoteUseCases;
+  readonly verifier: AccessTokenVerifier;
+  readonly access: AccessClient;
   readonly readiness: Readonly<Record<string, ReadinessCheck>>;
 }
 
-/** The service's HTTP app: the common behaviour of @workspace/http plus this service's operations. */
+/**
+ * The service's HTTP app: the common behaviour of @workspace/http plus this service's operations.
+ * Deny by default: everything after the health endpoints requires an access token, and every
+ * operation runs only when the access service allows the caller its permission in the tenant of the
+ * path (docs/adr/0013). An operation without a permission keeps the app from starting.
+ */
 export function createServiceApp(options: ServiceAppOptions): Express {
   return createHttpApp({
     logger: options.logger,
     readiness: options.readiness,
     routes: (app) => {
-      registerOperations(app, noteOperations, noteHandlers(options.notes));
+      app.use(requireAuthentication(options.verifier, options.logger));
+      registerOperations(app, noteOperations, noteHandlers(options.notes), {
+        authorize: authorizeOperations(options.access, options.logger),
+      });
     },
   });
 }

@@ -1,0 +1,300 @@
+// Application layer: use cases. They depend on the domain and on ports (interfaces) that the
+// infrastructure implements; never on Express, pg or other adapters.
+//
+// The access service guards its own operations with its own decisions: every use case but `decide`
+// first checks that the caller holds the permission it needs in the tenant, deny by default.
+import {
+  createRole,
+  decide,
+  mayHandOver,
+  unknownPermissions,
+  type Assignment,
+  type Catalog,
+  type DecisionQuery,
+  type Grant,
+  type Role,
+  type RoleRef,
+  type Scope,
+} from '../domain/access.ts';
+import { assignmentsChanged, roleChanged, type OutgoingEvent } from './events.ts';
+
+/** The permissions of the access service's own operations (also in the catalog, contracts). */
+export const ACCESS_PERMISSIONS = {
+  rolesRead: 'access.roles.read',
+  rolesManage: 'access.roles.manage',
+  assignmentsRead: 'access.assignments.read',
+  assignmentsManage: 'access.assignments.manage',
+} as const;
+
+/** An assignment of a subject as stored: tenant roles carry their permissions, system roles none. */
+export interface StoredGrant {
+  readonly role: RoleRef;
+  /** The tenant role's permissions; undefined for a system role, resolved from the catalog. */
+  readonly permissions: readonly string[] | undefined;
+  readonly scope: Scope;
+}
+
+/**
+ * Port for the roles and assignments of tenants. Two implementations: PostgreSQL (infrastructure)
+ * and in memory (tests). Every method is scoped to one tenant and must never see or change another
+ * tenant's data (docs/adr/0010). Changes are stored with the event that reports them, in one
+ * transaction (docs/adr/0012).
+ */
+export interface AccessStore {
+  grantsOf(tenantId: string, subject: string): Promise<StoredGrant[]>;
+  listRoles(tenantId: string): Promise<Role[]>;
+  findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
+  /**
+   * Throws AccessConflictError when the tenant already has a role of that name. A new role changes
+   * no decision (nobody holds it yet), so it reports no event.
+   */
+  addRole(tenantId: string, role: Role): Promise<void>;
+  /** Deletes the role and its assignments; false when there was none. */
+  removeRole(tenantId: string, roleId: string, event: OutgoingEvent): Promise<boolean>;
+  /** Oldest first; only one subject's, and at most `limit`, when given. */
+  listAssignments(tenantId: string, filter: AssignmentFilter): Promise<Assignment[]>;
+  findAssignment(tenantId: string, id: string): Promise<Assignment | undefined>;
+  /**
+   * Throws AccessConflictError for an assignment that exists already, and NotFoundError when its
+   * tenant role does not exist (any more) in this tenant.
+   */
+  addAssignment(tenantId: string, assignment: Assignment, event: OutgoingEvent): Promise<void>;
+  /**
+   * Deletes the assignment, unless it is the tenant's last tenant-wide owner: the check and the
+   * delete are one transaction, so two owners removing each other cannot both succeed.
+   */
+  removeAssignment(tenantId: string, id: string, event: OutgoingEvent): Promise<RemoveResult>;
+}
+
+export type RemoveResult = 'removed' | 'missing' | 'last-owner';
+
+export interface AssignmentFilter {
+  readonly subject?: string;
+  readonly limit?: number;
+}
+
+/** One page of assignments; `hasMore` says the limit cut the list short. */
+export interface AssignmentPage {
+  readonly items: Assignment[];
+  readonly hasMore: boolean;
+}
+
+export interface AccessDependencies {
+  readonly store: AccessStore;
+  readonly catalog: Catalog;
+  readonly clock: () => Date;
+  readonly newId: () => string;
+}
+
+export class AccessDeniedError extends Error {
+  constructor() {
+    super('Access denied.');
+    this.name = 'AccessDeniedError';
+  }
+}
+
+export class NotFoundError extends Error {
+  constructor(what: string) {
+    super(`${what} does not exist.`);
+    this.name = 'NotFoundError';
+  }
+}
+
+export class AccessConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AccessConflictError';
+  }
+}
+
+/** A role of the tenant, with the permissions it names that the catalog no longer has. */
+export interface RoleView extends Role {
+  readonly unknownPermissions: readonly string[];
+}
+
+export interface NewAssignment {
+  readonly subject: string;
+  readonly role: RoleRef;
+  readonly scope: Scope;
+}
+
+/**
+ * The declared return type of accessUseCases, not a port. `caller` is the verified token's subject,
+ * `tenantId` the tenant of the request's path.
+ */
+export interface AccessUseCases {
+  /** May the caller do this? Any authenticated caller may ask, and only about itself. */
+  decide(caller: string, tenantId: string, query: DecisionQuery): Promise<boolean>;
+  listRoles(caller: string, tenantId: string): Promise<RoleView[]>;
+  createRole(
+    caller: string,
+    tenantId: string,
+    input: { readonly name: string; readonly permissions: readonly string[] },
+  ): Promise<RoleView>;
+  deleteRole(
+    caller: string,
+    tenantId: string,
+    roleId: string,
+    correlationId: string,
+  ): Promise<void>;
+  listAssignments(
+    caller: string,
+    tenantId: string,
+    filter: AssignmentFilter,
+  ): Promise<AssignmentPage>;
+  createAssignment(
+    caller: string,
+    tenantId: string,
+    input: NewAssignment,
+    correlationId: string,
+  ): Promise<Assignment>;
+  deleteAssignment(
+    caller: string,
+    tenantId: string,
+    assignmentId: string,
+    correlationId: string,
+  ): Promise<void>;
+}
+
+export function accessUseCases(dependencies: AccessDependencies): AccessUseCases {
+  const { store, catalog } = dependencies;
+
+  async function grantsOf(tenantId: string, subject: string): Promise<Grant[]> {
+    const stored = await store.grantsOf(tenantId, subject);
+    return stored.map((grant) => ({
+      permissions:
+        grant.role.kind === 'system'
+          ? (catalog.systemRolePermissions(grant.role.key) ?? [])
+          : (grant.permissions ?? []),
+      scope: grant.scope,
+    }));
+  }
+
+  /** The caller's grants, once it is known to hold `permission` tenant-wide; else AccessDeniedError. */
+  async function requireTenantPermission(
+    caller: string,
+    tenantId: string,
+    permission: string,
+  ): Promise<Grant[]> {
+    const grants = await grantsOf(tenantId, caller);
+    if (!decide(grants, { permission }, catalog)) throw new AccessDeniedError();
+    return grants;
+  }
+
+  async function permissionsOf(tenantId: string, role: RoleRef): Promise<readonly string[]> {
+    if (role.kind === 'system') {
+      const permissions = catalog.systemRolePermissions(role.key);
+      if (permissions === undefined) throw new NotFoundError(`System role ${role.key}`);
+      return permissions;
+    }
+    const found = await store.findRole(tenantId, role.roleId);
+    if (found === undefined) throw new NotFoundError(`Role ${role.roleId}`);
+    return found.permissions;
+  }
+
+  function view(role: Role): RoleView {
+    return { ...role, unknownPermissions: unknownPermissions(role.permissions, catalog) };
+  }
+
+  return {
+    async decide(caller, tenantId, query) {
+      return decide(await grantsOf(tenantId, caller), query, catalog);
+    },
+
+    async listRoles(caller, tenantId) {
+      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.rolesRead);
+      return (await store.listRoles(tenantId)).map(view);
+    },
+
+    async createRole(caller, tenantId, input) {
+      const grants = await requireTenantPermission(
+        caller,
+        tenantId,
+        ACCESS_PERMISSIONS.rolesManage,
+      );
+      const now = dependencies.clock();
+      const role = createRole({ id: dependencies.newId(), ...input }, catalog, now);
+      // A role with more than the caller holds would be a way to escalate once assigned.
+      if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
+        throw new AccessDeniedError();
+      }
+      await store.addRole(tenantId, role);
+      return view(role);
+    },
+
+    async deleteRole(caller, tenantId, roleId, correlationId) {
+      const grants = await requireTenantPermission(
+        caller,
+        tenantId,
+        ACCESS_PERMISSIONS.rolesManage,
+      );
+      const role = await store.findRole(tenantId, roleId);
+      if (role === undefined) throw new NotFoundError(`Role ${roleId}`);
+      if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
+        throw new AccessDeniedError();
+      }
+      const removed = await store.removeRole(
+        tenantId,
+        roleId,
+        roleChanged(roleId, correlationId, dependencies.clock()),
+      );
+      if (!removed) throw new NotFoundError(`Role ${roleId}`);
+    },
+
+    async listAssignments(caller, tenantId, filter) {
+      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.assignmentsRead);
+      if (filter.limit === undefined) {
+        return { items: await store.listAssignments(tenantId, filter), hasMore: false };
+      }
+      // One more than asked for tells whether there are more.
+      const items = await store.listAssignments(tenantId, { ...filter, limit: filter.limit + 1 });
+      return { items: items.slice(0, filter.limit), hasMore: items.length > filter.limit };
+    },
+
+    async createAssignment(caller, tenantId, input, correlationId) {
+      const grants = await requireTenantPermission(
+        caller,
+        tenantId,
+        ACCESS_PERMISSIONS.assignmentsManage,
+      );
+      const permissions = await permissionsOf(tenantId, input.role);
+      if (!mayHandOver(grants, permissions, input.scope, catalog)) throw new AccessDeniedError();
+      const now = dependencies.clock();
+      const assignment: Assignment = { id: dependencies.newId(), ...input, createdAt: now };
+      await store.addAssignment(
+        tenantId,
+        assignment,
+        assignmentsChanged(input.subject, correlationId, now),
+      );
+      return assignment;
+    },
+
+    async deleteAssignment(caller, tenantId, assignmentId, correlationId) {
+      const grants = await requireTenantPermission(
+        caller,
+        tenantId,
+        ACCESS_PERMISSIONS.assignmentsManage,
+      );
+      const assignment = await store.findAssignment(tenantId, assignmentId);
+      if (assignment === undefined) throw new NotFoundError(`Assignment ${assignmentId}`);
+      // Taking a role away needs the same as giving it: otherwise a manager could strip an owner.
+      const permissions = await permissionsOf(tenantId, assignment.role).catch((error: unknown) => {
+        // A system role the catalog dropped grants nothing; it may go.
+        if (error instanceof NotFoundError) return [];
+        throw error;
+      });
+      if (!mayHandOver(grants, permissions, assignment.scope, catalog)) {
+        throw new AccessDeniedError();
+      }
+      const result = await store.removeAssignment(
+        tenantId,
+        assignmentId,
+        assignmentsChanged(assignment.subject, correlationId, dependencies.clock()),
+      );
+      if (result === 'last-owner') {
+        throw new AccessConflictError('The tenant’s last owner cannot be removed.');
+      }
+      if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
+    },
+  };
+}

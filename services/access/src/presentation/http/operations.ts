@@ -1,0 +1,172 @@
+// The HTTP contract: one entry per operation, used for the routes and for openapi.json.
+// Version 1 (docs/adr/0013): every path starts with /v1; a change that is not backwards compatible
+// gets /v2 next to it. Every operation requires a valid access token (Bearer, from Keycloak;
+// docs/adr/0009) and answers 401 without one. The caller is always the token's subject.
+//
+// The access service guards its own operations with its own decisions, inside the use cases, not
+// with @workspace/authz (which would ask this service over HTTP): each operation names the permission
+// it needs in its summary. Deny by default: a caller without it gets 403, whether or not the tenant
+// exists.
+import {
+  decisionRequest,
+  decisionResponse,
+  resourceRef,
+  subjectSchema,
+} from '@workspace/contracts';
+import type { ApiInfo, ApiOperation } from '@workspace/http';
+import { z } from 'zod';
+import { ROLE_NAME } from '../../domain/access.ts';
+
+export const API_INFO: ApiInfo = {
+  title: 'access service',
+  version: '1.0.0',
+  description:
+    "Permissions, roles and assignments per tenant, and the decision API the other services ask. Every operation requires a Bearer access token. The permission catalog and the system roles are code (@workspace/contracts); a tenant's roles and assignments are data.",
+};
+
+const permissionKey = z.string().min(1).max(200);
+
+export const roleSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string(),
+  permissions: z.array(permissionKey),
+  /** Permissions the catalog no longer has: they grant nothing; edit or delete the role. */
+  unknownPermissions: z.array(permissionKey),
+  createdAt: z.iso.datetime(),
+});
+
+export const systemRoleSchema = z.strictObject({
+  key: z.string(),
+  description: z.string(),
+  permissions: z.array(permissionKey),
+});
+
+export const createRoleBody = z.strictObject({
+  name: z.string().regex(ROLE_NAME),
+  permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
+});
+
+/** A system role by key, or a role of the tenant by id. */
+export const roleRefSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_NAME) }),
+  z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
+]);
+
+/** Absent resource: the whole tenant. */
+export const assignmentSchema = z.strictObject({
+  id: z.uuid(),
+  subject: z.string(),
+  role: roleRefSchema,
+  resource: resourceRef.optional(),
+  createdAt: z.iso.datetime(),
+});
+
+export const createAssignmentBody = z.strictObject({
+  subject: subjectSchema,
+  role: roleRefSchema,
+  resource: resourceRef.optional(),
+});
+
+export const tenantParams = z.strictObject({ tenantId: z.uuid() });
+export const roleParams = z.strictObject({ tenantId: z.uuid(), roleId: z.uuid() });
+export const assignmentParams = z.strictObject({ tenantId: z.uuid(), assignmentId: z.uuid() });
+
+export const listAssignmentsQuery = z.strictObject({
+  subject: subjectSchema.optional(),
+  limit: z.coerce.number().int().min(1).max(500).default(100),
+});
+
+export const accessOperations = [
+  {
+    operationId: 'decide',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/decisions',
+    summary:
+      'May the caller do this? Answers for the token’s subject only; unknown permissions are denied',
+    params: tenantParams,
+    body: decisionRequest,
+    responses: { 200: { description: 'The decision', schema: decisionResponse } },
+    authenticated: true,
+    problems: [401],
+  },
+  {
+    operationId: 'listRoles',
+    method: 'get',
+    path: '/v1/tenants/:tenantId/roles',
+    summary: 'The system roles and the tenant’s roles (needs access.roles.read)',
+    params: tenantParams,
+    responses: {
+      200: {
+        description: 'The roles; a role naming permissions the catalog lacks lists them',
+        schema: z.strictObject({
+          systemRoles: z.array(systemRoleSchema),
+          items: z.array(roleSchema),
+        }),
+      },
+    },
+    authenticated: true,
+    problems: [401, 403],
+  },
+  {
+    operationId: 'createRole',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/roles',
+    summary:
+      'Create a role of the tenant (needs access.roles.manage and every permission of the role)',
+    params: tenantParams,
+    body: createRoleBody,
+    responses: { 201: { description: 'The created role', schema: roleSchema } },
+    authenticated: true,
+    problems: [401, 403, 409, 422],
+  },
+  {
+    operationId: 'deleteRole',
+    method: 'delete',
+    path: '/v1/tenants/:tenantId/roles/:roleId',
+    summary:
+      'Delete a role and its assignments (needs access.roles.manage and every permission of the role)',
+    params: roleParams,
+    responses: { 204: { description: 'Deleted' } },
+    authenticated: true,
+    problems: [401, 403, 404],
+  },
+  {
+    operationId: 'listAssignments',
+    method: 'get',
+    path: '/v1/tenants/:tenantId/assignments',
+    summary: 'The tenant’s assignments, oldest first (needs access.assignments.read)',
+    params: tenantParams,
+    query: listAssignmentsQuery,
+    responses: {
+      200: {
+        description: 'The assignments; hasMore is true when the limit cut the list short',
+        schema: z.strictObject({ items: z.array(assignmentSchema), hasMore: z.boolean() }),
+      },
+    },
+    authenticated: true,
+    problems: [401, 403],
+  },
+  {
+    operationId: 'createAssignment',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/assignments',
+    summary:
+      'Give a subject a role, tenant-wide or for one resource (needs access.assignments.manage and every permission of the role for that scope)',
+    params: tenantParams,
+    body: createAssignmentBody,
+    responses: { 201: { description: 'The created assignment', schema: assignmentSchema } },
+    authenticated: true,
+    problems: [401, 403, 404, 409],
+  },
+  {
+    operationId: 'deleteAssignment',
+    method: 'delete',
+    path: '/v1/tenants/:tenantId/assignments/:assignmentId',
+    summary:
+      'Take an assignment away (needs access.assignments.manage and every permission of its role for its scope)',
+    params: assignmentParams,
+    responses: { 204: { description: 'Deleted' } },
+    authenticated: true,
+    problems: [401, 403, 404],
+  },
+] as const satisfies readonly ApiOperation[];

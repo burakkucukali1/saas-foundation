@@ -1,0 +1,37 @@
+{
+  "name": "@workspace/authz",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Authorization for services: asks the access service for decisions, caches them briefly, forgets them on access events, and guards every operation with its permission.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@workspace/auth": "workspace:*",
+    "@workspace/contracts": "workspace:*",
+    "@workspace/http": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
+    "amqplib": "2.4.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/testing": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "eslint": "10.17.0",
+    "express": "5.3.0",
+    "testcontainers": "12.2.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

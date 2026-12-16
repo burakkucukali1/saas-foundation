@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 6 (messaging: outbox, inbox, retries and dead-letter queues). More platform services arrive in later stages.
+Status: Phase 1, Stage 7 (access: permissions, roles, assignments and cached decisions). More platform services arrive in later stages.
 
 ## Prerequisites
 
@@ -56,8 +56,10 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 ```
 apps/        web: Next.js web app with its backend-for-frontend (login, sessions)
-services/    platform services, generated with pnpm service:new: tenancy (tenant registry, memberships)
-packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, testing
+services/    platform services, generated with pnpm service:new: tenancy (tenant registry, memberships),
+             access (roles, assignments, decisions)
+packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, contracts,
+             authz, testing
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres and RabbitMQ provisioning, Keycloak realm, observability
 tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks
@@ -100,6 +102,10 @@ CI proves this workflow on every change with `pnpm copy:drill`.
 ## Tenants and row-level security
 
 Every service table is under PostgreSQL row-level security (`ENABLE` and `FORCE`), and every query runs in a transaction scoped to one tenant (`withTenantTransaction` from `@workspace/db`), so a query that forgets its tenant filter still sees only that tenant. A service refuses to start, and is not ready while it runs, if its runtime role could read past row-level security. The tenancy service holds the tenant registry and memberships; a tenant the caller does not belong to answers 403. Details: [ADR 0010](docs/adr/0010-tenancy-and-row-level-security.md); data backfills under `FORCE`: [ADR 0011](docs/adr/0011-data-backfills-under-row-level-security.md).
+
+## Access
+
+Deny by default. Permissions are defined in code, in one catalog (`packages/contracts/src/permissions.ts`, keys `<service>.<resource>.<action>`); roles are data per tenant; an assignment gives a user one role in one tenant, for the whole tenant or for one resource. Every operation of a service names the permission it needs, and runs only when the access service allows the caller that permission in the tenant of the path; an assignment in the tenant is also the membership check. Services cache decisions for 30 seconds and forget them within seconds of the access service's events. Nobody can give a role with more than they hold. Details: [ADR 0013](docs/adr/0013-access-and-authorization.md), [services/access](services/access/README.md) and [packages/authz](packages/authz/README.md).
 
 ## Events
 

@@ -2,11 +2,14 @@ export { createHttpApp } from './app.ts';
 export type { HttpAppOptions, ReadinessCheck } from './app.ts';
 export { buildOpenApiDocument, registerOperations } from './openapi.ts';
 export type {
+  AnyOperationInput,
   ApiInfo,
   ApiOperation,
   ApiResponse,
   HttpMethod,
+  OperationGuard,
   OperationHandlers,
+  RegisterOperationsOptions,
 } from './openapi.ts';
 export { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
 export type { FieldProblem, HttpProblemOptions, ProblemDetails } from './problem.ts';

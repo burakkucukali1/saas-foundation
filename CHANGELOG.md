@@ -4,6 +4,24 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 7: access
+
+- `services/access` (ADR 0013):
+  - roles per tenant and assignments with a scope (the tenant, or one resource), under row-level security. A composite foreign key keeps an assignment from naming another tenant's role;
+  - the decision API `POST /v1/tenants/{tenantId}/decisions`, which answers for the caller's own token. Deny by default;
+  - no escalation: giving or taking away a role, and creating or deleting one, needs every permission of that role. The tenant's last owner cannot be removed;
+  - roles that name a permission the catalog dropped are listed as flagged (`unknownPermissions`);
+  - events `access.assignments.changed.v1` and `access.role.changed.v1` through its outbox.
+- `@workspace/contracts`: the permission catalog (`PERMISSIONS`, with a block per generated service), the system role `owner`, and the access service's v1 contract (decision request and response, event types and payloads).
+- `@workspace/authz`:
+  - `authorizeOperations` for `registerOperations`. Every operation must declare a catalog permission and live under `/tenants/:tenantId`, or the service refuses to start. Requests are checked after parsing and before the handler: 403 when denied, 503 when the access service gives no answer;
+  - `createAccessClient`, a decision cache with a 30-second time to live, and `accessUrl`, the schema of `ACCESS_URL`;
+  - `startDecisionCacheInvalidation`, which forgets cached decisions on the access service's events (one exclusive queue per instance; only events published by the `access` broker user).
+- `@workspace/http`: operations may declare `permission` and `resource`; `registerOperations` takes an `authorize` option and refuses declared permissions without it. OpenAPI shows `x-permission`, bearer security and 401, 403 and 503. `authenticated: true` documents a token-only operation.
+- `@workspace/auth`: `issuerUrl`, the configuration schema of `OIDC_ISSUER`, moved from the tenancy service.
+- Service template and `examples/sample`: authentication and a permission on every operation (`<service>.notes.read`, `<service>.notes.write`; reading one note may be allowed for that note alone). New variables `OIDC_ISSUER`, `TOKEN_AUDIENCE` and `ACCESS_URL`. The "do not expose a generated service" warning is gone. The image test checks 401 and publishes through the outbox directly.
+- `pnpm service:new` adds the new service's permission block to the catalog; `pnpm project:remove-sample` removes the sample's. `authz` and `contracts` are now reserved service names.
+
 ### Stage 6: messaging
 
 - `@workspace/messaging` (ADR 0012) has:
