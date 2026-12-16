@@ -46,6 +46,8 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
   readonly lockCalls: { count: number };
   /** Makes the next activate() commit and then throw, as when the commit's answer is lost. */
   loseActivateAnswer: boolean;
+  /** Makes beginCompensation() throw, as when the database is unreachable. */
+  failBeginCompensation: boolean;
   sagaOf(slug: string): StoredSaga | undefined;
 } {
   const sagas = new Map<string, StoredSaga>();
@@ -73,6 +75,7 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
     locked,
     lockCalls,
     loseActivateAnswer: false,
+    failBeginCompensation: false,
     sagaOf,
     lock(slug) {
       lockCalls.count += 1;
@@ -118,10 +121,15 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
       if (!item.completedSteps.includes(step)) item.completedSteps.push(step);
       return Promise.resolve();
     },
-    undoStep(tenantId, step) {
-      const item = saga(tenantId);
-      item.completedSteps = item.completedSteps.filter((done) => done !== step);
-      return Promise.resolve();
+    beginCompensation(tenantId) {
+      if (this.failBeginCompensation) {
+        return Promise.reject(new Error('Connection terminated unexpectedly'));
+      }
+      const item = sagas.get(tenantId);
+      if (item === undefined) return Promise.resolve(true);
+      if (item.status === 'active') return Promise.resolve(false);
+      item.state = 'compensating';
+      return Promise.resolve(true);
     },
     addOwner(tenantId, subject) {
       members.add(`${tenantId}/${subject}`);

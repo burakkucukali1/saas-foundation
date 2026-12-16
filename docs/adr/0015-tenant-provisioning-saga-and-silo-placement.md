@@ -41,9 +41,9 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 | `activate`  | In one transaction: the tenant `active`, the saga `completed`, and `tenancy.tenant.provisioned.v1` (`placement`). The pivot step. | None: once it has committed, the tenant is live and nothing is compensated. |
 
 - Every step and every undo can run again without harm: `CREATE DATABASE` ignores an existing database, the membership insert ignores a duplicate, `DROP DATABASE IF EXISTS`, and the access service gives a role at most once.
-- A step that fails is undone together with the steps before it, in reverse order. Each undone step stops counting as done at once. The tenant and the saga are then marked `failed`, with the error's name and message, passed through the logger's redaction.
-- When the undo fails too, the saga stays `running` with the steps that are still done. The next run resumes it and does the undone steps again, so it never activates a tenant whose owner was taken away.
-- `activate` acts only on a tenant that is being provisioned, and does nothing for one that is active already. When its answer is lost (a dropped connection after the commit), the run checks the tenant: an active tenant counts as done and nothing is undone. `fail` never applies to an active tenant.
+- A step that fails is undone together with the steps before it, in reverse order. Before the first undo, the saga becomes `compensating`, in a transaction that locks the tenant and refuses an active one. The tenant and the saga are then marked `failed`, with the error's name and message, passed through the logger's redaction.
+- A run that finds a `compensating` saga (an undo that failed or stopped half-way) never goes forward from it: it runs every undo again, marks the tenant failed, and retries from the start. So no run activates a tenant whose owner or silo databases were taken away. When the saga cannot even be marked `compensating`, nothing is undone and it stays `running`; the next run resumes it.
+- `activate` acts only on a tenant that is being provisioned, and does nothing for one that is active already. When its answer is lost (a dropped connection after the commit), marking the saga `compensating` finds the tenant active: the run counts as done and nothing is undone. `fail` never applies to an active tenant.
 
 ### Running again
 
@@ -74,7 +74,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
   - A placement never changes once recorded. Another one for the same tenant is an error, and after its retries the event goes to the dead-letter queue.
 - **Routing:** `tenantPools` in `@workspace/tenancy` is the tenant-aware connection factory.
   - A pool tenant gets the service's pool.
-  - A silo tenant gets a pool on its own database, once per instance, after the same row-level security check as at start-up. Each silo pool has its own outbox relay. At start-up the service opens a pool on every silo database it has (`openSilos`), so events an earlier instance left in a silo's outbox are published without waiting for a request.
+  - A silo tenant gets a pool on its own database, once per instance, after the same row-level security check as at start-up. Each silo pool has its own outbox relay. At start-up the service opens a pool on every silo database it has (`openSilos`), so events an earlier instance left in a silo's outbox are published without waiting for a request. An unreachable database does not stop the start (docs/adr/0010). A silo dropped by a compensation while an instance has it open leaves that instance's relay retrying until it restarts (accepted).
   - Event handlers that write tenant data must get the tenant's pool from `tenantPools` too. `startConsumer` runs the inbox and the handler on the service's pool, which is right for the placement consumer and wrong for a silo tenant's data.
   - Silo tables keep `tenant_id` and row-level security: a silo is a second wall, not a replacement for the first.
 
@@ -86,7 +86,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 
 - A partial provisioning is visible in one place (`provisioning_sagas`), and running the same command again finishes or undoes it.
 - How this is verified:
-  - **Unit tests** (`services/tenancy/test/provisioning.test.ts`): a failure injected at each step, for pool and silo tenants, is compensated, and the tenant ends `failed`, with no silo database, no membership and no `tenant.provisioned` event. The undo runs in reverse. A missing answer from access is compensated. A failing undo leaves the saga to resume, and the resumed run gives the owner back. A lost answer of a committed activation leaves the tenant active. Running again returns an active tenant, retries a failed one with the same id, and resumes a half-done one. Another request for a slug, or a slug taken by another tenant, is refused. A held lock is refused.
+  - **Unit tests** (`services/tenancy/test/provisioning.test.ts`): a failure injected at each step, for pool and silo tenants, is compensated, and the tenant ends `failed`, with no silo database, no membership and no `tenant.provisioned` event. The undo runs in reverse. A missing answer from access is compensated. A failing undo leaves the saga `compensating`, and the next run finishes the undo before it retries, giving the owner back; when the saga cannot be marked `compensating`, nothing is undone. A lost answer of a committed activation leaves the tenant active. Running again returns an active tenant, retries a failed one with the same id, and resumes a half-done one. Another request for a slug, or a slug taken by another tenant, is refused. A held lock is refused.
   - **End to end** (`services/tenancy/test-integration/provisioning.test.ts`): the CLI as a separate process, against real PostgreSQL and RabbitMQ, with the access service's production image. It shows:
     - an active pool tenant whose owner holds `owner` in the access database;
     - an idempotent second run, and a refused conflicting one;
@@ -97,6 +97,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
     - a slug of a tenant provisioning did not create, refused (exit 2);
     - a silo migration that fails: exit 1, the tenant `failed` and the half-migrated database dropped;
     - a silo request without tenant-data services, refused before anything is written.
+  - **The store** against real PostgreSQL: a second activation adds no event; failing or compensating an active tenant changes nothing; a failed tenant cannot be activated; its last error keeps no connection string.
   - **The owner's answer** (`services/tenancy/test-integration/owner-confirmations.test.ts`, real RabbitMQ): an answer from access ends the wait, also one that came first; a forged answer routed by another service, an invalid one and one to another request do not. The forged case was checked to fail without the publisher check.
   - **Others:** the access service's consumer tests (owner given once, each new request answered and a redelivery not, a forged event ignored, everything removed on `member.removed` in that tenant only, a late older `member.added` ignored); `packages/tenancy` against real PostgreSQL (routing, the row-level security check of a silo, placements); the sample's tests (503 for an unknown tenant, silo notes and outbox in the silo).
 - **Accepted:**

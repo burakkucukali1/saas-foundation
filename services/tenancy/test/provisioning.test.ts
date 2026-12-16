@@ -176,46 +176,61 @@ describe('a failure during provisioning', () => {
     expect(store.published.map((event) => event.type)).toEqual(['member.added', 'member.removed']);
   });
 
-  it('leaves the saga as it was when the compensation fails too, so a later run can finish it', async () => {
+  it('leaves the saga compensating when the undo fails too, so a later run finishes it', async () => {
     const { store, silos, provisioning } = setup({ failAt: 'databases' });
     silos.failDrop = true;
     const error = await failure(provisioning.provision(SILO_REQUEST));
     expect(error.cause).toBeInstanceOf(AggregateError);
     expect(store.sagaOf('quiet-pine')).toMatchObject({
       status: 'provisioning',
-      state: 'running',
-      completedSteps: ['register'],
+      state: 'compensating',
     });
   });
 
-  it('gives the owner back when a run resumes after an undo that failed half-way', async () => {
+  it('never goes forward after an undo that failed half-way: it finishes the undo, then retries', async () => {
     const { store, silos, confirmations, provisioning } = setup({ failAt: 'activate' });
     silos.failDrop = true;
     await failure(provisioning.provision(SILO_REQUEST));
-    // The owner was undone before the drop failed: it no longer counts as done.
+    // The owner was taken away before the drop failed, while the steps still count as done.
     expect(store.sagaOf('quiet-pine')).toMatchObject({
-      status: 'provisioning',
-      completedSteps: ['register', 'databases'],
+      state: 'compensating',
+      completedSteps: ['register', 'databases', 'owner'],
     });
     expect(store.members.size).toBe(0);
 
     silos.failDrop = false;
-    const resumed = await provisioningUseCases({
+    const tenantId = store.sagaOf('quiet-pine')?.tenantId ?? '';
+    const retried = await provisioningUseCases({
       store,
       silos,
       confirmations,
       clock: () => new Date('2026-12-01T10:00:00Z'),
       newId: () => '00000000-0000-4000-8000-0000000000aa',
     }).provision(SILO_REQUEST);
-    expect(resumed).toMatchObject({ outcome: 'resumed' });
-    expect(store.sagaOf('quiet-pine')).toMatchObject({ status: 'active' });
-    expect(store.members).toEqual(new Set([`${resumed.tenantId}/${SILO_REQUEST.owner}`]));
-    expect(store.published.map((event) => event.type)).toEqual([
-      'member.added',
-      'member.removed',
+    expect(retried).toMatchObject({ tenantId, outcome: 'retried' });
+    expect(store.sagaOf('quiet-pine')).toMatchObject({ status: 'active', attempts: 2 });
+    expect(store.members).toEqual(new Set([`${tenantId}/${SILO_REQUEST.owner}`]));
+    // The silo was dropped by the finished undo and created again by the retry.
+    expect(silos.calls).toEqual([
+      `create ${tenantId}`,
+      `drop ${tenantId}`,
+      `drop ${tenantId}`,
+      `create ${tenantId}`,
+    ]);
+    expect(store.published.slice(-2).map((event) => event.type)).toEqual([
       'member.added',
       'tenant.provisioned',
     ]);
+  });
+
+  it('undoes nothing when it cannot mark the saga compensating, so a later run resumes it', async () => {
+    const { store, silos, provisioning } = setup({ failAt: 'activate' });
+    store.failBeginCompensation = true;
+    const error = await failure(provisioning.provision(SILO_REQUEST));
+    expect(error.cause).toBeInstanceOf(AggregateError);
+    expect(store.sagaOf('quiet-pine')).toMatchObject({ state: 'running', status: 'provisioning' });
+    expect(store.published.map((event) => event.type)).toEqual(['member.added']);
+    expect(silos.tenants.size).toBe(1);
   });
 });
 

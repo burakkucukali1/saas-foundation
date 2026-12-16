@@ -4,6 +4,7 @@
 // confirmations. Each has one implementation in infrastructure and one fake in the tests.
 import {
   isSameRequest,
+  PROVISIONING_STEPS,
   remainingSteps,
   validateProvisioningRequest,
   type ProvisioningRequest,
@@ -29,8 +30,11 @@ export interface ProvisioningStore {
   /** A failed saga runs again from the start: tenant provisioning, no step done, one more attempt. */
   restart(tenantId: string, at: Date): Promise<void>;
   completeStep(tenantId: string, step: ProvisioningStep, at: Date): Promise<void>;
-  /** The step was undone: it no longer counts as done, so a later run does it again. */
-  undoStep(tenantId: string, step: ProvisioningStep, at: Date): Promise<void>;
+  /**
+   * Marks the saga compensating before anything is undone, in a transaction that locks the tenant.
+   * Returns false, and changes nothing, when the tenant is active: then nothing may be undone.
+   */
+  beginCompensation(tenantId: string, at: Date): Promise<boolean>;
   /** The owner's membership and `tenancy.member.added.v1`; returns the event id the reply names. */
   addOwner(tenantId: string, subject: string, correlationId: string, at: Date): Promise<string>;
   /** Removes the membership and publishes `tenancy.member.removed.v1` (also when none existed). */
@@ -191,8 +195,8 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
   }
 
   /**
-   * Undoes the steps in reverse; each undo can run again without harm. Each undone step stops
-   * counting as done at once, so a run that resumes after a failed undo does it again.
+   * Undoes the steps in reverse; each undo can run again without harm. The saga is compensating
+   * meanwhile, so a run that comes after a failed undo finishes it instead of going forward.
    */
   async function compensate(
     steps: readonly ProvisioningStep[],
@@ -203,21 +207,30 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
     for (const step of [...steps].reverse()) {
       if (step === 'owner') {
         await store.removeOwner(tenantId, request.owner, correlationId, clock());
-        await store.undoStep(tenantId, step, clock());
-      } else if (step === 'databases') {
-        if (request.placement === 'silo') await silos.drop(tenantId);
-        await store.undoStep(tenantId, step, clock());
+      } else if (step === 'databases' && request.placement === 'silo') {
+        await silos.drop(tenantId);
       }
       // register: the tenant stays, marked failed, so the slug's history is kept.
       // activate: the pivot. Once it has committed nothing is compensated.
     }
   }
 
-  async function isActive(slug: string): Promise<boolean> {
+  /** Undoes `steps` and marks the tenant failed; when that fails, the saga stays compensating. */
+  async function undo(
+    steps: readonly ProvisioningStep[],
+    tenantId: string,
+    request: ProvisioningRequest,
+    correlationId: string,
+    reason: unknown,
+  ): Promise<void> {
     try {
-      return (await store.findBySlug(slug))?.status === 'active';
-    } catch {
-      return false;
+      await compensate(steps, tenantId, request, correlationId);
+      await store.fail(tenantId, describe(reason), clock());
+    } catch (compensationError) {
+      throw new ProvisioningFailedError(
+        tenantId,
+        new AggregateError([reason, compensationError], 'The compensation failed too.'),
+      );
     }
   }
 
@@ -246,22 +259,28 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
       if (error instanceof SlugTakenError) {
         throw new ProvisioningConflictError('The slug is taken by another tenant.');
       }
-      // The activation may have committed although its answer was lost (a dropped connection):
-      // then the tenant is live, and undoing anything would break it.
-      if (current === 'activate' && (await isActive(request.slug))) {
-        return { tenantId, slug: request.slug, placement: request.placement, outcome, databases };
-      }
-      const touched = current === undefined ? done : [...done, current];
+      let compensating: boolean;
       try {
-        await compensate(touched, tenantId, request, correlationId);
-        await store.fail(tenantId, describe(error), clock());
-      } catch (compensationError) {
-        // The saga stays as it is: running it again resumes or retries from its recorded state.
+        compensating = await store.beginCompensation(tenantId, clock());
+      } catch (checkError) {
+        // Nothing was undone, and the saga is still running: a later run resumes it.
         throw new ProvisioningFailedError(
           tenantId,
-          new AggregateError([error, compensationError], 'The compensation failed too.'),
+          new AggregateError([error, checkError], 'The compensation could not start.'),
         );
       }
+      // The activation committed although its answer was lost (a dropped connection): the tenant
+      // is live, and undoing anything would break it.
+      if (!compensating) {
+        return { tenantId, slug: request.slug, placement: request.placement, outcome, databases };
+      }
+      await undo(
+        current === undefined ? done : [...done, current],
+        tenantId,
+        request,
+        correlationId,
+        error,
+      );
       throw new ProvisioningFailedError(tenantId, error);
     }
     return { tenantId, slug: request.slug, placement: request.placement, outcome, databases };
@@ -290,6 +309,19 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
             outcome: 'existing',
             databases: [],
           };
+        }
+        if (existing.state === 'compensating') {
+          // An earlier undo stopped half-way: finish it (every undo, since which ones ran is not
+          // known), then retry from the start.
+          await undo(
+            PROVISIONING_STEPS,
+            existing.tenantId,
+            request,
+            `provision-${newId()}`,
+            new Error('An earlier run stopped while undoing.'),
+          );
+          await store.restart(existing.tenantId, clock());
+          return await run({ ...existing, completedSteps: ['register'] }, 'retried');
         }
         if (existing.state === 'failed') {
           await store.restart(existing.tenantId, clock());

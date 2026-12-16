@@ -16,7 +16,11 @@ export type TenantStatus = (typeof TENANT_STATUSES)[number];
 export const PROVISIONING_STEPS = ['register', 'databases', 'owner', 'activate'] as const;
 export type ProvisioningStep = (typeof PROVISIONING_STEPS)[number];
 
-export const SAGA_STATES = ['running', 'completed', 'failed'] as const;
+/**
+ * running: going forward. compensating: undoing; a run that finds this finishes the undo, never
+ * goes forward from it. completed and failed: ended.
+ */
+export const SAGA_STATES = ['running', 'compensating', 'completed', 'failed'] as const;
 export type SagaState = (typeof SAGA_STATES)[number];
 
 /** What the operator asks for. */

@@ -191,14 +191,22 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
       );
     },
 
-    async undoStep(tenantId, step, at) {
-      await updateSaga(
-        tenantId,
-        `UPDATE provisioning_sagas
-            SET completed_steps = array_remove(completed_steps, $2), updated_at = $3
-          WHERE tenant_id = $1`,
-        [step, at],
-      );
+    async beginCompensation(tenantId, at) {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        // The row lock orders this against an activation that may still be committing.
+        const { rows } = await client.query<{ status: string }>(
+          'SELECT status FROM tenants WHERE id = $1 FOR UPDATE',
+          [tenantId],
+        );
+        const status = rows[0]?.status;
+        if (status === 'active') return false;
+        await client.query(
+          `UPDATE provisioning_sagas SET state = 'compensating', updated_at = $2
+            WHERE tenant_id = $1`,
+          [tenantId, at],
+        );
+        return true;
+      });
     },
 
     async addOwner(tenantId, subject, correlationId, at) {

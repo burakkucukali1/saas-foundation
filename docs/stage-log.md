@@ -47,7 +47,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - create and migrate its own databases (silo only);
   - have the access service give the owner the `owner` role, and wait for its answer;
   - activate the tenant.
-- A failure undoes the steps already done, in reverse, and marks the tenant `failed`. Running again returns an active tenant, resumes an unfinished run or retries a failed one.
+- A failure undoes the steps already done, in reverse, and marks the tenant `failed`. Running again returns an active tenant, resumes an unfinished run or retries a failed one. An undo that stopped half-way leaves the saga `compensating`; the next run finishes it before retrying, so it never goes forward from a half-undone saga.
 - The tenancy service has an outbox and publishes `member.added`, `member.removed` and `tenant.provisioned`. Its API shows only active tenants.
 - The access service gives and removes roles on those membership events and answers each `member.added`.
 - `@workspace/tenancy` (new): services made from the template learn each tenant's placement from `tenant.provisioned` and route silo tenants to their own databases. A tenant they have not heard of gets 503.

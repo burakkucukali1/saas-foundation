@@ -99,7 +99,16 @@ export function tenantPools(options: TenantPoolsOptions): ServiceTenantPools {
 
     async openSilos() {
       const opened: string[] = [];
-      for (const database of await listSiloDatabases(pool, service)) {
+      let databases: string[];
+      try {
+        databases = await listSiloDatabases(pool, service);
+      } catch (error) {
+        // An unreachable database must not stop the start (docs/adr/0010): readiness reports it,
+        // and each tenant's first request opens its pool.
+        logger.warn({ err: error }, 'silo databases not listed');
+        return opened;
+      }
+      for (const database of databases) {
         try {
           await siloPool(database);
           opened.push(database);

@@ -570,3 +570,52 @@ describe('the CLI on what provisioning did not create or cannot finish', () => {
     ).toEqual([]);
   });
 });
+
+describe('the PostgreSQL provisioning store', () => {
+  const provisionedEvents = (tenantId: string) =>
+    inspect(
+      SERVICE_NAME,
+      "SELECT id FROM outbox WHERE tenant_id = $1 AND type = 'tenancy.tenant.provisioned.v1'",
+      [tenantId],
+    );
+
+  it('activates once: a second activation adds no event, and failing an active tenant changes nothing', async () => {
+    const store = postgresProvisioningStore(tenancy());
+    const tenantId = randomUUID();
+    await store.register(tenantId, request('steady-dune', 'pool'), new Date());
+    await store.activate(tenantId, 'pool', 'store-it', new Date());
+    await store.activate(tenantId, 'pool', 'store-it', new Date());
+    expect(await provisionedEvents(tenantId)).toHaveLength(1);
+
+    await store.fail(tenantId, 'too late', new Date());
+    expect(await store.beginCompensation(tenantId, new Date())).toBe(false);
+    const { tenant, saga } = await registry(tenantId);
+    expect(tenant).toMatchObject({ status: 'active' });
+    expect(saga).toMatchObject({
+      state: 'completed',
+      completed_steps: ['register', 'activate'],
+      last_error: null,
+    });
+  });
+
+  it('refuses to activate a failed tenant, and keeps no connection string in its last error', async () => {
+    const store = postgresProvisioningStore(tenancy());
+    const tenantId = randomUUID();
+    await store.register(tenantId, request('fallen-mesa', 'pool'), new Date());
+    expect(await store.beginCompensation(tenantId, new Date())).toBe(true);
+    expect((await registry(tenantId)).saga).toMatchObject({ state: 'compensating' });
+    await store.fail(
+      tenantId,
+      'Error: connect to postgresql://silodemo_migrator:placeholder-secret@db.example.test/silodemo failed',
+      new Date(),
+    );
+    await expect(store.activate(tenantId, 'pool', 'store-it', new Date())).rejects.toThrow(
+      'The tenant is not being provisioned.',
+    );
+    expect(await provisionedEvents(tenantId)).toEqual([]);
+    const { tenant, saga } = await registry(tenantId);
+    expect(tenant).toMatchObject({ status: 'failed' });
+    expect(saga?.last_error).toContain('Error: connect to');
+    expect(saga?.last_error).not.toContain('placeholder-secret');
+  });
+});

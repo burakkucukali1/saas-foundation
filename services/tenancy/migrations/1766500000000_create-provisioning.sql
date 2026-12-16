@@ -14,7 +14,8 @@ CREATE TABLE provisioning_sagas (
   owner_subject text NOT NULL CHECK (char_length(owner_subject) BETWEEN 1 AND 255),
   completed_steps text[] NOT NULL DEFAULT '{}'
     CHECK (completed_steps <@ ARRAY['register', 'databases', 'owner', 'activate']),
-  state text NOT NULL CHECK (state IN ('running', 'completed', 'failed')),
+  -- compensating: an undo started; a later run finishes it and never goes forward from it.
+  state text NOT NULL CHECK (state IN ('running', 'compensating', 'completed', 'failed')),
   attempts integer NOT NULL DEFAULT 1 CHECK (attempts > 0),
   -- The error that made the last run fail: its name and message, never a connection string.
   last_error text CHECK (char_length(last_error) <= 1000),

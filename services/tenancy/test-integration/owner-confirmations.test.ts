@@ -108,11 +108,9 @@ describe("waiting for the access service's answer", () => {
     await expect(waiting).resolves.toBeUndefined();
   });
 
-  it('also ends for an answer that came before the wait started', async () => {
+  it('ends for an answer published before the wait started', async () => {
     const requestId = randomUUID();
     await answerAsAccess(requestId);
-    // The answer is consumed in the background; a later wait still finds it.
-    await new Promise((resolve) => setTimeout(resolve, 300));
     await expect(waiter().waitFor(requestId)).resolves.toBeUndefined();
   });
 
