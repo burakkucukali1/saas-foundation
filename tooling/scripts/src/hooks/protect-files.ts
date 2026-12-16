@@ -49,12 +49,20 @@ export function classifyPath(filePath: string): string | undefined {
   const gitDir = segments.findIndex((segment) => segment.toLowerCase() === '.git');
   if (gitDir !== -1) {
     const inside = segments.slice(gitDir + 1).map((segment) => segment.toLowerCase());
-    if (inside[0] === 'config' || inside[0] === 'config.worktree' || inside[0] === 'hooks')
-      return `git ${inside[0]} (.git/${inside.join('/')})`;
+    // Also a worktree's or a submodule's (`.git/worktrees/x/config.worktree`, `.git/modules/x/config`).
+    const last = inside.at(-1) ?? '';
+    if (inside.includes('hooks') || last === 'config' || last === 'config.worktree')
+      return `git configuration (.git/${inside.join('/')})`;
   }
   // The user's own git configuration, which can redirect a push as well (pushInsteadOf, pushurl).
   const lower = segments.map((segment) => segment.toLowerCase());
-  if (base.toLowerCase() === '.gitconfig' || lower.slice(-3).join('/') === '.config/git/config') {
+  // `gitconfig` is the system-wide file (`/etc/gitconfig`, Git for Windows `etc\gitconfig`).
+  const name = base.toLowerCase();
+  if (
+    name === '.gitconfig' ||
+    name === 'gitconfig' ||
+    lower.slice(-3).join('/') === '.config/git/config'
+  ) {
     return `user git configuration (${base})`;
   }
   const secretDir = segments.slice(0, -1).find((segment) => SECRET_DIRS.has(segment.toLowerCase()));

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { classifyGitCommand } from '../src/hooks/git-push-guard.ts';
 import { evaluate, isInside } from '../src/hooks/protect-files.ts';
 
@@ -314,6 +314,9 @@ describe('evaluate with git configuration files', () => {
     ['Edit', { file_path: 'C:/Users/someone/.gitconfig' }],
     ['Write', { file_path: '/home/someone/.config/git/config' }],
     ['Edit', { file_path: '/work/repo/.git/config.worktree' }],
+    ['Edit', { file_path: '/work/repo/.git/worktrees/x/config.worktree' }],
+    ['Write', { file_path: '/work/repo/.git/modules/lib/config' }],
+    ['Edit', { file_path: 'C:/Program Files/Git/etc/gitconfig' }],
   ])('blocks %s on .git/config and .git/hooks', (tool, toolInput) => {
     expect(evaluate({ tool_name: tool, tool_input: toolInput })).toMatchObject({ blocked: true });
   });
@@ -322,6 +325,72 @@ describe('evaluate with git configuration files', () => {
     expect(
       evaluate({ tool_name: 'Read', tool_input: { file_path: '/work/repo/.git/HEAD' } }),
     ).toEqual({ blocked: false });
+  });
+});
+
+describe('classifyGitCommand: every refused target and every read-only command', () => {
+  it.each([
+    'GH_TOKEN=x gh pr view 1',
+    'export GITHUB_TOKEN=x',
+    'GIT_DIR=../o/.git git push -u origin stage/a',
+    'GIT_WORK_TREE=../o git status',
+    'gh --hostname example.test pr view 1',
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/another repository/);
+  });
+
+  it.each([
+    'gh pr status',
+    'gh pr diff 1',
+    'gh workflow view ci.yml',
+    'gh workflow list',
+    'gh issue view 1',
+    'gh issue list',
+    'gh issue status',
+    'gh repo view',
+    'gh release view v1',
+    'gh release list',
+    'gh help',
+  ])('allows the read-only %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+
+  it('refuses renaming a remote', () => {
+    expect(classifyGitCommand('git remote rename origin old')).toBe(
+      'changing the remotes is left to the user',
+    );
+  });
+
+  it('refuses a pull request body read from standard input', () => {
+    expect(
+      classifyGitCommand('gh pr create --base main --head stage/a --title x --body-file -'),
+    ).toMatch(/may be opened only as/);
+  });
+});
+
+describe('evaluate with reads of git configuration and the working directory', () => {
+  it.each([
+    ['Read', { file_path: '/work/repo/.git/config' }],
+    ['Read', { file_path: 'C:/Users/someone/.gitconfig' }],
+    ['Grep', { path: '/work/repo/.git/hooks' }],
+  ])('blocks %s of git configuration', (tool, toolInput) => {
+    expect(evaluate({ tool_name: tool, tool_input: toolInput })).toMatchObject({ blocked: true });
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('blocks the allowed push from a directory outside the project', () => {
+    vi.stubEnv('CLAUDE_PROJECT_DIR', 'C:/Work/repo');
+    const push = { command: 'git push -u origin stage/a' };
+    expect(evaluate({ tool_name: 'Bash', tool_input: push, cwd: 'C:/Work/other' })).toMatchObject({
+      blocked: true,
+      kind: 'git',
+    });
+    expect(evaluate({ tool_name: 'Bash', tool_input: push, cwd: 'C:/Work/repo' })).toEqual({
+      blocked: false,
+    });
   });
 });
 
