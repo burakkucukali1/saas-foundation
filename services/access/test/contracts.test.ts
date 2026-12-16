@@ -1,6 +1,7 @@
 import {
   ACCESS_EVENTS,
   assignmentsChangedPayload,
+  membershipAppliedPayload,
   PERMISSION_KEYS,
   roleChangedPayload,
   SYSTEM_ROLE_KEYS,
@@ -10,6 +11,7 @@ import { ACCESS_PERMISSIONS } from '../src/application/access.ts';
 import {
   assignmentsChanged,
   assignmentsChangedPayload as servicePayload,
+  membershipApplied,
   roleChanged,
 } from '../src/application/events.ts';
 import { OWNER_ROLE } from '../src/domain/access.ts';
@@ -27,6 +29,14 @@ describe('the access contract', () => {
     expect(role.type).toBe(ACCESS_EVENTS.roleChanged);
     expect(assignmentsChangedPayload.parse(assignments.payload)).toEqual(assignments.payload);
     expect(roleChangedPayload.parse(role.payload)).toEqual(role.payload);
+    const applied = membershipApplied(
+      'user-member',
+      '7c7c7c7c-0000-4000-8000-00000000007c',
+      'req-1',
+      NOW,
+    );
+    expect(applied.type).toBe(ACCESS_EVENTS.membershipApplied);
+    expect(membershipAppliedPayload.parse(applied.payload)).toEqual(applied.payload);
   });
 
   it.each([

@@ -16,6 +16,24 @@ export const assignmentsChangedPayload = z.strictObject({
 });
 export const roleChangedPayload = z.strictObject({ roleId: z.uuid() });
 
+export const MEMBERSHIP_APPLIED = 'access.membership.applied.v1';
+
+export const membershipAppliedPayload = z.strictObject({
+  subject: assignmentsChangedPayload.shape.subject,
+  requestId: z.uuid(),
+});
+
+/** The answer to a tenancy.member.added.v1 event (docs/adr/0015). */
+export function membershipApplied(
+  subject: string,
+  requestId: string,
+  correlationId: string,
+  occurredAt: Date,
+): OutgoingEvent {
+  const payload = membershipAppliedPayload.parse({ subject, requestId });
+  return { type: MEMBERSHIP_APPLIED, payload, correlationId, occurredAt };
+}
+
 /** An event to publish together with the change it reports (through the outbox). */
 export interface OutgoingEvent {
   readonly type: string;
