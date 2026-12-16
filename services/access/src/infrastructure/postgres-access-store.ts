@@ -1,0 +1,255 @@
+// Infrastructure layer: adapters for the application's ports. SQL with parameters only.
+// Every query runs in a tenant-scoped transaction (docs/adr/0010): row-level security limits it to
+// that tenant even if a query forgot its tenant filter. The filters stay as a second line of defence
+// and so that the indexes led by tenant_id are used. A change and the event that reports it are
+// written in one transaction (outbox, docs/adr/0012).
+import { withTenantTransaction } from '@workspace/db';
+import { enqueueEvent } from '@workspace/messaging';
+import type pg from 'pg';
+import {
+  AccessConflictError,
+  NotFoundError,
+  type AccessStore,
+  type StoredGrant,
+} from '../application/access.ts';
+import type { OutgoingEvent } from '../application/events.ts';
+import {
+  OWNER_ROLE,
+  type Assignment,
+  type Role,
+  type RoleRef,
+  type Scope,
+} from '../domain/access.ts';
+
+const UNIQUE_VIOLATION = '23505';
+const FOREIGN_KEY_VIOLATION = '23503';
+/** Named in the migration; any other violation (a reused id, an outbox row) stays an error. */
+const ROLE_NAME_UNIQUE = 'roles_name_unique';
+const ASSIGNMENT_UNIQUE = 'assignments_unique';
+
+function violates(error: unknown, code: string, constraint?: string): boolean {
+  return (
+    error instanceof Error &&
+    'code' in error &&
+    error.code === code &&
+    (constraint === undefined || ('constraint' in error && error.constraint === constraint))
+  );
+}
+
+interface RoleRow {
+  readonly id: string;
+  readonly name: string;
+  readonly permissions: string[];
+  readonly created_at: Date;
+}
+
+interface AssignmentRow {
+  readonly id: string;
+  readonly subject: string;
+  readonly system_role: string | null;
+  readonly role_id: string | null;
+  readonly scope_type: string | null;
+  readonly scope_id: string | null;
+  readonly created_at: Date;
+}
+
+interface GrantRow {
+  readonly system_role: string | null;
+  readonly role_id: string | null;
+  readonly permissions: string[] | null;
+  readonly scope_type: string | null;
+  readonly scope_id: string | null;
+}
+
+function toRole(row: RoleRow): Role {
+  return { id: row.id, name: row.name, permissions: row.permissions, createdAt: row.created_at };
+}
+
+/** The table's checks allow exactly one kind of role; anything else is schema drift. */
+function toRoleRef(row: { system_role: string | null; role_id: string | null }): RoleRef {
+  if (row.system_role !== null) return { kind: 'system', key: row.system_role };
+  if (row.role_id !== null) return { kind: 'tenant', roleId: row.role_id };
+  throw new Error('An assignment without a role in the database');
+}
+
+function toScope(row: { scope_type: string | null; scope_id: string | null }): Scope {
+  return row.scope_type !== null && row.scope_id !== null
+    ? { kind: 'resource', type: row.scope_type, id: row.scope_id }
+    : { kind: 'tenant' };
+}
+
+function toAssignment(row: AssignmentRow): Assignment {
+  return {
+    id: row.id,
+    subject: row.subject,
+    role: toRoleRef(row),
+    scope: toScope(row),
+    createdAt: row.created_at,
+  };
+}
+
+async function enqueue(
+  client: pg.PoolClient,
+  tenantId: string,
+  event: OutgoingEvent,
+): Promise<void> {
+  // Same transaction: the outbox relay publishes the event once this commits.
+  await enqueueEvent(client, { ...event, tenantId });
+}
+
+/** Stores roles and assignments in the service's database, through the app role's pool. */
+export function postgresAccessStore(pool: pg.Pool): AccessStore {
+  return {
+    async grantsOf(tenantId, subject) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<GrantRow>(
+          `SELECT a.system_role, a.role_id, r.permissions, a.scope_type, a.scope_id
+             FROM assignments a
+             LEFT JOIN roles r ON r.tenant_id = a.tenant_id AND r.id = a.role_id
+            WHERE a.tenant_id = $1 AND a.subject = $2`,
+          [tenantId, subject],
+        ),
+      );
+      return rows.map((row): StoredGrant => ({
+        role: toRoleRef(row),
+        permissions: row.permissions ?? undefined,
+        scope: toScope(row),
+      }));
+    },
+
+    async listRoles(tenantId) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<RoleRow>(
+          `SELECT id, name, permissions, created_at FROM roles WHERE tenant_id = $1
+            ORDER BY name`,
+          [tenantId],
+        ),
+      );
+      return rows.map(toRole);
+    },
+
+    async findRole(tenantId, roleId) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<RoleRow>(
+          'SELECT id, name, permissions, created_at FROM roles WHERE tenant_id = $1 AND id = $2',
+          [tenantId, roleId],
+        ),
+      );
+      const row = rows[0];
+      return row === undefined ? undefined : toRole(row);
+    },
+
+    async addRole(tenantId, role) {
+      try {
+        await withTenantTransaction(pool, tenantId, (client) =>
+          client.query(
+            `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
+             VALUES ($1, $2, $3, $4, $5)`,
+            [tenantId, role.id, role.name, role.permissions, role.createdAt],
+          ),
+        );
+      } catch (error) {
+        if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
+          throw new AccessConflictError(`The tenant has a role named ${role.name} already.`);
+        }
+        throw error;
+      }
+    },
+
+    async removeRole(tenantId, roleId, event) {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        // Its assignments go with it (ON DELETE CASCADE); the role event makes every service forget
+        // the tenant's cached decisions.
+        const { rowCount } = await client.query(
+          'DELETE FROM roles WHERE tenant_id = $1 AND id = $2',
+          [tenantId, roleId],
+        );
+        if (rowCount !== 1) return false;
+        await enqueue(client, tenantId, event);
+        return true;
+      });
+    },
+
+    async listAssignments(tenantId, filter) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        // NULL parameters mean "any subject" and "no limit".
+        client.query<AssignmentRow>(
+          `SELECT id, subject, system_role, role_id, scope_type, scope_id, created_at
+             FROM assignments
+            WHERE tenant_id = $1 AND ($2::text IS NULL OR subject = $2)
+            ORDER BY created_at, id
+            LIMIT $3`,
+          [tenantId, filter.subject ?? null, filter.limit ?? null],
+        ),
+      );
+      return rows.map(toAssignment);
+    },
+
+    async findAssignment(tenantId, id) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<AssignmentRow>(
+          `SELECT id, subject, system_role, role_id, scope_type, scope_id, created_at
+             FROM assignments WHERE tenant_id = $1 AND id = $2`,
+          [tenantId, id],
+        ),
+      );
+      const row = rows[0];
+      return row === undefined ? undefined : toAssignment(row);
+    },
+
+    async addAssignment(tenantId, assignment, event) {
+      const { role, scope } = assignment;
+      try {
+        await withTenantTransaction(pool, tenantId, async (client) => {
+          await client.query(
+            `INSERT INTO assignments
+               (tenant_id, id, subject, system_role, role_id, scope_type, scope_id, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+            [
+              tenantId,
+              assignment.id,
+              assignment.subject,
+              role.kind === 'system' ? role.key : null,
+              role.kind === 'tenant' ? role.roleId : null,
+              scope.kind === 'resource' ? scope.type : null,
+              scope.kind === 'resource' ? scope.id : null,
+              assignment.createdAt,
+            ],
+          );
+          await enqueue(client, tenantId, event);
+        });
+      } catch (error) {
+        if (violates(error, UNIQUE_VIOLATION, ASSIGNMENT_UNIQUE)) {
+          throw new AccessConflictError('The subject has this role for this scope already.');
+        }
+        // The foreign key carries the tenant: a role of another tenant is as absent as a deleted one.
+        if (violates(error, FOREIGN_KEY_VIOLATION) && role.kind === 'tenant') {
+          throw new NotFoundError(`Role ${role.roleId}`);
+        }
+        throw error;
+      }
+    },
+
+    async removeAssignment(tenantId, id, event) {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        // Locks the tenant-wide owners first: a second removal waits here, then sees the first one's
+        // result, so the last owner always stays.
+        const owners = await client.query<{ target: boolean }>(
+          `SELECT id = $3::uuid AS target FROM assignments
+            WHERE tenant_id = $1 AND system_role = $2 AND scope_type IS NULL
+            FOR UPDATE`,
+          [tenantId, OWNER_ROLE, id],
+        );
+        const isOwner = owners.rows.some((row) => row.target);
+        if (isOwner && owners.rows.length <= 1) return 'last-owner';
+        const { rowCount } = await client.query(
+          'DELETE FROM assignments WHERE tenant_id = $1 AND id = $2',
+          [tenantId, id],
+        );
+        if (rowCount !== 1) return 'missing';
+        await enqueue(client, tenantId, event);
+        return 'removed';
+      });
+    },
+  };
+}

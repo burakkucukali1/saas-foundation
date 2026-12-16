@@ -1,0 +1,136 @@
+// Domain of the access service (docs/adr/0013): who may do what in a tenant. Pure rules, no I/O.
+// Permissions are defined in code (the catalog, passed in), roles are data, and an assignment gives a
+// subject one role in one tenant, for the whole tenant or for one resource. Deny by default: only a
+// permission of the catalog, held through an assignment whose scope covers the request, allows.
+
+/** What a decision may cover: the whole tenant, or one resource of it. */
+export type Scope =
+  | { readonly kind: 'tenant' }
+  | { readonly kind: 'resource'; readonly type: string; readonly id: string };
+
+/** The role of an assignment: one the catalog defines for every tenant, or one of the tenant's own. */
+export type RoleRef =
+  | { readonly kind: 'system'; readonly key: string }
+  | { readonly kind: 'tenant'; readonly roleId: string };
+
+export interface Role {
+  readonly id: string;
+  readonly name: string;
+  readonly permissions: readonly string[];
+  readonly createdAt: Date;
+}
+
+export interface Assignment {
+  readonly id: string;
+  readonly subject: string;
+  readonly role: RoleRef;
+  readonly scope: Scope;
+  readonly createdAt: Date;
+}
+
+/** An assignment with the permissions its role holds today. */
+export interface Grant {
+  readonly permissions: readonly string[];
+  readonly scope: Scope;
+}
+
+/** The permission catalog and the system roles, as the domain needs them. */
+export interface Catalog {
+  isPermission(key: string): boolean;
+  /** Permissions of a system role; undefined for a key that is none. */
+  systemRolePermissions(key: string): readonly string[] | undefined;
+}
+
+export interface DecisionQuery {
+  readonly permission: string;
+  /** Absent (or undefined): the request is about the whole tenant. */
+  readonly resource?: { readonly type: string; readonly id: string } | undefined;
+}
+
+export const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
+/**
+ * The system role that holds every permission. A tenant always keeps one tenant-wide holder of it,
+ * or nobody could manage the tenant's access any more. The catalog (@workspace/contracts) defines it;
+ * a test keeps the two in step.
+ */
+export const OWNER_ROLE = 'owner';
+
+/** Is this a tenant-wide assignment of the owner role? */
+export function isTenantOwner(assignment: Pick<Assignment, 'role' | 'scope'>): boolean {
+  return (
+    assignment.role.kind === 'system' &&
+    assignment.role.key === OWNER_ROLE &&
+    assignment.scope.kind === 'tenant'
+  );
+}
+export const MAX_ROLE_PERMISSIONS = 200;
+
+export class AccessRuleError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AccessRuleError';
+  }
+}
+
+/** Does an assignment with this scope cover a request for this resource (none: the tenant)? */
+export function covers(scope: Scope, resource: DecisionQuery['resource']): boolean {
+  if (scope.kind === 'tenant') return true;
+  return resource?.type === scope.type && resource.id === scope.id;
+}
+
+/**
+ * The decision: allowed only for a permission of the catalog that one of the grants holds with a
+ * scope covering the request. A resource-scoped grant never covers a tenant-wide request.
+ */
+export function decide(grants: readonly Grant[], query: DecisionQuery, catalog: Catalog): boolean {
+  if (!catalog.isPermission(query.permission)) return false;
+  return grants.some(
+    (grant) => grant.permissions.includes(query.permission) && covers(grant.scope, query.resource),
+  );
+}
+
+/** Permissions a role still names that the catalog no longer has: they grant nothing (flagged). */
+export function unknownPermissions(
+  permissions: readonly string[],
+  catalog: Catalog,
+): readonly string[] {
+  return permissions.filter((permission) => !catalog.isPermission(permission));
+}
+
+/** A new tenant role, checked: a valid name and at least one permission, all of the catalog. */
+export function createRole(
+  input: { readonly id: string; readonly name: string; readonly permissions: readonly string[] },
+  catalog: Catalog,
+  createdAt: Date,
+): Role {
+  if (!ROLE_NAME.test(input.name)) {
+    throw new AccessRuleError('A role name is 1 to 63 lowercase letters, digits and hyphens.');
+  }
+  const permissions = [...new Set(input.permissions)].sort();
+  if (permissions.length === 0 || permissions.length > MAX_ROLE_PERMISSIONS) {
+    throw new AccessRuleError(`A role holds 1 to ${String(MAX_ROLE_PERMISSIONS)} permissions.`);
+  }
+  const unknown = unknownPermissions(permissions, catalog);
+  if (unknown.length > 0) {
+    throw new AccessRuleError(`Not in the permission catalog: ${unknown.join(', ')}`);
+  }
+  return { id: input.id, name: input.name, permissions, createdAt };
+}
+
+/**
+ * No escalation: a caller may give or take away a role only when it holds every permission of that
+ * role itself, with a scope that covers the assignment's. Unknown permissions grant nothing, so they
+ * are not required.
+ */
+export function mayHandOver(
+  callerGrants: readonly Grant[],
+  permissions: readonly string[],
+  scope: Scope,
+  catalog: Catalog,
+): boolean {
+  const resource = scope.kind === 'resource' ? { type: scope.type, id: scope.id } : undefined;
+  return permissions
+    .filter((permission) => catalog.isPermission(permission))
+    .every((permission) => decide(callerGrants, { permission, resource }, catalog));
+}

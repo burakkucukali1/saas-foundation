@@ -1,8 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { removeSamples, SAMPLE_PATHS } from '../src/project/remove-sample.ts';
+import { removeSamples, SAMPLE_PATHS, SAMPLE_PERMISSIONS } from '../src/project/remove-sample.ts';
+import { CATALOG_FILE, permissionBlock } from '../src/service/catalog.ts';
 
 let root: string;
 
@@ -41,6 +42,21 @@ describe('removeSamples', () => {
   it('removes nothing the second time', () => {
     write('examples/sample/src/main.ts');
     removeSamples(root);
+    expect(removeSamples(root)).toEqual([]);
+  });
+
+  it('removes the sample’s permissions from the catalog, and keeps the others', () => {
+    const catalog = path.join(root, CATALOG_FILE);
+    mkdirSync(path.dirname(catalog), { recursive: true });
+    writeFileSync(
+      catalog,
+      `export const PERMISSIONS = {\n  'access.roles.read': 'List roles',\n${permissionBlock('sample')}\n  // generated-services:end\n};\n`,
+    );
+    expect(removeSamples(root)).toEqual([SAMPLE_PERMISSIONS]);
+    const left = readFileSync(catalog, 'utf8');
+    expect(left).not.toContain('sample');
+    expect(left).toContain("'access.roles.read'");
+    expect(left).toContain('// generated-services:end');
     expect(removeSamples(root)).toEqual([]);
   });
 

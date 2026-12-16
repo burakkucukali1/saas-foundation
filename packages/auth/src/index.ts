@@ -1,3 +1,4 @@
+export { issuerUrl } from './issuer.ts';
 export { bearerToken, principalOf, requireAuthentication } from './middleware.ts';
 export {
   ACCEPTED_ALGORITHMS,

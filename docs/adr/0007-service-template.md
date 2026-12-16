@@ -92,9 +92,9 @@ Phase 1 needs several platform services (tenancy, access, ...), and every produc
 - The dependency rules are tested: fixture trees break each rule through relative imports, pnpm links, pnpm's real paths and type-only imports (`tooling/scripts/test/check-deps.test.ts`).
 - `examples/sample` costs one image build in the CI `integration-services` job.
 - **Not done yet:**
-  - **No authentication or authorization in the template.** Every operation is open. The template's README and operations file say so. (Tenant isolation in the database arrived with Stage 5: docs/adr/0010.)
-    - The access stage adds deny-by-default checks.
-    - Done in Stage 5 (docs/adr/0010): `tenant_id`, row-level security (ENABLE and FORCE), an index that starts with `tenant_id`, and a tenant-scoped transaction in the repository, in both the template and the sample.
+  - ~~**No authentication or authorization in the template.**~~ Done:
+    - Stage 5 (docs/adr/0010): `tenant_id`, row-level security (ENABLE and FORCE), an index that starts with `tenant_id`, and a tenant-scoped transaction in the repository, in both the template and the sample.
+    - Stage 7 (docs/adr/0013): every operation requires an access token and names a permission, which the access service must allow in the tenant of the path (deny by default). `service:new` adds the new service's permissions to the catalog in `@workspace/contracts`.
   - **Image scanning.** docs/adr/0004 plans vulnerability scanning of the images in CI. It is unverified until then; the images are only built and tested.
   - **Build tools.** pnpm and turbo are installed in the build stages by exact version, without integrity hashes and without the 3-day release-age check. They are not in the final image.
 - Service names are per service, not per product, so `project.config.json` is unchanged and `project:init` does not rename them.

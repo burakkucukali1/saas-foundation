@@ -14,6 +14,8 @@
     "test:integration": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@workspace/auth": "workspace:*",
+    "@workspace/authz": "workspace:*",
     "@workspace/config": "workspace:*",
     "@workspace/db": "workspace:*",
     "@workspace/http": "workspace:*",

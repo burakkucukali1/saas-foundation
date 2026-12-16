@@ -1,3 +1,5 @@
+import { issuerUrl } from '@workspace/auth';
+import { accessUrl } from '@workspace/authz';
 import { port } from '@workspace/config';
 import { LOG_LEVELS } from '@workspace/logger';
 import { z } from 'zod';
@@ -19,6 +21,16 @@ export const serviceConfig = z.object({
    * starts and serves without the broker; the events wait in the outbox until it is back.
    */
   RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
+  /** `<keycloak>/realms/<realm>`: access tokens must carry exactly this issuer (docs/adr/0009). */
+  OIDC_ISSUER: issuerUrl,
+  /** The audience every accepted access token must contain. */
+  TOKEN_AUDIENCE: z.string().min(1).default('api'),
+  /**
+   * The access service, such as `http://access:3000`: every request is let through only when it
+   * allows the caller (docs/adr/0013). The caller's token is forwarded to it, so outside one private
+   * network use https.
+   */
+  ACCESS_URL: accessUrl,
 });
 
 /** Environment of the migration step, which runs before the service starts (src/migrate.ts). */

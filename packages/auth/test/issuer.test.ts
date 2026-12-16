@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { issuerUrl } from '../src/config.ts';
+import { issuerUrl } from '../src/index.ts';
 
-describe('OIDC_ISSUER', () => {
+describe('issuerUrl', () => {
   it.each([
     ['https://login.example.test/realms/fictional', 'https://login.example.test/realms/fictional'],
     ['https://login.example.test/realms/fictional/', 'https://login.example.test/realms/fictional'],

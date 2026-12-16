@@ -33,6 +33,41 @@ export interface ApiOperation {
    * takes params, query or body) and 500 (always added).
    */
   readonly problems?: readonly number[];
+  /**
+   * The permission the caller needs (docs/adr/0013), checked by registerOperations' `authorize`
+   * before the handler runs. Published as `x-permission`, with bearer security and 401, 403 and 503.
+   */
+  readonly permission?: string;
+  /**
+   * Requires a Bearer access token without a permission checked here, as the access service's own
+   * operations do (they check permissions in their use cases). Published as bearer security and 401.
+   * Implied by `permission`.
+   */
+  readonly authenticated?: boolean;
+  /** Narrows the permission to one resource: its type, and the path parameter holding its id. */
+  readonly resource?: { readonly type: string; readonly param: string };
+}
+
+/** Parsed input of any operation, as authorizers see it. */
+export interface AnyOperationInput {
+  readonly params: unknown;
+  readonly query: unknown;
+  readonly body: unknown;
+}
+
+/** Runs after the input is parsed and before the handler; throws (an HttpProblem) to refuse. */
+export type OperationGuard = (
+  input: AnyOperationInput,
+  request: Request,
+  response: Response,
+) => Promise<void>;
+
+export interface RegisterOperationsOptions {
+  /**
+   * Called once per operation when the routes are registered: it may refuse an operation it cannot
+   * guard (throw), and returns the guard that runs on every request of that operation.
+   */
+  readonly authorize?: (operation: ApiOperation) => OperationGuard;
 }
 
 export interface ApiInfo {
@@ -73,11 +108,7 @@ export type OperationHandlers<Operations extends readonly ApiOperation[]> = {
  * input with the operation's own schemas.
  */
 type AnyOperationHandler = {
-  handle(
-    input: { readonly params: unknown; readonly query: unknown; readonly body: unknown },
-    request: Request,
-    response: Response,
-  ): void | Promise<void>;
+  handle(input: AnyOperationInput, request: Request, response: Response): void | Promise<void>;
 }['handle'];
 
 type JsonSchema = Record<string, unknown>;
@@ -140,7 +171,13 @@ function problemStatuses(operation: ApiOperation): number[] {
   const takesInput = [operation.params, operation.query, operation.body].some(
     (schema) => schema !== undefined,
   );
-  const statuses = new Set([...(takesInput ? [400] : []), ...(operation.problems ?? []), 500]);
+  const statuses = new Set([
+    ...(takesInput ? [400] : []),
+    ...(operation.permission === undefined ? [] : [401, 403, 503]),
+    ...(operation.authenticated === true ? [401] : []),
+    ...(operation.problems ?? []),
+    500,
+  ]);
   if (operation.body !== undefined) statuses.add(415);
   return [...statuses].sort((a, b) => a - b);
 }
@@ -168,6 +205,20 @@ function operationObject(operation: ApiOperation): JsonSchema {
   return {
     operationId: operation.operationId,
     summary: operation.summary,
+    ...(isSecured(operation) ? { security: [{ bearer: [] }] } : {}),
+    ...(operation.permission === undefined
+      ? {}
+      : {
+          'x-permission': operation.permission,
+          ...(operation.resource === undefined
+            ? {}
+            : {
+                'x-permission-resource': {
+                  type: operation.resource.type,
+                  param: operation.resource.param,
+                },
+              }),
+        }),
     ...(parameterList.length === 0 ? {} : { parameters: parameterList }),
     ...(operation.body === undefined
       ? {}
@@ -201,6 +252,10 @@ const HEALTH_OPERATIONS: Readonly<Record<string, Record<string, JsonSchema>>> = 
   },
 };
 
+function isSecured(operation: ApiOperation): boolean {
+  return operation.permission !== undefined || operation.authenticated === true;
+}
+
 /**
  * Throws when the path uses syntax the document cannot describe (Express 5 optional parts and
  * wildcards) or when its placeholders and the params schema name different parameters.
@@ -213,6 +268,11 @@ function assertPathMatchesParams(operation: ApiOperation): void {
   const inSchema = parameters(operation.params, 'path')
     .map((parameter) => String(parameter['name']))
     .sort();
+  if (operation.resource !== undefined && !inPath.includes(operation.resource.param)) {
+    throw new Error(
+      `${operation.operationId}: the resource parameter ${operation.resource.param} is not in the path`,
+    );
+  }
   if (inPath.join() !== inSchema.join()) {
     throw new Error(
       `${operation.operationId}: path parameters [${inPath.join(', ')}] differ from the params schema [${inSchema.join(', ')}]`,
@@ -249,11 +309,17 @@ export function buildOpenApiDocument(
     const path = openApiPath(operation.path);
     paths[path] = { ...paths[path], [operation.method]: operationObject(operation) };
   }
+  const secured = operations.some(isSecured);
   return {
     openapi: '3.1.1',
     info,
     paths,
-    components: { schemas: { Problem: PROBLEM_SCHEMA } },
+    components: {
+      schemas: { Problem: PROBLEM_SCHEMA },
+      ...(secured
+        ? { securitySchemes: { bearer: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } } }
+        : {}),
+    },
   };
 }
 
@@ -268,8 +334,20 @@ export function registerOperations<const Operations extends readonly ApiOperatio
   router: Pick<Router, HttpMethod>,
   operations: Operations,
   handlers: OperationHandlers<Operations>,
+  options: RegisterOperationsOptions = {},
 ): void {
   assertUnique(operations);
+  // Deny by default: a declared permission that nothing checks would be published as guarded.
+  const unguarded = operations.filter(
+    (operation) => operation.permission !== undefined || operation.resource !== undefined,
+  );
+  if (options.authorize === undefined && unguarded.length > 0) {
+    throw new Error(
+      `Operations declare a permission but no authorize option checks it: ${unguarded
+        .map((operation) => operation.operationId)
+        .join(', ')}`,
+    );
+  }
   const byId: Readonly<Record<string, AnyOperationHandler | undefined>> = handlers;
   const known = new Set(operations.map((operation) => operation.operationId));
   const extra = Object.keys(byId).filter((id) => !known.has(id));
@@ -277,12 +355,14 @@ export function registerOperations<const Operations extends readonly ApiOperatio
   for (const operation of operations) {
     const handler = byId[operation.operationId];
     if (handler === undefined) throw new Error(`No handler for ${operation.operationId}`);
+    const guard = options.authorize?.(operation);
     router[operation.method](operation.path, async (request, response) => {
       const input = {
         params: operation.params === undefined ? undefined : parseParams(operation.params, request),
         query: operation.query === undefined ? undefined : parseQuery(operation.query, request),
         body: operation.body === undefined ? undefined : parseBody(operation.body, request),
       };
+      if (guard !== undefined) await guard(input, request, response);
       await handler(input, request, response);
     });
   }

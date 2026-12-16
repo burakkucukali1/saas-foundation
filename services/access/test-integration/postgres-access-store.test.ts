@@ -1,0 +1,374 @@
+import path from 'node:path';
+import {
+  createPool,
+  rowSecurityProblems,
+  runMigrations,
+  withSettingsTransaction,
+  withTenantTransaction,
+} from '@workspace/db';
+import { createLogger } from '@workspace/logger';
+import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
+import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import type pg from 'pg';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { AccessConflictError, NotFoundError } from '../src/application/access.ts';
+import { assignmentsChanged, roleChanged } from '../src/application/events.ts';
+import { SERVICE_NAME } from '../src/config.ts';
+import type { Assignment, Role } from '../src/domain/access.ts';
+import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
+
+// The PostgreSQL adapter against a real database, migrated by the service's own migrations and used
+// through the app role, as in production. Each test starts from empty tables.
+
+const logger = createLogger({ name: 'access-it', level: 'silent' });
+let postgres: TestPostgres | undefined;
+let appPool: pg.Pool | undefined;
+let migratorPool: pg.Pool | undefined;
+
+function app(): pg.Pool {
+  if (appPool === undefined) throw new Error('no app pool');
+  return appPool;
+}
+
+function migrator(): pg.Pool {
+  if (migratorPool === undefined) throw new Error('no migrator pool');
+  return migratorPool;
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres({ extraServices: [SERVICE_NAME] });
+  const migratorUrl = postgres.connectionString(`${SERVICE_NAME}_migrator`, SERVICE_NAME);
+  await runMigrations({
+    service: SERVICE_NAME,
+    connectionString: migratorUrl,
+    directory: path.join(import.meta.dirname, '..', 'migrations'),
+    logger,
+  });
+  migratorPool = createPool({
+    connectionString: migratorUrl,
+    applicationName: 'access-it',
+    logger,
+  });
+  appPool = createPool({
+    connectionString: postgres.connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+    applicationName: 'access-it',
+    logger,
+  });
+});
+
+afterAll(async () => {
+  await appPool?.end();
+  await migratorPool?.end();
+  await postgres?.stop();
+});
+
+beforeEach(async () => {
+  await migrator().query('TRUNCATE assignments, roles, outbox');
+});
+
+// Fictional tenants and users.
+const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
+const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
+const ALICE = 'user-alice';
+const NOW = new Date('2026-12-15T10:00:00.000Z');
+
+function role(n: number, name: string, permissions: string[] = ['demo.items.read']): Role {
+  return {
+    id: `0c000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    name,
+    permissions,
+    createdAt: NOW,
+  };
+}
+
+function assignment(n: number, rest: Pick<Assignment, 'role' | 'scope'>): Assignment {
+  return {
+    id: `0a000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
+    subject: ALICE,
+    createdAt: new Date(NOW.getTime() + n * 1000),
+    ...rest,
+  };
+}
+
+const store = () => postgresAccessStore(app());
+const addRole = (tenantId: string, item: Role) => store().addRole(tenantId, item);
+const addAssignment = (tenantId: string, item: Assignment) =>
+  store().addAssignment(tenantId, item, assignmentsChanged(item.subject, 'req-test', NOW));
+
+/** The outbox as the relay sees it (all tenants). */
+async function outbox(): Promise<{ tenant_id: string; type: string; payload: unknown }[]> {
+  return withSettingsTransaction(app(), { [OUTBOX_RELAY_SETTING]: 'on' }, async (client) => {
+    const { rows } = await client.query<{ tenant_id: string; type: string; payload: unknown }>(
+      'SELECT tenant_id, type, payload FROM outbox ORDER BY occurred_at, type',
+    );
+    return rows;
+  });
+}
+
+describe('postgresAccessStore', () => {
+  it('stores roles and assignments and reads them back unchanged', async () => {
+    const readers = role(1, 'readers', ['demo.items.read', 'demo.legacy.purge']);
+    await addRole(TENANT_A, readers);
+    const tenantWide = assignment(1, {
+      role: { kind: 'tenant', roleId: readers.id },
+      scope: { kind: 'tenant' },
+    });
+    const ofItem = assignment(2, {
+      role: { kind: 'system', key: 'owner' },
+      scope: { kind: 'resource', type: 'item', id: 'item-7' },
+    });
+    await addAssignment(TENANT_A, tenantWide);
+    await addAssignment(TENANT_A, ofItem);
+
+    await expect(store().listRoles(TENANT_A)).resolves.toEqual([readers]);
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(readers);
+    await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([tenantWide, ofItem]);
+    await expect(store().findAssignment(TENANT_A, ofItem.id)).resolves.toEqual(ofItem);
+    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual(
+      expect.arrayContaining([
+        { role: tenantWide.role, permissions: readers.permissions, scope: tenantWide.scope },
+        { role: ofItem.role, permissions: undefined, scope: ofItem.scope },
+      ]),
+    );
+  });
+
+  it('writes each change’s event to the outbox in the same transaction, and none for a refused one', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    await expect(addRole(TENANT_A, role(2, 'readers'))).rejects.toThrow(AccessConflictError);
+    const given = assignment(1, {
+      role: { kind: 'tenant', roleId: readers.id },
+      scope: { kind: 'tenant' },
+    });
+    await addAssignment(TENANT_A, given);
+    await store().removeAssignment(TENANT_A, given.id, assignmentsChanged(ALICE, 'req', NOW));
+    await store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW));
+    // A new role reports nothing: nobody holds it yet.
+    expect(await outbox()).toEqual([
+      { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
+      { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
+      { tenant_id: TENANT_A, type: 'access.role.changed.v1', payload: { roleId: readers.id } },
+    ]);
+  });
+
+  it('refuses an assignment to a role of another tenant, as if the role did not exist', async () => {
+    const readersOfA = role(1, 'readers');
+    await addRole(TENANT_A, readersOfA);
+    await expect(
+      addAssignment(
+        TENANT_B,
+        assignment(1, {
+          role: { kind: 'tenant', roleId: readersOfA.id },
+          scope: { kind: 'tenant' },
+        }),
+      ),
+    ).rejects.toThrow(NotFoundError);
+    await expect(store().grantsOf(TENANT_B, ALICE)).resolves.toEqual([]);
+  });
+
+  it('refuses the cross-tenant reference in the database itself (composite foreign key)', async () => {
+    const readersOfA = role(1, 'readers');
+    await addRole(TENANT_A, readersOfA);
+    await expect(
+      withTenantTransaction(app(), TENANT_B, (client) =>
+        client.query(
+          `INSERT INTO assignments (tenant_id, id, subject, role_id, created_at)
+           VALUES ($1, gen_random_uuid(), $2, $3, now())`,
+          [TENANT_B, ALICE, readersOfA.id],
+        ),
+      ),
+    ).rejects.toThrow(/foreign key/);
+  });
+
+  it('refuses the same role for the same scope twice, the tenant scope included', async () => {
+    const owner = { kind: 'system', key: 'owner' } as const;
+    await addAssignment(TENANT_A, assignment(1, { role: owner, scope: { kind: 'tenant' } }));
+    await expect(
+      addAssignment(TENANT_A, assignment(2, { role: owner, scope: { kind: 'tenant' } })),
+    ).rejects.toThrow(AccessConflictError);
+    // Another scope is another assignment.
+    await addAssignment(
+      TENANT_A,
+      assignment(3, { role: owner, scope: { kind: 'resource', type: 'item', id: 'item-7' } }),
+    );
+    expect(await store().listAssignments(TENANT_A, { subject: ALICE })).toHaveLength(2);
+    expect(await store().listAssignments(TENANT_A, { limit: 1 })).toHaveLength(1);
+  });
+
+  it('refuses the same tenant role twice for the same subject and scope', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const given = {
+      role: { kind: 'tenant', roleId: readers.id },
+      scope: { kind: 'tenant' },
+    } as const;
+    await addAssignment(TENANT_A, assignment(1, given));
+    await expect(addAssignment(TENANT_A, assignment(2, given))).rejects.toThrow(
+      AccessConflictError,
+    );
+  });
+
+  it('reports a reused id as an error, not as a conflict', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const error = await addRole(TENANT_A, { ...readers, name: 'writers' }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toBeInstanceOf(AccessConflictError);
+    expect(String(error)).toMatch(/duplicate key/);
+  });
+
+  it('keeps the last tenant-wide owner, while a resource owner may go', async () => {
+    const owner = { kind: 'system', key: 'owner' } as const;
+    const tenantWide = assignment(1, { role: owner, scope: { kind: 'tenant' } });
+    const resourceOwner = assignment(2, {
+      role: owner,
+      scope: { kind: 'resource', type: 'item', id: 'item-7' },
+    });
+    await addAssignment(TENANT_A, tenantWide);
+    await addAssignment(TENANT_A, resourceOwner);
+    await addAssignment(TENANT_B, assignment(3, { role: owner, scope: { kind: 'tenant' } }));
+    const remove = (id: string) =>
+      store().removeAssignment(TENANT_A, id, assignmentsChanged(ALICE, 'req', NOW));
+    await expect(remove(tenantWide.id)).resolves.toBe('last-owner');
+    await expect(remove(resourceOwner.id)).resolves.toBe('removed');
+    await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([tenantWide]);
+  });
+
+  it('lets only one of two owners removing each other at the same time succeed', async () => {
+    const owner = { kind: 'system', key: 'owner' } as const;
+    const first = assignment(1, { role: owner, scope: { kind: 'tenant' } });
+    const second = {
+      ...assignment(2, { role: owner, scope: { kind: 'tenant' } }),
+      subject: 'user-bob',
+    };
+    await addAssignment(TENANT_A, first);
+    await addAssignment(TENANT_A, second);
+    const remove = (id: string) =>
+      store().removeAssignment(TENANT_A, id, assignmentsChanged(ALICE, 'req', NOW));
+    // A third transaction holds both owner rows until both removals wait on them, so the two
+    // removals truly overlap: without a lock taken before the count, both would count two owners.
+    const removals = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
+      await blocker.query('SELECT id FROM assignments FOR UPDATE');
+      const pending = [remove(first.id), remove(second.id)];
+      const started = Date.now();
+      for (;;) {
+        const { rows } = await migrator().query<{ waiting: number }>(
+          'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+        );
+        if ((rows[0]?.waiting ?? 0) >= 2) break;
+        if (Date.now() - started > 10_000) throw new Error('The removals never waited.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return pending;
+    });
+    const results = await Promise.all(removals);
+    expect(results.toSorted()).toEqual(['last-owner', 'removed']);
+    await expect(store().listAssignments(TENANT_A, {})).resolves.toHaveLength(1);
+  });
+
+  it('neither finds nor removes another tenant’s roles and assignments', async () => {
+    const readersOfA = role(1, 'readers');
+    await addRole(TENANT_A, readersOfA);
+    const givenInA = assignment(1, {
+      role: { kind: 'tenant', roleId: readersOfA.id },
+      scope: { kind: 'tenant' },
+    });
+    await addAssignment(TENANT_A, givenInA);
+    await expect(store().findRole(TENANT_B, readersOfA.id)).resolves.toBeUndefined();
+    await expect(store().findAssignment(TENANT_B, givenInA.id)).resolves.toBeUndefined();
+    await expect(
+      store().removeAssignment(TENANT_B, givenInA.id, assignmentsChanged(ALICE, 'req', NOW)),
+    ).resolves.toBe('missing');
+    await expect(
+      store().removeRole(TENANT_B, readersOfA.id, roleChanged(readersOfA.id, 'req', NOW)),
+    ).resolves.toBe(false);
+    await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([givenInA]);
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it('deletes a role with its assignments', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    await addAssignment(
+      TENANT_A,
+      assignment(1, { role: { kind: 'tenant', roleId: readers.id }, scope: { kind: 'tenant' } }),
+    );
+    await expect(
+      store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW)),
+    ).resolves.toBe(true);
+    await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([]);
+    await expect(
+      store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW)),
+    ).resolves.toBe(false);
+  });
+});
+
+describe('the roles and assignments tables', () => {
+  it.each([
+    ['a two-dimensional array', "ARRAY[ARRAY['demo.items.read']]"],
+    ['a NULL entry', 'ARRAY[NULL]::text[]'],
+    ['an empty string', "ARRAY['']"],
+    ['no permission', "'{}'::text[]"],
+  ])('refuse a role whose permissions hold %s', async (_case, permissions) => {
+    await expect(
+      withTenantTransaction(app(), TENANT_A, (client) =>
+        client.query(
+          `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
+           VALUES ($1, gen_random_uuid(), 'broken', ${permissions}, now())`,
+          [TENANT_A],
+        ),
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+
+  it('are read by a runtime role that is neither their owner nor BYPASSRLS, under FORCE row-level security', async () => {
+    expect(await rowSecurityProblems(app())).toEqual([]);
+    await expect(app().query('TRUNCATE assignments')).rejects.toThrow(/permission denied/);
+  });
+
+  it('return only the current tenant’s rows to a query without a tenant filter', async () => {
+    await addRole(TENANT_A, role(1, 'atlas'));
+    await addRole(TENANT_B, role(2, 'boreas'));
+    const unfiltered = (tenantId: string) =>
+      withTenantTransaction(app(), tenantId, async (client) =>
+        (await client.query<{ name: string }>('SELECT name FROM roles')).rows.map((r) => r.name),
+      );
+    expect(await unfiltered(TENANT_A)).toEqual(['atlas']);
+    expect(await unfiltered(TENANT_B)).toEqual(['boreas']);
+  });
+
+  it('return zero rows and accept no writes without a tenant context', async () => {
+    await addAssignment(
+      TENANT_A,
+      assignment(1, { role: { kind: 'system', key: 'owner' }, scope: { kind: 'tenant' } }),
+    );
+    expect((await app().query('SELECT id FROM assignments')).rows).toEqual([]);
+    await expect(
+      app().query(
+        `INSERT INTO assignments (tenant_id, id, subject, system_role, created_at)
+         VALUES ($1, gen_random_uuid(), $2, 'owner', now())`,
+        [TENANT_A, 'user-mallory'],
+      ),
+    ).rejects.toThrow(/row-level security policy/);
+    const deleted = await app().query('DELETE FROM assignments');
+    expect(deleted.rowCount).toBe(0);
+  });
+
+  it('refuses an assignment with both kinds of role, or half a scope', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const insert = (systemRole: string | null, roleId: string | null, scopeType: string | null) =>
+      withTenantTransaction(app(), TENANT_A, (client) =>
+        client.query(
+          `INSERT INTO assignments (tenant_id, id, subject, system_role, role_id, scope_type, created_at)
+           VALUES ($1, gen_random_uuid(), $2, $3, $4, $5, now())`,
+          [TENANT_A, ALICE, systemRole, roleId, scopeType],
+        ),
+      );
+    await expect(insert('owner', readers.id, null)).rejects.toThrow(/check constraint/);
+    await expect(insert(null, null, null)).rejects.toThrow(/check constraint/);
+    await expect(insert('owner', null, 'item')).rejects.toThrow(/check constraint/);
+  });
+});

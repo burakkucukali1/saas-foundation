@@ -16,7 +16,11 @@ import {
   type StartedTestContainer,
 } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createPool } from '@workspace/db';
+import { createLogger } from '@workspace/logger';
+import { noteCreated } from '../src/application/events.ts';
 import { SERVICE_NAME } from '../src/config.ts';
+import { postgresNoteRepository } from '../src/infrastructure/postgres-note-repository.ts';
 
 // Smoke test of the production image: build it, run the migration step and the service against a
 // real database, and check what the image contains. Built with the Docker CLI (BuildKit), which
@@ -97,6 +101,9 @@ beforeAll(async () => {
     .withEnvironment({
       DATABASE_URL: database().networkConnectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
       RABBITMQ_URL: rabbitmq.networkUrl(SERVICE_NAME),
+      // Fictional; no valid token reaches the service in this test, so neither is ever asked.
+      OIDC_ISSUER: 'https://login.example.test/realms/fictional',
+      ACCESS_URL: 'http://access.example.test:3000',
       ...NO_TELEMETRY_EXPORT,
     })
     .withExposedPorts(PORT)
@@ -134,7 +141,7 @@ describe('the service image', () => {
     expect(asApp.output).toContain(`Migrations must run as ${SERVICE_NAME}_migrator`);
   });
 
-  it('migrates, starts ready under row-level security, and serves a tenant notes from the database', async () => {
+  it('migrates, starts ready under row-level security, and requires an access token', async () => {
     const ready = await fetch(`${base}/health/ready`);
     expect(await ready.json()).toMatchObject({ checks: { database: 'ok', rowSecurity: 'ok' } });
     const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
@@ -142,32 +149,41 @@ describe('the service image', () => {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ title: 'Atlas' }),
     });
-    expect(created.status).toBe(201);
-    const { id } = (await created.json()) as { id: string };
-    const fetched = await fetch(`${base}/tenants/${TENANT}/notes/${id}`);
-    expect(await fetched.json()).toMatchObject({ id, title: 'Atlas' });
+    expect(created.status).toBe(401);
+    expect(created.headers.get('www-authenticate')).toMatch(/^Bearer/);
   });
 
-  it('publishes the event of a new note through the outbox, correlated with the request', async () => {
+  it('publishes the events of its outbox, as its own broker user', async () => {
     if (probe === undefined) throw new Error('no probe queue');
-    const created = await fetch(`${base}/tenants/${TENANT}/notes`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-request-id': 'req-image-1' },
-      body: JSON.stringify({ title: 'Boreas' }),
+    // Written as the use case writes it; the relay in the container publishes it.
+    const logger = createLogger({ name: '__name__-image-it', level: 'silent' });
+    const pool = createPool({
+      connectionString: database().connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+      applicationName: '__name__-image-it',
+      logger,
     });
-    expect(created.status).toBe(201);
-    const { id } = (await created.json()) as { id: string };
+    const note = {
+      id: '0b000000-0000-4000-8000-000000000001',
+      title: 'Boreas',
+      body: '',
+      createdAt: new Date(),
+    };
+    try {
+      await postgresNoteRepository(pool).add(TENANT, note, noteCreated(note, 'req-image-1'));
+    } finally {
+      await pool.end();
+    }
     const deadline = Date.now() + 20_000;
     for (;;) {
       const message = await probe.channel.get(probe.queue, { noAck: true });
       if (message !== false) {
+        expect(message.properties.userId).toBe(SERVICE_NAME);
         const event = JSON.parse(message.content.toString('utf8')) as Record<string, unknown>;
-        if ((event['payload'] as { noteId?: string }).noteId !== id) continue;
         expect(event).toMatchObject({
           type: `${SERVICE_NAME}.note.created.v1`,
           tenantId: TENANT,
           correlationId: 'req-image-1',
-          payload: { noteId: id },
+          payload: { noteId: note.id },
         });
         break;
       }

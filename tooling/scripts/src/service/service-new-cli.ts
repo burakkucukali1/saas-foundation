@@ -3,6 +3,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { repoRoot } from '../project/repo-root.ts';
+import { CATALOG_FILE, updateCatalog, withServicePermissions } from './catalog.ts';
 import { generateService, type ServiceLocation } from './template.ts';
 
 const args = process.argv.slice(2);
@@ -25,12 +26,17 @@ try {
     { cwd: repoRoot, stdio: 'inherit' },
   );
   if (prettier.status !== 0) throw new Error(`prettier failed for ${dir}`);
+  // Its operations need their permissions in the catalog, or the service refuses to start.
+  const catalogChanged = updateCatalog(repoRoot, (source) => withServicePermissions(source, name));
   console.log(`Created ${dir} (@workspace/${name}-service).
-
+${catalogChanged ? `Added ${name}.notes.read and ${name}.notes.write to ${CATALOG_FILE}.\n` : ''}
 Next steps:
 - pnpm install
 - Replace the notes slice (domain, application, infrastructure, presentation, migrations) with the
-  service's own; then pnpm --filter @workspace/${name}-service openapi
+  service's own; then pnpm --filter @workspace/${name}-service openapi. Keep the service's
+  permissions in ${CATALOG_FILE} (between "// ${name}:begin" and "// ${name}:end") in step
+- Access: set OIDC_ISSUER and ACCESS_URL (the access service) for the service; it requires a
+  token and asks the access service for every operation (docs/adr/0013)
 - Database: add ${name} to SERVICES in infra/postgres/init/10-service-databases.sh and its
   ${name.toUpperCase()}_MIGRATOR_PASSWORD / ${name.toUpperCase()}_APP_PASSWORD to infra/compose.yaml and
   .env.example (unless it is already provisioned)

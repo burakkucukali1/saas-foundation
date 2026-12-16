@@ -1,0 +1,135 @@
+import {
+  AccessConflictError,
+  NotFoundError,
+  type AccessStore,
+  type StoredGrant,
+} from '../../src/application/access.ts';
+import type { OutgoingEvent } from '../../src/application/events.ts';
+import {
+  isTenantOwner,
+  type Assignment,
+  type Role,
+  type RoleRef,
+  type Scope,
+} from '../../src/domain/access.ts';
+
+/** Stand-in for the PostgreSQL store, with its rules: one map per tenant, unique names, cascade. */
+export interface InMemoryAccessStore extends AccessStore {
+  /** Events "written to the outbox", with their tenant, in order. */
+  readonly events: (OutgoingEvent & { readonly tenantId: string })[];
+}
+
+interface TenantData {
+  readonly roles: Map<string, Role>;
+  readonly assignments: Map<string, Assignment>;
+}
+
+function sameRole(a: RoleRef, b: RoleRef): boolean {
+  if (a.kind === 'system' && b.kind === 'system') return a.key === b.key;
+  if (a.kind === 'tenant' && b.kind === 'tenant') return a.roleId === b.roleId;
+  return false;
+}
+
+function sameScope(a: Scope, b: Scope): boolean {
+  if (a.kind === 'tenant' || b.kind === 'tenant') return a.kind === b.kind;
+  return a.type === b.type && a.id === b.id;
+}
+
+export function inMemoryAccessStore(): InMemoryAccessStore {
+  const tenants = new Map<string, TenantData>();
+  const events: (OutgoingEvent & { readonly tenantId: string })[] = [];
+
+  function data(tenantId: string): TenantData {
+    let found = tenants.get(tenantId);
+    if (found === undefined) {
+      found = { roles: new Map(), assignments: new Map() };
+      tenants.set(tenantId, found);
+    }
+    return found;
+  }
+
+  return {
+    events,
+    grantsOf(tenantId, subject) {
+      const { roles, assignments } = data(tenantId);
+      return Promise.resolve(
+        [...assignments.values()]
+          .filter((assignment) => assignment.subject === subject)
+          .map((assignment): StoredGrant => ({
+            role: assignment.role,
+            permissions:
+              assignment.role.kind === 'tenant'
+                ? roles.get(assignment.role.roleId)?.permissions
+                : undefined,
+            scope: assignment.scope,
+          })),
+      );
+    },
+    listRoles(tenantId) {
+      return Promise.resolve(
+        [...data(tenantId).roles.values()].sort((a, b) => a.name.localeCompare(b.name)),
+      );
+    },
+    findRole(tenantId, roleId) {
+      return Promise.resolve(data(tenantId).roles.get(roleId));
+    },
+    addRole(tenantId, role) {
+      const { roles } = data(tenantId);
+      if ([...roles.values()].some((other) => other.name === role.name)) {
+        return Promise.reject(new AccessConflictError(`duplicate role ${role.name}`));
+      }
+      roles.set(role.id, role);
+      return Promise.resolve();
+    },
+    removeRole(tenantId, roleId, event) {
+      const { roles, assignments } = data(tenantId);
+      if (!roles.delete(roleId)) return Promise.resolve(false);
+      for (const [id, assignment] of assignments) {
+        if (assignment.role.kind === 'tenant' && assignment.role.roleId === roleId) {
+          assignments.delete(id);
+        }
+      }
+      events.push({ ...event, tenantId });
+      return Promise.resolve(true);
+    },
+    listAssignments(tenantId, filter) {
+      return Promise.resolve(
+        [...data(tenantId).assignments.values()]
+          .filter(
+            (assignment) => filter.subject === undefined || assignment.subject === filter.subject,
+          )
+          .slice(0, filter.limit),
+      );
+    },
+    findAssignment(tenantId, id) {
+      return Promise.resolve(data(tenantId).assignments.get(id));
+    },
+    addAssignment(tenantId, assignment, event) {
+      const { roles, assignments } = data(tenantId);
+      const { role } = assignment;
+      if (role.kind === 'tenant' && !roles.has(role.roleId)) {
+        return Promise.reject(new NotFoundError(`Role ${role.roleId}`));
+      }
+      const duplicate = [...assignments.values()].some(
+        (other) =>
+          other.subject === assignment.subject &&
+          sameRole(other.role, role) &&
+          sameScope(other.scope, assignment.scope),
+      );
+      if (duplicate) return Promise.reject(new AccessConflictError('duplicate assignment'));
+      assignments.set(assignment.id, assignment);
+      events.push({ ...event, tenantId });
+      return Promise.resolve();
+    },
+    removeAssignment(tenantId, id, event) {
+      const { assignments } = data(tenantId);
+      const assignment = assignments.get(id);
+      if (assignment === undefined) return Promise.resolve('missing');
+      const owners = [...assignments.values()].filter(isTenantOwner);
+      if (isTenantOwner(assignment) && owners.length <= 1) return Promise.resolve('last-owner');
+      assignments.delete(id);
+      events.push({ ...event, tenantId });
+      return Promise.resolve('removed');
+    },
+  };
+}

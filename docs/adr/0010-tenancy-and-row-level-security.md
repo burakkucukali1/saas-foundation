@@ -84,9 +84,7 @@ The web app's URLs carry the tenant slug (docs/adr/0004). The backend-for-fronte
 
 ### Not decided here
 
-Other services do not yet check membership themselves. The template's operations are still open: no authentication, and the tenant id in the path is not checked against the caller. Row-level security keeps tenants apart in the database, but it cannot know who may act for which tenant.
-
-The access stage (Stage 7) adds authentication and the membership check to the template. Whether services learn memberships from tokens, from an access-service call or from a local read model fed by events is decided there. Until then, the template's README and operations file say that a generated service must not be exposed. Nothing enforces that yet. It is a high risk, accepted only while no generated service is deployed.
+Other services did not check membership themselves until Stage 7. **Decided in docs/adr/0013:** services ask the access service, through a short-lived cache that its events invalidate, whether the caller holds an operation's permission in the tenant of the path. Being allowed anything in a tenant needs an assignment in it: that is the membership check. Tokens carry no tenant claims, and services keep no local read model of memberships. Provisioning (Stage 8) keeps the tenancy service's memberships and the access service's assignments consistent.
 
 ## Consequences
 

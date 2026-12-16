@@ -27,7 +27,8 @@ Two findings shaped the design. Both were checked against RabbitMQ 4.4.1, the pi
 - Every event belongs to one tenant. Its consumer handles it inside that tenant's transaction. Events without a tenant (platform-wide facts) are out of scope; they would need a new envelope version, decided when the first one appears.
 - The payload carries ids and facts, at most 64 KiB, never secrets. Numbers that JSON writes with an exponent (`1e+21`, `1e-7`) are refused: jsonb prints every digit of them, which could break the outbox's size CHECK (twice the limit) with a database error instead of `EventRuleError`.
 - A payload changes only compatibly. Anything else is a new version, published next to the old one.
-- Payload schemas live with the publisher (`application/events.ts` in the template, parsed before the event is written). A consumer copies the schema it relies on into its handler. A shared contracts package comes when a second service consumes a type and the copies would start to drift.
+- Payload schemas live with the publisher (`application/events.ts` in the template, parsed before the event is written). A consumer copies the schema it relies on into its handler. A shared contracts package comes when a second service consumes a type and the copies would start to drift. Stage 7 added `@workspace/contracts` for the access service's events, which every service consumes (docs/adr/0013).
+- One kind of consumer skips the inbox: the decision cache's invalidation (docs/adr/0013). It only forgets cached decisions, which is harmless twice, so it reads an exclusive per-instance queue without acknowledgements, retries or dead letters. A lost message is bounded by the cache's time to live.
 - `correlationId` is the request id (`x-request-id`) of the request that caused the event, or of the event that caused it.
 
 ### Broker topology and users

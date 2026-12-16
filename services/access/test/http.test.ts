@@ -1,0 +1,210 @@
+import { readFileSync } from 'node:fs';
+import type { Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import path from 'node:path';
+import { createLogger } from '@workspace/logger';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { accessUseCases } from '../src/application/access.ts';
+import { roleChanged } from '../src/application/events.ts';
+import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
+import { bearer, fakeVerifier } from './support/fake-verifier.ts';
+import {
+  ADMIN,
+  idSequence,
+  MEMBER,
+  NOW,
+  OTHER_TENANT,
+  OWNER,
+  READ,
+  STRANGER,
+  TENANT,
+  testCatalog,
+  WRITE,
+} from './support/fixtures.ts';
+import { inMemoryAccessStore } from './support/in-memory-access-store.ts';
+
+// The HTTP layer with the in-memory store and a fake token verifier; the PostgreSQL adapter is
+// covered in test-integration/.
+
+let server: Server;
+let base: string;
+const store = inMemoryAccessStore();
+
+beforeAll(async () => {
+  await store.addAssignment(
+    TENANT,
+    {
+      id: 'a0000000-0000-4000-8000-000000000001',
+      subject: OWNER,
+      role: { kind: 'system', key: 'owner' },
+      scope: { kind: 'tenant' },
+      createdAt: NOW,
+    },
+    roleChanged('a0000000-0000-4000-8000-000000000001', 'seed', NOW),
+  );
+  const app = createServiceApp({
+    logger: createLogger({ name: 'access-test', level: 'silent' }),
+    access: accessUseCases({ store, catalog: testCatalog, clock: () => NOW, newId: idSequence() }),
+    verifier: fakeVerifier,
+    readiness: { database: () => Promise.resolve() },
+  });
+  server = app.listen(0, '127.0.0.1');
+  await new Promise((resolve) => server.once('listening', resolve));
+  base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+});
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+function call(subject: string, method: string, route: string, body?: unknown) {
+  return fetch(`${base}${route}`, {
+    method,
+    headers: { ...bearer(subject), 'content-type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+}
+
+async function decision(subject: string, tenantId: string, body: unknown): Promise<unknown> {
+  const response = await call(subject, 'POST', `/v1/tenants/${tenantId}/decisions`, body);
+  expect(response.status).toBe(200);
+  return response.json();
+}
+
+describe('access over HTTP', () => {
+  it('decides for the token’s subject', async () => {
+    expect(await decision(OWNER, TENANT, { permission: WRITE })).toEqual({ allowed: true });
+    expect(await decision(STRANGER, TENANT, { permission: WRITE })).toEqual({ allowed: false });
+    expect(await decision(OWNER, OTHER_TENANT, { permission: WRITE })).toEqual({ allowed: false });
+  });
+
+  it('refuses a subject in the decision body: the caller is always the token’s', async () => {
+    const response = await call(STRANGER, 'POST', `/v1/tenants/${TENANT}/decisions`, {
+      permission: READ,
+      subject: OWNER,
+    });
+    expect(response.status).toBe(400);
+  });
+
+  it('creates a role, gives it, and takes it away again', async () => {
+    const role = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'readers',
+      permissions: [READ],
+    });
+    expect(role.status).toBe(201);
+    const { id: roleId } = (await role.json()) as { id: string };
+    expect(role.headers.get('location')).toBe(`/v1/tenants/${TENANT}/roles/${roleId}`);
+
+    const assignment = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
+      subject: MEMBER,
+      role: { kind: 'tenant', roleId },
+      resource: { type: 'item', id: '7' },
+    });
+    expect(assignment.status).toBe(201);
+    const created = (await assignment.json()) as { id: string };
+    expect(created).toMatchObject({
+      subject: MEMBER,
+      role: { kind: 'tenant', roleId },
+      resource: { type: 'item', id: '7' },
+    });
+    expect(
+      await decision(MEMBER, TENANT, { permission: READ, resource: { type: 'item', id: '7' } }),
+    ).toEqual({ allowed: true });
+
+    const list = await call(OWNER, 'GET', `/v1/tenants/${TENANT}/assignments?subject=${MEMBER}`);
+    expect(await list.json()).toMatchObject({ items: [{ id: created.id }] });
+
+    const removed = await call(OWNER, 'DELETE', `/v1/tenants/${TENANT}/assignments/${created.id}`);
+    expect(removed.status).toBe(204);
+    expect(
+      await decision(MEMBER, TENANT, { permission: READ, resource: { type: 'item', id: '7' } }),
+    ).toEqual({ allowed: false });
+  });
+
+  it('lists the system roles next to the tenant’s, with permissions the catalog dropped flagged', async () => {
+    // Stored directly: the API refuses a permission outside the catalog.
+    await store.addRole(TENANT, {
+      id: '0d0d0d0d-0000-4000-8000-00000000000d',
+      name: 'legacy',
+      permissions: [READ, 'demo.legacy.purge'],
+      createdAt: NOW,
+    });
+    const response = await call(OWNER, 'GET', `/v1/tenants/${TENANT}/roles`);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      systemRoles: { key: string }[];
+      items: { name: string; unknownPermissions: string[] }[];
+    };
+    expect(body.systemRoles.map((role) => role.key)).toEqual(['owner']);
+    expect(body.items.find((role) => role.name === 'legacy')).toMatchObject({
+      unknownPermissions: ['demo.legacy.purge'],
+    });
+  });
+
+  it('lists at most the requested number of assignments, and says when there are more', async () => {
+    const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
+      subject: 'user-limit-check',
+      role: { kind: 'system', key: 'owner' },
+    });
+    expect(given.status).toBe(201);
+    const list = async (limit: number) =>
+      (await (
+        await call(OWNER, 'GET', `/v1/tenants/${TENANT}/assignments?limit=${String(limit)}`)
+      ).json()) as { items: unknown[]; hasMore: boolean };
+    expect(await list(1)).toMatchObject({ items: [expect.anything()], hasMore: true });
+    expect((await list(500)).hasMore).toBe(false);
+    expect((await call(OWNER, 'GET', `/v1/tenants/${TENANT}/assignments?limit=501`)).status).toBe(
+      400,
+    );
+  });
+
+  it.each([
+    ['403 without the permission', ADMIN, `/v1/tenants/${TENANT}/roles`, 403],
+    [
+      '404 for an unknown role',
+      OWNER,
+      `/v1/tenants/${TENANT}/roles/00000000-0000-4000-8000-0000000000ff`,
+      404,
+    ],
+  ])('answers %s', async (_case, subject, route, status) => {
+    const method = route.endsWith('/roles') ? 'GET' : 'DELETE';
+    const response = await call(subject, method, route);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('content-type')).toContain('application/problem+json');
+  });
+
+  it('answers 409 for a duplicate role and 422 for a permission outside the catalog', async () => {
+    const create = (name: string, permissions: string[]) =>
+      call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, { name, permissions });
+    expect((await create('writers', [WRITE])).status).toBe(201);
+    expect((await create('writers', [WRITE])).status).toBe(409);
+    expect((await create('purgers', ['demo.legacy.purge'])).status).toBe(422);
+  });
+
+  it.each([
+    ['POST', `/v1/tenants/${TENANT}/decisions`, undefined],
+    ['GET', `/v1/tenants/${TENANT}/roles`, { authorization: 'Bearer expired-token' }],
+    ['GET', `/v1/tenants/${TENANT}/assignments`, undefined],
+  ])('answers 401 for %s %s without a valid token', async (method, route, headers) => {
+    const response = await fetch(`${base}${route}`, {
+      method,
+      ...(headers === undefined ? {} : { headers }),
+    });
+    expect(response.status).toBe(401);
+    expect(response.headers.get('www-authenticate')).toMatch(/^Bearer/);
+  });
+
+  it('reports health without a token', async () => {
+    expect((await fetch(`${base}/health/live`)).status).toBe(200);
+    expect((await fetch(`${base}/health/ready`)).status).toBe(200);
+  });
+});
+
+describe('openapi.json', () => {
+  it('is up to date with the operations (run `pnpm openapi` after changing them)', () => {
+    const committed: unknown = JSON.parse(
+      readFileSync(path.join(import.meta.dirname, '..', 'openapi.json'), 'utf8'),
+    );
+    expect(committed).toEqual(openApiDocument());
+  });
+});

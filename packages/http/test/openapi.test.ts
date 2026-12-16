@@ -5,6 +5,7 @@ import { z } from 'zod';
 import {
   buildOpenApiDocument,
   createHttpApp,
+  HttpProblem,
   registerOperations,
   type ApiOperation,
 } from '../src/index.ts';
@@ -227,5 +228,136 @@ describe('registerOperations', () => {
         deleteItem: handler,
       });
     }).toThrow('Handlers without an operation: deleteItem');
+  });
+});
+
+describe('operations with a permission', () => {
+  const logger = createLogger({ name: 'openapi-test', level: 'silent' });
+  const guarded = [
+    {
+      operationId: 'getGuardedItem',
+      method: 'get',
+      path: '/items/:itemId',
+      summary: 'Get an item',
+      params: z.strictObject({ itemId: z.uuid() }),
+      responses: { 200: { description: 'The item', schema: item } },
+      permission: 'items.items.read',
+      resource: { type: 'item', param: 'itemId' },
+    },
+  ] as const satisfies readonly ApiOperation[];
+
+  it('publishes the permission, bearer security and the 401, 403 and 503 problems', () => {
+    const document = buildOpenApiDocument(INFO, guarded);
+    const operation = (
+      document['paths'] as Record<string, Record<string, Record<string, unknown>>>
+    )['/items/{itemId}']?.['get'];
+    expect(operation).toMatchObject({
+      security: [{ bearer: [] }],
+      'x-permission': 'items.items.read',
+      'x-permission-resource': { type: 'item', param: 'itemId' },
+    });
+    expect(Object.keys(operation?.['responses'] ?? {}).sort()).toEqual([
+      '200',
+      '400',
+      '401',
+      '403',
+      '500',
+      '503',
+    ]);
+    expect(document['components']).toMatchObject({
+      securitySchemes: { bearer: { type: 'http', scheme: 'bearer' } },
+    });
+    // Without permissions, no security scheme.
+    expect(buildOpenApiDocument(INFO, operations)['components']).not.toHaveProperty(
+      'securitySchemes',
+    );
+  });
+
+  it('publishes bearer security and 401 for an operation that only needs a token', () => {
+    const plain = {
+      operationId: 'getItem',
+      method: 'get',
+      path: '/items/:itemId',
+      summary: 'Get an item',
+      params: z.strictObject({ itemId: z.uuid() }),
+      responses: { 200: { description: 'The item', schema: item } },
+      authenticated: true,
+    } as const satisfies ApiOperation;
+    const document = buildOpenApiDocument(INFO, [plain]);
+    const operation = (
+      document['paths'] as Record<string, Record<string, Record<string, unknown>>>
+    )['/items/{itemId}']?.['get'];
+    expect(operation).toMatchObject({ security: [{ bearer: [] }] });
+    expect(operation).not.toHaveProperty('x-permission');
+    expect(Object.keys(operation?.['responses'] ?? {}).sort()).toEqual([
+      '200',
+      '400',
+      '401',
+      '500',
+    ]);
+    expect(document['components']).toHaveProperty('securitySchemes');
+  });
+
+  it('refuses to register a permission that no authorize option checks', () => {
+    const router = { get: () => undefined, post: () => undefined } as unknown as Parameters<
+      typeof registerOperations
+    >[0];
+    const handlers = { getGuardedItem: () => undefined };
+    expect(() => {
+      registerOperations(router, guarded, handlers);
+    }).toThrow('Operations declare a permission but no authorize option checks it: getGuardedItem');
+  });
+
+  it('refuses a resource parameter that is not in the path', () => {
+    expect(() =>
+      buildOpenApiDocument(INFO, [{ ...guarded[0], resource: { type: 'item', param: 'other' } }]),
+    ).toThrow('the resource parameter other is not in the path');
+  });
+
+  it('runs the guard on parsed input before the handler, and stops when it refuses', async () => {
+    const seen: unknown[] = [];
+    const handled: string[] = [];
+    const app = createHttpApp({
+      logger,
+      routes: (router) => {
+        registerOperations(
+          router,
+          guarded,
+          {
+            getGuardedItem: ({ params }, _request, response) => {
+              handled.push(params.itemId);
+              response.json({ id: params.itemId, name: 'fictional' });
+            },
+          },
+          {
+            authorize: (operation) => {
+              expect(operation.permission).toBe('items.items.read');
+              return (input) => {
+                seen.push(input.params);
+                const { itemId } = input.params as { itemId: string };
+                return itemId.endsWith('1')
+                  ? Promise.resolve()
+                  : Promise.reject(new HttpProblem(403));
+              };
+            },
+          },
+        );
+      },
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+    try {
+      const allowed = '00000000-0000-4000-8000-000000000001';
+      const refused = '00000000-0000-4000-8000-000000000002';
+      expect((await fetch(`${base}/items/${allowed}`)).status).toBe(200);
+      expect((await fetch(`${base}/items/${refused}`)).status).toBe(403);
+      // Invalid input is refused before the guard sees it.
+      expect((await fetch(`${base}/items/not-a-uuid`)).status).toBe(400);
+      expect(seen).toEqual([{ itemId: allowed }, { itemId: refused }]);
+      expect(handled).toEqual([allowed]);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
   });
 });
