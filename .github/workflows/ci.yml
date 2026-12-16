@@ -165,13 +165,16 @@ jobs:
           df -h /
       - run: pnpm infra:up
       - run: pnpm infra:check
-      - run: pnpm infra:test
+      # Before infra:test, so that its Loki check runs with the disk as full as during web:e2e.
       - name: Install Chromium for the end-to-end tests
         run: pnpm --filter @workspace/web exec playwright install --with-deps chromium
-      - name: Disk usage before the end-to-end tests
+      - name: Disk usage before the tests
         run: df -h /
+      - run: pnpm infra:test
       - name: End-to-end tests (login, tenant isolation, axe, headers; services as local processes)
         run: pnpm web:e2e
+      # This log is public. The local secrets here are throwaway (pnpm env:init above) and must never
+      # be real; loki, tempo and otel-collector, printed in full, get no credentials at all.
       - name: Container logs (on failure)
         if: failure()
         run: |

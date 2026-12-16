@@ -3,7 +3,7 @@
 /** Lines per container without `--full`: enough for a glance, short enough for a CI log. */
 export const DEFAULT_LOG_TAIL = '200';
 
-const SERVICE_NAME = /^[a-z][a-z0-9-]*$/;
+const SERVICE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
 /**
  * The `docker compose` arguments for the given CLI arguments: the last 200 lines of every container

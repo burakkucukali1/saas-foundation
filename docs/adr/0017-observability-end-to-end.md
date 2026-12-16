@@ -87,7 +87,7 @@ Before this stage:
 
 - Loki 3.7 refuses every write once the disk under its write-ahead log is more than 90 % full (`-ingester.wal-disk-full-threshold`, default 0.9). It answers `503 Ingester is shutting down` while it keeps answering queries, so logs never arrive and tests only time out.
 - The guard stays as it is: it protects every copied product.
-- **CI frees disk instead.** Before `pnpm infra:up`, the "Local infrastructure" job removes preinstalled toolchains it never uses (.NET, Android SDK, GHC, CodeQL). It prints the disk usage before and after, before the end-to-end tests, and on failure.
+- **CI frees disk instead.** Before `pnpm infra:up`, the "Local infrastructure" job removes preinstalled toolchains it never uses (.NET, Android SDK, GHC, CodeQL). It installs Chromium before `pnpm infra:test`, so the Loki check runs with the disk as full as during the end-to-end tests. It prints the disk usage before and after the clean-up, before the tests, and on failure.
 - On failure the job also prints every line of Loki, Tempo and the collector (`pnpm infra:logs --full <service ...>`).
 - `pnpm infra:test` sends a log record through the collector and reads it back from Loki. A Loki that refuses writes fails there, with the cause in the collector's log.
 

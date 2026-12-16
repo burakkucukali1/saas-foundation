@@ -604,6 +604,8 @@ describe('Logs through the collector', () => {
   // Loki refuses writes, with "Ingester is shutting down", when the disk under its write-ahead log
   // is more than 90 % full; it still answers queries. Only a write read back shows that it ingests.
   it('stores a log record sent to the collector in Loki, where Grafana finds it', async () => {
+    // The record stays in Loki (it has no per-line delete) until retention removes it; nothing
+    // queries the `infra-test` stream but this test.
     const marker = `fictional-infra-test-${randomUUID()}`;
     const pushed = await fetch(`http://127.0.0.1:${context.ports.OTEL_HTTP_PORT}/v1/logs`, {
       method: 'POST',

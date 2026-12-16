@@ -16,8 +16,23 @@ describe('infra:logs arguments', () => {
     ]);
   });
 
+  it('keeps the tail for named containers without --full, in any order of the arguments', () => {
+    expect(logsArgs(['loki'])).toEqual([
+      'logs',
+      '--no-color',
+      '--timestamps',
+      '--tail',
+      '200',
+      'loki',
+    ]);
+    expect(logsArgs(['loki', '--full'])).toEqual(logsArgs(['--full', 'loki']));
+    expect(logsArgs(['--full'])).toEqual(['logs', '--no-color', '--timestamps']);
+  });
+
   it('refuses anything that is not a service name, so no option reaches Compose', () => {
     expect(() => logsArgs(['--since=1h'])).toThrow('Not a service name: --since=1h');
-    expect(() => logsArgs(['loki;rm'])).toThrow('Not a service name');
+    for (const arg of ['loki;rm', '-f', '--follow', '', 'Loki', 'a'.repeat(64)]) {
+      expect(() => logsArgs([arg]), arg).toThrow('Not a service name');
+    }
   });
 });
