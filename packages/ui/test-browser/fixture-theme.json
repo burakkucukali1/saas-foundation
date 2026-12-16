@@ -3,15 +3,15 @@
     "background": "#fdf6e3",
     "foreground": "#073642",
     "muted": "#eee8d5",
-    "muted-foreground": "#586e75",
+    "muted-foreground": "#3f4d52",
     "surface": "#fffbf0",
     "surface-foreground": "#002b36",
     "border": "#93a1a1",
     "input": "#657b83",
     "ring": "#d33682",
-    "primary": "#6c71c4",
+    "primary": "#4b3f9e",
     "primary-foreground": "#fdf6e3",
-    "danger": "#dc322f",
+    "danger": "#9b2420",
     "danger-foreground": "#fdf6e3"
   },
   "radius": {
@@ -30,10 +30,22 @@
     "semibold": "800"
   },
   "text": {
-    "sm": { "size": "0.8rem", "lineHeight": "1.1rem" },
-    "base": { "size": "1.1rem", "lineHeight": "1.6rem" },
-    "lg": { "size": "1.3rem", "lineHeight": "1.9rem" },
-    "xl": { "size": "1.7rem", "lineHeight": "2.2rem" }
+    "sm": {
+      "size": "0.8rem",
+      "lineHeight": "1.1rem"
+    },
+    "base": {
+      "size": "1.1rem",
+      "lineHeight": "1.6rem"
+    },
+    "lg": {
+      "size": "1.3rem",
+      "lineHeight": "1.9rem"
+    },
+    "xl": {
+      "size": "1.7rem",
+      "lineHeight": "2.2rem"
+    }
   },
   "container": {
     "sm": "20rem",

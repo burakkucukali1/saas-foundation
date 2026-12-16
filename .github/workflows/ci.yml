@@ -49,10 +49,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Install Chromium
         run: pnpm --filter @workspace/ui exec playwright install --with-deps chromium
-      - name: Every component with the default and a fixture theme, and the axe checks
+      - name: Every component with the theme file and a fixture theme, and the axe checks
         run: pnpm ui:test
-      - name: No component file changed between the theme runs
-        run: git diff --exit-code -- packages/ui/src packages/design-tokens/tokens.json
+      - name: Swap the theme file for the fixture theme
+        run: cp packages/ui/test-browser/fixture-theme.json packages/design-tokens/tokens.json
+      - name: Every component with the swapped theme file, and the axe checks
+        run: pnpm ui:test
+      - name: Only the theme file changed between the theme runs
+        run: test "$(git status --porcelain)" = " M packages/design-tokens/tokens.json"
 
   dependency-audit:
     name: Dependency audit

@@ -1,5 +1,6 @@
 import type { NextResponse } from 'next/server';
 import { newRoleSchema } from '../../../../../lib/tenant-schemas.ts';
+import { hasSmallBody } from '../../../../../server/request-checks.ts';
 import { failure, isOwnJsonRequest, json, problem } from '../../../../../server/route-responses.ts';
 import { createRole, rolesOf, tenantBySlug } from '../../../../../server/tenant-data.ts';
 
@@ -24,6 +25,8 @@ export async function GET(_request: Request, context: Context): Promise<NextResp
 
 export async function POST(request: Request, context: Context): Promise<NextResponse> {
   if (!(await isOwnJsonRequest(request))) return problem(403, 'Refused');
+  // Before parsing: a script outside a browser can send any body, even without a session.
+  if (!hasSmallBody(request.headers)) return problem(413, 'Too large');
   const body = newRoleSchema.safeParse(await request.json().catch(() => undefined));
   if (!body.success) return problem(422, 'Not accepted');
   try {

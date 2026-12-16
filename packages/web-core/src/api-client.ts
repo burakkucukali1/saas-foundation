@@ -25,8 +25,16 @@ export class ApiError extends Error {
   }
 }
 
-/** A path whose interpolated values are encoded as path segments: apiPath`/tenants/${slug}`. */
+/**
+ * A path whose interpolated values are each exactly one path segment: apiPath`/tenants/${slug}`.
+ * Empty values, `.` and `..` throw: a URL would resolve them into another path.
+ */
 export function apiPath(strings: TemplateStringsArray, ...values: readonly string[]): string {
+  for (const value of values) {
+    if (value === '' || value === '.' || value === '..') {
+      throw new Error('A path value must be a non-empty segment other than . and ..');
+    }
+  }
   return strings.reduce(
     (path, part, index) =>
       path + part + (index < values.length ? encodeURIComponent(values[index] ?? '') : ''),
@@ -53,7 +61,8 @@ export interface RequestOptions<T> {
 export interface ApiClient {
   get<T>(path: string, schema: z.ZodType<T>): Promise<T>;
   request<T>(
-    method: 'POST' | 'PUT' | 'PATCH' | 'DELETE',
+    // The methods in use; add one with its first caller.
+    method: 'POST',
     path: string,
     options?: RequestOptions<T>,
   ): Promise<T | undefined>;

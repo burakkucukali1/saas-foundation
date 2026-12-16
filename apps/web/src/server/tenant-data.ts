@@ -59,6 +59,18 @@ export async function rolesOf(tenant: Tenant): Promise<Roles> {
   return access.get(apiPath`/v1/tenants/${tenant.id}/roles`, rolesSchema);
 }
 
+/** Logs a failed call that the page goes on without: the kind of failure and the status only. */
+export async function reportFailure(what: string, error: unknown): Promise<void> {
+  const { logger } = await webRuntime();
+  logger.warn(
+    {
+      error: error instanceof Error ? error.name : 'unknown',
+      status: error instanceof ApiError ? error.status : undefined,
+    },
+    what,
+  );
+}
+
 /** Creates a role of the tenant (needs access.roles.manage and the role's permissions). */
 export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
   const access = await client('access');

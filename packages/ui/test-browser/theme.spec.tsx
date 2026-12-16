@@ -9,16 +9,24 @@ import { Gallery, SPECIMENS } from './gallery.tsx';
 import { compileCss, hashSources, page as htmlPage, PACKAGE_ROOT } from './support.ts';
 
 // The theme acceptance criteria of docs/adr/0016: every component takes its styles from the theme
-// file, so swapping only that file restyles all of them, and no component file changes.
+// file, so swapping only that file restyles all of them, and no component file changes. The first
+// theme is whatever packages/design-tokens/tokens.json holds now: CI runs this once with the
+// default file, then again after copying fixture-theme.json over it, and checks with git that only
+// that file changed (.github/workflows/ci.yml, job ui).
+
+const themeFile = readTokens();
+const fixture = parseTokens(
+  JSON.parse(readFileSync(path.join(PACKAGE_ROOT, 'test-browser/fixture-theme.json'), 'utf8')),
+);
+/** The second run of CI: the theme file holds the fixture. */
+const swapped = JSON.stringify(themeFile) === JSON.stringify(fixture);
 
 const THEMES: readonly { name: string; tokens: Tokens }[] = [
-  { name: 'the default theme', tokens: readTokens() },
   {
-    name: 'a fixture theme',
-    tokens: parseTokens(
-      JSON.parse(readFileSync(path.join(PACKAGE_ROOT, 'test-browser/fixture-theme.json'), 'utf8')),
-    ),
+    name: swapped ? 'the theme file, swapped for the fixture' : 'the theme file',
+    tokens: themeFile,
   },
+  ...(swapped ? [] : [{ name: 'a fixture theme', tokens: fixture }]),
 ];
 
 const markup = renderToStaticMarkup(<Gallery />);
@@ -65,16 +73,17 @@ for (const theme of THEMES) {
   });
 }
 
-test('the two themes differ in every value the components use', async ({ page }) => {
+test('the fixture theme differs from the theme file in every value the components use', async ({
+  page,
+}) => {
+  test.skip(swapped, 'the theme file holds the fixture in this run');
   await page.setContent(htmlPage('', ''));
-  const [first, second] = THEMES;
-  if (first === undefined || second === undefined) throw new Error('two themes expected');
   for (const specimen of SPECIMENS) {
     for (const { property, value } of specimen.expect) {
       expect(
-        await computed(page, property, value(first.tokens)),
+        await computed(page, property, value(themeFile)),
         `${specimen.id} ${property} must change with the theme`,
-      ).not.toBe(await computed(page, property, value(second.tokens)));
+      ).not.toBe(await computed(page, property, value(fixture)));
     }
   }
 });
@@ -85,19 +94,17 @@ test('no component file changed between the theme runs, and the markup is the sa
 });
 
 test("Tailwind's default palette and spacing scale are gone: only tokens exist", async () => {
-  const css = await compileCss(readTokens(), ['bg-blue-500', 'text-white', 'shadow-lg']);
+  const css = await compileCss(themeFile, ['bg-blue-500', 'text-white', 'shadow-lg']);
   expect(css).not.toContain('.bg-blue-500');
   expect(css).not.toContain('.text-white');
   expect(css).not.toMatch(/--color-(?:blue|red|white|black)/);
   expect(css).toContain('.bg-primary');
 });
 
-test('the components pass the axe accessibility checks with the default theme', async ({
-  page,
-}) => {
-  const [defaults] = THEMES;
-  if (defaults === undefined) throw new Error('no default theme');
-  await page.setContent(htmlPage(await compileCss(defaults.tokens), markup));
-  const results = await new AxeBuilder({ page }).analyze();
-  expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
-});
+for (const theme of THEMES) {
+  test(`the components pass the axe accessibility checks with ${theme.name}`, async ({ page }) => {
+    await page.setContent(htmlPage(await compileCss(theme.tokens), markup));
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+  });
+}

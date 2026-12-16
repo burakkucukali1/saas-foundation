@@ -79,7 +79,10 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   expect(violations).toEqual([]);
 });
 
-test("bob's tenant does not exist for alice, in pages and in the API", async ({ page }) => {
+test("bob's tenant does not exist for alice, in pages and in the API", async ({
+  page,
+  baseURL,
+}) => {
   await signInAsAlice(page, '/t/' + NORTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
   await page.goto('/');
@@ -93,8 +96,22 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({ 
 
   // The same answer as for a tenant that does not exist at all.
   expect((await page.goto('/t/no-such-tenant'))?.status()).toBe(404);
-  expect((await page.request.get(`/api/tenants/${WEST.slug}/roles`)).status()).toBe(404);
-  expect((await page.request.get('/api/tenants/no-such-tenant/roles')).status()).toBe(404);
+  const foreign = await page.request.get(`/api/tenants/${WEST.slug}/roles`);
+  const missing = await page.request.get('/api/tenants/no-such-tenant/roles');
+  expect(foreign.status()).toBe(404);
+  expect(missing.status()).toBe(404);
+  expect(await foreign.json()).toEqual(await missing.json());
+
+  // Writing into bob's tenant fails the same way, even as a well-formed request from our pages.
+  const write = (slug: string) =>
+    page.request.post(`/api/tenants/${slug}/roles`, {
+      headers: { origin: String(baseURL), 'content-type': 'application/json' },
+      data: JSON.stringify({ name: unique('intruder'), permissions: ['access.roles.read'] }),
+    });
+  const intrusion = await write(WEST.slug);
+  const nowhere = await write('no-such-tenant');
+  expect(intrusion.status()).toBe(404);
+  expect(await intrusion.json()).toEqual(await nowhere.json());
 });
 
 test('a role cannot be created by a request from another site or as a form', async ({
@@ -116,8 +133,19 @@ test('a role cannot be created by a request from another site or as a form', asy
     data: 'name=forged',
   });
   expect(form.status()).toBe(403);
-  // Without a session, nothing is answered either.
+  // A body that is not a role is refused before any service is called.
+  const invalid = await page.request.post(url, {
+    headers: { origin: String(baseURL), 'content-type': 'application/json' },
+    data: JSON.stringify({ name: 'Not A Role Name', permissions: [] }),
+  });
+  expect(invalid.status()).toBe(422);
+  // Without a session, nothing is answered or created either, even for a well-formed request.
   expect((await request.get(url)).status()).toBe(401);
+  const anonymous = await request.post(url, {
+    headers: { origin: String(baseURL), 'content-type': 'application/json' },
+    data: body,
+  });
+  expect(anonymous.status()).toBe(401);
 });
 
 test('the pages pass the axe checks and carry the security headers', async ({ page }) => {

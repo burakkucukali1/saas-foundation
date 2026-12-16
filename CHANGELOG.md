@@ -13,7 +13,7 @@ Foundation changes that products copied from this repository may want to port (d
 - `apps/web`:
   - Tailwind with the generated theme, next-intl (`en`, `de`, from Accept-Language), TanStack Query;
   - tenant pages `/t/{slug}` (membership checked by the tenancy service; others are 404) with the tenant switcher and the tenant's roles;
-  - JSON routes `/api/tenants/{slug}/roles` that require our Origin and a JSON body;
+  - JSON routes `/api/tenants/{slug}/roles` that require our Origin and a JSON body of at most 16 KiB;
   - a nonce-based Content-Security-Policy and security headers;
   - new required configuration `TENANCY_URL` and `ACCESS_URL`;
   - `src/server/tenant-data.ts` is the second module pages may import.

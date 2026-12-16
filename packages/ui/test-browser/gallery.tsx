@@ -103,6 +103,18 @@ export const SPECIMENS: readonly Specimen[] = [
     ],
   },
   {
+    components: ['CardHeader'],
+    id: 'card-header',
+    element: <CardHeader>Header</CardHeader>,
+    expect: [{ property: 'padding-left', value: (t) => times(t.spacing, 6) }],
+  },
+  {
+    components: ['CardContent'],
+    id: 'card-content',
+    element: <CardContent>Content</CardContent>,
+    expect: [{ property: 'padding-left', value: (t) => times(t.spacing, 6) }],
+  },
+  {
     components: ['CardDescription'],
     id: 'card-description',
     element: <CardDescription>Shared by the team.</CardDescription>,
@@ -137,6 +149,8 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'border-top-color', value: (t) => t.color.input },
       { property: 'background-color', value: (t) => t.color.background },
       { property: 'border-top-left-radius', value: (t) => t.radius.md },
+      { property: 'font-size', value: (t) => t.text.base.size },
+      { property: 'height', value: (t) => times(t.spacing, 10) },
     ],
   },
   {

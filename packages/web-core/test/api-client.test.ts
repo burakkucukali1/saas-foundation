@@ -38,6 +38,7 @@ describe('the API client', () => {
     expect(fake.calls[0]?.url).toBe('http://tenancy.internal:3000/api/tenants/north');
     expect(fake.calls[0]?.init.headers).toMatchObject({ authorization: 'Bearer placeholder' });
     expect(fake.calls[0]?.init.redirect).toBe('error');
+    expect(fake.calls[0]?.init.signal).toBeInstanceOf(AbortSignal);
   });
 
   it('refuses a body that does not match the schema, as a 502', async () => {
@@ -94,5 +95,9 @@ describe('the API client', () => {
 describe('apiPath', () => {
   it('encodes every interpolated value as one path segment', () => {
     expect(apiPath`/tenants/${'a/../b?c'}/roles`).toBe('/tenants/a%2F..%2Fb%3Fc/roles');
+  });
+
+  it.each(['', '.', '..'])('refuses %j, which a URL would resolve into another path', (value) => {
+    expect(() => apiPath`/v1/tenants/${value}/roles`).toThrow('non-empty segment');
   });
 });

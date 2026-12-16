@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+// The patterns follow services/tenancy (TENANT_SLUG) and services/access (ROLE_NAME); the services
+// check them again, so a drift refuses input early but never lets anything through.
 // Shapes of the tenant data, shared by the backend-for-frontend (which reads the services) and the
 // browser (which reads the backend-for-frontend). Tolerant readers: only the fields the pages use.
 
@@ -11,7 +13,8 @@ export const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 export const tenantSchema = z.object({
   id: z.uuid(),
   slug: z.string().regex(TENANT_SLUG),
-  name: z.string().max(200),
+  // No length limit here: the tenancy service sets none, and a stricter reader would break every page.
+  name: z.string(),
 });
 
 export const roleSchema = z.object({

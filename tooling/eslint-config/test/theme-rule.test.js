@@ -37,5 +37,12 @@ tester.run('theme/no-literal-styles', noLiteralStyles, {
     { code: `const c = 'bg-blue-500';`, errors: [{ messageId: 'palette' }] },
     { code: `const c = 'hover:text-white';`, errors: [{ messageId: 'palette' }] },
     { code: `const el = <div style={{ margin: 0 }} />;`, errors: [{ messageId: 'style' }] },
+    { code: `const el = <div className="bg-blue-500" />;`, errors: [{ messageId: 'palette' }] },
+    { code: `const el = <div className="p-[3px]" />;`, errors: [{ messageId: 'length' }] },
+    { code: `const el = <div className={'text-[#123456]'} />;`, errors: [{ messageId: 'color' }] },
+    {
+      code: 'const el = <div className={`gap-2 ${open ? "w-[var(--w)]" : ""}`} />;',
+      errors: [{ messageId: 'arbitrary' }],
+    },
   ],
 });

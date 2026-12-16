@@ -87,7 +87,8 @@ export default {
       severity: 'error',
       comment:
         'Pages and layouts reach the backend-for-frontend only through src/server/session.ts and src/server/tenant-data.ts, which give them data and no tokens, so none can reach a client component (docs/adr/0009, 0016).',
-      from: { path: '^apps/([^/]+)/src/app/.+[.]tsx$' },
+      // Pages and layouts, and the helpers they may import (every .ts under src/app but route.ts).
+      from: { path: '^apps/([^/]+)/src/app/.+[.]tsx?$', pathNot: '/route[.]ts$' },
       to: {
         path: ['^apps/$1/src/server/', npm('redis|@redis/client|openid-client')],
         pathNot: '^apps/$1/src/server/(session|tenant-data)[.]ts$',

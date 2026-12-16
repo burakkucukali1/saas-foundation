@@ -16,15 +16,16 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@tanstack/react-query": "5.108.7",
     "@workspace/ui": "workspace:*",
     "zod": "4.6.7"
   },
   "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
     "next": "^16.0.0",
     "react": "^19.0.0"
   },
   "devDependencies": {
+    "@tanstack/react-query": "5.108.7",
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@workspace/eslint-config": "workspace:*",

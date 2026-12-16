@@ -877,9 +877,6 @@ importers:
 
   packages/web-core:
     dependencies:
-      '@tanstack/react-query':
-        specifier: 5.108.7
-        version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
       '@workspace/ui':
         specifier: workspace:*
         version: link:../ui
@@ -887,6 +884,9 @@ importers:
         specifier: 4.6.7
         version: 4.6.7
     devDependencies:
+      '@tanstack/react-query':
+        specifier: 5.108.7
+        version: 5.108.7(@types/react@19.3.3)(react@19.3.1)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12

@@ -102,6 +102,20 @@ describe('dependency rules', { timeout: 60_000 }, () => {
     expect(result.ok).toBe(true);
   });
 
+  it('accepts a route handler that uses the access token and the tenant data', () => {
+    const result = check({
+      'apps/web/src/server/access-token.ts': 'export const token = 1;\n',
+      'apps/web/src/server/tenant-data.ts':
+        "import { token } from './access-token.ts';\nexport const data = token;\n",
+      'apps/web/src/app/api/x/route.ts':
+        "import { token } from '../../../server/access-token.ts';\nexport const GET = token;\n",
+      'apps/web/src/app/t/page.tsx':
+        "import { data } from '../../server/tenant-data.ts';\nexport const page = data;\n",
+    });
+    expect(result.output).toContain('no dependency violations found');
+    expect(result.ok).toBe(true);
+  });
+
   const violations: readonly (readonly [string, string, Files, Links?])[] = [
     [
       'domain-is-pure',
@@ -228,6 +242,15 @@ describe('dependency rules', { timeout: 60_000 }, () => {
         'apps/web/src/server/session-store.ts': 'export const store = 1;\n',
         'apps/web/src/app/page.tsx':
           "import { store } from '../server/session-store.ts';\nexport const page = store;\n",
+      },
+    ],
+    [
+      'pages-get-no-tokens',
+      'a helper under src/app importing the access token',
+      {
+        'apps/web/src/server/access-token.ts': 'export const token = 1;\n',
+        'apps/web/src/app/t/helper.ts':
+          "import { token } from '../../server/access-token.ts';\nexport const helper = token;\n",
       },
     ],
     [

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy, newNonce } from '../src/server/csp.ts';
-import { isSameOriginJson } from '../src/server/request-checks.ts';
+import { hasSmallBody, isSameOriginJson, MAX_JSON_BYTES } from '../src/server/request-checks.ts';
 
 const ORIGIN = 'http://localhost:15000';
 
@@ -20,6 +20,26 @@ describe('a state-changing request', () => {
     ['a look-alike type', { origin: ORIGIN, 'content-type': 'application/jsonp' }],
   ])('is refused with %s', (_name, values) => {
     expect(isSameOriginJson(new Headers(values), ORIGIN)).toBe(false);
+  });
+});
+
+describe('the size of a JSON body', () => {
+  it('is accepted up to the limit when declared', () => {
+    expect(hasSmallBody(new Headers({ 'content-length': '120' }))).toBe(true);
+    expect(hasSmallBody(new Headers({ 'content-length': String(MAX_JSON_BYTES) }))).toBe(true);
+  });
+
+  it.each([
+    ['over the limit', String(MAX_JSON_BYTES + 1)],
+    ['far over the limit', '99999999999999'],
+    ['not a number', '12abc'],
+    ['negative', '-1'],
+  ])('is refused when %s', (_name, length) => {
+    expect(hasSmallBody(new Headers({ 'content-length': length }))).toBe(false);
+  });
+
+  it('is refused when undeclared, as a chunked body is', () => {
+    expect(hasSmallBody(new Headers())).toBe(false);
   });
 });
 

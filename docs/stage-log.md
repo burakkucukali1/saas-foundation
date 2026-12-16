@@ -90,16 +90,17 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - prefetches server state with TanStack Query;
   - sends a nonce-based CSP and security headers.
 - `pnpm web:dev|web:e2e` start the tenancy and access services locally; `web:e2e` provisions three fictional tenants. So `pnpm cli tenant create` now also runs end to end locally (deferred in Stage 8).
-- CI: a new job `ui` runs the component browser tests and checks that no component file changed.
+- CI: a new job `ui` runs the component browser tests, swaps the theme file for the fixture, runs them again, and checks that only the theme file changed.
+- Review fixes: JSON bodies are capped at 16 KiB (413); `apiPath` refuses `.` and `..`; the page dependency rule covers every file under `src/app` except route handlers.
 
 **Acceptance criteria and their tests**
 
 - Lint bans literal colors, lengths and arbitrary values in `ui`: RuleTester cases; the rule applies to `ui`, `web-core` and the app's components.
 - Every component is rendered with the default theme and with a fixture theme that changes only the token file, and its computed styles match each file's values: `packages/ui/test-browser/theme.spec.tsx`. Pointing a component at the wrong token fails both runs.
-- No component file changes between the two runs: a hash of the sources and the markup in the test, and `git diff --exit-code` in CI.
+- No component file changes between the two runs: a hash of the sources and the markup in the test; CI runs the tests again with the fixture copied over `tokens.json` and checks that only that file changed.
 - Every locale has the same keys: `apps/web/test/messages.test.ts`.
-- axe passes on the components (default theme) and on the tenant and home pages.
-- Playwright: alice signs in, picks a tenant, and sees only its data. Her role in North is absent in South and the other way round, also after a reload; bob's tenant is 404 for her in pages and in the API. Making the backend-for-frontend read another tenant's roles fails the test.
+- axe passes on the components (both themes) and on the tenant and home pages.
+- Playwright: alice signs in, picks a tenant, and sees only its data. Her role in North is absent in South and the other way round, also after a reload; bob's tenant is 404 for her in pages and in the API, for reading and for creating a role. Making the backend-for-frontend read another tenant's roles fails the test.
 
 **Decisions**
 
@@ -117,3 +118,5 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The administrative revocation route: with platform administration (docs/adr/0013).
 - A locale switcher (a cookie over Accept-Language); Radix primitives; dark mode or a second theme in one app.
 - Running the sample service locally for the web app.
+- `Strict-Transport-Security`: with hosting.
+- Deleting the roles the e2e tests create (accepted: they collect in the local tenants).

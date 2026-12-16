@@ -7,7 +7,7 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { rolesQueryKey } from '../../../lib/tenant-schemas.ts';
 import { currentUser } from '../../../server/session.ts';
-import { myTenants, rolesOf, tenantBySlug } from '../../../server/tenant-data.ts';
+import { myTenants, reportFailure, rolesOf, tenantBySlug } from '../../../server/tenant-data.ts';
 import { RolesPanel } from './roles-panel.tsx';
 
 // A tenant's page: /t/{tenantSlug}. The tenancy service resolves the slug and checks the membership;
@@ -32,7 +32,7 @@ export default async function TenantPage({
     getTranslations('tenant'),
     queryClient
       .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
-      .catch(() => undefined),
+      .catch((error: unknown) => reportFailure('roles prefetch failed', error)),
   ]);
 
   return (
