@@ -1,6 +1,6 @@
 # @workspace/contracts
 
-Contracts that several services share. The decision and its reasons are in [ADR 0013](../../docs/adr/0013-access-and-authorization.md).
+Contracts that several services share. The decisions and their reasons are in [ADR 0013](../../docs/adr/0013-access-and-authorization.md) and [ADR 0015](../../docs/adr/0015-tenant-provisioning-saga-and-silo-placement.md).
 
 ## Permission catalog (`src/permissions.ts`)
 
@@ -13,5 +13,11 @@ Contracts that several services share. The decision and its reasons are in [ADR 
 
 - The decision API: `decisionPath(tenantId)`, `decisionRequest`, `decisionResponse`.
 - The events that invalidate cached decisions: `ACCESS_EVENTS` and their payload schemas.
+- `access.membership.applied.v1` `{ subject, requestId }`: the answer to a tenancy membership event, named by its id (docs/adr/0015).
+
+## Tenancy service, version 1 (`src/tenancy-v1.ts`)
+
+- `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, version, systemRole? }`, `tenancy.member.removed.v1` `{ subject, version }` (the version orders one subject's changes) and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.
+- `PLACEMENTS`: `pool` or `silo`. Details in [ADR 0015](../../docs/adr/0015-tenant-provisioning-saga-and-silo-placement.md).
 
 A change that is not backwards compatible is a new version next to `access-v1.ts`, never an edit of it.

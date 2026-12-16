@@ -65,6 +65,7 @@ describe('validateServiceName', () => {
     'keycloak',
     'auth',
     'messaging',
+    'tenancy',
     'guest',
     'admin',
   ])('refuses the reserved name %s', (name) => {

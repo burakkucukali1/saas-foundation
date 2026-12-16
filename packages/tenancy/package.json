@@ -1,0 +1,33 @@
+{
+  "name": "@workspace/tenancy",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Tenant placement for services: a tenant-aware connection factory (pool or silo), the read model of where each tenant lives, fed by the tenancy service's events, and migrations of silo databases.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@workspace/contracts": "workspace:*",
+    "@workspace/db": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/testing": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

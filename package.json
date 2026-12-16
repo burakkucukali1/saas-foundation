@@ -35,7 +35,8 @@
     "infra:test": "pnpm --filter @workspace/scripts test:infra",
     "web:dev": "node tooling/scripts/src/web/web-cli.ts dev",
     "web:start": "node tooling/scripts/src/web/web-cli.ts start",
-    "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e"
+    "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e",
+    "cli": "node tooling/scripts/src/tenancy/provisioning-cli.ts"
   },
   "devDependencies": {
     "dependency-cruiser": "18.9.1",

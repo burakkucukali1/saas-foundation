@@ -3,6 +3,7 @@ import path from 'node:path';
 import type { Logger } from '@workspace/logger';
 import { runner } from 'node-pg-migrate';
 import pg from 'pg';
+import { isServiceDatabase } from './silo.ts';
 import { topLevelStatements } from './sql-statements.ts';
 
 /** `<13-digit millisecond timestamp>_<name>.sql`, for example `1765800000000_create-tenants.sql`. */
@@ -79,9 +80,12 @@ export const MIGRATIONS_SCHEMA = 'migrations';
 export const MIGRATIONS_TABLE = 'pgmigrations';
 
 export interface RunMigrationsOptions {
-  /** Service name; migrations must connect as `<service>_migrator` to the database `<service>`. */
+  /**
+   * Service name; migrations must connect as `<service>_migrator` to the database `<service>` or
+   * one of its silo databases `<service>_<32 hex>` (silo.ts).
+   */
   readonly service: string;
-  /** Connection string of `<service>_migrator` for the service's database. */
+  /** Connection string of `<service>_migrator` for the service's database or a silo database. */
   readonly connectionString: string;
   /** Directory with the service's forward-only `.sql` migrations. */
   readonly directory: string;
@@ -224,9 +228,9 @@ function assertMigratorSession(identity: SessionIdentity | undefined, service: s
       `${expected} must not bypass row-level security or be a member of other roles.`,
     );
   }
-  if (identity.database !== service) {
+  if (!isServiceDatabase(service, identity.database)) {
     throw new MigrationRoleError(
-      `Migrations of ${service} must run in the database ${service}, not ${identity.database}.`,
+      `Migrations of ${service} must run in the database ${service} or one of its silo databases, not ${identity.database}.`,
     );
   }
 }
@@ -234,7 +238,7 @@ function assertMigratorSession(identity: SessionIdentity | undefined, service: s
 /**
  * Applies the service's pending migrations forward, each in its own transaction, under an advisory
  * lock. Refuses to run unless the session is `<service>_migrator` (login and current role), not a
- * superuser, in the database `<service>`: objects must be owned by the migrator so that the default
+ * superuser, in the database `<service>` or a silo database of it: objects must be owned by the migrator so that the default
  * privileges for the app role apply. Returns the names of the applied migrations.
  */
 export async function runMigrations(options: RunMigrationsOptions): Promise<string[]> {

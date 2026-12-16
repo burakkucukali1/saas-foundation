@@ -1,7 +1,8 @@
 // Infrastructure layer: adapters for the application's ports. SQL with parameters only.
 // Every query runs in a transaction scoped to the calling user (app.subject): row-level security
 // then shows only that user's memberships and tenants, even to a query without a membership join
-// (migrations/, docs/adr/0010). The joins stay as a second line of defence.
+// (migrations/, docs/adr/0010). The joins stay as a second line of defence. Only active tenants are
+// served: one that is still being provisioned, or failed, is not (docs/adr/0015).
 import { withSettingsTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { TenantDirectory } from '../application/tenants.ts';
@@ -51,7 +52,7 @@ export function postgresTenantDirectory(pool: pg.Pool): TenantDirectory {
         client.query<TenantRow>(
           `SELECT t.id, t.slug, t.name, t.placement, t.created_at FROM tenants t
              JOIN memberships m ON m.tenant_id = t.id AND m.subject = $1
-            WHERE t.slug = $2`,
+            WHERE t.slug = $2 AND t.status = 'active'`,
           [subject, slug],
         ),
       );
@@ -63,6 +64,7 @@ export function postgresTenantDirectory(pool: pg.Pool): TenantDirectory {
         client.query<TenantRow>(
           `SELECT t.id, t.slug, t.name, t.placement, t.created_at FROM tenants t
              JOIN memberships m ON m.tenant_id = t.id AND m.subject = $1
+            WHERE t.status = 'active'
             ORDER BY t.slug LIMIT $2`,
           [subject, limit],
         ),

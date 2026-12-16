@@ -12,13 +12,19 @@ import {
 } from '@workspace/db';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
-import { startOutboxRelay } from '@workspace/messaging';
+import { startConsumer, startOutboxRelay } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { accessUseCases } from './application/access.ts';
+import { membershipUseCases } from './application/memberships.ts';
 import { contractsCatalog } from './catalog.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
 import { postgresAccessStore } from './infrastructure/postgres-access-store.ts';
+import { postgresMembershipWriter } from './infrastructure/postgres-membership-writer.ts';
 import { createServiceApp } from './presentation/http/app.ts';
+import {
+  MEMBERSHIP_CONSUMER,
+  membershipHandlers,
+} from './presentation/messaging/membership-handlers.ts';
 
 const config = loadConfigOrExit(serviceConfig);
 const logger = createLogger({ name: SERVICE_NAME, level: config.LOG_LEVEL });
@@ -44,6 +50,19 @@ const relay = startOutboxRelay({
   logger,
 });
 
+// Gives and takes away roles as the tenancy service adds and removes members (docs/adr/0015).
+const consumer = startConsumer({
+  pool,
+  service: SERVICE_NAME,
+  name: MEMBERSHIP_CONSUMER,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+  handlers: membershipHandlers(
+    membershipUseCases({ clock: () => new Date(), newId: randomUUID }),
+    postgresMembershipWriter,
+  ),
+});
+
 const app = createServiceApp({
   logger,
   access: accessUseCases({
@@ -66,6 +85,7 @@ await startServer({
   logger,
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
+    await consumer.stop();
     await relay.stop();
     await pool.end();
     await shutdownTelemetry();

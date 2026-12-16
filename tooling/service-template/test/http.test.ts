@@ -164,6 +164,18 @@ describe('notes over HTTP', () => {
     expect(await listed.json()).toEqual({ items: [] });
   });
 
+  it('answers 503 for a tenant whose data the service cannot reach yet', async () => {
+    const provisioning = '0c0c0c0c-0000-4000-8000-00000000000c';
+    repository.unavailable.add(provisioning);
+    const response = await fetch(`${base}/tenants/${provisioning}/notes`, { headers: auth });
+    expect(response.status).toBe(503);
+    expect(response.headers.get('content-type')).toMatch(/^application\/problem\+json/);
+    expect(await response.json()).toMatchObject({
+      status: 503,
+      detail: 'The tenant is not available yet. Try again later.',
+    });
+  });
+
   it('answers 400 for a tenant id that is not a UUID', async () => {
     expect((await fetch(`${base}/tenants/not-a-uuid/notes`, { headers: auth })).status).toBe(400);
   });

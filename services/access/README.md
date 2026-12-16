@@ -27,6 +27,12 @@ Every change writes an event to the outbox in its transaction (docs/adr/0012). O
 - `access.assignments.changed.v1` `{ subject }`: an assignment of that subject was given or taken away;
 - `access.role.changed.v1` `{ roleId }`: a role was deleted, with its assignments. Creating a role changes no decision and reports nothing.
 
+It consumes the tenancy service's membership events (consumer `tenancy-members`, docs/adr/0015):
+
+- Both carry a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
+- `tenancy.member.added.v1` `{ subject, version, systemRole? }`: gives the named system role across the tenant, once, and answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
+- `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too.
+
 ## Tenant data
 
 Both tables are under row-level security, `ENABLE` and `FORCE` (`migrations/`), and every query runs in a tenant-scoped transaction. An assignment references its tenant role through `(tenant_id, role_id)`, so it can never name another tenant's role. The service refuses to start, and is not ready (`/health/ready`) while it runs, if its runtime role could read past row-level security.

@@ -16,8 +16,10 @@ import {
   type StartedTestContainer,
 } from 'testcontainers';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createPool } from '@workspace/db';
+import { createPool, withTenantTransaction } from '@workspace/db';
 import { createLogger } from '@workspace/logger';
+import { connectBroker, EVENTS_EXCHANGE } from '@workspace/messaging';
+import { singlePool } from '@workspace/tenancy';
 import { noteCreated } from '../src/application/events.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { postgresNoteRepository } from '../src/infrastructure/postgres-note-repository.ts';
@@ -169,7 +171,11 @@ describe('the service image', () => {
       createdAt: new Date(),
     };
     try {
-      await postgresNoteRepository(pool).add(TENANT, note, noteCreated(note, 'req-image-1'));
+      await postgresNoteRepository(singlePool(pool)).add(
+        TENANT,
+        note,
+        noteCreated(note, 'req-image-1'),
+      );
     } finally {
       await pool.end();
     }
@@ -189,6 +195,53 @@ describe('the service image', () => {
       }
       if (Date.now() > deadline) throw new Error('the note.created event was not published');
       await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+
+  it('learns where a tenant lives from the tenancy service, as its placement consumer', async () => {
+    if (rabbitmq === undefined) throw new Error('RabbitMQ did not start');
+    const provisioned = '0e0e0e0e-0000-4000-8000-00000000000e';
+    const tenancy = await connectBroker({ url: rabbitmq.url('tenancy') });
+    try {
+      const id = '0f000000-0000-4000-8000-000000000001';
+      const envelope = {
+        id,
+        type: 'tenancy.tenant.provisioned.v1',
+        tenantId: provisioned,
+        correlationId: 'provision-image',
+        occurredAt: new Date().toISOString(),
+        payload: { placement: 'pool' },
+      };
+      await tenancy.publish(EVENTS_EXCHANGE, envelope.type, Buffer.from(JSON.stringify(envelope)), {
+        persistent: true,
+        messageId: id,
+        userId: 'tenancy',
+        contentType: 'application/json',
+      });
+    } finally {
+      await tenancy.close();
+    }
+    const logger = createLogger({ name: 'sample-image-it', level: 'silent' });
+    const pool = createPool({
+      connectionString: database().connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+      applicationName: 'sample-image-it',
+      logger,
+    });
+    try {
+      const deadline = Date.now() + 20_000;
+      for (;;) {
+        const { rows } = await withTenantTransaction(pool, provisioned, (client) =>
+          client.query<{ placement: string }>('SELECT placement FROM tenant_placements'),
+        );
+        if (rows.length > 0) {
+          expect(rows).toEqual([{ placement: 'pool' }]);
+          break;
+        }
+        if (Date.now() > deadline) throw new Error('the placement was not recorded');
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    } finally {
+      await pool.end();
     }
   });
 

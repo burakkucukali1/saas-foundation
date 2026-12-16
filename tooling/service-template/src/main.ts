@@ -13,8 +13,10 @@ import {
 } from '@workspace/db';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
-import { startOutboxRelay } from '@workspace/messaging';
+import { startConsumer, startOutboxRelay, type OutboxRelay } from '@workspace/messaging';
+import { PLACEMENT_CONSUMER, placementHandlers, tenantPools } from '@workspace/tenancy';
 import { shutdownTelemetry } from '@workspace/telemetry';
+import type pg from 'pg';
 import { noteUseCases } from './application/notes.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
 import { postgresNoteRepository } from './infrastructure/postgres-note-repository.ts';
@@ -35,13 +37,36 @@ if (!(await rowSecurityHoldsAtStartup(pool, logger))) {
   process.exit(1);
 }
 
-// Publishes the events the use cases wrote to the outbox (docs/adr/0012).
-const relay = startOutboxRelay({
+// Publishes the events the use cases wrote to the outbox (docs/adr/0012): one relay per database,
+// since a silo tenant's events are in its own database's outbox.
+const relayOf = (database: pg.Pool) =>
+  startOutboxRelay({
+    pool: database,
+    service: SERVICE_NAME,
+    broker: { url: config.RABBITMQ_URL },
+    logger,
+  });
+const relays: OutboxRelay[] = [relayOf(pool)];
+
+// Where each tenant's data lives (docs/adr/0015): learned from the tenancy service's events, and a
+// pool per silo database opened when a silo tenant's request first needs it.
+const placements = startConsumer({
   pool,
   service: SERVICE_NAME,
+  name: PLACEMENT_CONSUMER,
   broker: { url: config.RABBITMQ_URL },
   logger,
+  handlers: placementHandlers(),
 });
+const pools = tenantPools({
+  pool,
+  service: SERVICE_NAME,
+  connectionString: config.DATABASE_URL,
+  logger,
+  onSiloPool: (silo) => relays.push(relayOf(silo)),
+});
+// Every silo database gets its pool and outbox relay now, not at its tenant's first request.
+await pools.openSilos();
 
 // Decisions of the access service, cached briefly and forgotten when its events say they changed
 // (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
@@ -56,7 +81,7 @@ const invalidation = startDecisionCacheInvalidation({
 const app = createServiceApp({
   logger,
   notes: noteUseCases({
-    notes: postgresNoteRepository(pool),
+    notes: postgresNoteRepository(pools),
     clock: () => new Date(),
     newId: randomUUID,
   }),
@@ -76,7 +101,9 @@ await startServer({
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
     await invalidation.stop();
-    await relay.stop();
+    await placements.stop();
+    await Promise.all(relays.map((relay) => relay.stop()));
+    await pools.end();
     await pool.end();
     await shutdownTelemetry();
   },

@@ -4,6 +4,7 @@ export {
   decisionPath,
   decisionRequest,
   decisionResponse,
+  membershipAppliedPayload,
   RESOURCE_TYPE,
   resourceRef,
   roleChangedPayload,
@@ -19,3 +20,16 @@ export {
   SYSTEM_ROLES,
 } from './permissions.ts';
 export type { Permission, SystemRole } from './permissions.ts';
+export {
+  memberAddedPayload,
+  memberRemovedPayload,
+  PLACEMENTS,
+  TENANCY_EVENTS,
+  tenantProvisionedPayload,
+} from './tenancy-v1.ts';
+export type {
+  MemberAddedPayload,
+  MemberRemovedPayload,
+  Placement,
+  TenantProvisionedPayload,
+} from './tenancy-v1.ts';

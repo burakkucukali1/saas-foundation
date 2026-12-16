@@ -3,7 +3,11 @@
 import { randomUUID } from 'node:crypto';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
-import { NoteNotFoundError, type NoteUseCases } from '../../application/notes.ts';
+import {
+  NoteNotFoundError,
+  TenantUnavailableError,
+  type NoteUseCases,
+} from '../../application/notes.ts';
 import { NoteRuleError, type Note } from '../../domain/note.ts';
 import type { noteOperations, noteSchema } from './operations.ts';
 
@@ -15,6 +19,9 @@ function toJson(note: Note): z.input<typeof noteSchema> {
 function toHttpProblem(error: unknown): unknown {
   if (error instanceof NoteRuleError) return new HttpProblem(422, { detail: error.message });
   if (error instanceof NoteNotFoundError) return new HttpProblem(404);
+  if (error instanceof TenantUnavailableError) {
+    return new HttpProblem(503, { detail: 'The tenant is not available yet. Try again later.' });
+  }
   return error;
 }
 
@@ -43,7 +50,9 @@ export function noteHandlers(notes: NoteUseCases): OperationHandlers<typeof note
       response.json(toJson(note));
     },
     listNotes: async ({ params, query }, _request, response) => {
-      const items = await notes.listNotes(params.tenantId, query.limit);
+      const items = await notes.listNotes(params.tenantId, query.limit).catch((error: unknown) => {
+        throw toHttpProblem(error);
+      });
       response.json({ items: items.map(toJson) });
     },
   };

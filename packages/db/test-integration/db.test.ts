@@ -8,13 +8,18 @@ import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   createPool,
+  createSiloDatabase,
   databaseReadiness,
+  dropSiloDatabase,
+  listSiloDatabases,
   MigrationRoleError,
   rowSecurityHoldsAtStartup,
   rowSecurityProblems,
   rowSecurityReadiness,
   runMigrations,
+  siloDatabaseName,
   TransactionRolledBackError,
+  withDatabase,
   withTenantTransaction,
   withTransaction,
 } from '../src/index.ts';
@@ -36,7 +41,7 @@ function database(): TestPostgres {
 }
 
 beforeAll(async () => {
-  postgres = await startTestPostgres({ extraServices: ['extra', 'rls', 'backfill'] });
+  postgres = await startTestPostgres({ extraServices: ['extra', 'rls', 'backfill', 'silo'] });
 });
 
 it('starts the clean-up sidecar from the digest-pinned image', () => {
@@ -123,7 +128,7 @@ describe('runMigrations: who may run them (database access)', () => {
     try {
       const before = await snapshot('scratch');
       await expect(migrate('access_migrator', 'scratch', VALID, 'access')).rejects.toThrow(
-        'Migrations of access must run in the database access, not scratch.',
+        'Migrations of access must run in the database access or one of its silo databases, not scratch.',
       );
       expect(await snapshot('scratch')).toEqual(before);
     } finally {
@@ -698,6 +703,98 @@ describe('row-level security with withTenantTransaction (database rls)', () => {
     } finally {
       await unreachable.end();
     }
+  });
+});
+
+describe('silo databases (service silo)', () => {
+  const TENANT = '5a5a5a5a-0000-4000-8000-00000000005a';
+  const OTHER = '6b6b6b6b-0000-4000-8000-00000000006b';
+  let admin: pg.Pool;
+
+  function silo(): {
+    admin: pg.Pool;
+    connectAdmin: (db: string) => Promise<pg.Client>;
+    service: string;
+    tenantId: string;
+  } {
+    return {
+      admin,
+      async connectAdmin(db) {
+        const client = new pg.Client({
+          connectionString: database().connectionString(SUPERUSER, db),
+        });
+        await client.connect();
+        return client;
+      },
+      service: 'silo',
+      tenantId: TENANT,
+    };
+  }
+
+  beforeAll(() => {
+    admin = createPool({
+      connectionString: database().connectionString(SUPERUSER, 'postgres'),
+      applicationName: 'db-test-silo',
+      logger,
+    });
+  });
+
+  afterAll(async () => {
+    await admin.end();
+  });
+
+  it('creates the tenant database for the service, migrates it as the migrator, and keeps row-level security', async () => {
+    const name = await createSiloDatabase(silo());
+    expect(name).toBe(siloDatabaseName('silo', TENANT));
+    expect(name).toBe('silo_5a5a5a5a00004000800000000000005a');
+    // Idempotent: a second run changes nothing and does not fail.
+    await expect(createSiloDatabase(silo())).resolves.toBe(name);
+
+    const migrated = await migrate('silo_migrator', name, TENANT_SCOPED, 'silo');
+    expect(migrated).toHaveLength(1);
+    const pool = createPool({
+      connectionString: withDatabase(database().connectionString('silo_app', 'silo'), name),
+      applicationName: 'db-test-silo',
+      logger,
+    });
+    try {
+      expect(await rowSecurityProblems(pool)).toEqual([]);
+      await withTenantTransaction(pool, TENANT, async (client) => {
+        await client.query('INSERT INTO items (tenant_id, label) VALUES ($1, $2)', [TENANT, 'x']);
+      });
+      const unfiltered = await pool.query('SELECT label FROM items');
+      expect(unfiltered.rows).toEqual([]);
+      await expect(pool.query('CREATE TABLE intruder (id int)')).rejects.toThrow(
+        /permission denied/,
+      );
+    } finally {
+      await pool.end();
+    }
+    expect(await listSiloDatabases(admin, 'silo')).toEqual([name]);
+  });
+
+  it('refuses migrations by another service in the silo database, and by the migrator in a foreign database', async () => {
+    const name = siloDatabaseName('silo', TENANT);
+    await expect(migrate('rls_migrator', name, TENANT_SCOPED, 'rls')).rejects.toThrow();
+    await expect(migrate('silo_migrator', 'silo', TENANT_SCOPED, 'rls')).rejects.toThrow(
+      MigrationRoleError,
+    );
+  });
+
+  it('keeps out of the list a database of that name the migrator does not own', async () => {
+    const foreign = siloDatabaseName('silo', OTHER);
+    await admin.query(`CREATE DATABASE "${foreign}"`);
+    try {
+      expect(await listSiloDatabases(admin, 'silo')).toEqual([siloDatabaseName('silo', TENANT)]);
+    } finally {
+      await admin.query(`DROP DATABASE "${foreign}"`);
+    }
+  });
+
+  it('drops the silo database, also twice', async () => {
+    await dropSiloDatabase(silo());
+    await dropSiloDatabase(silo());
+    expect(await listSiloDatabases(admin, 'silo')).toEqual([]);
   });
 });
 

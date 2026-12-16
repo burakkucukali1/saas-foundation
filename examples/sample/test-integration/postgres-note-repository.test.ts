@@ -1,18 +1,28 @@
 import path from 'node:path';
 import {
   createPool,
+  createSiloDatabase,
   rowSecurityProblems,
-  runMigrations,
+  siloDatabaseName,
+  withDatabase,
   withSettingsTransaction,
   withTenantTransaction,
 } from '@workspace/db';
 import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
 import { createLogger } from '@workspace/logger';
-import { startTestPostgres, type TestPostgres } from '@workspace/testing';
-import type pg from 'pg';
+import {
+  migrateServiceAndSilos,
+  recordPlacement,
+  tenantPools,
+  type Placement,
+  type ServiceTenantPools,
+} from '@workspace/tenancy';
+import { startTestPostgres, SUPERUSER, type TestPostgres } from '@workspace/testing';
+import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SERVICE_NAME } from '../src/config.ts';
 import { noteCreated } from '../src/application/events.ts';
+import { TenantUnavailableError } from '../src/application/notes.ts';
 import type { Note } from '../src/domain/note.ts';
 import { postgresNoteRepository } from '../src/infrastructure/postgres-note-repository.ts';
 
@@ -23,6 +33,7 @@ const logger = createLogger({ name: 'sample-it', level: 'silent' });
 let postgres: TestPostgres | undefined;
 let appPool: pg.Pool | undefined;
 let migratorPool: pg.Pool | undefined;
+let pools: ServiceTenantPools | undefined;
 
 function database(): TestPostgres {
   if (postgres === undefined) throw new Error('PostgreSQL did not start');
@@ -39,15 +50,52 @@ function migrator(): pg.Pool {
   return migratorPool;
 }
 
+// Fictional tenants: two in the pool, one in a silo, one never provisioned.
+const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
+const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
+const TENANT_SILO = '0c0c0c0c-0000-4000-8000-00000000000c';
+const TENANT_UNKNOWN = '0d0d0d0d-0000-4000-8000-00000000000d';
+const MIGRATIONS = path.join(import.meta.dirname, '..', 'migrations');
+
+function place(tenantId: string, placement: Placement): Promise<void> {
+  return withTenantTransaction(app(), tenantId, (client) =>
+    recordPlacement(client, tenantId, placement, new Date()),
+  );
+}
+
 beforeAll(async () => {
   postgres = await startTestPostgres({ extraServices: [SERVICE_NAME] });
   const migratorUrl = database().connectionString(`${SERVICE_NAME}_migrator`, SERVICE_NAME);
-  await runMigrations({
-    service: SERVICE_NAME,
-    connectionString: migratorUrl,
-    directory: path.join(import.meta.dirname, '..', 'migrations'),
+  // The silo database exists before the migration step, as provisioning leaves it: the step then
+  // migrates it together with the service's database.
+  const admin = createPool({
+    connectionString: database().connectionString(SUPERUSER, 'postgres'),
+    applicationName: 'sample-it',
     logger,
   });
+  try {
+    await createSiloDatabase({
+      admin,
+      async connectAdmin(db) {
+        const client = new pg.Client({
+          connectionString: database().connectionString(SUPERUSER, db),
+        });
+        await client.connect();
+        return client;
+      },
+      service: SERVICE_NAME,
+      tenantId: TENANT_SILO,
+    });
+  } finally {
+    await admin.end();
+  }
+  const applied = await migrateServiceAndSilos({
+    service: SERVICE_NAME,
+    connectionString: migratorUrl,
+    directory: MIGRATIONS,
+    logger,
+  });
+  expect(Object.keys(applied)).toEqual([SERVICE_NAME, siloDatabaseName(SERVICE_NAME, TENANT_SILO)]);
   migratorPool = createPool({
     connectionString: migratorUrl,
     applicationName: 'sample-it',
@@ -58,9 +106,19 @@ beforeAll(async () => {
     applicationName: 'sample-it',
     logger,
   });
+  pools = tenantPools({
+    pool: app(),
+    service: SERVICE_NAME,
+    connectionString: database().connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+    logger,
+  });
+  await place(TENANT_A, 'pool');
+  await place(TENANT_B, 'pool');
+  await place(TENANT_SILO, 'silo');
 });
 
 afterAll(async () => {
+  await pools?.end();
   await appPool?.end();
   await migratorPool?.end();
   await postgres?.stop();
@@ -70,9 +128,11 @@ beforeEach(async () => {
   await migrator().query('TRUNCATE notes, outbox');
 });
 
-// Fictional tenants.
-const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
-const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
+/** The repository as the service builds it: tenant-aware pools over the app role. */
+function notes() {
+  if (pools === undefined) throw new Error('no tenant pools');
+  return postgresNoteRepository(pools);
+}
 
 function note(id: number, title: string, createdAt: string): Note {
   return {
@@ -85,7 +145,7 @@ function note(id: number, title: string, createdAt: string): Note {
 
 /** Adds a note with its event, as the use case does. */
 function add(tenantId: string, item: Note): Promise<void> {
-  return postgresNoteRepository(app()).add(tenantId, item, noteCreated(item, 'req-test'));
+  return notes().add(tenantId, item, noteCreated(item, 'req-test'));
 }
 
 /** The outbox as the relay sees it (all tenants). */
@@ -102,23 +162,20 @@ describe('postgresNoteRepository', () => {
   it('stores a note and reads it back unchanged', async () => {
     const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
     await add(TENANT_A, atlas);
-    await expect(postgresNoteRepository(app()).findById(TENANT_A, atlas.id)).resolves.toEqual(
-      atlas,
-    );
+    await expect(notes().findById(TENANT_A, atlas.id)).resolves.toEqual(atlas);
   });
 
   it('finds nothing for an unknown id', async () => {
     await expect(
-      postgresNoteRepository(app()).findById(TENANT_A, '00000000-0000-4000-8000-000000000999'),
+      notes().findById(TENANT_A, '00000000-0000-4000-8000-000000000999'),
     ).resolves.toBeUndefined();
   });
 
   it('lists newest first, up to the limit', async () => {
-    const notes = postgresNoteRepository(app());
     await add(TENANT_A, note(1, 'Atlas', '2026-12-15T10:00:00.000Z'));
     await add(TENANT_A, note(2, 'Boreas', '2026-12-15T11:00:00.000Z'));
     await add(TENANT_A, note(3, 'Calypso', '2026-12-15T12:00:00.000Z'));
-    const listed = await notes.list(TENANT_A, 2);
+    const listed = await notes().list(TENANT_A, 2);
     expect(listed.map((item) => item.title)).toEqual(['Calypso', 'Boreas']);
   });
 
@@ -141,14 +198,60 @@ describe('postgresNoteRepository', () => {
   });
 
   it('keeps each tenant to its own notes, also under the same id', async () => {
-    const notes = postgresNoteRepository(app());
     const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
     const boreas = note(1, 'Boreas', '2026-12-15T11:00:00.000Z');
     await add(TENANT_A, atlas);
     await add(TENANT_B, boreas);
-    await expect(notes.findById(TENANT_A, atlas.id)).resolves.toEqual(atlas);
-    await expect(notes.findById(TENANT_B, boreas.id)).resolves.toEqual(boreas);
-    expect((await notes.list(TENANT_B, 10)).map((item) => item.title)).toEqual(['Boreas']);
+    await expect(notes().findById(TENANT_A, atlas.id)).resolves.toEqual(atlas);
+    await expect(notes().findById(TENANT_B, boreas.id)).resolves.toEqual(boreas);
+    expect((await notes().list(TENANT_B, 10)).map((item) => item.title)).toEqual(['Boreas']);
+  });
+
+  it('refuses a tenant the service has not learned of, before touching any database', async () => {
+    await expect(notes().list(TENANT_UNKNOWN, 10)).rejects.toThrow(TenantUnavailableError);
+  });
+});
+
+describe('a silo tenant (docs/adr/0015)', () => {
+  async function count(db: string, table: string): Promise<number> {
+    const client = new pg.Client({ connectionString: database().connectionString(SUPERUSER, db) });
+    await client.connect();
+    try {
+      const { rows } = await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM ${table}`);
+      return rows[0]?.n ?? 0;
+    } finally {
+      await client.end();
+    }
+  }
+
+  it('keeps its notes and their events in its own database, none in the pool', async () => {
+    const silo = siloDatabaseName(SERVICE_NAME, TENANT_SILO);
+    await migrator().query('TRUNCATE notes, outbox');
+    const atlas = note(1, 'Atlas', '2026-12-15T10:00:00.000Z');
+    await add(TENANT_SILO, atlas);
+    await expect(notes().findById(TENANT_SILO, atlas.id)).resolves.toEqual(atlas);
+    expect(await count(silo, 'notes')).toBe(1);
+    expect(await count(silo, 'outbox')).toBe(1);
+    expect(await count(SERVICE_NAME, 'notes')).toBe(0);
+    expect(await count(SERVICE_NAME, 'outbox')).toBe(0);
+    expect([...(pools?.siloPools.keys() ?? [])]).toEqual([silo]);
+  });
+
+  it('serves the silo through the app role, under the same row-level security', async () => {
+    const silo = createPool({
+      connectionString: withDatabase(
+        database().connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+        siloDatabaseName(SERVICE_NAME, TENANT_SILO),
+      ),
+      applicationName: 'sample-it',
+      logger,
+    });
+    try {
+      expect(await rowSecurityProblems(silo)).toEqual([]);
+      expect((await silo.query('SELECT id FROM notes')).rows).toEqual([]);
+    } finally {
+      await silo.end();
+    }
   });
 });
 
