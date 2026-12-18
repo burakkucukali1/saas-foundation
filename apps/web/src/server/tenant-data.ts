@@ -2,11 +2,13 @@ import 'server-only';
 import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/web-core';
 import { z } from 'zod';
 import {
+  auditRecordsSchema,
   entitlementsSchema,
   roleSchema,
   rolesSchema,
   TENANT_SLUG,
   tenantSchema,
+  type AuditRecords,
   type Entitlements,
   type NewRole,
   type Role,
@@ -23,12 +25,13 @@ export { NotSignedInError } from './access-token.ts';
 // tenancy service, which checks the membership; a slug from the URL is only a name to look up
 // (docs/adr/0010).
 
-async function client(service: 'tenancy' | 'access' | 'entitlement'): Promise<ApiClient> {
+async function client(service: 'tenancy' | 'access' | 'entitlement' | 'audit'): Promise<ApiClient> {
   const { config } = await webRuntime();
   const baseUrl = {
     tenancy: config.tenancyUrl,
     access: config.accessUrl,
     entitlement: config.entitlementUrl,
+    audit: config.auditUrl,
   }[service];
   return createApiClient({
     baseUrl,
@@ -74,6 +77,26 @@ export async function entitlementsOf(tenant: Tenant): Promise<Entitlements | 'hi
   const entitlement = await client('entitlement');
   try {
     return await entitlement.get(apiPath`/tenants/${tenant.id}/entitlements`, entitlementsSchema);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
+}
+
+/** How many of the latest audit records the tenant page shows. */
+export const RECENT_ACTIVITY = 10;
+
+/**
+ * The tenant's latest audit records, newest first. `'hidden'` when the user may not see them (only
+ * roles with audit.records.read may): that is not a failure, the page simply leaves the panel out.
+ */
+export async function recentActivityOf(tenant: Tenant): Promise<AuditRecords | 'hidden'> {
+  const audit = await client('audit');
+  try {
+    return await audit.get(
+      apiPath`/tenants/${tenant.id}/audit-records?limit=${String(RECENT_ACTIVITY)}`,
+      auditRecordsSchema,
+    );
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) return 'hidden';
     throw error;

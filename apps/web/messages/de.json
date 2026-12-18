@@ -55,6 +55,22 @@
         "members": "Mitglieder",
         "api-calls": "API-Aufrufe in diesem Monat"
       }
+    },
+    "activity": {
+      "title": "Aktivität",
+      "description": "Die zuletzt aufgezeichneten Ereignisse dieses Mandanten, neueste zuerst.",
+      "empty": "Noch nichts aufgezeichnet.",
+      "loadFailed": "Die Aktivität konnte nicht geladen werden.",
+      "events": {
+        "tenancy-member-added": "Mitglied hinzugefügt",
+        "tenancy-member-removed": "Mitglied entfernt",
+        "tenancy-tenant-provisioned": "Mandant bereitgestellt",
+        "access-assignments-changed": "Zuweisungen geändert",
+        "access-role-changed": "Rolle geändert oder gelöscht",
+        "access-membership-applied": "Mitgliedsrolle vergeben",
+        "entitlement-plan-changed": "Tarif geändert",
+        "entitlement-limit-reached": "Limit erreicht"
+      }
     }
   },
   "errors": {

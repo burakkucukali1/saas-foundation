@@ -14,5 +14,6 @@ const MESSAGES: Record<Locale, () => Promise<{ default: Record<string, unknown> 
 
 export default getRequestConfig(async () => {
   const locale = negotiateLocale((await headers()).get('accept-language'), LOCALES, DEFAULT_LOCALE);
-  return { locale, messages: (await MESSAGES[locale]()).default };
+  // The server does not know the browser's time zone: times are shown in UTC, and say so.
+  return { locale, timeZone: 'UTC', messages: (await MESSAGES[locale]()).default };
 });

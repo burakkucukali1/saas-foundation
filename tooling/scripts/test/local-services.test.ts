@@ -55,9 +55,21 @@ describe('the local services', () => {
     expect(entitlementEnv['RABBITMQ_URL']).toBe(
       'amqp://entitlement:fictional-entitlement-broker@127.0.0.1:15672',
     );
+    const audit = LOCAL_SERVICES.find(({ name }) => name === 'audit');
+    if (audit === undefined) throw new Error('the audit service is a local service');
+    const auditEnv = localServiceEnv(audit, context, {
+      AUDIT_APP_PASSWORD: 'fictional-audit-app',
+      RABBITMQ_AUDIT_PASSWORD: 'fictional-audit-broker',
+    });
+    expect(auditEnv['PORT']).toBe('15404');
+    expect(auditEnv['DATABASE_URL']).toBe(
+      'postgresql://audit_app:fictional-audit-app@127.0.0.1:15432/audit',
+    );
+    expect(auditEnv['RABBITMQ_URL']).toBe('amqp://audit:fictional-audit-broker@127.0.0.1:15672');
     expect(localServiceUrls(context)).toEqual({
       TENANCY_URL: 'http://127.0.0.1:15400',
       ENTITLEMENT_URL: 'http://127.0.0.1:15403',
+      AUDIT_URL: 'http://127.0.0.1:15404',
       ACCESS_URL: 'http://127.0.0.1:15401',
     });
   });

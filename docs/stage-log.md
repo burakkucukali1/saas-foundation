@@ -345,3 +345,107 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A backfill of the members gauge for tenants made before this stage.
 - Retention of old memberships and counters.
 - Features are information only until their owning service asks.
+
+## Stage 13: audit records (2026-12-19)
+
+**What changed**
+
+- `services/audit`, made with `pnpm service:new` from the template; the notes slice and the placement migration were removed:
+  - one consumer (`audit.events`) for every foundation event, version 1. Each is checked against its contract in `@workspace/contracts`; a mismatch goes to the dead-letter queue;
+  - `audit_records`, append-only:
+    - the migration revokes `UPDATE`, `DELETE` and `TRUNCATE` from the app role;
+    - triggers refuse those operations for every role;
+    - a trigger stamps `recorded_at` on every insert, and a `CHECK` keeps it to milliseconds;
+  - a start-up and readiness check (`appendOnly`). It verifies the privileges, the triggers' definitions and function bodies, and the `CHECK`, so a migration that lifts a safeguard stops the service;
+  - `GET /tenants/{id}/audit-records?limit=&cursor=`, newest first, with an opaque cursor, needing `audit.records.read`;
+  - control-plane data: one database, no placement consumer, no outbox relay.
+- `@workspace/contracts`: permission `audit.records.read` (the generated `audit.notes.*` are gone).
+- `@workspace/db`: `databaseUnavailable` is exported, for the audit service's start-up check.
+- `apps/web`:
+  - an Activity panel on the tenant page (ten latest records, labels per event type, the most telling payload field);
+  - `panelState` for the plan and activity panels;
+  - new required `AUDIT_URL`;
+  - next-intl's time zone is `UTC`, and times are labelled with it.
+- `web:dev|web:e2e` start the audit service (port `portBase+404`).
+
+**Acceptance criteria and their tests**
+
+- Every event recorded once, with its subject:
+  - `test/audit-handlers.test.ts`: the audited list equals the contract catalogs; every event type with payload and subject; payloads outside the contract refused permanently before anything is appended; lowercase ids; redelivery;
+  - integration: a redelivery is recorded once, and the same event id is recorded once in each of two tenants;
+  - the image test: events published by the tenancy and access broker users are recorded by the running image. A malformed event goes to `audit.events.dlq` as a permanent error on its first attempt, and is never recorded.
+- Append-only:
+  - integration: the app role gets "permission denied", and the owner gets the triggers' error;
+  - the recording time is the database's, for backdated and future values;
+  - the `CHECK` holds without the stamp trigger;
+  - the start-up check reports, one case each:
+    - a disabled trigger;
+    - a privilege granted back on the table or on a column;
+    - a trigger made again for fewer operations;
+    - a trigger function made harmless;
+    - a dropped `CHECK`.
+- Tenant isolation: `rowSecurityProblems`, cross-tenant reads, and inserts into another tenant refused.
+- Read API:
+  - unit and HTTP tests: newest first; paging until the last page; page sizes 1, 50 (the default) and 100; 400 for bad cursors, limits and parameters; 401 before asking the access service; 403 by default and in another tenant; 503 when there is no decision;
+  - integration: paging across a page boundary inside records of one millisecond matches the database order. The keyset query is an index condition (EXPLAIN).
+- Web: labels for every contract event, times in UTC, empty and failure states, 403 hides the panel, a malformed answer fails.
+- End to end: `e2e/activity.spec.ts`. Deleting a role in North shows its `access.role.changed.v1` record in North's activity, and not in South's, whose panel did load.
+- Mutations, each seen failing its test:
+  - no REVOKE (privilege test);
+  - no triggers (owner test);
+  - a cursor on `recorded_at` alone (tie test).
+- Also run:
+  - `pnpm verify`;
+  - `test:integration` for the audit service and `@workspace/db`;
+  - `web:e2e` (16 passed);
+  - `copy:drill`;
+  - `images:scan`: the audit image passes with 0 CRITICAL and the same 3 HIGH in busybox as the other images.
+
+**Decisions** (ADR 0020; recommended options, taken without asking as instructed)
+
+- One audit service that consumes the events, not an audit table in every service.
+- An explicit list of every foundation event, version 1, kept equal to the contract catalogs by a test.
+- A payload outside its contract is dead-lettered, not recorded.
+- Append-only in the database: privileges and triggers, checked at start-up and in readiness.
+- The database stamps the recording time.
+- Control-plane data in one database.
+- Cursor paging on `(recorded_at, event_id)`, with an opaque cursor, not a global sequence (which would leak other tenants' activity).
+- Times in the web app in UTC (extends ADR 0016).
+
+**Reviews**
+
+- First round: no critical or high findings.
+  - Database, 3 medium:
+    - the app role could set `recorded_at`; fixed with the stamp trigger;
+    - nothing noticed a lifted safeguard, and the ADR overstated the guarantee; fixed with the check and corrected wording;
+    - the tie test was not deterministic; rewritten.
+  - Security, 2 medium:
+    - the owner can disable triggers; the wording was corrected and the check added;
+    - a compromised service can take another event's id through the shared inbox; recorded as a known limitation, see Deferred. The re-review rated it low.
+  - Tests, 4 medium:
+    - the tie test;
+    - the South check in the e2e test could pass on a failed load;
+    - the page wiring was untested (now `panelState`);
+    - no test of refusal through the real consumer (now in the image test).
+
+    All fixed.
+
+  - Architecture, 1 medium: dead-lettered audit events are lasting gaps. Recorded as a known limitation.
+  - Lows: fixed (page sizes 1 and 100, labels for every event, the same id in two tenants, the appender not reached on refusal, a malformed web answer, `PageSizeError` mapped to 400, `ReceivedFact` derived from `AuditRecord`, template comments, the ADR 0016 link, the ordering note, lowercase ids, cursor precision, the index plan test), or recorded below.
+- Re-reviews:
+  - Architecture and security: every fix confirmed; only lows. Applied: the start-up check refuses on errors other than an unreachable database, the logger type, the qualified table name, and column privileges.
+  - Database, 1 medium: the check looked only at trigger names. Fixed: exact trigger definitions and function body hashes, the `CHECK`, and column privileges.
+  - Tests, 2 medium: the tie test's retry loop, and a race on the dead-letter queue. Fixed.
+- Final re-reviews (database, tests): every fix confirmed; no critical, high or medium finding. Lows applied: the check also reports unexpected triggers and a role that may set `session_replication_role`, and the `CHECK` test uses parameters. Optional notes left as they are: status assertions for 500 and 503 in the web client test; function names in the trigger definitions are unqualified, so a copy that changes the app role's `search_path` refuses to start (the safe side).
+- No reviewer was cut off by a limit.
+
+**Deferred**
+
+- An actor on events: an envelope change for every service (ADR 0020).
+- Richer audit facts, such as role creation and assignment details: new event versions of their services.
+- Retention, purge and erasure of subjects.
+- Detecting changes by the owner itself (a hash chain, or digests kept outside the service).
+- Keying the inbox on the event type too (`@workspace/messaging`, every consumer), against reused event ids.
+- An operator path to record a dead-lettered audit event after inspection.
+- An e2e test of the hidden panel, once the realm has a member without `audit.records.read`.
+- A backfill for events published before the audit service ran.

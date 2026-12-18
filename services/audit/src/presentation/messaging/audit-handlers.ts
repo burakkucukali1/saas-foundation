@@ -1,0 +1,89 @@
+// Presentation for events: the events the audit service records, each with the contract version it
+// is parsed with (@workspace/contracts). The consumer (main.ts) runs each handler in the event's
+// tenant transaction, after checking that the service the type names published it (docs/adr/0012).
+// A payload that does not match its contract goes to the dead-letter queue, where it stays for
+// inspection: the audit records hold only facts in their published form.
+import {
+  ACCESS_EVENTS,
+  assignmentsChangedPayload,
+  ENTITLEMENT_EVENTS,
+  limitReachedPayload,
+  memberAddedPayload,
+  memberRemovedPayload,
+  membershipAppliedPayload,
+  planChangedPayload,
+  roleChangedPayload,
+  TENANCY_EVENTS,
+  tenantProvisionedPayload,
+} from '@workspace/contracts';
+import {
+  eventHandler,
+  PermanentEventError,
+  type EventHandler,
+  type HandlerContext,
+} from '@workspace/messaging';
+import type { z } from 'zod';
+import type { AuditAppender, AuditUseCases } from '../../application/audit.ts';
+
+/** The consumer's name: queues `audit.events…`. */
+export const AUDIT_CONSUMER = 'events';
+
+type Appenders = (client: HandlerContext['client'], tenantId: string) => AuditAppender;
+
+/** Builds the handler of one event type from the use cases and the appender of a transaction. */
+type HandlerFactory = (audit: AuditUseCases, appenderFor: Appenders) => EventHandler;
+
+/** An audited event: its contract's payload schema, and the subject it is about, if it names one. */
+function audited<S extends z.ZodType>(
+  schema: S,
+  subjectOf?: (payload: z.output<S>) => string,
+): HandlerFactory {
+  return (audit, appenderFor) =>
+    eventHandler(schema, async (event, { client, logger }) => {
+      // Every contract payload is a JSON object (z.strictObject); a schema that is not one is a bug.
+      const payload: unknown = event.payload;
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
+        throw new PermanentEventError(`The payload of ${event.type} is not an object.`);
+      }
+      const outcome = await audit.record(appenderFor(client, event.tenantId), {
+        // PostgreSQL returns uuids in lowercase; the record's id is the stored one from the start.
+        id: event.id.toLowerCase(),
+        type: event.type,
+        subject: subjectOf?.(event.payload),
+        correlationId: event.correlationId,
+        occurredAt: new Date(event.occurredAt),
+        payload: Object.fromEntries(Object.entries(payload)),
+      });
+      if (outcome === 'duplicate') logger.info('event already recorded');
+    });
+}
+
+/**
+ * Every event of the foundation's services, version 1. A new event type is added here (and to a
+ * test) to be audited; until then it reaches no queue of the audit service.
+ */
+export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
+  [TENANCY_EVENTS.memberAdded]: audited(memberAddedPayload, (payload) => payload.subject),
+  [TENANCY_EVENTS.memberRemoved]: audited(memberRemovedPayload, (payload) => payload.subject),
+  [TENANCY_EVENTS.tenantProvisioned]: audited(tenantProvisionedPayload),
+  [ACCESS_EVENTS.assignmentsChanged]: audited(
+    assignmentsChangedPayload,
+    (payload) => payload.subject,
+  ),
+  [ACCESS_EVENTS.roleChanged]: audited(roleChangedPayload),
+  [ACCESS_EVENTS.membershipApplied]: audited(
+    membershipAppliedPayload,
+    (payload) => payload.subject,
+  ),
+  [ENTITLEMENT_EVENTS.planChanged]: audited(planChangedPayload),
+  [ENTITLEMENT_EVENTS.limitReached]: audited(limitReachedPayload),
+};
+
+export function auditHandlers(
+  audit: AuditUseCases,
+  appenderFor: Appenders,
+): Readonly<Record<string, EventHandler>> {
+  return Object.fromEntries(
+    Object.entries(AUDITED_EVENTS).map(([type, factory]) => [type, factory(audit, appenderFor)]),
+  );
+}

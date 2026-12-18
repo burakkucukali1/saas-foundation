@@ -17,6 +17,7 @@ export {
 } from './silo.ts';
 export type { SiloDatabaseOptions } from './silo.ts';
 export {
+  databaseUnavailable,
   rowSecurityHoldsAtStartup,
   rowSecurityProblems,
   rowSecurityReadiness,

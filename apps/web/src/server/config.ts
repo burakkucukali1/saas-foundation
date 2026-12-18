@@ -38,6 +38,7 @@ const schema = z.object({
   TENANCY_URL: serviceUrl,
   ACCESS_URL: serviceUrl,
   ENTITLEMENT_URL: serviceUrl,
+  AUDIT_URL: serviceUrl,
 });
 
 /** What the proxy needs: no secrets, so it does not parse (or require) the rest. */
@@ -79,6 +80,7 @@ export interface WebConfig {
   readonly tenancyUrl: URL;
   readonly accessUrl: URL;
   readonly entitlementUrl: URL;
+  readonly auditUrl: URL;
 }
 
 /**
@@ -105,5 +107,6 @@ export function readWebConfig(env: Readonly<Record<string, string | undefined>>)
     tenancyUrl: value.TENANCY_URL,
     accessUrl: value.ACCESS_URL,
     entitlementUrl: value.ENTITLEMENT_URL,
+    auditUrl: value.AUDIT_URL,
   };
 }

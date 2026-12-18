@@ -42,6 +42,19 @@ export const entitlementsSchema = z.object({
   ),
 });
 
+/** A tenant's latest audit records, as the audit service reports them (docs/adr/0020). */
+export const auditRecordsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      type: z.string(),
+      subject: z.string().optional(),
+      occurredAt: z.iso.datetime(),
+      payload: z.record(z.string(), z.unknown()),
+    }),
+  ),
+});
+
 /** What the browser may send to create a role; the access service checks it again. */
 export const newRoleSchema = z.strictObject({
   name: z.string().regex(ROLE_NAME),
@@ -53,6 +66,8 @@ export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;
 export type NewRole = z.infer<typeof newRoleSchema>;
 export type Entitlements = z.infer<typeof entitlementsSchema>;
+export type AuditRecords = z.infer<typeof auditRecordsSchema>;
+export type AuditRecord = AuditRecords['items'][number];
 
 /** The query key of a tenant's roles, the same on the server (prefetch) and in the browser. */
 export function rolesQueryKey(tenantSlug: string): readonly ['tenant', string, 'roles'] {

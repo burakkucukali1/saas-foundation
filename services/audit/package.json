@@ -1,0 +1,42 @@
+{
+  "name": "@workspace/audit-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Audit records: the append-only record of the foundation's events, per tenant (docs/adr/0020).",
+  "scripts": {
+    "start": "node --import @workspace/telemetry/register src/main.ts",
+    "migrate": "node src/migrate.ts",
+    "openapi": "node src/openapi-cli.ts && prettier --write openapi.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@workspace/auth": "workspace:*",
+    "@workspace/authz": "workspace:*",
+    "@workspace/config": "workspace:*",
+    "@workspace/contracts": "workspace:*",
+    "@workspace/db": "workspace:*",
+    "@workspace/http": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
+    "@workspace/telemetry": "workspace:*",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/testing": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "amqplib": "2.4.4",
+    "eslint": "10.17.0",
+    "pg": "8.23.1",
+    "testcontainers": "12.2.2",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}
