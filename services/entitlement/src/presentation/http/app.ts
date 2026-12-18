@@ -1,0 +1,45 @@
+import { requireAuthentication, type AccessTokenVerifier } from '@workspace/auth';
+import { authorizeOperations, type AccessClient } from '@workspace/authz';
+import {
+  buildOpenApiDocument,
+  createHttpApp,
+  registerOperations,
+  type ReadinessCheck,
+} from '@workspace/http';
+import type { Logger } from '@workspace/logger';
+import type { Express } from 'express';
+import type { EntitlementUseCases } from '../../application/entitlements.ts';
+import { entitlementHandlers } from './handlers.ts';
+import { API_INFO, entitlementOperations } from './operations.ts';
+
+export interface ServiceAppOptions {
+  readonly logger: Logger;
+  readonly entitlements: EntitlementUseCases;
+  readonly verifier: AccessTokenVerifier;
+  readonly access: AccessClient;
+  readonly readiness: Readonly<Record<string, ReadinessCheck>>;
+}
+
+/**
+ * The service's HTTP app: the common behaviour of @workspace/http plus this service's operations.
+ * Deny by default: everything after the health endpoints requires an access token, and every
+ * operation runs only when the access service allows the caller its permission in the tenant of the
+ * path (docs/adr/0013). An operation without a permission keeps the app from starting.
+ */
+export function createServiceApp(options: ServiceAppOptions): Express {
+  return createHttpApp({
+    logger: options.logger,
+    readiness: options.readiness,
+    routes: (app) => {
+      app.use(requireAuthentication(options.verifier, options.logger));
+      registerOperations(app, entitlementOperations, entitlementHandlers(options.entitlements), {
+        authorize: authorizeOperations(options.access, options.logger),
+      });
+    },
+  });
+}
+
+/** The OpenAPI document of this service; openapi.json is generated from it (pnpm openapi). */
+export function openApiDocument(): Record<string, unknown> {
+  return buildOpenApiDocument(API_INFO, entitlementOperations);
+}

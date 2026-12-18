@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   decisionPath,
   decisionRequest,
+  ENTITLEMENT_EVENTS,
+  ENTITLEMENT_KEY,
+  limitReachedPayload,
+  planChangedPayload,
   isPermission,
   memberAddedPayload,
   membershipAppliedPayload,
@@ -104,5 +108,39 @@ describe('tenancy events v1', () => {
     expect(membershipAppliedPayload.safeParse({ subject: 'user-a', requestId: 'x' }).success).toBe(
       false,
     );
+  });
+});
+
+describe('entitlement events v1', () => {
+  it('names its events by the entitlement service, a fact and the version', () => {
+    for (const type of Object.values(ENTITLEMENT_EVENTS)) {
+      expect(type).toMatch(/^entitlement\.[a-z-]+\.[a-z-]+\.v1$/);
+    }
+  });
+
+  it('carries plan keys of the catalog form only', () => {
+    expect(planChangedPayload.safeParse({ plan: 'standard', previousPlan: 'free' }).success).toBe(
+      true,
+    );
+    for (const plan of ['', 'Standard', 'free plan', '-free', 'a'.repeat(64)]) {
+      expect(planChangedPayload.safeParse({ plan, previousPlan: 'free' }).success).toBe(false);
+    }
+    expect(ENTITLEMENT_KEY.test('api-calls')).toBe(true);
+  });
+
+  it('reports a reached limit with whole numbers, and a period only as a date', () => {
+    const counter = { meter: 'api-calls', limit: 1000, used: 1000, periodStart: '2026-12-01' };
+    expect(limitReachedPayload.safeParse(counter).success).toBe(true);
+    expect(limitReachedPayload.safeParse({ meter: 'members', limit: 3, used: 3 }).success).toBe(
+      true,
+    );
+    for (const change of [
+      { limit: -1 },
+      { used: 1.5 },
+      { periodStart: '2026-12-01T00:00:00Z' },
+      { extra: true },
+    ]) {
+      expect(limitReachedPayload.safeParse({ ...counter, ...change }).success).toBe(false);
+    }
   });
 });

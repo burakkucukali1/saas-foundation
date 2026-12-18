@@ -4,6 +4,19 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 12: entitlement and metering
+
+- `services/entitlement` (new, ADR 0019), made from the service template:
+  - the plan catalog in code (`src/domain/catalog.ts`): example plans `free` (default), `standard`, `enterprise`, features, and meters `members` (gauge) and `api-calls` (monthly);
+  - `GET /tenants/{id}/entitlements`, `GET /tenants/{id}/features/{feature}`, `POST /tenants/{id}/usage/{meter}` (all or nothing, 409 past the limit);
+  - the operator CLI `node src/cli.ts plan assign --tenant <id> --plan <key>`; no HTTP operation changes a plan;
+  - the members gauge from `tenancy.member.added.v1` and `tenancy.member.removed.v1` (consumer `tenancy-members`, versions applied forwards only);
+  - events `entitlement.plan.changed.v1` and `entitlement.limit.reached.v1`;
+  - control-plane data: one database for every tenant, no placement consumer and no silo databases.
+- `@workspace/contracts`: `entitlement-v1.ts` (`ENTITLEMENT_EVENTS`, `ENTITLEMENT_KEY`, payload schemas); permissions `entitlement.entitlements.read` and `entitlement.usage.record`.
+- `apps/web`: a plan panel on the tenant page; new required configuration `ENTITLEMENT_URL`.
+- `tooling/scripts`: `web:dev|web:e2e` also start the entitlement service (port `portBase+403`).
+
 ### Stage 11: CI/CD, releases and secret sources
 
 - Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version, 0.1.0, is pending in `.changeset/` (ADR 0018; amends ADR 0003).

@@ -2,10 +2,12 @@ import 'server-only';
 import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/web-core';
 import { z } from 'zod';
 import {
+  entitlementsSchema,
   roleSchema,
   rolesSchema,
   TENANT_SLUG,
   tenantSchema,
+  type Entitlements,
   type NewRole,
   type Role,
   type Roles,
@@ -21,10 +23,15 @@ export { NotSignedInError } from './access-token.ts';
 // tenancy service, which checks the membership; a slug from the URL is only a name to look up
 // (docs/adr/0010).
 
-async function client(service: 'tenancy' | 'access'): Promise<ApiClient> {
+async function client(service: 'tenancy' | 'access' | 'entitlement'): Promise<ApiClient> {
   const { config } = await webRuntime();
+  const baseUrl = {
+    tenancy: config.tenancyUrl,
+    access: config.accessUrl,
+    entitlement: config.entitlementUrl,
+  }[service];
   return createApiClient({
-    baseUrl: service === 'tenancy' ? config.tenancyUrl : config.accessUrl,
+    baseUrl,
     headers: async () => ({ authorization: `Bearer ${await currentAccessToken()}` }),
   });
 }
@@ -57,6 +64,20 @@ export async function tenantBySlug(slug: string): Promise<Tenant | undefined> {
 export async function rolesOf(tenant: Tenant): Promise<Roles> {
   const access = await client('access');
   return access.get(apiPath`/v1/tenants/${tenant.id}/roles`, rolesSchema);
+}
+
+/**
+ * The tenant's plan, features and usage. `'hidden'` when the user may not see them (only roles with
+ * entitlement.entitlements.read may): that is not a failure, the page simply leaves the panel out.
+ */
+export async function entitlementsOf(tenant: Tenant): Promise<Entitlements | 'hidden'> {
+  const entitlement = await client('entitlement');
+  try {
+    return await entitlement.get(apiPath`/tenants/${tenant.id}/entitlements`, entitlementsSchema);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
 }
 
 /** Logs a failed call that the page goes on without: the kind of failure and the status only. */

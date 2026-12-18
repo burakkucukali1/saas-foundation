@@ -263,3 +263,85 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Pushing from a job that runs no repository code.
 - A refreshed `node:26.15.0-alpine` digest for the busybox HIGH findings.
 - Tag rulesets (not available on GitHub Free for a private repository); until then, the person's review before tagging.
+
+## Stage 12: entitlement and metering (2026-12-18)
+
+**What changed**
+
+- `services/entitlement`, made with `pnpm service:new` from the template, its notes slice replaced:
+  - the plan catalog in code: example plans `free` (default), `standard`, `enterprise`; features; the meters `members` (a gauge) and `api-calls` (monthly, UTC);
+  - `GET /tenants/{id}/entitlements`, `GET /tenants/{id}/features/{feature}`, and `POST /tenants/{id}/usage/{meter}`. A recording is all or nothing; past the limit it answers 409;
+  - the operator CLI `node src/cli.ts plan assign --tenant <id> --plan <key>`. No HTTP operation changes a plan;
+  - the members gauge, kept from `tenancy.member.added.v1` and `tenancy.member.removed.v1`, applying versions forwards only;
+  - the events `entitlement.plan.changed.v1` and `entitlement.limit.reached.v1` (also published when a downgrade leaves usage at the new limit);
+  - one database for every tenant (control-plane data): no placement consumer, no silos.
+- `@workspace/contracts`: `entitlement-v1.ts`, and the permissions `entitlement.entitlements.read` and `entitlement.usage.record`.
+- `apps/web`: a server-rendered plan panel on the tenant page. It is hidden for members without the read permission, and says so when the service does not answer. New required `ENTITLEMENT_URL`.
+- `web:dev|web:e2e` start the entitlement service (port `portBase+403`).
+
+**Acceptance criteria and their tests**
+
+- Plans, features and limits:
+  - `test/domain.test.ts`: every plan names a limit for every meter, and keys match the event contract;
+  - a tenant the service has not heard of, or on a removed key, is on the default plan.
+- Usage counters and limit checks:
+  - `test/domain.test.ts` and `test/entitlements.test.ts`: all or nothing, `limit.reached` once from below, a new month starts at zero, unlimited meters, the overflow bound;
+  - `test/http.test.ts`: 409, 404 and 422 problems, and access for each operation;
+  - integration: 20 concurrent recordings never pass the limit and publish `limit.reached` once.
+- Fed by events:
+  - `test/entitlements.test.ts`: the gauge counts, ignores stale and repeated events, and reports its limit once;
+  - `test/membership-handlers.test.ts`: the event-to-use-case mapping;
+  - integration: 8 concurrent members are counted exactly;
+  - the image test: a tenancy event published as the tenancy broker user is counted by the running image.
+- Plan changes:
+  - unit tests;
+  - integration: 20 concurrent assignments form one chain; a recording and a plan change wait for each other in both orders;
+  - the image test: the CLI publishes `plan.changed` as the service's broker user, and exits 2 for an unknown plan.
+- Mutations:
+  - removing the counter lock fails 2 tests; removing the tenant lock fails 2; removing the share lock fails the interleaving test.
+- End to end:
+  - `e2e/plan.spec.ts`: alice sees the plan and usage through the whole local stack;
+  - `test/plan-panel.test.tsx` covers the panel's unlimited, unlabelled and failed states.
+- Also run: `pnpm verify`, `test:integration` for the service, `web:e2e` (15 passed), `copy:drill`, and `images:scan` (the entitlement image passes: 0 CRITICAL, 3 HIGH in busybox as for the others).
+
+**Decisions** (ADR 0019; recommended options, taken without asking as instructed)
+
+- Plans as code, not data.
+- Plans change only through the operator CLI; the tenant's users cannot choose their own plan.
+- Gauge and monthly counter as the two kinds of meter.
+- Recordings are all or nothing.
+- Decisions are made in the domain under row locks: tenant row first (shared for recordings), then the counter.
+- Members are counted by delta, not by recount.
+- Entitlement data is control-plane data in the service's own database.
+- The contract lives in `@workspace/contracts` before it has consumers (audit and notifications are next).
+
+**Reviews**
+
+- First round: no critical or high findings.
+  - Database and security, both medium: the plan was read without a lock. Fixed with a share lock and two interleaving tests.
+  - Database, medium: the members recount cost O(members). Fixed with a delta.
+  - Architecture, medium:
+    - downgrades published no `limit.reached`; fixed;
+    - members without the read permission saw an error panel; it is hidden now.
+  - Tests, medium:
+    - the membership handlers had no tests;
+    - the panel's failure state had no test;
+    - `getFeature` had no access test;
+    - the HTTP tests depended on their order.
+
+    All fixed.
+
+  - Lows: fixed (typed decisions, the lock-order check in the in-memory writer, the key order, the overflow bound, test names and assertions), or recorded as deferred below.
+- Re-reviews: no critical or high finding; every fix confirmed.
+  - Architecture, 3 low, fixed: the plan-change rule moved into the domain (`planChangeReachedLimit`) with a test for a limit reached before the downgrade; a test of the 403 mapping in the web app.
+  - Database, 1 medium, fixed: the first interleaving test blocked on the insert, not on the share lock; the operator now holds only the row lock while the recording waits. Both interleaving tests now fail on their own when only the share lock is removed.
+  - Database, 2 low, recorded in ADR 0019: the share lock's MultiXact cost under load, and the retention of memberships.
+
+**Deferred**
+
+- Service identities. Until then, holders of `entitlement.usage.record` (every owner) can use up their own tenant's quota (ADR 0019, known limitation).
+- An actor on `plan.changed` (an optional v1 field), a database role for plan changes, and a check that the tenant exists: with the admin console.
+- Enforcing the members limit before tenancy adds a member: when members can be invited.
+- A backfill of the members gauge for tenants made before this stage.
+- Retention of old memberships and counters.
+- Features are information only until their owning service asks.

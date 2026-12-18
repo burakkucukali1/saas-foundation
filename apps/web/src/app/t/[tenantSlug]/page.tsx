@@ -7,7 +7,14 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { rolesQueryKey } from '../../../lib/tenant-schemas.ts';
 import { currentUser } from '../../../server/session.ts';
-import { myTenants, reportFailure, rolesOf, tenantBySlug } from '../../../server/tenant-data.ts';
+import {
+  entitlementsOf,
+  myTenants,
+  reportFailure,
+  rolesOf,
+  tenantBySlug,
+} from '../../../server/tenant-data.ts';
+import { PlanPanel } from './plan-panel.tsx';
 import { RolesPanel } from './roles-panel.tsx';
 
 // A tenant's page: /t/{tenantSlug}. The tenancy service resolves the slug and checks the membership;
@@ -27,12 +34,17 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [tenants, t] = await Promise.all([
+  const [tenants, t, , entitlements] = await Promise.all([
     myTenants(),
     getTranslations('tenant'),
     queryClient
       .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
       .catch((error: unknown) => reportFailure('roles prefetch failed', error)),
+    // Without an answer the panel says so; the rest of the page still works.
+    entitlementsOf(tenant).catch(async (error: unknown) => {
+      await reportFailure('entitlements failed', error);
+      return 'failed' as const;
+    }),
   ]);
 
   return (
@@ -51,6 +63,9 @@ export default async function TenantPage({
           {tenant.name}
         </h1>
       </header>
+      {entitlements !== 'hidden' && (
+        <PlanPanel entitlements={entitlements === 'failed' ? undefined : entitlements} />
+      )}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
       </HydrationBoundary>

@@ -12,6 +12,13 @@ export {
 } from './access-v1.ts';
 export type { DecisionRequest, DecisionResponse, ResourceRef } from './access-v1.ts';
 export {
+  ENTITLEMENT_EVENTS,
+  ENTITLEMENT_KEY,
+  limitReachedPayload,
+  planChangedPayload,
+} from './entitlement-v1.ts';
+export type { LimitReachedPayload, PlanChangedPayload } from './entitlement-v1.ts';
+export {
   isPermission,
   PERMISSION_KEY,
   PERMISSION_KEYS,

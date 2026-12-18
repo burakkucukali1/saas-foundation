@@ -28,6 +28,20 @@ export const rolesSchema = z.object({
   items: z.array(roleSchema),
 });
 
+/** A tenant's plan and usage, as the entitlement service reports them (docs/adr/0019). */
+export const entitlementsSchema = z.object({
+  plan: z.object({ key: z.string(), name: z.string() }),
+  features: z.array(z.string()),
+  meters: z.array(
+    z.object({
+      meter: z.string(),
+      // null: unlimited.
+      limit: z.number().int().nonnegative().nullable(),
+      used: z.number().int().nonnegative(),
+    }),
+  ),
+});
+
 /** What the browser may send to create a role; the access service checks it again. */
 export const newRoleSchema = z.strictObject({
   name: z.string().regex(ROLE_NAME),
@@ -38,6 +52,7 @@ export type Tenant = z.infer<typeof tenantSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;
 export type NewRole = z.infer<typeof newRoleSchema>;
+export type Entitlements = z.infer<typeof entitlementsSchema>;
 
 /** The query key of a tenant's roles, the same on the server (prefetch) and in the browser. */
 export function rolesQueryKey(tenantSlug: string): readonly ['tenant', string, 'roles'] {

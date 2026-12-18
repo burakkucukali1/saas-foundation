@@ -10,6 +10,7 @@ const valid = {
   REDIS_URL: 'redis://web:fictional@127.0.0.1:15379',
   SESSION_ENCRYPTION_KEY: 'fictional-session-secret-0123456789abcdef',
   TENANCY_URL: 'http://127.0.0.1:15400',
+  ENTITLEMENT_URL: 'http://127.0.0.1:15403',
   ACCESS_URL: 'http://127.0.0.1:15401',
 };
 
@@ -20,7 +21,14 @@ describe('web app configuration', () => {
     expect(config.baseUrl.origin).toBe('http://localhost:15000');
     expect(config.issuer.href).toBe('http://localhost:15080/realms/example-product');
     expect(config.tenancyUrl.origin).toBe('http://127.0.0.1:15400');
+    expect(config.entitlementUrl.origin).toBe('http://127.0.0.1:15403');
     expect(config.accessUrl.origin).toBe('http://127.0.0.1:15401');
+  });
+
+  it.each(['TENANCY_URL', 'ACCESS_URL', 'ENTITLEMENT_URL'])('requires %s', (key) => {
+    const rest = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
+    expect(() => readWebConfig(rest)).toThrow(key);
+    expect(() => readWebConfig({ ...valid, [key]: 'ftp://service.internal' })).toThrow(key);
   });
 
   it.each(['ftp://tenancy.internal', 'http://tenancy.internal/v1', 'not a url'])(

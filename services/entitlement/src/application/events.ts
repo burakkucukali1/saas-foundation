@@ -1,0 +1,48 @@
+// Events this service publishes: past-tense facts about its own data (docs/adr/0012, 0019). Their
+// contract is version 1 in @workspace/contracts (entitlement-v1.ts), which consumers (audit,
+// notifications) share. The application layer cannot import it (.dependency-cruiser.mjs), so these
+// are copies, and test/contracts.test.ts keeps them equal. Each payload is parsed with its schema,
+// so what is published always matches the contract.
+import { z } from 'zod';
+
+export const PLAN_CHANGED = 'entitlement.plan.changed.v1';
+export const LIMIT_REACHED = 'entitlement.limit.reached.v1';
+
+const key = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/);
+const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
+export const planChangedPayload = z.strictObject({ plan: key, previousPlan: key });
+
+export const limitReachedPayload = z.strictObject({
+  meter: key,
+  limit: amount,
+  used: amount,
+  periodStart: z.iso.date().optional(),
+});
+
+/** An event to publish together with the change it reports (through the outbox). */
+export interface OutgoingEvent {
+  readonly type: string;
+  readonly payload: unknown;
+  /** The request (or event) that caused it; consumers log it. */
+  readonly correlationId: string;
+  readonly occurredAt: Date;
+}
+
+export function planChanged(
+  change: z.input<typeof planChangedPayload>,
+  correlationId: string,
+  occurredAt: Date,
+): OutgoingEvent {
+  const payload = planChangedPayload.parse(change);
+  return { type: PLAN_CHANGED, payload, correlationId, occurredAt };
+}
+
+export function limitReached(
+  reached: z.input<typeof limitReachedPayload>,
+  correlationId: string,
+  occurredAt: Date,
+): OutgoingEvent {
+  const payload = limitReachedPayload.parse(reached);
+  return { type: LIMIT_REACHED, payload, correlationId, occurredAt };
+}
