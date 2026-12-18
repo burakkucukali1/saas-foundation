@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0018 (releases are the user's; review of the release code before a tag)
 
 ## Context
 
@@ -60,6 +61,10 @@ The PR and merge commands are allowed in Bash only; their PowerShell forms stay 
 3. Claude appends a short summary of each stage to `docs/stage-log.md`: what changed, decisions taken, what is deferred. The summary goes into the stage's own pull request, so it lands with the merge, because `main` is never written directly.
 4. When CI is red, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
 5. Claude also stops and waits when a step needs a task only the user can do, or a decision that cannot be undone.
+6. Releases (docs/adr/0018) are the user's.
+   - Claude never pushes or creates a tag and never creates a GitHub release; the guard allows no tag refspec, and `gh release create` writes.
+   - Before pushing a tag `v<version>` on `main`, the user reviews every change since the last tag to the code the publishing jobs run: `.github/workflows/release.yml`, `tooling/scripts/src/`, the Dockerfiles and the service template, the root `package.json` scripts, `pnpm-lock.yaml` and `pnpm-workspace.yaml`. A tag runs that code with `packages: write` and `contents: write` (docs/adr/0018).
+   - A red image gate without a change in the pull request (a new CRITICAL with a fix) counts as a failed CI attempt like any other.
 
 ## Consequences
 

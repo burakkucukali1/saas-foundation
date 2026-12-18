@@ -28,11 +28,15 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 | Command                      | What it does                                                                             |
 | ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template and deps checks           |
+| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks   |
 | `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)            |
 | `pnpm format`                | Format everything with Prettier                                                          |
 | `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                                  |
 | `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                          |
+| `pnpm check:secret-sources`  | No secret outside the generated `.env` and `GITHUB_TOKEN` (in `pnpm verify`)             |
+| `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)   |
+| `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                             |
+| `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                        |
 | `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                          |
 | `pnpm check:names`           | Check package names against `project.config.json`                                        |
 | `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                    |
@@ -115,6 +119,10 @@ Deny by default. Permissions are defined in code, in one catalog (`packages/cont
 ## Events
 
 Services publish past-tense facts (`tenancy.tenant.provisioned.v1`) to one RabbitMQ topic exchange, `events`. An event is written to the service's outbox in the transaction of the change it reports and published by a relay after the commit, so a rolled-back change publishes nothing and events survive a broker outage. Consumers handle each event once (inbox), in its tenant's transaction, with retries and a dead-letter queue per consumer. Each service has its own broker user that may publish only its own event types and use only its own queues. Logs and traces carry the tenant and the correlation id from the request to every consumer. Details: [ADR 0012](docs/adr/0012-messaging-outbox-inbox-and-dead-letters.md) and [packages/messaging](packages/messaging/README.md).
+
+## Releases, images and secrets
+
+Every pull request builds the service images (`services/*`, not the sample), writes their CycloneDX SBOMs and fails on a CRITICAL vulnerability that has a fix; HIGH findings are listed in the job summary. Changesets keeps every package at one version (`.changeset/README.md`). To release, merge `pnpm changeset version`, then push the tag `v<version>` on `main`: the release workflow checks the tag, scans again, pushes `ghcr.io/<owner>/<project>-<service>:<version>` (private) and creates a GitHub release with the SBOMs. Secrets live only in the generated `.env` (environments `local` and `ci`) and, in CI, in the automatic `GITHUB_TOKEN`; `pnpm verify` checks it. Details: [ADR 0018](docs/adr/0018-releases-images-and-secret-sources.md).
 
 ## Local infrastructure
 

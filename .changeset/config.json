@@ -1,0 +1,12 @@
+{
+  "baseBranch": "main",
+  "access": "restricted",
+  "changelog": "@changesets/cli/changelog",
+  "commit": false,
+  "format": "prettier",
+  "fixed": [["@workspace/*"]],
+  "linked": [],
+  "ignore": [],
+  "privatePackages": { "version": true, "tag": false },
+  "updateInternalDependencies": "patch"
+}

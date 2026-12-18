@@ -1,12 +1,22 @@
 // `pnpm copy:drill [--keep]`: proves the copy workflow. Copies the repository to a temporary folder,
-// renames it, removes the samples, installs, formats, verifies, and checks no old name is left. CI runs this
+// renames it, removes the samples, installs, formats, adds a service, bumps the version, verifies, and
+// checks no old name is left. CI runs this
 // on every change.
 import { execFileSync, spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findLeftovers, readConfig } from './names.ts';
+import { workspaceVersion } from '../service/template.ts';
 import { SAMPLE_BLOCK_FILES } from './remove-sample.ts';
 import { repoRoot } from './repo-root.ts';
 
@@ -60,6 +70,15 @@ try {
   // A new service with another name must pass the same checks as the sample did (docs/adr/0007).
   step('generate a service', 'pnpm service:new drillsvc', target);
   step('install the new service', 'pnpm install --no-frozen-lockfile', target);
+  // The release path (docs/adr/0018): a version bump keeps every check green, the new service
+  // included, and the tag check accepts the new version.
+  writeFileSync(
+    path.join(target, '.changeset', 'drill-release.md'),
+    "---\n'@drill/drillsvc-service': minor\n---\n\nA fictional change of the drill.\n",
+  );
+  step('version the packages', 'pnpm changeset version', target);
+  const version = workspaceVersion(target);
+  step('check the release tag', `pnpm release:check-tag v${version}`, target);
   step('verify', 'pnpm verify', target);
 
   const leftovers = findLeftovers(target, original);

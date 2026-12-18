@@ -15,6 +15,37 @@ export interface ServiceVariables {
   /** Lowercase letters and digits: also the database name and the role prefix (`<name>_app`). */
   readonly name: string;
   readonly location: ServiceLocation;
+  /** The package version: every workspace package has the same one (docs/adr/0018). Default 0.0.0. */
+  readonly version?: string;
+}
+
+/**
+ * A semantic version: `1.2.3` or `1.2.3-rc.1`, without leading zeros. The one pattern for package
+ * versions, release tags and image tags (docs/adr/0018); here because this module uses Node built-ins
+ * only.
+ */
+export const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
+/** Written by `pnpm changeset version` into every package; not part of the template. */
+const CHANGESETS_FILES: ReadonlySet<string> = new Set(['CHANGELOG.md']);
+
+/**
+ * The workspace's version, which Changesets keeps the same for every package (`fixed`). Read from
+ * this script's own package, which every copy has.
+ */
+export function workspaceVersion(root: string): string {
+  const manifest = JSON.parse(
+    readFileSync(path.join(root, 'tooling', 'scripts', 'package.json'), 'utf8'),
+  ) as unknown;
+  const version =
+    typeof manifest === 'object' && manifest !== null && 'version' in manifest
+      ? manifest.version
+      : undefined;
+  if (typeof version !== 'string' || !SEMVER.test(version)) {
+    throw new Error(`tooling/scripts/package.json has no valid version: ${String(version)}`);
+  }
+  return version;
 }
 
 /** Same rule as EXTRA_SERVICES in infra/postgres/init/10-service-databases.sh. */
@@ -73,7 +104,10 @@ export function listTree(root: string): string[] {
 }
 
 function substitute(text: string, variables: ServiceVariables): string {
-  return text.replaceAll('__location__', variables.location).replaceAll('__name__', variables.name);
+  return text
+    .replaceAll('__location__', variables.location)
+    .replaceAll('__name__', variables.name)
+    .replaceAll('__version__', variables.version ?? '0.0.0');
 }
 
 /** The template rendered in memory: relative target path -> content. */
@@ -119,7 +153,7 @@ export function generateService(root: string, variables: ServiceVariables): stri
 export function templateDrift(root: string, variables: ServiceVariables): string[] {
   const rendered = renderTemplate(path.join(root, TEMPLATE_DIR), variables);
   const serviceDir = path.join(root, variables.location, variables.name);
-  const actual = new Set(listTree(serviceDir));
+  const actual = new Set(listTree(serviceDir).filter((file) => !CHANGESETS_FILES.has(file)));
   const problems: string[] = [];
   for (const [relative, content] of rendered) {
     if (!actual.has(relative)) problems.push(`missing in the service: ${relative}`);
