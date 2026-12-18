@@ -11,6 +11,7 @@ const valid = {
   SESSION_ENCRYPTION_KEY: 'fictional-session-secret-0123456789abcdef',
   TENANCY_URL: 'http://127.0.0.1:15400',
   ENTITLEMENT_URL: 'http://127.0.0.1:15403',
+  AUDIT_URL: 'http://127.0.0.1:15404',
   ACCESS_URL: 'http://127.0.0.1:15401',
 };
 
@@ -22,10 +23,11 @@ describe('web app configuration', () => {
     expect(config.issuer.href).toBe('http://localhost:15080/realms/example-product');
     expect(config.tenancyUrl.origin).toBe('http://127.0.0.1:15400');
     expect(config.entitlementUrl.origin).toBe('http://127.0.0.1:15403');
+    expect(config.auditUrl.origin).toBe('http://127.0.0.1:15404');
     expect(config.accessUrl.origin).toBe('http://127.0.0.1:15401');
   });
 
-  it.each(['TENANCY_URL', 'ACCESS_URL', 'ENTITLEMENT_URL'])('requires %s', (key) => {
+  it.each(['TENANCY_URL', 'ACCESS_URL', 'ENTITLEMENT_URL', 'AUDIT_URL'])('requires %s', (key) => {
     const rest = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
     expect(() => readWebConfig(rest)).toThrow(key);
     expect(() => readWebConfig({ ...valid, [key]: 'ftp://service.internal' })).toThrow(key);

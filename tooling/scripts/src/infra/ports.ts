@@ -15,12 +15,13 @@ export const PORT_OFFSETS = {
   RABBITMQ_AMQP_PORT: 672,
   RABBITMQ_MANAGEMENT_PORT: 673,
   /**
-   * The tenancy, access and entitlement services, run as local processes for the web app
+   * The tenancy, access, entitlement and audit services, run as local processes for the web app
    * (tooling/scripts/src/web).
    */
   TENANCY_PORT: 400,
   ACCESS_PORT: 401,
   ENTITLEMENT_PORT: 403,
+  AUDIT_PORT: 404,
   // >>> sample: `pnpm project:remove-sample` deletes this block
   /** The sample service (examples/sample), run the same way (docs/adr/0017). */
   SAMPLE_PORT: 402,
@@ -35,6 +36,7 @@ export const HOST_PROCESS_PORTS: readonly PortName[] = [
   'TENANCY_PORT',
   'ACCESS_PORT',
   'ENTITLEMENT_PORT',
+  'AUDIT_PORT',
   // >>> sample: `pnpm project:remove-sample` deletes this block
   'SAMPLE_PORT',
   // <<< sample

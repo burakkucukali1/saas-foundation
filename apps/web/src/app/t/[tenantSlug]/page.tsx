@@ -5,15 +5,18 @@ import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { panelState } from '../../../lib/panel.ts';
 import { rolesQueryKey } from '../../../lib/tenant-schemas.ts';
 import { currentUser } from '../../../server/session.ts';
 import {
   entitlementsOf,
   myTenants,
+  recentActivityOf,
   reportFailure,
   rolesOf,
   tenantBySlug,
 } from '../../../server/tenant-data.ts';
+import { ActivityPanel } from './activity-panel.tsx';
 import { PlanPanel } from './plan-panel.tsx';
 import { RolesPanel } from './roles-panel.tsx';
 
@@ -34,7 +37,7 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [tenants, t, , entitlements] = await Promise.all([
+  const [tenants, t, , entitlements, activity] = await Promise.all([
     myTenants(),
     getTranslations('tenant'),
     queryClient
@@ -45,8 +48,14 @@ export default async function TenantPage({
       await reportFailure('entitlements failed', error);
       return 'failed' as const;
     }),
+    recentActivityOf(tenant).catch(async (error: unknown) => {
+      await reportFailure('activity failed', error);
+      return 'failed' as const;
+    }),
   ]);
 
+  const plan = panelState(entitlements);
+  const recent = panelState(activity);
   return (
     <main className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
@@ -63,12 +72,11 @@ export default async function TenantPage({
           {tenant.name}
         </h1>
       </header>
-      {entitlements !== 'hidden' && (
-        <PlanPanel entitlements={entitlements === 'failed' ? undefined : entitlements} />
-      )}
+      {plan.show && <PlanPanel entitlements={plan.data} />}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
       </HydrationBoundary>
+      {recent.show && <ActivityPanel records={recent.data} />}
     </main>
   );
 }

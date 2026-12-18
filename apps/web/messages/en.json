@@ -55,6 +55,22 @@
         "members": "Members",
         "api-calls": "API calls this month"
       }
+    },
+    "activity": {
+      "title": "Activity",
+      "description": "The latest recorded events of this tenant, newest first.",
+      "empty": "Nothing recorded yet.",
+      "loadFailed": "The activity could not be loaded.",
+      "events": {
+        "tenancy-member-added": "Member added",
+        "tenancy-member-removed": "Member removed",
+        "tenancy-tenant-provisioned": "Tenant provisioned",
+        "access-assignments-changed": "Assignments changed",
+        "access-role-changed": "Role changed or deleted",
+        "access-membership-applied": "Member role given",
+        "entitlement-plan-changed": "Plan changed",
+        "entitlement-limit-reached": "Limit reached"
+      }
     }
   },
   "errors": {

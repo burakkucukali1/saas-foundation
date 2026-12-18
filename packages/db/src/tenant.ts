@@ -206,7 +206,7 @@ const NETWORK_ERRORS: ReadonlySet<string> = new Set([
  * a network error, SQLSTATE class 08 (connection exception) or 57P03 (cannot connect now), or the
  * pool timing out while connecting. Anything else (an SQL or permission error) is not.
  */
-function databaseUnavailable(error: unknown): boolean {
+export function databaseUnavailable(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
   const code = (error as { code?: unknown }).code;
   if (

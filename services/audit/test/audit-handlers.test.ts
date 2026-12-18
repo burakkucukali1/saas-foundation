@@ -1,0 +1,131 @@
+import { ACCESS_EVENTS, ENTITLEMENT_EVENTS, TENANCY_EVENTS } from '@workspace/contracts';
+import { createLogger } from '@workspace/logger';
+import { PermanentEventError, type HandlerContext } from '@workspace/messaging';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { auditUseCases } from '../src/application/audit.ts';
+import { auditHandlers } from '../src/presentation/messaging/audit-handlers.ts';
+import { inMemoryAuditRecords } from './support/in-memory-audit-records.ts';
+
+const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+const ROLE = '0c0c0c0c-0000-4000-8000-00000000000c';
+const REQUEST = '0d0d0d0d-0000-4000-8000-00000000000d';
+const store = inMemoryAuditRecords(() => new Date('2026-12-15T10:00:00.000Z'));
+const clients: unknown[] = [];
+const handlers = auditHandlers(auditUseCases({ reader: store.reader }), (client, tenantId) => {
+  clients.push(client);
+  return store.appender(tenantId);
+});
+// The handlers pass the client through to the appender only; the in-memory one never touches it.
+const transaction = Object.create(null) as HandlerContext['client'];
+const context: HandlerContext = {
+  client: transaction,
+  logger: createLogger({ name: 'audit-handlers-test', level: 'silent' }),
+};
+
+let ids = 0;
+function deliver(type: string, payload: unknown): Promise<void> {
+  const handler = handlers[type];
+  if (handler === undefined) throw new Error(`no handler for ${type}`);
+  ids += 1;
+  return handler.process(
+    {
+      id: `00000000-0000-4000-8000-${String(ids).padStart(12, '0')}`,
+      type,
+      tenantId: TENANT,
+      correlationId: 'req-audit-1',
+      occurredAt: '2026-12-15T09:59:59.000+00:00',
+      payload,
+    },
+    context,
+  );
+}
+
+beforeEach(() => {
+  store.reset();
+  clients.length = 0;
+});
+
+describe('the audited events', () => {
+  it('are every event of the foundation’s services, version 1', () => {
+    expect(Object.keys(handlers).sort()).toEqual(
+      [
+        ...Object.values(TENANCY_EVENTS),
+        ...Object.values(ACCESS_EVENTS),
+        ...Object.values(ENTITLEMENT_EVENTS),
+      ].sort(),
+    );
+  });
+
+  it.each([
+    [TENANCY_EVENTS.memberAdded, { subject: 'user-a', version: 1, systemRole: 'owner' }, 'user-a'],
+    [TENANCY_EVENTS.memberRemoved, { subject: 'user-a', version: 2 }, 'user-a'],
+    [TENANCY_EVENTS.tenantProvisioned, { placement: 'pool' }, undefined],
+    [ACCESS_EVENTS.assignmentsChanged, { subject: 'user-b' }, 'user-b'],
+    [ACCESS_EVENTS.roleChanged, { roleId: ROLE }, undefined],
+    [ACCESS_EVENTS.membershipApplied, { subject: 'user-c', requestId: REQUEST }, 'user-c'],
+    [ENTITLEMENT_EVENTS.planChanged, { plan: 'standard', previousPlan: 'free' }, undefined],
+    [
+      ENTITLEMENT_EVENTS.limitReached,
+      { meter: 'api-calls', limit: 1000, used: 1000, periodStart: '2026-12-01' },
+      undefined,
+    ],
+  ])('records %s with its payload and subject', async (type, payload, subject) => {
+    await deliver(type, payload);
+    expect(store.records.get(TENANT)).toEqual([
+      {
+        id: expect.any(String) as unknown,
+        type,
+        subject,
+        correlationId: 'req-audit-1',
+        occurredAt: new Date('2026-12-15T09:59:59.000Z'),
+        recordedAt: new Date('2026-12-15T10:00:00.000Z'),
+        payload,
+      },
+    ]);
+    // In the consumer's transaction, with the event's inbox row.
+    expect(clients).toHaveLength(1);
+    expect(clients[0]).toBe(transaction);
+  });
+
+  it.each([
+    [ACCESS_EVENTS.roleChanged, { roleId: 'not-a-uuid' }],
+    [ACCESS_EVENTS.roleChanged, { roleId: ROLE, extra: true }],
+    [TENANCY_EVENTS.memberAdded, { subject: 'user-a' }],
+    [ENTITLEMENT_EVENTS.planChanged, 'standard'],
+  ])('refuses %s with a payload outside its contract, permanently', async (type, payload) => {
+    await expect(deliver(type, payload)).rejects.toBeInstanceOf(PermanentEventError);
+    expect(store.records.get(TENANT) ?? []).toEqual([]);
+    // Refused before any record was appended, not appended and rolled back.
+    expect(clients).toHaveLength(0);
+  });
+
+  it('records an event id in lowercase, as the database returns it', async () => {
+    await handlers[ACCESS_EVENTS.roleChanged]?.process(
+      {
+        id: '0E0E0E0E-0000-4000-8000-00000000000E',
+        type: ACCESS_EVENTS.roleChanged,
+        tenantId: TENANT,
+        correlationId: 'req-audit-3',
+        occurredAt: '2026-12-15T09:59:59.000Z',
+        payload: { roleId: ROLE },
+      },
+      context,
+    );
+    expect(store.records.get(TENANT)?.[0]?.id).toBe('0e0e0e0e-0000-4000-8000-00000000000e');
+  });
+
+  it('records a redelivered event once', async () => {
+    const handler = handlers[ACCESS_EVENTS.roleChanged];
+    const event = {
+      id: '0e0e0e0e-0000-4000-8000-00000000000e',
+      type: ACCESS_EVENTS.roleChanged,
+      tenantId: TENANT,
+      correlationId: 'req-audit-2',
+      occurredAt: '2026-12-15T09:59:59.000Z',
+      payload: { roleId: ROLE },
+    };
+    await handler?.process(event, context);
+    await handler?.process(event, context);
+    expect(store.records.get(TENANT)).toHaveLength(1);
+  });
+});

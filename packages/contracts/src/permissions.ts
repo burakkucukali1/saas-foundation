@@ -22,6 +22,9 @@ export const PERMISSIONS = {
   'entitlement.entitlements.read': "See the tenant's plan, features, limits and usage",
   'entitlement.usage.record': "Record usage against the tenant's limits",
   // entitlement:end
+  // audit:begin
+  'audit.records.read': "See the tenant's audit records",
+  // audit:end
   // generated-services:end
 } as const satisfies Readonly<Record<string, string>>;
 

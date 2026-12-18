@@ -76,6 +76,8 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
 
 ## Consequences
 
+- Since Stage 13, times are formatted in UTC (`timeZone` in `src/i18n/request.ts`), labelled as such: the server does not know the browser's time zone (ADR 0020).
+
 - A product restyles everything by editing `tokens.json`. A component cannot bypass it without failing the lint.
 - Every page reads the session, so none is static. That is the price of per-user, per-tenant pages, and it also lets next-intl work without locale routing.
 - `web:dev` needs the local infrastructure and starts two services. With them, `pnpm cli tenant create` now runs end to end locally too: the access service answers the owner step.

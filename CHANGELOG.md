@@ -4,6 +4,17 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 13: audit records
+
+- `services/audit` (new, ADR 0020), made from the service template:
+  - consumes every foundation event, version 1 (consumer `events`), each checked against its contract; a mismatch goes to the dead-letter queue;
+  - `audit_records`, append-only: the migration revokes `UPDATE`, `DELETE` and `TRUNCATE` from the app role, and triggers refuse them for every role;
+  - `GET /tenants/{id}/audit-records?limit=&cursor=` (newest first, opaque cursor);
+  - control-plane data: one database, no placement consumer, no outbox relay.
+- `@workspace/contracts`: permission `audit.records.read` (the generated `audit.notes.*` are gone).
+- `apps/web`: an Activity panel on the tenant page; new required configuration `AUDIT_URL`; next-intl's time zone is `UTC`.
+- `tooling/scripts`: `web:dev|web:e2e` also start the audit service (port `portBase+404`).
+
 ### Stage 12: entitlement and metering
 
 - `services/entitlement` (new, ADR 0019), made from the service template:

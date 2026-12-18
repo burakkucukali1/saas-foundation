@@ -1,4 +1,4 @@
-// The services the web app calls (tenancy, access and entitlement), and services made from the template that
+// The services the web app calls (tenancy, access, entitlement and audit), and services made from the template that
 // consume their events, run as local processes against the local infrastructure for
 // `pnpm web:dev|web:start|web:e2e` (docs/adr/0016, 0017). Each is migrated, started, and waited for
 // until /health/ready answers. Passwords come from .env and go to the child processes only, never to
@@ -20,6 +20,8 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
   { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
   // Counts members from the tenancy service's events, so it starts before the e2e tenants are made.
   { name: 'entitlement', dir: 'services/entitlement', port: 'ENTITLEMENT_PORT' },
+  // Records every service's events, so it too starts before the e2e tenants are made.
+  { name: 'audit', dir: 'services/audit', port: 'AUDIT_PORT' },
   // >>> sample: `pnpm project:remove-sample` deletes this block
   // Made from the template, it consumes the access service's events (its decision cache), so a
   // request's trace reaches a consumer locally too.
@@ -114,11 +116,12 @@ export function localServiceEnv(
 /** The URLs the web app calls the services at. */
 export function localServiceUrls(
   context: Pick<ComposeContext, 'ports'>,
-): Readonly<Record<'TENANCY_URL' | 'ACCESS_URL' | 'ENTITLEMENT_URL', string>> {
+): Readonly<Record<'TENANCY_URL' | 'ACCESS_URL' | 'ENTITLEMENT_URL' | 'AUDIT_URL', string>> {
   return {
     TENANCY_URL: `http://127.0.0.1:${String(context.ports.TENANCY_PORT)}`,
     ACCESS_URL: `http://127.0.0.1:${String(context.ports.ACCESS_PORT)}`,
     ENTITLEMENT_URL: `http://127.0.0.1:${String(context.ports.ENTITLEMENT_PORT)}`,
+    AUDIT_URL: `http://127.0.0.1:${String(context.ports.AUDIT_PORT)}`,
   };
 }
 
