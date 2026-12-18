@@ -1018,6 +1018,76 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
 
+  services/entitlement:
+    dependencies:
+      '@workspace/auth':
+        specifier: workspace:*
+        version: link:../../packages/auth
+      '@workspace/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
+      '@workspace/config':
+        specifier: workspace:*
+        version: link:../../packages/config
+      '@workspace/contracts':
+        specifier: workspace:*
+        version: link:../../packages/contracts
+      '@workspace/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@workspace/http':
+        specifier: workspace:*
+        version: link:../../packages/http
+      '@workspace/logger':
+        specifier: workspace:*
+        version: link:../../packages/logger
+      '@workspace/messaging':
+        specifier: workspace:*
+        version: link:../../packages/messaging
+      '@workspace/telemetry':
+        specifier: workspace:*
+        version: link:../../packages/telemetry
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
+    devDependencies:
+      '@types/express':
+        specifier: 5.0.6
+        version: 5.0.6
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      '@types/pg':
+        specifier: 8.23.1
+        version: 8.23.1
+      '@workspace/eslint-config':
+        specifier: workspace:*
+        version: link:../../tooling/eslint-config
+      '@workspace/testing':
+        specifier: workspace:*
+        version: link:../../packages/testing
+      '@workspace/tsconfig':
+        specifier: workspace:*
+        version: link:../../tooling/tsconfig
+      amqplib:
+        specifier: 2.4.4
+        version: 2.4.4
+      eslint:
+        specifier: 10.17.0
+        version: 10.17.0(jiti@2.7.0)(supports-color@7.2.0)
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
+      testcontainers:
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
+
   services/tenancy:
     dependencies:
       '@workspace/auth':

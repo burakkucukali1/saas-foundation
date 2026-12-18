@@ -42,6 +42,19 @@
         "label": "Rolle {name} löschen",
         "failed": "Die Rolle konnte nicht gelöscht werden."
       }
+    },
+    "plan": {
+      "title": "Tarif",
+      "description": "Was der Tarif dieses Mandanten enthält und wie viel davon genutzt wird.",
+      "current": "Aktueller Tarif",
+      "usage": "Nutzung",
+      "used": "{used} von {limit}",
+      "usedUnlimited": "{used} (unbegrenzt)",
+      "loadFailed": "Der Tarif konnte nicht geladen werden.",
+      "meters": {
+        "members": "Mitglieder",
+        "api-calls": "API-Aufrufe in diesem Monat"
+      }
     }
   },
   "errors": {

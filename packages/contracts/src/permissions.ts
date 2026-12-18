@@ -18,6 +18,10 @@ export const PERMISSIONS = {
   'sample.notes.read': 'Read notes',
   'sample.notes.write': 'Create notes',
   // sample:end
+  // entitlement:begin
+  'entitlement.entitlements.read': "See the tenant's plan, features, limits and usage",
+  'entitlement.usage.record': "Record usage against the tenant's limits",
+  // entitlement:end
   // generated-services:end
 } as const satisfies Readonly<Record<string, string>>;
 

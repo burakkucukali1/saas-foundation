@@ -42,6 +42,19 @@
         "label": "Delete role {name}",
         "failed": "The role could not be deleted."
       }
+    },
+    "plan": {
+      "title": "Plan",
+      "description": "What this tenant’s plan includes, and how much of it is used.",
+      "current": "Current plan",
+      "usage": "Usage",
+      "used": "{used} of {limit}",
+      "usedUnlimited": "{used} (unlimited)",
+      "loadFailed": "The plan could not be loaded.",
+      "meters": {
+        "members": "Members",
+        "api-calls": "API calls this month"
+      }
     }
   },
   "errors": {

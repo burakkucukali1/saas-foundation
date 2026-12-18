@@ -37,6 +37,7 @@ const schema = z.object({
   /** The services the backend-for-frontend calls with the user's token (docs/adr/0016). */
   TENANCY_URL: serviceUrl,
   ACCESS_URL: serviceUrl,
+  ENTITLEMENT_URL: serviceUrl,
 });
 
 /** What the proxy needs: no secrets, so it does not parse (or require) the rest. */
@@ -77,6 +78,7 @@ export interface WebConfig {
   readonly sessionEncryptionKey: string;
   readonly tenancyUrl: URL;
   readonly accessUrl: URL;
+  readonly entitlementUrl: URL;
 }
 
 /**
@@ -102,5 +104,6 @@ export function readWebConfig(env: Readonly<Record<string, string | undefined>>)
     sessionEncryptionKey: value.SESSION_ENCRYPTION_KEY,
     tenancyUrl: value.TENANCY_URL,
     accessUrl: value.ACCESS_URL,
+    entitlementUrl: value.ENTITLEMENT_URL,
   };
 }

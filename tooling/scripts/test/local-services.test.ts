@@ -42,8 +42,22 @@ describe('the local services', () => {
     expect(localServiceEnv(access, context, dotenv)['DATABASE_URL']).toContain(
       'access_app:fictional-access-app@127.0.0.1:15432/access',
     );
+    const entitlement = LOCAL_SERVICES.find(({ name }) => name === 'entitlement');
+    if (entitlement === undefined) throw new Error('the entitlement service is a local service');
+    const entitlementEnv = localServiceEnv(entitlement, context, {
+      ENTITLEMENT_APP_PASSWORD: 'fictional-entitlement-app',
+      RABBITMQ_ENTITLEMENT_PASSWORD: 'fictional-entitlement-broker',
+    });
+    expect(entitlementEnv['PORT']).toBe('15403');
+    expect(entitlementEnv['DATABASE_URL']).toBe(
+      'postgresql://entitlement_app:fictional-entitlement-app@127.0.0.1:15432/entitlement',
+    );
+    expect(entitlementEnv['RABBITMQ_URL']).toBe(
+      'amqp://entitlement:fictional-entitlement-broker@127.0.0.1:15672',
+    );
     expect(localServiceUrls(context)).toEqual({
       TENANCY_URL: 'http://127.0.0.1:15400',
+      ENTITLEMENT_URL: 'http://127.0.0.1:15403',
       ACCESS_URL: 'http://127.0.0.1:15401',
     });
   });
