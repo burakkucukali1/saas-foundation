@@ -53,8 +53,7 @@ The owner decided the four open questions:
 
 - **The gate** (`vulnerability-gate.ts`, unit-tested):
   - a CRITICAL vulnerability with a fixed version fails;
-  - CRITICALs without a fix and every HIGH are listed in the job summary but do not fail.
-
+  - CRITICALs without a fix and every HIGH are listed in the job summary but do not fail;
   - an image whose scan detected no operating system fails too, so an image Trivy could not read does not pass as clean.
 
   Our code reads Trivy's report and decides, instead of Trivy's `--exit-code`, so the rule is visible and tested.
@@ -79,11 +78,17 @@ The owner decided the four open questions:
     - checks the tag against every package's version (`pnpm release:check-tag`);
     - runs the selftest and the scan with the version as image tag. A CRITICAL with a fix stops the release here, before anything is pushed;
     - logs in to `ghcr.io` with the job's `GITHUB_TOKEN`, through stdin, into a docker configuration folder of the job only;
-    - pushes `ghcr.io/<owner>/<project>-<service>:<version>`, refusing a version already in the registry and never the `ci` tag;
+    - pushes `ghcr.io/<owner>/<project>-<service>:<version>`. It refuses a version already in the registry, refuses when the registry cannot say, and never pushes the `ci` tag;
     - logs out and deletes that folder.
-  - Neither job restores a dependency cache: a job that can publish installs from the lockfile alone.
-- The check that the commit is on `main` catches a tag set on a stage branch by mistake. A tag-triggered run uses the workflow file of the tagged commit, so it does not stop someone who can push a changed workflow. GitHub Free has no tag rulesets for a private repository. Before tagging, the person reviews every change since the last tag to `release.yml`, `tooling/scripts/src/ci/` and the Dockerfiles (docs/adr/0014).
   - **`github-release`**, with `contents: write`: creates the GitHub release for the tag (`gh release create --verify-tag`), with generated notes and the SBOMs and reports attached.
+  - Neither job restores a dependency cache: a job that can publish installs from the lockfile alone.
+- The check that the commit is on `main` catches a tag set on a stage branch by mistake. A tag-triggered run uses the workflow file of the tagged commit, so it does not stop someone who can push a changed workflow. GitHub Free has no tag rulesets for a private repository.
+- Before tagging, the person reviews every change since the last tag to the code that runs in the publishing jobs (docs/adr/0014):
+  - `.github/workflows/release.yml`;
+  - `tooling/scripts/src/` (the CLIs in `ci/` and what they import, such as `project/`);
+  - the Dockerfiles and the service template;
+  - the root `package.json` scripts;
+  - `pnpm-lock.yaml` and `pnpm-workspace.yaml` (which dependency code and install scripts run).
 - The packages on GHCR keep their default visibility: private for a private repository. Labels link them to the repository (`org.opencontainers.image.source`, `version`, `revision`). No `latest` tag.
 - `pnpm check:workflows` now refuses:
   - write permissions at the top level of any workflow, and `write-all` anywhere;

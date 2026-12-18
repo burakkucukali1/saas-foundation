@@ -104,6 +104,27 @@ describe('renderTemplate', () => {
   });
 });
 
+describe('workspaceVersion', () => {
+  function withScriptsManifest(manifest: object): string {
+    const root = fakeRoot();
+    mkdirSync(path.join(root, 'tooling', 'scripts'), { recursive: true });
+    writeFileSync(path.join(root, 'tooling', 'scripts', 'package.json'), JSON.stringify(manifest));
+    return root;
+  }
+
+  it('reads the version every package shares', () => {
+    expect(workspaceVersion(withScriptsManifest({ version: '0.3.1' }))).toBe('0.3.1');
+    expect(workspaceVersion(repoRoot)).toMatch(/^\d+\.\d+\.\d+/);
+  });
+
+  it.each([{ version: '01.0.0' }, { version: 'latest' }, {}])(
+    'refuses a manifest without a valid version: %j',
+    (manifest) => {
+      expect(() => workspaceVersion(withScriptsManifest(manifest))).toThrow('no valid version');
+    },
+  );
+});
+
 describe('generateService', () => {
   it('writes the rendered service under its location', () => {
     const root = fakeRoot();

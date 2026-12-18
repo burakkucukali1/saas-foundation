@@ -88,6 +88,7 @@ describe('release.yml', () => {
     for (const job of Object.values(release.jobs)) {
       for (const step of job.steps) {
         expect(JSON.stringify(step), step.name ?? step.uses).not.toMatch(/"cache"/);
+        expect(step.uses ?? '', step.name).not.toMatch(/\/cache(\/[\w-]+)?@/);
       }
     }
   });

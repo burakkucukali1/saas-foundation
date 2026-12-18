@@ -19,6 +19,14 @@ export interface ServiceVariables {
   readonly version?: string;
 }
 
+/**
+ * A semantic version: `1.2.3` or `1.2.3-rc.1`, without leading zeros. The one pattern for package
+ * versions, release tags and image tags (docs/adr/0018); here because this module uses Node built-ins
+ * only.
+ */
+export const SEMVER =
+  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+
 /** Written by `pnpm changeset version` into every package; not part of the template. */
 const CHANGESETS_FILES: ReadonlySet<string> = new Set(['CHANGELOG.md']);
 
@@ -34,7 +42,7 @@ export function workspaceVersion(root: string): string {
     typeof manifest === 'object' && manifest !== null && 'version' in manifest
       ? manifest.version
       : undefined;
-  if (typeof version !== 'string' || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) {
+  if (typeof version !== 'string' || !SEMVER.test(version)) {
     throw new Error(`tooling/scripts/package.json has no valid version: ${String(version)}`);
   }
   return version;

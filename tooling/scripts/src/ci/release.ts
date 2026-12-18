@@ -4,10 +4,9 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { SEMVER } from '../service/template.ts';
 
-/** A semantic version: `1.2.3` or `1.2.3-rc.1`, without leading zeros. */
-export const SEMVER =
-  /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+export { SEMVER };
 
 const workspaceSchema = z.object({ packages: z.array(z.string()).min(1) });
 const manifestSchema = z.object({ name: z.string(), version: z.string() });

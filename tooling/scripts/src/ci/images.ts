@@ -32,6 +32,17 @@ export function imageVersion(value: string | undefined, mode: 'scan' | 'push'): 
   return value;
 }
 
+/**
+ * Whether `docker manifest inspect <image>` found the image: exit 0 means published, a "not found"
+ * answer means absent. Anything else (no login, no permission, no network) throws: an unanswered
+ * question must not read as "not published" and let a push replace a released version.
+ */
+export function publishedState(status: number | null, stderr: string): 'published' | 'absent' {
+  if (status === 0) return 'published';
+  if (/manifest unknown|no such manifest|not found/i.test(stderr)) return 'absent';
+  throw new Error(`Could not ask the registry whether the image exists: ${stderr.trim()}`);
+}
+
 /** Local image tag of a service, for the build and the scan. */
 export function localImage(project: string, service: string, version: string): string {
   return `${project}-${service}:${version}`;

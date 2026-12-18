@@ -236,6 +236,23 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Trivy 0.77.0 from GHCR, pinned by digest, and its signature checked against Trivy's release workflow (cosign). Not Docker Hub, and no Trivy action, after the March 2026 compromise.
 - Our code decides from Trivy's report. The scanner runs without a Docker socket or capabilities.
 - Amended: ADR 0003 (releases without a registry), 0005 (environments), 0007 (images released; template version), 0014 (releases are the user's; review the release code before a tag).
+- Reviews: no critical findings.
+  - Architecture: 1 high, fixed: a version bump would have broken `check:template`. The template now takes the workspace version, and `copy:drill` runs the bump. 3 medium and 6 low, fixed or documented.
+  - Tests: 1 high, fixed: a test pinned the repository's service list. 4 medium and 7 low, fixed.
+  - Security: 3 medium, fixed:
+    - the tagged commit must be on `main`;
+    - quoted or escaped secrets in workflows are found;
+    - 6 low fixed or deferred (push from a separate job).
+- Re-reviews: no critical or high finding.
+  - Fixed after them:
+    - the review list before a tag names everything the publishing job runs;
+    - an unanswered registry query refuses the push;
+    - one version pattern;
+    - an empty OS name fails the gate;
+    - the cache test catches `actions/cache`.
+  - Left open (low):
+    - whether `origin/main` exists in a tag run (it fails closed if not), until the first release;
+    - `push.followTags` is not covered by the push guard. It is unset here.
 
 **Deferred**
 

@@ -12,7 +12,13 @@ import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { readConfig } from '../project/names.ts';
 import { repoRoot } from '../project/repo-root.ts';
-import { imageVersion, localImage, registryImage, releaseServices } from './images.ts';
+import {
+  imageVersion,
+  localImage,
+  publishedState,
+  registryImage,
+  releaseServices,
+} from './images.ts';
 import { releaseVersion, workspaceVersions } from './release.ts';
 import {
   type GateResult,
@@ -171,8 +177,13 @@ function push(version: string, owner: string): void {
   }));
   // A version is published once: a re-pushed tag must not silently replace released images.
   for (const { remote } of images) {
-    const existing = spawnSync('docker', ['manifest', 'inspect', remote], { stdio: 'ignore' });
-    if (existing.status === 0) throw new Error(`${remote} is already published`);
+    const existing = spawnSync('docker', ['manifest', 'inspect', remote], {
+      encoding: 'utf8',
+      stdio: ['ignore', 'ignore', 'pipe'],
+    });
+    if (publishedState(existing.status, existing.stderr) === 'published') {
+      throw new Error(`${remote} is already published`);
+    }
   }
   summarize(`## Pushed images (${version})\n`);
   for (const { local, remote } of images) {

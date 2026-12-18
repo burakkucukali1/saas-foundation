@@ -15,6 +15,7 @@ import {
   CI_VERSION,
   imageVersion,
   localImage,
+  publishedState,
   registryImage,
   releaseServices,
 } from '../src/ci/images.ts';
@@ -116,6 +117,25 @@ describe('imageVersion', () => {
 
   it.each(['latest', 'v1.2.3', '1.2', '1.2.3 --push'])('refuses the version %j', (value) => {
     expect(() => imageVersion(value, 'scan')).toThrow('Not a release version');
+  });
+});
+
+describe('publishedState', () => {
+  it('reads exit 0 as published and a not-found answer as absent', () => {
+    expect(publishedState(0, '')).toBe('published');
+    expect(publishedState(1, 'manifest unknown: manifest unknown')).toBe('absent');
+    expect(publishedState(1, 'no such manifest: ghcr.io/example-owner/example-access:1.0.0')).toBe(
+      'absent',
+    );
+  });
+
+  it.each([
+    'unauthorized: authentication required',
+    'denied: permission_denied: write_package',
+    'dial tcp: lookup ghcr.io: no such host',
+    '',
+  ])('refuses to guess when the registry did not answer: %j', (stderr) => {
+    expect(() => publishedState(1, stderr)).toThrow('Could not ask the registry');
   });
 });
 
