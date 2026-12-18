@@ -1,0 +1,98 @@
+name: Release
+
+# A pushed version tag (v<major>.<minor>.<patch>) releases the foundation (docs/adr/0018): the service
+# images go to GHCR after the vulnerability gate, and a GitHub release gets their SBOMs and reports.
+# Only a person pushes the tag, after `pnpm changeset version` has been merged to main.
+on:
+  push:
+    tags: ['v*.*.*']
+
+# Read-only by default; each job below asks for exactly the write it needs (check:workflows allows
+# write permissions only in a workflow that tag pushes alone start).
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  TURBO_TELEMETRY_DISABLED: '1'
+
+jobs:
+  images:
+    name: Images (build, SBOM, vulnerability gate, push to GHCR)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: The tag matches every workspace package's version
+        id: version
+        run: |
+          version="$(pnpm --silent release:check-tag "$GITHUB_REF_NAME")"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: The vulnerability gate fails on its fixture
+        run: pnpm images:selftest
+      - name: Build, SBOM and vulnerability gate (a CRITICAL with a fix stops the release here)
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: pnpm images:scan --version "$VERSION"
+      - name: Log in to GHCR with the job's token
+        env:
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$REGISTRY_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+      - name: Push the images
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: pnpm images:push --version "$VERSION" --owner "$GITHUB_REPOSITORY_OWNER"
+      - name: Log out of GHCR
+        if: always()
+        run: docker logout ghcr.io
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-reports
+          path: |
+            .tmp/images/*.cdx.json
+            .tmp/images/*.trivy.json
+          if-no-files-found: error
+          # .tmp is a hidden folder; only the files matched above are uploaded.
+          include-hidden-files: true
+          retention-days: 7
+
+  github-release:
+    name: GitHub release with SBOMs and scan reports
+    needs: images
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: image-reports
+          path: image-reports
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.images.outputs.version }}
+        run: |
+          prerelease=()
+          case "$VERSION" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" image-reports/* \
+            --verify-tag --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"

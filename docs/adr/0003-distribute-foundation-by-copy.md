@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
+- Amended by: docs/adr/0018 (the foundation's own versions and service images, released from tags; still no package registry)
 
 ## Context
 

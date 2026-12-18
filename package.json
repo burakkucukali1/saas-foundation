@@ -8,7 +8,7 @@
     "pnpm": ">=12.6.0"
   },
   "scripts": {
-    "verify": "pnpm format:check && turbo run lint typecheck test && pnpm check:names && pnpm check:workflows && pnpm check:template && pnpm check:deps",
+    "verify": "pnpm format:check && turbo run lint typecheck test && pnpm check:names && pnpm check:workflows && pnpm check:template && pnpm check:deps && pnpm check:secret-sources",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
     "test": "turbo run test",
@@ -19,6 +19,12 @@
     "check:workflows": "node tooling/scripts/src/ci/check-workflows-cli.ts",
     "check:template": "node tooling/scripts/src/service/check-template-cli.ts",
     "check:deps": "node tooling/scripts/src/deps/check-deps-cli.ts",
+    "check:secret-sources": "node tooling/scripts/src/ci/check-secret-sources-cli.ts",
+    "images:scan": "node tooling/scripts/src/ci/images-cli.ts scan",
+    "images:selftest": "node tooling/scripts/src/ci/images-cli.ts selftest",
+    "images:push": "node tooling/scripts/src/ci/images-cli.ts push",
+    "release:check-tag": "node tooling/scripts/src/ci/images-cli.ts check-tag",
+    "changeset": "changeset",
     "project:init": "node tooling/scripts/src/project/init-cli.ts",
     "project:remove-sample": "node tooling/scripts/src/project/remove-sample-cli.ts",
     "copy:drill": "node tooling/scripts/src/project/copy-drill-cli.ts",
@@ -40,6 +46,7 @@
     "cli": "node tooling/scripts/src/tenancy/provisioning-cli.ts"
   },
   "devDependencies": {
+    "@changesets/cli": "3.2.0",
     "dependency-cruiser": "18.9.1",
     "prettier": "3.10.2",
     "turbo": "2.11.14",
