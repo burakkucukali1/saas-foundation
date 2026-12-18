@@ -1,6 +1,7 @@
 // Container images of the platform services and their release version (docs/adr/0018).
 import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
+import { SEMVER } from './release.ts';
 
 /**
  * The services whose images are built, scanned and released: every directory under `services/`
@@ -13,6 +14,22 @@ export function releaseServices(repoRoot: string): string[] {
     .filter((entry) => entry.isDirectory() && existsSync(path.join(dir, entry.name, 'Dockerfile')))
     .map((entry) => entry.name)
     .sort();
+}
+
+/** The image tag of a build that is scanned but never pushed. */
+export const CI_VERSION = 'ci';
+
+/**
+ * The image tag for a command: `scan` without a version builds the `ci` tag; `push` needs a release
+ * version, so a `ci` image is never published.
+ */
+export function imageVersion(value: string | undefined, mode: 'scan' | 'push'): string {
+  if (value === undefined) {
+    if (mode === 'push') throw new Error('--version is required');
+    return CI_VERSION;
+  }
+  if (!SEMVER.test(value)) throw new Error(`Not a release version: ${value}`);
+  return value;
 }
 
 /** Local image tag of a service, for the build and the scan. */
@@ -32,26 +49,4 @@ export function registryImage(
   const lower = owner.toLowerCase();
   if (!OWNER.test(lower)) throw new Error(`Not a GitHub owner name: ${owner}`);
   return `ghcr.io/${lower}/${localImage(project, service, version)}`;
-}
-
-const SEMVER = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-
-/**
- * The version a release tag stands for. The tag must be `v<version>` and every workspace package
- * must have that version: Changesets keeps them all at one version (`fixed` in .changeset/config.json).
- */
-export function releaseVersion(tag: string, packageVersions: ReadonlyMap<string, string>): string {
-  if (!tag.startsWith('v') || !SEMVER.test(tag.slice(1))) {
-    throw new Error(`Not a release tag (v<major>.<minor>.<patch>): ${tag}`);
-  }
-  const version = tag.slice(1);
-  if (packageVersions.size === 0) throw new Error('No workspace packages found');
-  const other = [...packageVersions].filter(([, packageVersion]) => packageVersion !== version);
-  if (other.length > 0) {
-    const list = other.map(([name, packageVersion]) => `${name}@${packageVersion}`).join(', ');
-    throw new Error(
-      `Tag ${tag} does not match the workspace version: ${list}. Run \`pnpm changeset version\` and merge it first.`,
-    );
-  }
-  return version;
 }

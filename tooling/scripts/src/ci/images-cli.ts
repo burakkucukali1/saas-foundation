@@ -7,24 +7,29 @@
 //   `pnpm release:check-tag <tag>`             prints the version a release tag stands for, or fails
 // Trivy runs from a pinned image, locally as in CI, like gitleaks (docs/adr/0018).
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { z } from 'zod';
 import { readConfig } from '../project/names.ts';
 import { repoRoot } from '../project/repo-root.ts';
-import { localImage, registryImage, releaseServices, releaseVersion } from './images.ts';
-import { gateSummary, vulnerabilityGate } from './vulnerability-gate.ts';
+import { imageVersion, localImage, registryImage, releaseServices } from './images.ts';
+import { releaseVersion, workspaceVersions } from './release.ts';
+import {
+  type GateResult,
+  gateSummary,
+  imagesPassed,
+  vulnerabilityGate,
+} from './vulnerability-gate.ts';
 
-// v0.77.0 (2026-12-01), the multi-platform index. Not from Docker Hub, and not one of the
-// releases compromised in March 2026 (GHSA-69fq-xp46-6x23).
+// v0.77.0 (2026-12-01), the multi-platform index; signed by Trivy's release workflow at that tag
+// (checked with cosign). Not from Docker Hub, and not one of the releases compromised in March 2026
+// (GHSA-69fq-xp46-6x23).
 const TRIVY_IMAGE =
   'ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36';
 
 const WORK_DIR = path.join(repoRoot, '.tmp', 'images');
 const CACHE_DIR = path.join(repoRoot, '.tmp', 'trivy-cache');
 const SELFTEST_DIR = path.join(repoRoot, 'tooling', 'scripts', 'test', 'fixtures', 'image-scan');
-const CI_VERSION = 'ci';
 
 function run(command: string, args: readonly string[]): void {
   const result = spawnSync(command, args, { stdio: 'inherit', cwd: repoRoot });
@@ -48,6 +53,9 @@ function trivy(args: readonly string[], extraMounts: readonly string[] = []): vo
   run('docker', [
     'run',
     '--rm',
+    // The scanner needs no Docker socket, no capabilities and no privilege escalation.
+    '--cap-drop=ALL',
+    '--security-opt=no-new-privileges',
     ...user,
     '-v',
     `${WORK_DIR}:/work`,
@@ -78,7 +86,12 @@ function ciLabels(version: string): string[] {
   const repository = process.env['GITHUB_REPOSITORY'];
   const revision = process.env['GITHUB_SHA'];
   const labels = [`org.opencontainers.image.version=${version}`];
-  if (server !== undefined && repository !== undefined && /^[\w.-]+\/[\w.-]+$/.test(repository)) {
+  if (
+    server !== undefined &&
+    /^https:\/\/[\w.-]+$/.test(server) &&
+    repository !== undefined &&
+    /^[\w.-]+\/[\w.-]+$/.test(repository)
+  ) {
     labels.push(`org.opencontainers.image.source=${server}/${repository}`);
   }
   if (revision !== undefined && /^[0-9a-f]{40}$/.test(revision)) {
@@ -92,8 +105,7 @@ function scan(version: string): boolean {
   rmSync(WORK_DIR, { recursive: true, force: true });
   mkdirSync(WORK_DIR, { recursive: true });
   const services = releaseServices(repoRoot);
-  if (services.length === 0) throw new Error('No service with a Dockerfile under services/');
-  let passed = true;
+  const gates: GateResult[] = [];
   summarize(`## Container images (${version})\n`);
   for (const service of services) {
     const image = localImage(project, service, version);
@@ -132,9 +144,9 @@ function scan(version: string): boolean {
     rmSync(path.join(WORK_DIR, archive), { force: true });
     const gate = vulnerabilityGate(readJson(path.join(WORK_DIR, `${service}.trivy.json`)));
     summarize(gateSummary(image, gate));
-    if (gate.failing.length > 0) passed = false;
+    gates.push(gate);
   }
-  return passed;
+  return imagesPassed(gates);
 }
 
 /** The gate must fail on the fixture SBOM: one npm package with a CRITICAL fixed in a later version. */
@@ -147,55 +159,33 @@ function selftest(): boolean {
   );
   const gate = vulnerabilityGate(readJson(path.join(WORK_DIR, 'selftest.json')));
   console.log(gateSummary('selftest fixture', gate));
-  return gate.failing.length > 0;
+  return gate.failing.some((finding) => finding.id === 'CVE-2021-44906');
 }
 
 function push(version: string, owner: string): void {
   const { name: project } = readConfig(repoRoot);
+  const services = releaseServices(repoRoot);
+  const images = services.map((service) => ({
+    local: localImage(project, service, version),
+    remote: registryImage(owner, project, service, version),
+  }));
+  // A version is published once: a re-pushed tag must not silently replace released images.
+  for (const { remote } of images) {
+    const existing = spawnSync('docker', ['manifest', 'inspect', remote], { stdio: 'ignore' });
+    if (existing.status === 0) throw new Error(`${remote} is already published`);
+  }
   summarize(`## Pushed images (${version})\n`);
-  for (const service of releaseServices(repoRoot)) {
-    const local = localImage(project, service, version);
-    const remote = registryImage(owner, project, service, version);
+  for (const { local, remote } of images) {
     run('docker', ['tag', local, remote]);
     run('docker', ['push', remote]);
-    const digest = spawnSync(
+    const inspected = spawnSync(
       'docker',
       ['image', 'inspect', '--format', '{{json .RepoDigests}}', remote],
-      {
-        encoding: 'utf8',
-      },
-    ).stdout.trim();
-    summarize(`- \`${remote}\`: ${digest}`);
+      { encoding: 'utf8' },
+    );
+    if (inspected.status !== 0) throw new Error(`Could not read the digest of ${remote}`);
+    summarize(`- \`${remote}\`: ${inspected.stdout.trim()}`);
   }
-}
-
-const packageSchema = z.object({ name: z.string(), version: z.string() });
-
-/** Name and version of every workspace package (pnpm-workspace.yaml lists `<dir>/*` only). */
-function workspaceVersions(): Map<string, string> {
-  const versions = new Map<string, string>();
-  for (const dir of ['apps', 'services', 'packages', 'examples', 'tooling']) {
-    const full = path.join(repoRoot, dir);
-    if (!existsSync(full)) continue;
-    for (const entry of readdirSync(full, { withFileTypes: true })) {
-      const manifest = path.join(full, entry.name, 'package.json');
-      if (!entry.isDirectory() || !existsSync(manifest)) continue;
-      const { name, version } = packageSchema.parse(readJson(manifest));
-      versions.set(name, version);
-    }
-  }
-  return versions;
-}
-
-const VERSION_ARG = /^(?:ci|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
-
-function versionOption(value: string | undefined, required: boolean): string {
-  if (value === undefined) {
-    if (required) throw new Error('--version is required');
-    return CI_VERSION;
-  }
-  if (!VERSION_ARG.test(value)) throw new Error(`Not a version: ${value}`);
-  return value;
 }
 
 try {
@@ -205,10 +195,12 @@ try {
   });
   const [mode, tag] = positionals;
   if (mode === 'scan') {
-    if (scan(versionOption(values.version, false))) {
+    if (scan(imageVersion(values.version, 'scan'))) {
       console.log('images:scan OK (no CRITICAL vulnerability with a fix)');
     } else {
-      console.error('images:scan FAILED: CRITICAL vulnerabilities with a fix (see above)');
+      console.error(
+        'images:scan FAILED: a CRITICAL vulnerability with a fix, or an image without a detected OS (see above)',
+      );
       process.exitCode = 1;
     }
   } else if (mode === 'selftest') {
@@ -220,9 +212,9 @@ try {
     }
   } else if (mode === 'push') {
     if (values.owner === undefined) throw new Error('--owner is required');
-    push(versionOption(values.version, true), values.owner);
+    push(imageVersion(values.version, 'push'), values.owner);
   } else if (mode === 'check-tag' && tag !== undefined) {
-    console.log(releaseVersion(tag, workspaceVersions()));
+    console.log(releaseVersion(tag, workspaceVersions(repoRoot)));
   } else {
     console.error(
       'Usage: images-cli.ts scan [--version <v>] | selftest | push --version <v> --owner <o> | check-tag <tag>',

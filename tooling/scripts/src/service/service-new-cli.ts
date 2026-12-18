@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { repoRoot } from '../project/repo-root.ts';
 import { CATALOG_FILE, updateCatalog, withServicePermissions } from './catalog.ts';
-import { generateService, type ServiceLocation } from './template.ts';
+import { generateService, type ServiceLocation, workspaceVersion } from './template.ts';
 
 const args = process.argv.slice(2);
 const name = args.find((arg) => !arg.startsWith('--'));
@@ -16,7 +16,8 @@ if (name === undefined || unknown.length > 0) {
 const location: ServiceLocation = args.includes('--example') ? 'examples' : 'services';
 
 try {
-  const dir = generateService(repoRoot, { name, location });
+  // A new service joins the workspace's version (docs/adr/0018).
+  const dir = generateService(repoRoot, { name, location, version: workspaceVersion(repoRoot) });
   // Placeholders change line widths; format the result like the rest of the repository.
   // Prettier's own script with this Node, without a shell (no argument concatenation).
   const prettierBin = path.join(repoRoot, 'node_modules', 'prettier', 'bin', 'prettier.cjs');

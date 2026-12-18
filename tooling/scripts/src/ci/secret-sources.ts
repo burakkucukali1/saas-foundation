@@ -51,27 +51,61 @@ export function checkCompose(fileName: string, text: string): string[] {
     .map(([key]) => `${fileName}: ${key} must come from .env as \${NAME:?}, not a value`);
 }
 
-/** Workflows use no GitHub secret but GITHUB_TOKEN, and only by name. */
-export function checkWorkflowSecrets(fileName: string, text: string): string[] {
-  const problems: string[] = [];
-  const expressions = [...text.matchAll(/\$\{\{([\s\S]*?)\}\}/g)].map((match) => match[1] ?? '');
-  const uses = expressions.flatMap((expression) => [
-    ...expression.matchAll(/\bsecrets\b(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?/g),
-  ]);
-  for (const match of uses) {
-    const name = match[1];
-    if (name === undefined) {
-      problems.push(`${fileName}: secrets must be named one by one (secrets.<NAME>)`);
-    } else if (!ALLOWED_GITHUB_SECRETS.has(name)) {
-      problems.push(
-        `${fileName}: secrets.${name} is not allowed; only GITHUB_TOKEN (docs/adr/0018)`,
-      );
+/** Every key and string value of parsed YAML, decoded (escapes resolved, quotes removed). */
+function yamlStrings(node: unknown, found: string[]): void {
+  if (typeof node === 'string') found.push(node);
+  else if (Array.isArray(node)) for (const item of node) yamlStrings(item, found);
+  else if (typeof node === 'object' && node !== null) {
+    for (const [key, value] of Object.entries(node)) {
+      found.push(key);
+      yamlStrings(value, found);
     }
   }
-  if (/\bsecrets\s*:\s*inherit\b/.test(text)) {
-    problems.push(`${fileName}: "secrets: inherit" is not allowed`);
+}
+
+/** `secrets: inherit` in a job that calls a reusable workflow, quoted or not. */
+function inheritsSecrets(node: unknown): boolean {
+  if (Array.isArray(node)) return node.some(inheritsSecrets);
+  if (typeof node !== 'object' || node === null) return false;
+  return Object.entries(node).some(
+    ([key, value]) =>
+      (key.toLowerCase() === 'secrets' &&
+        typeof value === 'string' &&
+        value.trim().toLowerCase() === 'inherit') ||
+      inheritsSecrets(value),
+  );
+}
+
+/**
+ * Workflows use no GitHub secret but GITHUB_TOKEN, and only by name. Both the raw text and the parsed
+ * values are read, so an escaped `${{` or a quoted `inherit` is found too. GitHub's context and
+ * secret names are matched without regard to case.
+ */
+export function checkWorkflowSecrets(fileName: string, text: string): string[] {
+  const problems = new Set<string>();
+  const parsed = parse(text) as unknown;
+  const sources = [text];
+  yamlStrings(parsed, sources);
+  for (const source of sources) {
+    for (const expression of source.matchAll(/\$\{\{([\s\S]*?)\}\}/g)) {
+      for (const match of (expression[1] ?? '').matchAll(
+        /\bsecrets\b(?:\s*\.\s*([A-Za-z_][A-Za-z0-9_]*))?/gi,
+      )) {
+        const name = match[1];
+        if (name === undefined) {
+          problems.add(`${fileName}: secrets must be named one by one (secrets.<NAME>)`);
+        } else if (!ALLOWED_GITHUB_SECRETS.has(name.toUpperCase())) {
+          problems.add(
+            `${fileName}: secrets.${name} is not allowed; only GITHUB_TOKEN (docs/adr/0018)`,
+          );
+        }
+      }
+    }
   }
-  return problems;
+  if (/\bsecrets\s*:\s*["']?inherit\b/i.test(text) || inheritsSecrets(parsed)) {
+    problems.add(`${fileName}: "secrets: inherit" is not allowed`);
+  }
+  return [...problems];
 }
 
 const SECRET_FILE = /(^|\/)(\.env(\..+)?|[^/]+\.(pem|key|p12|pfx)|secrets\/.*)$/;

@@ -4,6 +4,21 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 11: CI/CD, releases and secret sources
+
+- Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version, 0.1.0, is pending in `.changeset/` (ADR 0018; amends ADR 0003).
+- `tooling/scripts`:
+  - `images:scan` builds every `services/*` image, writes a CycloneDX SBOM and a Trivy report per image to `.tmp/images`, and fails on a CRITICAL vulnerability with a fix; HIGH and unfixed CRITICAL are reported;
+  - `images:selftest` proves the gate fails on a fixture SBOM;
+  - `images:push` and `release:check-tag` for the release workflow;
+  - Trivy 0.77.0 runs from a digest-pinned, signature-checked GHCR image;
+  - `check:secret-sources` (in `verify`): secret keys in `.env.example` are generated, Compose takes secrets from `.env` only, workflows use no secret but `GITHUB_TOKEN`, no secret files are tracked;
+  - `check:workflows` refuses write permissions at the top level, `write-all`, writes other than `contents` and `packages`, writes outside workflows started by tag pushes only, and YAML merge keys;
+  - the service template's `package.json` takes the workspace version (`__version__`); `check:template` ignores the changelog Changesets writes;
+  - `copy:drill` bumps the version in the renamed copy and checks the release tag.
+- CI: job "Container images" (selftest, scan, SBOMs kept for 7 days).
+- `.github/workflows/release.yml`: on a `v*.*.*` tag on `main`, checks the tag against the versions, scans, pushes `ghcr.io/<owner>/<project>-<service>:<version>` (`packages: write` in that job only), then creates the GitHub release with the SBOMs and reports (`contents: write` in that job only).
+
 ### Stage 10: observability end to end
 
 - `@workspace/telemetry` (ADR 0017):

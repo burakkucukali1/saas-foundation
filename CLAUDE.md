@@ -5,9 +5,10 @@ Reusable SaaS foundation (Phase 1). Products are started by **copying** this rep
 ## Commands
 
 - `pnpm install` — install (Node 26, pnpm 12; versions younger than 3 days are refused by policy)
-- `pnpm verify` — format check, lint, typecheck, tests, name, workflow, template and dependency checks. Must pass before any task is done.
+- `pnpm verify` — format check, lint, typecheck, tests, name, workflow, template, dependency and secret-source checks. Must pass before any task is done.
 - `pnpm test:integration` — Testcontainers tests (Docker); run after changes to `packages/db`, `packages/auth`, `packages/testing`, `apps/web` or `infra/`
 - `pnpm secrets:scan` / `pnpm secrets:selftest` — gitleaks via Docker
+- `pnpm images:scan` / `pnpm images:selftest` — build the service images, SBOMs, Trivy gate (fails on a CRITICAL with a fix); run after changes to Dockerfiles, `services/` dependencies or `tooling/scripts/src/ci`. Versions: `pnpm changeset`; releases come from tags a person pushes (docs/adr/0018). `pnpm check:secret-sources` (in verify): secrets only in the generated `.env` and `GITHUB_TOKEN`
 - `pnpm copy:drill` — proves the copy-and-rename workflow (with `project:remove-sample` and `service:new`) end to end
 - `pnpm service:new <name> [--example]` — new service from `tooling/service-template` (docs/adr/0007). Change the template and `examples/sample` together: `pnpm check:template` keeps them equal. `pnpm check:deps` enforces the layer rules in `.dependency-cruiser.mjs`
 - `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005, Redis 0008). Never run `docker compose` directly; never read `.env` (scripts and tests do)

@@ -1,6 +1,6 @@
 {
   "name": "@workspace/__name__-service",
-  "version": "0.0.0",
+  "version": "__version__",
   "private": true,
   "type": "module",
   "description": "The __name__ service, generated from tooling/service-template.",

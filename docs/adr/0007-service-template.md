@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security), docs/adr/0012 (outbox, relay and RABBITMQ_URL)
+- Amended by: docs/adr/0010 (tenant-scoped transactions and row-level security), docs/adr/0012 (outbox, relay and RABBITMQ_URL), docs/adr/0018 (every services/* image is scanned and released; the template takes the workspace version)
 
 ## Context
 

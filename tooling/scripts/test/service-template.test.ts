@@ -11,6 +11,7 @@ import {
   TEMPLATE_DIR,
   templateDrift,
   validateServiceName,
+  workspaceVersion,
 } from '../src/service/template.ts';
 
 const roots: string[] = [];
@@ -20,7 +21,8 @@ function fakeRoot(): string {
   const root = mkdtempSync(path.join(os.tmpdir(), 'service-template-'));
   roots.push(root);
   const files: Record<string, string> = {
-    'package.json.template': '{ "name": "@workspace/__name__-service" }\n',
+    'package.json.template':
+      '{ "name": "@workspace/__name__-service", "version": "__version__" }\n',
     'src/config.ts': "export const SERVICE_NAME = '__name__';\n",
     'migrations/README.md':
       'Roles: __name___migrator, __name___app. Folder: __location__/__name__.\n',
@@ -87,7 +89,9 @@ describe('renderTemplate', () => {
       'package.json',
       'src/config.ts',
     ]);
-    expect(rendered.get('package.json')).toBe('{ "name": "@workspace/orders-service" }\n');
+    expect(rendered.get('package.json')).toBe(
+      '{ "name": "@workspace/orders-service", "version": "0.0.0" }\n',
+    );
     expect(rendered.get('migrations/README.md')).toBe(
       'Roles: orders_migrator, orders_app. Folder: services/orders.\n',
     );
@@ -143,6 +147,16 @@ describe('the real template', () => {
     }
   });
 
+  it('gives the package the version it is rendered with', () => {
+    const versioned = renderTemplate(path.join(repoRoot, TEMPLATE_DIR), {
+      name: 'orders',
+      location: 'services',
+      version: '1.4.0',
+    });
+    expect(JSON.parse(versioned.get('package.json') ?? '{}')).toMatchObject({ version: '1.4.0' });
+    expect(JSON.parse(rendered.get('package.json') ?? '{}')).toMatchObject({ version: '0.0.0' });
+  });
+
   it('names the package, image folder and database roles after the service', () => {
     expect(JSON.parse(rendered.get('package.json') ?? '{}')).toMatchObject({
       name: '@workspace/orders-service',
@@ -174,11 +188,25 @@ describe('templateDrift', () => {
     ]);
   });
 
+  it('ignores the changelog Changesets writes, and finds a version behind the workspace', () => {
+    const root = fakeRoot();
+    generateService(root, { name: 'orders', location: 'examples', version: '0.1.0' });
+    writeFileSync(path.join(root, 'examples/orders/CHANGELOG.md'), '# orders\n\n## 0.1.0\n');
+    expect(templateDrift(root, { name: 'orders', location: 'examples', version: '0.1.0' })).toEqual(
+      [],
+    );
+    expect(templateDrift(root, { name: 'orders', location: 'examples', version: '0.2.0' })).toEqual(
+      ['differs from the template: package.json'],
+    );
+  });
+
   // examples/ is deletable (docs/adr/0003); without the sample there is nothing to compare.
   it.skipIf(!existsSync(path.join(repoRoot, SAMPLE.location, SAMPLE.name)))(
-    'finds no drift between the real template and examples/sample',
+    'finds no drift between the real template and examples/sample at the workspace version',
     () => {
-      expect(templateDrift(repoRoot, SAMPLE)).toEqual([]);
+      expect(templateDrift(repoRoot, { ...SAMPLE, version: workspaceVersion(repoRoot) })).toEqual(
+        [],
+      );
     },
   );
 });

@@ -188,3 +188,58 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A non-member's refused requests are logged under the tenant id in their path, as ADR 0017 decides. A separate `requestedTenantId` until the guard allows the request would keep them apart (security re-review, low).
 - The web app's flush on SIGTERM may be cut short by Next.js's own exit, and no end-to-end test runs the web app without the trust flag (security re-review, low and note).
 - The dashboard's tenant textbox accepts a backtick; only matters with restricted Loki access.
+
+## Stage 11: CI/CD, environments and secrets (2026-12-18)
+
+**What changed**
+
+- Changesets versions every workspace package at one version, with package changelogs. Nothing is published to a registry. The first version, 0.1.0, is pending in `.changeset/`.
+- `pnpm images:scan` builds the images of `services/*` (tenancy and access; not the sample). It writes a CycloneDX SBOM and a Trivy report per image, and fails on a CRITICAL vulnerability that has a fix. HIGH and unfixed CRITICAL findings are listed in the job summary. `pnpm images:selftest` proves the gate fails on a fixture.
+- CI job "Container images" on every pull request.
+- `release.yml`, on a tag `v*.*.*`:
+  - checks that the commit is on `main` and that the tag matches the version;
+  - scans, then pushes `ghcr.io/<owner>/<project>-<service>:<version>` (private by default);
+  - creates the GitHub release with the SBOMs and reports.
+
+  `packages: write` and `contents: write` each stay in one job. `GITHUB_TOKEN` is the only secret.
+
+- `pnpm check:secret-sources` (in `verify`): secrets only in the generated `.env` (environments `local` and `ci`) and `GITHUB_TOKEN`.
+- `pnpm check:workflows` allows writes only to `contents` and `packages`, only in jobs of tag-push workflows.
+- The service template takes the workspace version. `copy:drill` bumps the version in the renamed copy and checks the tag.
+
+**Acceptance criteria and their tests**
+
+- A tag publishes the packages (versions) and the images.
+  - `release-workflow.test.ts` checks the trigger, the permissions per job and the step order: commit on `main` and tag check, then selftest, then scan, then login and push. It also checks that nothing carries on after a failure.
+  - `images.test.ts` covers the tag and version checks, the image names, the released services, and the workspace being private at one version under one fixed Changesets group.
+  - `copy:drill` runs `changeset version` and `release:check-tag` in a renamed copy with a new service, then `pnpm verify`.
+  - Not verified: the release workflow itself has not run. Pushing a tag publishes images, which is the owner's call.
+- A critical CVE fails the build.
+  - `vulnerability-gate.test.ts` covers the gate: CRITICAL with a fix fails, an image without a detected OS fails, HIGH and unfixed CRITICAL are only reported.
+  - `pnpm images:selftest` runs the real Trivy on a fixture with CVE-2021-44906, and fails when the gate is inverted.
+  - `images:scan` locally: both images pass, with 3 HIGH each in busybox.
+- No secret outside .env or GitHub secrets: `secret-sources.test.ts` and `pnpm check:secret-sources`. It checks:
+  - the generated example keys;
+  - Compose taking secrets from `.env` only;
+  - workflow secrets (raw and parsed YAML, quoted and escaped forms);
+  - no tracked secret files.
+
+  Mutations of each check fail its tests.
+
+**Decisions**
+
+- ADR 0018. The owner decided:
+  - versions only, no registry;
+  - the service images, private on GHCR;
+  - fail on a CRITICAL with a fix;
+  - environments as configuration, with no GitHub Environment.
+- Trivy 0.77.0 from GHCR, pinned by digest, and its signature checked against Trivy's release workflow (cosign). Not Docker Hub, and no Trivy action, after the March 2026 compromise.
+- Our code decides from Trivy's report. The scanner runs without a Docker socket or capabilities.
+- Amended: ADR 0003 (releases without a registry), 0005 (environments), 0007 (images released; template version), 0014 (releases are the user's; review the release code before a tag).
+
+**Deferred**
+
+- Image signing, provenance attestations, the SBOM attached in the registry, `latest` tags: with hosting.
+- Pushing from a job that runs no repository code.
+- A refreshed `node:26.15.0-alpine` digest for the busybox HIGH findings.
+- Tag rulesets (not available on GitHub Free for a private repository); until then, the person's review before tagging.

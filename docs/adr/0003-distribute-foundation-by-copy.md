@@ -19,6 +19,6 @@ Several separate SaaS products will be built on this foundation. Options were: p
 
 ## Consequences
 
-- Products evolve independently; there is no package release process.
+- Products evolve independently; there is no package registry. The foundation and each copy version their packages and release their service images from tags (docs/adr/0018).
 - Foundation fixes do **not** reach existing products automatically. To port one: in the foundation, `git diff <FOUNDATION_BASE>..<newer commit>`; apply the patch in the product; update `FOUNDATION_BASE`. The CHANGELOG says which changes matter.
 - Every new per-product name (ports, Keycloak realm, database names, cookie prefix) must be added to `project.config.json`, `project:init` and `check:names` in the stage that introduces it.
