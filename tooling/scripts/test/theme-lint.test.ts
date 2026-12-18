@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { ESLint } from 'eslint';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 
 // The theme rule (tooling/eslint-config/theme-rule.js) only guards the files its packages switch it
 // on for: these tests read each package's real ESLint config, as `pnpm lint` does there, so dropping
@@ -19,6 +19,13 @@ async function severityFor(packageDir: string, file: string): Promise<unknown> {
 }
 
 describe('the theme lint rule', () => {
+  // The first ESLint config lookup loads typescript-eslint and the plugins once. On a busy 2-vCPU CI
+  // runner, with every package's lint and typecheck running at the same time, that alone took over
+  // 5 s. It runs here, under its own limit, so each case below times only its own lookup.
+  beforeAll(async () => {
+    await severityFor('packages/ui', 'src/cn.ts');
+  }, 60_000);
+
   it.each([
     ['packages/ui', 'src/button.tsx'],
     ['packages/ui', 'src/cn.ts'],

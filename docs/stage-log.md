@@ -253,6 +253,9 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - Left open (low):
     - whether `origin/main` exists in a tag run (it fails closed if not), until the first release;
     - `push.followTags` is not covered by the push guard. It is unset here.
+- CI on the pull request: the first run failed in an existing test.
+  - The theme lint test's first case paid ESLint's cold config load: 6.3 s on the runner against a 5 s limit, where the last run on `main` took 0.65 s.
+  - That load now happens once in `beforeAll`, under its own limit.
 
 **Deferred**
 
