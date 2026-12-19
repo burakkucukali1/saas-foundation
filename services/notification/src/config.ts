@@ -1,0 +1,73 @@
+import { issuerUrl } from '@workspace/auth';
+import { accessUrl } from '@workspace/authz';
+import { booleanFlag, port } from '@workspace/config';
+import { LOG_LEVELS } from '@workspace/logger';
+import { z } from 'zod';
+
+/** Service name: database `<name>`, roles `<name>_migrator` and `<name>_app`, telemetry service name. */
+export const SERVICE_NAME = 'notification';
+
+const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
+
+/** Environment of the running service. Connection strings carry passwords: never log them. */
+export const serviceConfig = z
+  .object({
+    PORT: port().default(3000),
+    HOST: z.string().min(1).default('0.0.0.0'),
+    LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+    /** The app role (`<name>_app`): DML only. */
+    DATABASE_URL: postgresUrl,
+    /**
+     * The service's broker user (`<name>`, infra/rabbitmq): consumes the entitlement and tenancy
+     * services' events. The service starts and serves without the broker; the events wait in their
+     * queues until it is back.
+     */
+    RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
+    /** `<keycloak>/realms/<realm>`: access tokens must carry exactly this issuer (docs/adr/0009). */
+    OIDC_ISSUER: issuerUrl,
+    /** The audience every accepted access token must contain. */
+    TOKEN_AUDIENCE: z.string().min(1).default('api'),
+    /**
+     * The access service, such as `http://access:3000`: every request is let through only when it
+     * allows the caller (docs/adr/0013). The caller's token is forwarded to it, so outside one private
+     * network use https.
+     */
+    ACCESS_URL: accessUrl,
+    /**
+     * The mail server: `smtp://host:port` (with STARTTLS) or `smtps://host:port`. Locally Mailpit,
+     * without a login. A relay that needs one takes it in the URL, which is then a secret: it comes
+     * from the generated .env or the deployment's secret store, never from the repository. Options in
+     * the URL's query (nodemailer reads some, such as turning TLS checks off) are refused.
+     */
+    SMTP_URL: z
+      .url({ protocol: /^smtps?$/ })
+      .refine((value) => new URL(value).search === '' && new URL(value).hash === '', {
+        error: 'must have no query or fragment',
+      }),
+    /**
+     * Whether an `smtp://` connection must switch to TLS (STARTTLS) before it logs in or sends: true
+     * unless set to `false`, which only a local mail server without TLS (Mailpit) needs. A login in
+     * the URL is refused without TLS.
+     */
+    SMTP_REQUIRE_TLS: booleanFlag().default(true),
+    /** The sender address of every email: an address of the product's own domain (SPF, DMARC). */
+    EMAIL_FROM: z.email(),
+    /** The pause between two rounds of the email dispatcher. */
+    EMAIL_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+  })
+  .refine(
+    (config) =>
+      config.SMTP_REQUIRE_TLS ||
+      (new URL(config.SMTP_URL).username === '' && new URL(config.SMTP_URL).password === ''),
+    {
+      error: 'a login in SMTP_URL needs TLS (SMTP_REQUIRE_TLS)',
+      path: ['SMTP_URL'],
+    },
+  );
+
+/** Environment of the migration step, which runs before the service starts (src/migrate.ts). */
+export const migrationConfig = z.object({
+  LOG_LEVEL: z.enum(LOG_LEVELS).default('info'),
+  /** The migrator role (`<name>_migrator`), which owns the schema. */
+  MIGRATION_DATABASE_URL: postgresUrl,
+});

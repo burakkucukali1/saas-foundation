@@ -56,6 +56,25 @@
         "api-calls": "API calls this month"
       }
     },
+    "notifications": {
+      "title": "Notifications",
+      "description": "What this tenant’s members are told, newest first.",
+      "empty": "No notifications yet.",
+      "loadFailed": "The notifications could not be loaded.",
+      "kinds": {
+        "plan-changed": "The plan changed from {previousPlan} to {plan}.",
+        "limit-reached": "The limit for {meter} ({limit, number}) is reached.",
+        "other": "A notification of this tenant."
+      },
+      "email": {
+        "off": "You do not get these notifications by email.",
+        "on": "You get these notifications by email at {address}.",
+        "start": "Email me these notifications",
+        "stop": "Stop the emails",
+        "noVerifiedEmail": "Your account has no verified email address.",
+        "failed": "The choice could not be saved. Try again."
+      }
+    },
     "activity": {
       "title": "Activity",
       "description": "The latest recorded events of this tenant, newest first.",

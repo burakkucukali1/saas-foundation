@@ -55,6 +55,37 @@ export const auditRecordsSchema = z.object({
   ),
 });
 
+/**
+ * A tenant's latest notifications, as the notification service reports them (docs/adr/0021). Read
+ * tolerantly: a kind this app has no label for is still shown, with a general one.
+ */
+export const notificationsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      kind: z.string(),
+      params: z.record(z.string(), z.unknown()),
+      occurredAt: z.iso.datetime(),
+    }),
+  ),
+});
+
+/** Whether the user gets the tenant's notifications by email, and at which address. */
+export const emailSubscriptionSchema = z.object({
+  subscribed: z.boolean(),
+  address: z.string().optional(),
+  locale: z.string().optional(),
+});
+
+/** The languages of the emails: the app's locales. */
+export const EMAIL_LOCALES = ['en', 'de'] as const;
+
+/**
+ * What the browser may send to subscribe: the language only. The address comes from the user's
+ * verified token, and the tenant's name from the tenancy service, never from the browser.
+ */
+export const emailSubscriptionRequestSchema = z.strictObject({ locale: z.enum(EMAIL_LOCALES) });
+
 /** What the browser may send to create a role; the access service checks it again. */
 export const newRoleSchema = z.strictObject({
   name: z.string().regex(ROLE_NAME),
@@ -68,6 +99,10 @@ export type NewRole = z.infer<typeof newRoleSchema>;
 export type Entitlements = z.infer<typeof entitlementsSchema>;
 export type AuditRecords = z.infer<typeof auditRecordsSchema>;
 export type AuditRecord = AuditRecords['items'][number];
+export type Notifications = z.infer<typeof notificationsSchema>;
+export type TenantNotification = Notifications['items'][number];
+export type EmailSubscription = z.infer<typeof emailSubscriptionSchema>;
+export type EmailSubscriptionRequest = z.infer<typeof emailSubscriptionRequestSchema>;
 
 /** The query key of a tenant's roles, the same on the server (prefetch) and in the browser. */
 export function rolesQueryKey(tenantSlug: string): readonly ['tenant', string, 'roles'] {

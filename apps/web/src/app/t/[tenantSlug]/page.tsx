@@ -11,12 +11,14 @@ import { currentUser } from '../../../server/session.ts';
 import {
   entitlementsOf,
   myTenants,
+  notificationPanelOf,
   recentActivityOf,
   reportFailure,
   rolesOf,
   tenantBySlug,
 } from '../../../server/tenant-data.ts';
 import { ActivityPanel } from './activity-panel.tsx';
+import { NotificationsPanel } from './notifications-panel.tsx';
 import { PlanPanel } from './plan-panel.tsx';
 import { RolesPanel } from './roles-panel.tsx';
 
@@ -37,7 +39,7 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [tenants, t, , entitlements, activity] = await Promise.all([
+  const [tenants, t, , entitlements, activity, notifications] = await Promise.all([
     myTenants(),
     getTranslations('tenant'),
     queryClient
@@ -52,10 +54,15 @@ export default async function TenantPage({
       await reportFailure('activity failed', error);
       return 'failed' as const;
     }),
+    notificationPanelOf(tenant).catch(async (error: unknown) => {
+      await reportFailure('notifications failed', error);
+      return 'failed' as const;
+    }),
   ]);
 
   const plan = panelState(entitlements);
   const recent = panelState(activity);
+  const notified = panelState(notifications);
   return (
     <main className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
@@ -76,6 +83,7 @@ export default async function TenantPage({
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
       </HydrationBoundary>
+      {notified.show && <NotificationsPanel tenantSlug={tenant.slug} data={notified.data} />}
       {recent.show && <ActivityPanel records={recent.data} />}
     </main>
   );

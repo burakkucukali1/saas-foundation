@@ -41,7 +41,10 @@ try {
   process.on('SIGINT', stop);
   process.on('SIGTERM', stop);
   try {
-    if (command === 'e2e') await provisionE2eTenants(context, dotenv);
+    // The tests learn the tenants' ids (not secret) to act as an operator would.
+    if (command === 'e2e') {
+      env['E2E_TENANT_IDS'] = JSON.stringify(await provisionE2eTenants(context, dotenv));
+    }
     console.log(`Web app: http://localhost:${String(context.ports.WEB_PORT)}`);
     // Fixed command lines (no user input), run through the shell so pnpm resolves on Windows too.
     const commandLine = SCRIPTS[command]

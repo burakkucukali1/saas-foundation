@@ -3,14 +3,19 @@ import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/w
 import { z } from 'zod';
 import {
   auditRecordsSchema,
+  emailSubscriptionSchema,
   entitlementsSchema,
+  notificationsSchema,
   roleSchema,
   rolesSchema,
   TENANT_SLUG,
   tenantSchema,
   type AuditRecords,
+  type EmailSubscription,
+  type EmailSubscriptionRequest,
   type Entitlements,
   type NewRole,
+  type Notifications,
   type Role,
   type Roles,
   type Tenant,
@@ -25,13 +30,16 @@ export { NotSignedInError } from './access-token.ts';
 // tenancy service, which checks the membership; a slug from the URL is only a name to look up
 // (docs/adr/0010).
 
-async function client(service: 'tenancy' | 'access' | 'entitlement' | 'audit'): Promise<ApiClient> {
+type Service = 'tenancy' | 'access' | 'entitlement' | 'audit' | 'notification';
+
+async function client(service: Service): Promise<ApiClient> {
   const { config } = await webRuntime();
   const baseUrl = {
     tenancy: config.tenancyUrl,
     access: config.accessUrl,
     entitlement: config.entitlementUrl,
     audit: config.auditUrl,
+    notification: config.notificationUrl,
   }[service];
   return createApiClient({
     baseUrl,
@@ -101,6 +109,79 @@ export async function recentActivityOf(tenant: Tenant): Promise<AuditRecords | '
     if (error instanceof ApiError && error.status === 403) return 'hidden';
     throw error;
   }
+}
+
+/** How many of the latest notifications the tenant page shows. */
+export const RECENT_NOTIFICATIONS = 10;
+
+/** The notifications panel's data: the latest notifications, and the user's email subscription. */
+export interface NotificationPanelData {
+  readonly notifications: Notifications;
+  readonly subscription: EmailSubscription;
+}
+
+/**
+ * The tenant's latest notifications and the user's email subscription. `'hidden'` when the user
+ * may not see them (only roles with notification.notifications.read may): the page then leaves the
+ * panel out.
+ */
+export async function notificationPanelOf(
+  tenant: Tenant,
+): Promise<NotificationPanelData | 'hidden'> {
+  const notification = await client('notification');
+  try {
+    const [notifications, subscription] = await Promise.all([
+      notification.get(
+        apiPath`/tenants/${tenant.id}/notifications?limit=${String(RECENT_NOTIFICATIONS)}`,
+        notificationsSchema,
+      ),
+      notification.get(apiPath`/tenants/${tenant.id}/email-subscription`, emailSubscriptionSchema),
+    ]);
+    return { notifications, subscription };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
+}
+
+/**
+ * Subscribes the user to the tenant's notifications by email, in a language. The notification
+ * service takes the address from the user's verified token; the tenant's name, which the emails
+ * use, comes from the tenancy service (`tenant`), not from the browser.
+ */
+export async function subscribeByEmail(
+  tenant: Tenant,
+  request: EmailSubscriptionRequest,
+): Promise<EmailSubscription> {
+  const notification = await client('notification');
+  const subscription = await notification.request(
+    'PUT',
+    apiPath`/tenants/${tenant.id}/email-subscription`,
+    {
+      body: { locale: request.locale, tenantName: emailTenantName(tenant.name) },
+      schema: emailSubscriptionSchema,
+    },
+  );
+  if (subscription === undefined) throw new ApiError(502);
+  return subscription;
+}
+
+/**
+ * The tenant's name as the emails may carry it: without control or invisible format characters
+ * (bidirectional controls and marks, zero-width spaces), which the notification service refuses (the tenancy service allows them).
+ */
+export function emailTenantName(name: string): string {
+  const cleaned = name
+    .replace(/\p{Cc}+/gu, ' ')
+    .replace(/\p{Cf}/gu, '')
+    .trim();
+  return cleaned === '' ? '-' : cleaned;
+}
+
+/** Ends the user's email subscription to the tenant's notifications. */
+export async function unsubscribeByEmail(tenant: Tenant): Promise<void> {
+  const notification = await client('notification');
+  await notification.request('DELETE', apiPath`/tenants/${tenant.id}/email-subscription`);
 }
 
 /** Logs a failed call that the page goes on without: the kind of failure and the status only. */

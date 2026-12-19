@@ -13,6 +13,7 @@ const dotenv = {
   LOCAL_TEST_USER_PASSWORD: 'fictional-user-password',
   GRAFANA_ADMIN_USER: 'fictional-admin',
   GRAFANA_ADMIN_PASSWORD: 'fictional-grafana-password',
+  ENTITLEMENT_APP_PASSWORD: 'fictional/entitlement',
 };
 
 describe('web app environment', () => {
@@ -44,8 +45,13 @@ describe('web app environment', () => {
       E2E_GRAFANA_URL: 'http://127.0.0.1:20300',
       E2E_GRAFANA_USER: 'fictional-admin',
       E2E_GRAFANA_PASSWORD: 'fictional-grafana-password',
+      E2E_MAILPIT_URL: 'http://127.0.0.1:20026',
       WEB_TRUST_INCOMING_TRACE: 'true',
     });
+    // No service's database password reaches the tests or the app (e2e-operator.ts reads its own).
+    for (const env of [webEnv(context, dotenv), e2eEnv(context, dotenv)]) {
+      expect(Object.values(env).join('\n')).not.toContain('entitlement');
+    }
   });
 
   it('names missing secrets without values', () => {

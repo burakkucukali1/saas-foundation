@@ -449,3 +449,118 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - An operator path to record a dead-lettered audit event after inspection.
 - An e2e test of the hidden panel, once the realm has a member without `audit.records.read`.
 - A backfill for events published before the audit service ran.
+
+## Stage 14: notifications (2026-12-19)
+
+**What changed**
+
+- `services/notification`, made with `pnpm service:new` from the template; the notes slice and the placement migration were removed:
+  - one consumer (`notification.events`) for `entitlement.plan.changed.v1`, `entitlement.limit.reached.v1`, `tenancy.member.added.v1` and `tenancy.member.removed.v1`, each checked against its contract; a mismatch goes to the dead-letter queue;
+  - kinds `plan-changed` and `limit-reached`, with templates in code for every web app language (en, de);
+  - `GET /tenants/{id}/notifications`, and `GET|PUT|DELETE /tenants/{id}/email-subscription`, all needing `notification.notifications.read`. The address is the verified one of the caller's token, never a value of the body;
+  - `email_deliveries` with their state: queued in the event's transaction, sent by a dispatcher in rounds over SMTP (nodemailer 10.6.7), retried after 30 s doubling, failed after 5 attempts;
+  - membership by the tenancy service's versions (`memberships`): a removal ends the subscription and refuses a new one until a later `member.added`;
+  - SMTP requires TLS unless `SMTP_REQUIRE_TLS=false` (local Mailpit only); `EMAIL_FROM` is required;
+  - control-plane data: one database, no placement consumer, no outbox relay.
+- `@workspace/auth`: `Principal.email`, set only when `email_verified` is true and the address is well formed.
+- `@workspace/contracts`: permission `notification.notifications.read` (the generated notes permissions are gone).
+- `@workspace/web-core`: the API client gains PUT.
+- `@workspace/testing`: `startTestMailpit`, `readMailpit` and `listMailpit`.
+- `apps/web`: a Notifications panel on the tenant page (ten latest, hidden on 403) with a switch to start or stop the emails, through `/api/tenants/{slug}/email-subscription`; new required `NOTIFICATION_URL`.
+- Tooling:
+  - `web:dev|web:e2e` start the notification service (port `portBase+405`) with its mail going to the local Mailpit;
+  - `web:e2e` passes the tests the provisioned tenants' ids;
+  - `tooling/scripts/src/web/e2e-operator.ts` runs the entitlement CLI for the tests, with the entitlement app role read from `.env` by itself.
+
+**Acceptance criteria and their tests**
+
+- A service from the template, fed by events:
+  - `test/notification-handlers.test.ts`: the handled events, each kind's facts, the event's tenant and transaction, redelivery, payloads outside the contract refused permanently;
+  - the image test: events published by the entitlement and tenancy broker users reach the running image; a malformed event goes to `notification.events.dlq`.
+- Templates: every kind in every language (a type and a test), line breaks and bidirectional controls kept out of subjects, the languages equal to the web app's (two tests).
+- Email first, at the verified address:
+  - `@workspace/auth` unit and Keycloak integration tests: the verified claim, and nothing for an unverified or malformed one;
+  - HTTP tests: the address never from the body, 422 without a verified address, 403 for a recorded removal, 400 for bad names and languages, deny by default;
+  - the SMTP sender against Mailpit: plain text, non-ASCII subject, a timeout with its code, and a refusal when TLS is required and not offered.
+- Delivery state:
+  - unit: sent once, retries at 1, 2, 4 and 8 × 30 s, failed after 5, batch size, a template that throws failed at once, one failing attempt not holding up the round;
+  - integration: the same against PostgreSQL, an unreadable stored notification failed at once, and two dispatchers never sending one email twice (`SKIP LOCKED`).
+- Subscriptions end correctly:
+  - unit and integration: unsubscribe and removal drop pending emails and keep sent ones, in one tenant only; late events by version change nothing; a removed member is refused until added again;
+  - integration races, each paused at the critical point: a removal during a subscribe (both orders) and an unsubscribe during an event that queues emails.
+- Tenant isolation: `rowSecurityProblems`, cross-tenant reads and writes refused on every table, the dispatcher setting reading deliveries only, nothing inside a tenant transaction, and no writes.
+- Web app: unit tests of the panel (texts, escaping, unknown kinds, the 422 and other failure messages) and of the BFF calls (the language only, a sanitised tenant name).
+- End to end (`e2e/notifications.spec.ts`):
+  - bob subscribes on the page; an operator changes West's plan; a new email (by Mailpit id) arrives and the page lists the change; bob unsubscribes, also when a step failed;
+  - the BFF route refuses another Origin, a form, an address in the body, an unknown language, a foreign or unknown tenant, and no session.
+- Mutations, each seen failing its test:
+  - no `SKIP LOCKED` (two dispatchers);
+  - no dispatcher SELECT policy (5 tests);
+  - no `FOR KEY SHARE` (unsubscribe race);
+  - no `FOR SHARE` (removal during subscribe).
+- Also run:
+  - `pnpm verify`;
+  - unit: notification 81, web 112, auth, web-core and tooling;
+  - `test:integration` for the notification service (42) and `@workspace/auth` (8);
+  - `web:e2e` (18 passed);
+  - `copy:drill`, `secrets:scan`;
+  - `images:scan`: the notification image passes with 0 CRITICAL.
+
+**Decisions** (ADR 0021; recommended options, taken without asking as instructed)
+
+- A notification service that consumes the events, with kinds and templates as code.
+- Email to members who ask, at the verified address of their token; not to every member through Keycloak's admin API.
+- The permission is checked when subscribing; the dispatcher has no caller's token.
+- Delivery state in the database, at least once, with backoff; a cross-tenant read for the dispatcher through its own setting, as for the outbox relay.
+- Membership by the tenancy service's versions (ADR 0015), not by clocks.
+- SMTP with TLS required; `EMAIL_FROM` required.
+- The tenant name from the BFF (the tenancy API), sanitised; a read model is rejected until tenancy publishes names.
+- The tests' operator action in tooling, so the tests hold no database password.
+- The review changes are a second migration (`1767000000000_membership-versions.sql`), because the first one had been applied to a local database during the e2e run.
+
+**Reviews**
+
+- First round (security, architecture, database, tests): no critical findings.
+  - Tests, 2 high, both fixed:
+    - the BFF route had no end-to-end refusal tests (now a second e2e test);
+    - the PostgreSQL tests depended on each other's rows through the cross-tenant queue (now `queueOf` per test).
+  - Medium, all fixed:
+    - security, architecture and database: removal compared two services' clocks; with skew an ex-member kept getting emails and could not unsubscribe. Now membership versions (ADR 0015), with tombstones, a refused subscribe, and both race orders tested;
+    - security: STARTTLS was optional. Now TLS is required, a login without TLS and URL options are refused, and `EMAIL_FROM` is required;
+    - architecture: the e2e spec held the entitlement database URL and knew the entitlement CLI. Now tooling's e2e operator;
+    - architecture: the tenant-name alternatives and the rename consequence were not recorded;
+    - database: one unreadable or unrenderable delivery stalled every round; notify could race an unsubscribe; no lock timeouts;
+    - tests: the image member test depended on the test before it and on host vs container clocks; there were no cross-tenant removal or unsubscribe tests and no backoff assertions. The publisher-check test was not added: `@workspace/messaging` already dead-letters untrusted publishers (the re-review agreed).
+  - Lows: fixed or recorded in ADR 0021. Among them:
+    - tenant-id filters in the dispatcher's queries;
+    - the dispatcher policy only outside a tenant transaction;
+    - an address check on deliveries and autovacuum settings;
+    - format characters dropped from names and subjects;
+    - shared Mailpit parsing;
+    - locale equality tests;
+    - Mailpit ids compared and a cleanup in `finally` in e2e;
+    - the 422 message test.
+- Re-reviews, all four: every first-round finding confirmed fixed; no critical or high.
+  - Database, 1 new medium: a slow SMTP send held a delivery's lock, so a removal could time out until its event was dead-lettered. Fixed:
+    - deletes skip the email being sent (`SKIP LOCKED`);
+    - the dispatcher drops an email due again without a subscription;
+    - an index for those deletes;
+    - an integration test that holds a send open during a removal.
+
+    Confirmed fixed by a further database check. Each fix was seen failing its test under mutation.
+
+  - Minors applied: a password-only SMTP login without TLS is refused; `ETLS` is asserted for the refused STARTTLS; all `\p{Cf}` characters are dropped; more e2e route branches (DELETE 404, 413); the e2e refusal test starts from a known state; bob's address is checked absent from the logs; a clear error when the web messages folder is missing.
+  - Minors recorded in ADR 0021: retention of membership rows, failed database attempts keeping a place in rounds, the `FOR KEY SHARE` cost for large tenants, `NOT VALID` for checks on populated tables, the lock-timeout window, and a retry after an unsubscribe and re-subscribe during a failed send.
+- No reviewer was cut off by a limit.
+
+**Deferred**
+
+- Re-checking the permission on `access.role.changed.v1` with a service identity, or subscriptions that expire.
+- Retention of notifications, deliveries and membership rows.
+- An operator view of failed deliveries, and an alert on them.
+- A signed one-click unsubscribe link (RFC 8058), with a real mail provider.
+- Notifications to one person, once events carry what they need.
+- Tenant names from tenancy events and a rename event.
+- A claim with a lease instead of the lock held during the send; per-tenant fairness of rounds.
+- Tying a delivery to its subscription's generation.
+- Keying the inbox on the event type too (`@workspace/messaging`, every consumer), as in Stage 13.

@@ -1,7 +1,7 @@
 import { ApiError } from '@workspace/web-core';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// The backend-for-frontend's calls to the entitlement and audit services, with the runtime and the
+// The backend-for-frontend's calls to the entitlement, audit and notification services, with the runtime and the
 // token stubbed and the HTTP answer given here (fetch); the services are tested in services/.
 
 vi.mock('server-only', () => ({}));
@@ -17,11 +17,19 @@ vi.mock('../src/server/runtime.ts', () => ({
         accessUrl: new URL('http://access.example.test'),
         entitlementUrl: new URL('http://entitlement.example.test'),
         auditUrl: new URL('http://audit.example.test'),
+        notificationUrl: new URL('http://notification.example.test'),
       },
     }),
 }));
 
-const { entitlementsOf, recentActivityOf } = await import('../src/server/tenant-data.ts');
+const {
+  entitlementsOf,
+  notificationPanelOf,
+  recentActivityOf,
+  emailTenantName,
+  subscribeByEmail,
+  unsubscribeByEmail,
+} = await import('../src/server/tenant-data.ts');
 
 const tenant = { id: '0a0a0a0a-0000-4000-8000-00000000000a', slug: 'north', name: 'North' };
 const requests: { url: string; authorization: string | null }[] = [];
@@ -130,5 +138,127 @@ describe('recentActivityOf', () => {
   it('fails on any other error, so the panel says the activity could not be loaded', async () => {
     answer(503, { status: 503, title: 'Service Unavailable' });
     await expect(recentActivityOf(tenant)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+interface SentRequest {
+  readonly method: string;
+  readonly url: string;
+  readonly body: unknown;
+}
+
+/** Answers each request by its URL; keeps method, URL and JSON body. */
+function answerBy(route: (url: string) => { status: number; body?: unknown }): SentRequest[] {
+  const sent: SentRequest[] = [];
+  vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    sent.push({
+      method: init?.method ?? 'GET',
+      url,
+      body: typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined,
+    });
+    const { status, body } = route(url);
+    return Promise.resolve(
+      new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { 'content-type': status < 300 ? 'application/json' : 'application/problem+json' },
+      }),
+    );
+  });
+  return sent;
+}
+
+const NOTIFICATIONS = {
+  items: [
+    {
+      id: '0f000000-0000-4000-8000-000000000001',
+      kind: 'plan-changed',
+      params: { plan: 'standard', previousPlan: 'free' },
+      occurredAt: '2026-12-19T10:00:00.000Z',
+    },
+  ],
+};
+
+describe('notificationPanelOf', () => {
+  it("reads the tenant's ten latest notifications and the user's subscription", async () => {
+    const sent = answerBy((url) =>
+      url.includes('/notifications')
+        ? { status: 200, body: NOTIFICATIONS }
+        : { status: 200, body: { subscribed: true, address: 'alice@example.test', locale: 'en' } },
+    );
+    expect(await notificationPanelOf(tenant)).toEqual({
+      notifications: NOTIFICATIONS,
+      subscription: { subscribed: true, address: 'alice@example.test', locale: 'en' },
+    });
+    expect(sent.map(({ method, url }) => `${method} ${url}`).sort()).toEqual([
+      'GET http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/email-subscription',
+      'GET http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/notifications?limit=10',
+    ]);
+  });
+
+  it('hides the panel from a user without the permission (403), which is no failure', async () => {
+    answerBy(() => ({ status: 403, body: { title: 'Forbidden', status: 403 } }));
+    expect(await notificationPanelOf(tenant)).toBe('hidden');
+  });
+
+  it('fails on an answer that is not a list of notifications, or on any other error', async () => {
+    answerBy((url) =>
+      url.includes('/notifications')
+        ? { status: 200, body: { items: [{ id: 'not-a-uuid' }] } }
+        : { status: 200, body: { subscribed: false } },
+    );
+    await expect(notificationPanelOf(tenant)).rejects.toMatchObject({ status: 502 });
+    answerBy(() => ({ status: 500, body: { title: 'Internal', status: 500 } }));
+    await expect(notificationPanelOf(tenant)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('subscribeByEmail and unsubscribeByEmail', () => {
+  it("sends the language and the tenancy service's name of the tenant, never an address", async () => {
+    const sent = answerBy(() => ({
+      status: 200,
+      body: { subscribed: true, address: 'alice@example.test', locale: 'de' },
+    }));
+    expect(await subscribeByEmail(tenant, { locale: 'de' })).toEqual({
+      subscribed: true,
+      address: 'alice@example.test',
+      locale: 'de',
+    });
+    expect(sent).toEqual([
+      {
+        method: 'PUT',
+        url: 'http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/email-subscription',
+        body: { locale: 'de', tenantName: 'North' },
+      },
+    ]);
+  });
+
+  it('sends a name the service accepts, without control or bidirectional characters', async () => {
+    const sent = answerBy(() => ({
+      status: 200,
+      body: { subscribed: true, address: 'alice@example.test', locale: 'en' },
+    }));
+    const name = `North${String.fromCharCode(0x07)}Hub${String.fromCharCode(0x202e)}`;
+    await subscribeByEmail({ ...tenant, name }, { locale: 'en' });
+    expect(sent[0]?.body).toEqual({ locale: 'en', tenantName: 'North Hub' });
+    expect(emailTenantName(String.fromCharCode(0x202e))).toBe('-');
+    expect(emailTenantName(`We${String.fromCharCode(0x200f, 0x200b)}st`)).toBe('West');
+  });
+
+  it('passes on a refusal for an account without a verified address (422)', async () => {
+    answerBy(() => ({ status: 422, body: { title: 'Unprocessable', status: 422 } }));
+    await expect(subscribeByEmail(tenant, { locale: 'en' })).rejects.toMatchObject({ status: 422 });
+  });
+
+  it('unsubscribes with a DELETE', async () => {
+    const sent = answerBy(() => ({ status: 204 }));
+    await unsubscribeByEmail(tenant);
+    expect(sent).toEqual([
+      {
+        method: 'DELETE',
+        url: 'http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/email-subscription',
+        body: undefined,
+      },
+    ]);
   });
 });

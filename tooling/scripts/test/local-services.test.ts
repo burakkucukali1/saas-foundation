@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
-import { E2E_TENANTS, jwtSubject } from '../src/web/e2e-fixtures.ts';
+import { E2E_TENANTS, jwtSubject, provisionedTenantId } from '../src/web/e2e-fixtures.ts';
 import {
   LOCAL_SERVICES,
   localMigrationEnv,
@@ -66,10 +66,26 @@ describe('the local services', () => {
       'postgresql://audit_app:fictional-audit-app@127.0.0.1:15432/audit',
     );
     expect(auditEnv['RABBITMQ_URL']).toBe('amqp://audit:fictional-audit-broker@127.0.0.1:15672');
+    expect(auditEnv['SMTP_URL']).toBeUndefined();
+    const notification = LOCAL_SERVICES.find(({ name }) => name === 'notification');
+    if (notification === undefined) throw new Error('the notification service is a local service');
+    const notificationEnv = localServiceEnv(notification, context, {
+      NOTIFICATION_APP_PASSWORD: 'fictional-notification-app',
+      RABBITMQ_NOTIFICATION_PASSWORD: 'fictional-notification-broker',
+    });
+    expect(notificationEnv['PORT']).toBe('15405');
+    expect(notificationEnv['DATABASE_URL']).toBe(
+      'postgresql://notification_app:fictional-notification-app@127.0.0.1:15432/notification',
+    );
+    // Its emails go to the local Mailpit, without a login.
+    expect(notificationEnv['SMTP_URL']).toBe('smtp://127.0.0.1:15025');
+    expect(notificationEnv['SMTP_REQUIRE_TLS']).toBe('false');
+    expect(notificationEnv['EMAIL_FROM']).toBe('notifications@example.test');
     expect(localServiceUrls(context)).toEqual({
       TENANCY_URL: 'http://127.0.0.1:15400',
       ENTITLEMENT_URL: 'http://127.0.0.1:15403',
       AUDIT_URL: 'http://127.0.0.1:15404',
+      NOTIFICATION_URL: 'http://127.0.0.1:15405',
       ACCESS_URL: 'http://127.0.0.1:15401',
     });
   });
@@ -134,5 +150,24 @@ describe('the e2e fixtures', () => {
     expect(jwtSubject(`header.${payload}.signature`)).toBe('a1b2c3');
     const empty = Buffer.from(JSON.stringify({ aud: 'x' })).toString('base64url');
     expect(() => jwtSubject(`header.${empty}.signature`)).toThrow('no subject');
+  });
+});
+
+describe('provisionedTenantId', () => {
+  it("reads the tenant id from the provisioning CLI's last line, in lowercase", () => {
+    expect(
+      provisionedTenantId(
+        'noise\n{"tenantId":"0A0A0A0A-0000-4000-8000-00000000000A","status":"active"}\n',
+      ),
+    ).toBe('0a0a0a0a-0000-4000-8000-00000000000a');
+  });
+
+  it.each([
+    '',
+    'not json',
+    '{"tenantId":"not-a-uuid"}',
+    '{"id":"0a0a0a0a-0000-4000-8000-00000000000a"}',
+  ])('refuses %j', (stdout) => {
+    expect(() => provisionedTenantId(stdout)).toThrow('no tenant id');
   });
 });

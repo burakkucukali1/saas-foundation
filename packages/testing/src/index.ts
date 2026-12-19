@@ -12,3 +12,5 @@ export { REDIS_NETWORK_ALIAS, redisUsers, startTestRedis } from './redis.ts';
 export type { RedisUser, TestRedis, TestRedisOptions } from './redis.ts';
 export { RABBITMQ_NETWORK_ALIAS, rabbitMqServices, startTestRabbitMq } from './rabbitmq.ts';
 export type { TestRabbitMq, TestRabbitMqOptions } from './rabbitmq.ts';
+export { listMailpit, MAILPIT_NETWORK_ALIAS, readMailpit, startTestMailpit } from './mailpit.ts';
+export type { CaughtMail, ListedMail, TestMailpit, TestMailpitOptions } from './mailpit.ts';
