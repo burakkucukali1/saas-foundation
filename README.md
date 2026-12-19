@@ -2,13 +2,15 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, Stage 7 (access: permissions, roles, assignments and cached decisions). More platform services arrive in later stages.
+Status: Phase 1, through Stage 14 (tenancy, access, entitlement, audit and notification services; web app; observability; CI and releases). See the [stage log](docs/stage-log.md).
+
+**New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary.
 
 ## Prerequisites
 
 - Node.js 26 (see `.nvmrc`)
 - pnpm 12 (`npm i -g pnpm`; Node 25+ no longer bundles Corepack)
-- Docker with Compose v2 (local infrastructure and secret scan; the full stack needs about 6 GB of RAM and 3 GB of images)
+- Docker with Compose v2 (local infrastructure and secret scan; the full stack needs about 6 GB of RAM and 3 GB of images; give Docker Desktop 8 GB, see [Getting started](docs/getting-started.md#prerequisites))
 
 ## Quick start
 
@@ -62,13 +64,14 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 ```
 apps/        web: Next.js web app with its backend-for-frontend (login, sessions)
 services/    platform services, generated with pnpm service:new: tenancy (tenant registry, memberships),
-             access (roles, assignments, decisions)
+             access (roles, assignments, decisions), entitlement (plans, limits, usage),
+             audit (append-only records), notification (notifications, email)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, contracts,
-             authz, testing
+             authz, tenancy, testing, design-tokens, ui, web-core
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres and RabbitMQ provisioning, Keycloak realm, observability
 tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks
-docs/adr/    architecture decision records
+docs/        handbook (docs/README.md), adr/ (architecture decision records), stage-log.md
 project.config.json   names that change per product
 ```
 

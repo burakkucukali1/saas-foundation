@@ -2,22 +2,21 @@
 
 Reusable SaaS foundation (Phase 1). Products are started by **copying** this repo (docs/adr/0003). No product-specific code here: no ERP vocabulary.
 
-## Commands
+## Handbook
 
-- `pnpm install` — install (Node 26, pnpm 12; versions younger than 3 days are refused by policy)
-- `pnpm verify` — format check, lint, typecheck, tests, name, workflow, template, dependency and secret-source checks. Must pass before any task is done.
-- `pnpm test:integration` — Testcontainers tests (Docker); run after changes to `packages/db`, `packages/auth`, `packages/testing`, `apps/web` or `infra/`
-- `pnpm secrets:scan` / `pnpm secrets:selftest` — gitleaks via Docker
-- `pnpm images:scan` / `pnpm images:selftest` — build the service images, SBOMs, Trivy gate (fails on a CRITICAL with a fix); run after changes to Dockerfiles, `services/` dependencies or `tooling/scripts/src/ci`. Versions: `pnpm changeset`; releases come from tags a person pushes (docs/adr/0018). `pnpm check:secret-sources` (in verify): secrets only in the generated `.env` and `GITHUB_TOKEN`
-- `pnpm copy:drill` — proves the copy-and-rename workflow (with `project:remove-sample` and `service:new`) end to end
-- `pnpm service:new <name> [--example]` — new service from `tooling/service-template` (docs/adr/0007). Change the template and `examples/sample` together: `pnpm check:template` keeps them equal. `pnpm check:deps` enforces the layer rules in `.dependency-cruiser.mjs`
-- `pnpm env:init`, `pnpm infra:up|check|down|logs`, `pnpm infra:test` — local infrastructure (docs/adr/0005, Redis 0008). Never run `docker compose` directly; never read `.env` (scripts and tests do)
-- `pnpm web:dev` / `pnpm web:e2e` — web app and its Playwright tests against the running infrastructure, with the tenancy, access, entitlement, audit, notification and sample services started as local processes, traced into Tempo and Loki (docs/adr/0009, 0016, 0017); run `web:e2e` after changes to `apps/web`, `packages/auth`, `packages/web-core`, `packages/telemetry`, `packages/http`, `packages/authz`, the services, the Keycloak realm or `infra/`. Dashboards and alert rules: `infra/grafana/provisioning`
-- `pnpm ui:test` — component browser tests (theme swap with a fixture theme, axe); run after changes to `packages/ui` or `packages/design-tokens`. The theme is `packages/design-tokens/tokens.json` only; `theme/no-literal-styles` bans literal styles in components
+The handbook explains setup, the stack, the architecture and how to extend the foundation: [docs/README.md](docs/README.md). Every command is listed in [docs/running-and-checking.md](docs/running-and-checking.md#every-pnpm-command); the layout and the layer rules are in [docs/architecture.md](docs/architecture.md).
 
-## Layout
+## Checks to run
 
-`apps/` web (Next.js with its backend-for-frontend) · `services/` platform services · `packages/` shared `@workspace/*` libraries · `examples/` deletable samples (`sample` service) · `infra/` local Compose stack · `tooling/` tsconfig, eslint-config, service-template, repo scripts and Claude Code hooks · `docs/adr/` decisions · `project.config.json` names that change per product.
+- `pnpm verify` — must pass before any task is done.
+- `pnpm test:integration` (Docker) — after changes to `packages/db`, `packages/auth`, `packages/testing`, `apps/web` or `infra/`.
+- `pnpm web:e2e` — after changes to `apps/web`, `packages/auth`, `packages/web-core`, `packages/telemetry`, `packages/http`, `packages/authz`, the services, the Keycloak realm or `infra/`.
+- `pnpm ui:test` — after changes to `packages/ui` or `packages/design-tokens`. The theme is `packages/design-tokens/tokens.json` only; `theme/no-literal-styles` bans literal styles in components.
+- `pnpm images:scan` — after changes to Dockerfiles, `services/` dependencies or `tooling/scripts/src/ci`.
+- `pnpm copy:drill` — proves the copy-and-rename workflow (with `project:remove-sample` and `service:new`) end to end.
+- Change `tooling/service-template` and `examples/sample` together (`pnpm check:template`).
+- Never run `docker compose` directly; use `pnpm infra:*`. Never read `.env` (scripts and tests do).
+- Keep the handbook in `docs/` in step when a change alters a command, port, path or name it mentions.
 
 ## Working agreements
 

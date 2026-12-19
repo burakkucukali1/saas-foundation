@@ -1,0 +1,161 @@
+# Using the foundation
+
+How to build a product on this repository: what you get, how to start a copy, the common changes step by step, and how to keep the copy in step. For the why behind each part, follow the ADR links.
+
+## What a product gets
+
+- **Sign-in** through Keycloak, with a backend-for-frontend that keeps tokens out of the browser.
+- **Tenants**: a registry, memberships, pool or silo placement, and a provisioning saga.
+- **Tenant isolation** down to PostgreSQL row-level security.
+- **Authorization**: a permission catalog in code, roles as data, scoped assignments, cached decisions.
+- **Plans and usage limits** (entitlement), **audit records** and **notifications** by email.
+- **Events** with an outbox, an inbox, retries and dead-letter queues.
+- **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
+- **A web app** with a design-token theme, components, two locales, a typed API client and a tenant switcher.
+- **Observability**: traces, logs and metrics end to end, a dashboard and two alerts.
+- **CI**, image scanning with SBOMs, a secret scan, a release workflow, and a local stack with one command.
+
+## What it deliberately does not give
+
+- **No product domain.** No business vocabulary; the sample's "notes" exist only to be replaced ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).
+- **No hosting.** No cloud, Kubernetes, TLS certificates, contact points for alerts or production Keycloak. The local stack is for development and CI only ([ADR 0005](adr/0005-local-infrastructure.md)).
+- **No billing service** yet; Billing is a later bounded context ([ADR 0004](adr/0004-phase-1-architecture-baseline.md)).
+- **No error tracking service**; ADR 0004 defers it behind an `ErrorReporter` adapter, which does not exist in code yet ([ADR 0004](adr/0004-phase-1-architecture-baseline.md)).
+- **No platform administration**: no admin UI, no route to revoke a user's sessions, no self-service sign-up or tenant deletion.
+- **No shared runtime package** that products upgrade. Fixes are ported by hand (below).
+
+## Start a product from a copy
+
+The root [README](../README.md#start-a-new-product-from-a-copy) has the exact commands; CI proves them on every change with `pnpm copy:drill`. In short:
+
+```mermaid
+flowchart LR
+  A["git clone --depth 1"] --> B["record FOUNDATION_BASE,<br/>fresh git history"]
+  B --> C["pnpm project:init --name my-product --port-base 16000"]
+  C --> D["pnpm install, pnpm format"]
+  D --> E["pnpm project:remove-sample<br/>(optional)"]
+  E --> F["pnpm env:init"]
+  F --> G["pnpm verify,<br/>first commit, private repo"]
+```
+
+- `project:init` renames the project and the package scope everywhere except `docs/adr/` and `CHANGELOG.md`, and writes `project.config.json`. A different `--port-base` lets the copy run next to the foundation on one machine.
+- Keep the foundation's ADRs and number your own after them.
+- Never copy `node_modules`, `.turbo`, `.env` or Docker volumes. Create a fresh `.env` with `pnpm env:init`.
+
+## Add a service
+
+```sh
+pnpm service:new billing            # services/billing
+pnpm service:new demo --example     # examples/demo
+```
+
+The command copies `tooling/service-template`, adds the service's permissions to the catalog and prints the next steps. In order:
+
+1. `pnpm install`.
+2. Replace the notes slice (domain, application, infrastructure, presentation, migrations) with the service's own. Then `pnpm --filter @workspace/<name>-service openapi`.
+3. Keep its permissions in `packages/contracts/src/permissions.ts`, between `// <name>:begin` and `// <name>:end`.
+4. **Access:** set `OIDC_ISSUER` and `ACCESS_URL` (the access service) for the service. It requires a token and asks the access service for every operation.
+5. **Database:** add the name to `SERVICES` in `infra/postgres/init/10-service-databases.sh`, and `<NAME>_MIGRATOR_PASSWORD` and `<NAME>_APP_PASSWORD` to `infra/compose.yaml` and `.env.example`, unless it is already provisioned.
+6. **Broker:** add the name to `SERVICES` in `infra/rabbitmq/provision.sh`, and `RABBITMQ_<NAME>_PASSWORD` to the `rabbitmq` service in `infra/compose.yaml` and to `.env.example`, unless it is already provisioned. The service's `RABBITMQ_URL` uses the user `<name>`.
+7. `pnpm env:init` and `pnpm infra:provision`.
+8. Optional, to run it with `web:dev`: add it to `LOCAL_SERVICES` in `tooling/scripts/src/web/local-services.ts` with a port offset in `tooling/scripts/src/infra/ports.ts`.
+9. `pnpm verify` and `pnpm test:integration`.
+
+The generated service's `README.md` explains its access, tenant data, placement, events and layers. If you change the template, change `examples/sample` the same way: `pnpm check:template` keeps them equal. Details: [ADR 0007](adr/0007-service-template.md).
+
+## Add a permission
+
+1. Add the key and its description to `PERMISSIONS` in `packages/contracts/src/permissions.ts`, inside your service's block. The key is `<service>.<resource>.<action>`; the service that checks it comes first.
+2. Name it in the operation that needs it, in `src/presentation/http/operations.ts` (`permission`, and optionally `resource`). The service refuses to start with a permission that is not in the catalog.
+3. Owners hold it at once (`owner` holds every permission). Other roles get it when someone adds it to them.
+4. Never reuse a removed key for a new meaning: roles that still name it would grant it again.
+
+Details: [ADR 0013](adr/0013-access-and-authorization.md).
+
+## Add an event
+
+1. **Publish:** define the type and its Zod payload in the service's `src/application/events.ts`. The type is a past-tense fact that starts with the service's name and ends with a version: `<service>.<thing>.<happened>.v1`. In the repository, write it with `enqueueEvent(client, event)` in the same transaction as the change. The relay in `main.ts` publishes it.
+2. **Share it:** if other services consume it, put the type and payload schema in `packages/contracts` (as `tenancy-v1.ts`, `access-v1.ts`, `entitlement-v1.ts` do). A new type in one of the shared catalogs (`TENANCY_EVENTS`, `ACCESS_EVENTS`, `ENTITLEMENT_EVENTS`) must also be audited: add it to `services/audit/src/presentation/messaging/audit-handlers.ts`, or the audit service's test fails ([ADR 0020](adr/0020-audit-records.md)).
+3. **Consume:** in the consuming service, add a handler made with `eventHandler(schema, handler)` to the handlers given to `startConsumer` in `main.ts`. The bindings come from the handlers. A handler must be safe to run twice; only its database transaction rolls back on retry. In a service made from the template, a handler that writes tenant data gets the tenant's pool from `tenantPools`, because the consumer's own transaction runs on the service's database.
+4. **Evolve:** change a payload only compatibly (add optional fields), or publish `.v2` alongside `.v1`.
+5. The broker user may publish only types starting with the service's name, so no infrastructure change is needed.
+
+Details: [ADR 0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md) and `packages/messaging/README.md`.
+
+## Add a migration
+
+1. Create `migrations/<13-digit millisecond timestamp>_<name>.sql` in the service, later than its last one, for example `1767100000000_add-due-dates.sql`. Plain SQL, no generator.
+2. A migration is forward-only: no down section. Each runs in its own transaction. The runner refuses statements that end or split it, session state other than `SET LOCAL` (and `SET LOCAL ROLE`), `set_config(…, false)`, `BEGIN ATOMIC` bodies (use dollar quotes), and a `NO FORCE` or `DISABLE` without the `FORCE` or `ENABLE` after it.
+3. A new tenant table needs `tenant_id uuid NOT NULL` leading its primary key and indexes, `ENABLE` and `FORCE ROW LEVEL SECURITY`, and the tenant policy. Copy the pattern from an existing migration.
+4. A backfill under `FORCE` sees no rows: wrap it in `NO FORCE` / `FORCE` in the same migration ([ADR 0011](adr/0011-data-backfills-under-row-level-security.md)).
+5. Never edit a migration that has run anywhere; it would not run again. Write a new one.
+6. Migrations run as `<service>_migrator` with `pnpm web:dev` (locally). A service made from the template also migrates its silo databases (`migrateServiceAndSilos`); provisioning migrates a new silo database when it creates it. `pnpm test:integration` runs them in a container.
+
+## Add a frontend page
+
+1. Pages live under `apps/web/src/app`. Tenant pages go under `src/app/t/[tenantSlug]/`.
+2. A page gets data only through `src/server/session.ts` and `src/server/tenant-data.ts`, which never return tokens. `pages-get-no-tokens` (`pnpm check:deps`) enforces this.
+3. Resolve the tenant through the tenancy service (as `/t/[tenantSlug]/page.tsx` does); never trust a tenant id from the browser.
+4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts`, which adds the user's token and uses `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.
+5. Style only with token classes and `@workspace/ui` components; literal colors and lengths fail lint (`theme/no-literal-styles`).
+6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale.
+7. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
+
+Details: [ADR 0016](adr/0016-frontend-foundation.md).
+
+## Add a locale
+
+1. Add the code to `LOCALES` in `apps/web/src/i18n/locales.ts`.
+2. Add the code to `LOCALES` in `services/notification/src/domain/notification.ts`, and a text for it in every template in `services/notification/src/domain/templates.ts` (the emails). A test requires both locale lists to match.
+3. Add `apps/web/messages/<code>.json` with the same keys as `en.json`, and its import to `MESSAGES` in `apps/web/src/i18n/request.ts`.
+4. `pnpm verify`: tests fail when the locales' keys differ, or when an email template lacks a locale.
+
+The locale comes from the browser's `Accept-Language`; URLs carry no locale. A locale switcher is deferred.
+
+## Change the theme
+
+1. Change values in `packages/design-tokens/tokens.json`. Keep its keys: they are fixed by the schema. Colors are lowercase `#rrggbb`, lengths `rem`.
+2. The web app regenerates `src/app/theme.css` before `next dev` and `next build`.
+3. `pnpm ui:test` runs the component tests with a fixture theme and an accessibility check.
+
+Every component takes its values from the tokens, so one file restyles the app. Details: [ADR 0016](adr/0016-frontend-foundation.md).
+
+## Keep a copy in step
+
+A copy does not receive updates by itself ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).
+
+1. `FOUNDATION_BASE` in the copy holds the foundation commit it started from.
+2. In the foundation, `git diff <FOUNDATION_BASE>..<newer commit>` shows what changed. `CHANGELOG.md` and [the stage log](stage-log.md) summarize it.
+3. Apply the parts you want in the product, adapting names. Then update `FOUNDATION_BASE`.
+4. Run `pnpm verify`, `pnpm test:integration` and `pnpm web:e2e` in the product.
+
+## Deferred
+
+The main open items from the [stage log](stage-log.md), by area, with the reason they wait. Items that a later stage already did are left out; smaller ones (test gaps, security lows) are only in the stage log.
+
+| Area           | Deferred                                                                                                                                                                                                                                                                                                                                              | Why it waits                                                                                                                                                  |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identity       | Per-service token audiences or a token exchange                                                                                                                                                                                                                                                                                                       | Needed before production, or once services are run by others ([0013](adr/0013-access-and-authorization.md))                                                   |
+| Identity       | Service identities (machine credentials for services)                                                                                                                                                                                                                                                                                                 | No service calls another on its own behalf yet; until then every owner may record usage for their own tenant ([0019](adr/0019-entitlement-and-metering.md))   |
+| Administration | The administrative session revocation route; platform administration                                                                                                                                                                                                                                                                                  | Needs platform-wide authorization, which per-tenant decisions do not cover ([0009](adr/0009-authentication.md), [0013](adr/0013-access-and-authorization.md)) |
+| Access         | Editing a role's permissions, paging the role list                                                                                                                                                                                                                                                                                                    | When a product needs them                                                                                                                                     |
+| Access         | A per-subject limit on the decision cache                                                                                                                                                                                                                                                                                                             | Only if cache flooding turns out to matter                                                                                                                    |
+| Tenancy        | Adding and removing members other than the owner; enforcing the members limit before that                                                                                                                                                                                                                                                             | No invitation flow yet                                                                                                                                        |
+| Tenancy        | Moving tenants between placements, deleting tenants, self-service sign-up                                                                                                                                                                                                                                                                             | Not needed for Phase 1                                                                                                                                        |
+| Tenancy        | Silo databases for a service added after its silo tenants were provisioned                                                                                                                                                                                                                                                                            | No such case yet                                                                                                                                              |
+| Tenancy        | A database role for creating silo databases outside local development                                                                                                                                                                                                                                                                                 | Comes with hosting; locally the superuser does it                                                                                                             |
+| Tenancy        | An outbox relay in the running tenancy service                                                                                                                                                                                                                                                                                                        | Only the provisioning CLI publishes tenancy events today                                                                                                      |
+| Messaging      | Keying the inbox on the event type too                                                                                                                                                                                                                                                                                                                | A change to every consumer; recorded as a known limitation ([0020](adr/0020-audit-records.md))                                                                |
+| Messaging      | The broker's `max_message_size`; replaying dead letters                                                                                                                                                                                                                                                                                               | Needs a RabbitMQ configuration file; no replay tool yet                                                                                                       |
+| Entitlement    | An actor on `plan.changed`, a role for plan changes, a tenant-exists check                                                                                                                                                                                                                                                                            | Comes with an admin console                                                                                                                                   |
+| Entitlement    | Backfilling the members gauge for older tenants; retention of counters                                                                                                                                                                                                                                                                                | Only matters for data from before Stage 12                                                                                                                    |
+| Audit          | An actor on every event; richer audit facts; retention and erasure; tamper evidence against the owner; a backfill                                                                                                                                                                                                                                     | Each needs an envelope change or new event versions ([0020](adr/0020-audit-records.md))                                                                       |
+| Notification   | Retention; an operator view and an alert for failed deliveries; a signed one-click unsubscribe (RFC 8058); notifications to one person; tenant names from events; a leased claim instead of a held lock; re-checking `notification.notifications.read` on `access.role.changed.v1` (until then someone who loses the permission keeps getting emails) | Come with a real mail provider or later needs ([0021](adr/0021-notifications.md))                                                                             |
+| Web            | A locale switcher, Radix primitives, dark mode or a second theme                                                                                                                                                                                                                                                                                      | When a product needs them ([0016](adr/0016-frontend-foundation.md))                                                                                           |
+| Web            | `Strict-Transport-Security`                                                                                                                                                                                                                                                                                                                           | Comes with hosting (TLS)                                                                                                                                      |
+| Web            | The web app's logs in Loki                                                                                                                                                                                                                                                                                                                            | Next.js bundles Pino, which the log export does not reach yet ([0017](adr/0017-observability-end-to-end.md))                                                  |
+| Observability  | Contact points and notification policies for alerts; a viewer-only Grafana account for tests                                                                                                                                                                                                                                                          | Come with hosting                                                                                                                                             |
+| Releases       | Image signing, provenance attestations, SBOMs attached in the registry, `latest` tags; pushing from a job that runs no repository code; tag rulesets                                                                                                                                                                                                  | Come with hosting; tag rulesets are not available on GitHub Free for a private repository ([0018](adr/0018-releases-images-and-secret-sources.md))            |
+| Platform       | Billing; error tracking                                                                                                                                                                                                                                                                                                                               | Billing is a later bounded context; error tracking waits for a provider ([0004](adr/0004-phase-1-architecture-baseline.md))                                   |
+
+Accepted risks are recorded in the ADRs themselves (for example a token replayable between services through the shared `api` audience, in ADR 0013).
