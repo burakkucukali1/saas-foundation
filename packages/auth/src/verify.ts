@@ -56,6 +56,11 @@ export interface Principal {
   /** The Keycloak session (`sid`), when the token belongs to one. */
   readonly sessionId: string | undefined;
   readonly expiresAt: Date;
+  /**
+   * The user's email address, only when Keycloak marks it verified (`email_verified`). Absent
+   * otherwise, and when the token has no such claim; a malformed address counts as absent.
+   */
+  readonly email?: string;
 }
 
 const claimsSchema = z.object({
@@ -65,7 +70,18 @@ const claimsSchema = z.object({
   preferred_username: z.string().optional(),
   sid: z.string().optional(),
   typ: z.literal('Bearer'),
+  email: z.unknown().optional(),
+  email_verified: z.unknown().optional(),
 });
+
+const verifiedEmail = z.email().max(254);
+
+/** The address when it is verified and well formed; nothing otherwise. */
+function emailOf(claims: { email?: unknown; email_verified?: unknown }): string | undefined {
+  if (claims.email_verified !== true) return undefined;
+  const email = verifiedEmail.safeParse(claims.email);
+  return email.success ? email.data : undefined;
+}
 
 export interface AccessTokenVerifierOptions {
   /** `<keycloak>/realms/<realm>`; tokens must carry exactly this `iss`. */
@@ -140,12 +156,14 @@ export function createAccessTokenVerifier(
       }
       const claims = claimsSchema.safeParse(payload);
       if (!claims.success) throw new InvalidTokenError('claims', claims.error);
+      const email = emailOf(claims.data);
       return {
         subject: claims.data.sub,
         username: claims.data.preferred_username,
         clientId: claims.data.azp,
         sessionId: claims.data.sid,
         expiresAt: new Date(claims.data.exp * 1000),
+        ...(email === undefined ? {} : { email }),
       };
     },
   };

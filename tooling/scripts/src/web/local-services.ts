@@ -1,5 +1,5 @@
-// The services the web app calls (tenancy, access, entitlement and audit), and services made from the template that
-// consume their events, run as local processes against the local infrastructure for
+// The services the web app calls (tenancy, access, entitlement, audit and notification), and services
+// made from the template that consume their events, run as local processes against the local infrastructure for
 // `pnpm web:dev|web:start|web:e2e` (docs/adr/0016, 0017). Each is migrated, started, and waited for
 // until /health/ready answers. Passwords come from .env and go to the child processes only, never to
 // the output. Node built-ins only.
@@ -13,6 +13,8 @@ export interface LocalService {
   /** Its folder, relative to the repository root. */
   readonly dir: string;
   readonly port: PortName;
+  /** Settings of its own, besides those every service gets (localServiceEnv). */
+  readonly env?: (context: Pick<ComposeContext, 'ports'>) => Readonly<Record<string, string>>;
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
@@ -22,6 +24,20 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
   { name: 'entitlement', dir: 'services/entitlement', port: 'ENTITLEMENT_PORT' },
   // Records every service's events, so it too starts before the e2e tenants are made.
   { name: 'audit', dir: 'services/audit', port: 'AUDIT_PORT' },
+  // Hears of plan changes and members who leave from events, so it too starts first. Its emails go
+  // to Mailpit, which catches them all (infra/compose.yaml).
+  {
+    name: 'notification',
+    dir: 'services/notification',
+    port: 'NOTIFICATION_PORT',
+    env: ({ ports }) => ({
+      SMTP_URL: `smtp://127.0.0.1:${String(ports.MAILPIT_SMTP_PORT)}`,
+      // Mailpit, on this machine, offers no TLS.
+      SMTP_REQUIRE_TLS: 'false',
+      EMAIL_FROM: 'notifications@example.test',
+      EMAIL_DISPATCH_INTERVAL_MS: '500',
+    }),
+  },
   // >>> sample: `pnpm project:remove-sample` deletes this block
   // Made from the template, it consumes the access service's events (its decision cache), so a
   // request's trace reaches a consumer locally too.
@@ -61,16 +77,28 @@ export function localTelemetryEnv(
   };
 }
 
-/** The URL of one of the service's database roles, with its password from .env. */
+/**
+ * The URL of one of a service's database roles on the local infrastructure, with its password from
+ * .env (infra/postgres/init). A secret: never log it.
+ */
+export function servicePostgresUrl(
+  service: string,
+  role: 'app' | 'migrator',
+  context: Pick<ComposeContext, 'ports'>,
+  dotenv: Readonly<Record<string, string>>,
+): string {
+  const password = dotenv[`${service.toUpperCase()}_${role.toUpperCase()}_PASSWORD`] ?? '';
+  // 127.0.0.1, not localhost: the containers bind to IPv4, and localhost may resolve to ::1.
+  return `postgresql://${service}_${role}:${encodeURIComponent(password)}@127.0.0.1:${String(context.ports.POSTGRES_PORT)}/${service}`;
+}
+
 function postgresUrl(
   service: LocalService,
   role: 'app' | 'migrator',
   context: Pick<ComposeContext, 'ports'>,
   dotenv: Readonly<Record<string, string>>,
 ): string {
-  const password = dotenv[`${service.name.toUpperCase()}_${role.toUpperCase()}_PASSWORD`] ?? '';
-  // 127.0.0.1, not localhost: the containers bind to IPv4, and localhost may resolve to ::1.
-  return `postgresql://${service.name}_${role}:${encodeURIComponent(password)}@127.0.0.1:${String(context.ports.POSTGRES_PORT)}/${service.name}`;
+  return servicePostgresUrl(service.name, role, context, dotenv);
 }
 
 /**
@@ -110,18 +138,25 @@ export function localServiceEnv(
     // Services made from the template ask the access service for decisions (docs/adr/0013).
     ACCESS_URL: `http://127.0.0.1:${String(ACCESS_PORT)}`,
     ...localTelemetryEnv(service.name, context),
+    ...service.env?.(context),
   };
 }
 
 /** The URLs the web app calls the services at. */
 export function localServiceUrls(
   context: Pick<ComposeContext, 'ports'>,
-): Readonly<Record<'TENANCY_URL' | 'ACCESS_URL' | 'ENTITLEMENT_URL' | 'AUDIT_URL', string>> {
+): Readonly<
+  Record<
+    'TENANCY_URL' | 'ACCESS_URL' | 'ENTITLEMENT_URL' | 'AUDIT_URL' | 'NOTIFICATION_URL',
+    string
+  >
+> {
   return {
     TENANCY_URL: `http://127.0.0.1:${String(context.ports.TENANCY_PORT)}`,
     ACCESS_URL: `http://127.0.0.1:${String(context.ports.ACCESS_PORT)}`,
     ENTITLEMENT_URL: `http://127.0.0.1:${String(context.ports.ENTITLEMENT_PORT)}`,
     AUDIT_URL: `http://127.0.0.1:${String(context.ports.AUDIT_PORT)}`,
+    NOTIFICATION_URL: `http://127.0.0.1:${String(context.ports.NOTIFICATION_PORT)}`,
   };
 }
 

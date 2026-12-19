@@ -1,0 +1,137 @@
+import { existsSync, readdirSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  afterFailure,
+  ERROR_MAX_LENGTH,
+  FIRST_RETRY_DELAY_MS,
+  LOCALES,
+  MAX_ATTEMPTS,
+  NOTIFICATION_KINDS,
+  retryDelayMs,
+  type Notification,
+} from '../src/domain/notification.ts';
+import { renderEmail, TEMPLATES } from '../src/domain/templates.ts';
+
+const NOW = new Date('2026-12-19T10:00:00.000Z');
+
+const planChanged: Notification = {
+  id: '0f000000-0000-4000-8000-000000000001',
+  kind: 'plan-changed',
+  params: { plan: 'standard', previousPlan: 'free' },
+  occurredAt: NOW,
+};
+
+const limitReached: Notification = {
+  id: '0f000000-0000-4000-8000-000000000002',
+  kind: 'limit-reached',
+  params: { meter: 'members', limit: 3 },
+  occurredAt: NOW,
+};
+
+describe('retries', () => {
+  it('waits twice as long before each further attempt', () => {
+    expect([1, 2, 3, 4].map(retryDelayMs)).toEqual([
+      FIRST_RETRY_DELAY_MS,
+      FIRST_RETRY_DELAY_MS * 2,
+      FIRST_RETRY_DELAY_MS * 4,
+      FIRST_RETRY_DELAY_MS * 8,
+    ]);
+  });
+
+  it('tries again later after a failed attempt that is not the last', () => {
+    expect(afterFailure(0, 'ECONNREFUSED', NOW)).toEqual({
+      status: 'pending',
+      attempts: 1,
+      nextAttemptAt: new Date(NOW.getTime() + FIRST_RETRY_DELAY_MS),
+      error: 'ECONNREFUSED',
+    });
+  });
+
+  it('gives up after the last attempt', () => {
+    expect(afterFailure(MAX_ATTEMPTS - 2, 'timeout', NOW).status).toBe('pending');
+    expect(afterFailure(MAX_ATTEMPTS - 1, 'timeout', NOW)).toEqual({
+      status: 'failed',
+      attempts: MAX_ATTEMPTS,
+      error: 'timeout',
+    });
+  });
+
+  it('keeps at most a short error text', () => {
+    const outcome = afterFailure(0, 'x'.repeat(ERROR_MAX_LENGTH + 50), NOW);
+    expect(outcome.status === 'pending' && outcome.error.length).toBe(ERROR_MAX_LENGTH);
+  });
+});
+
+describe('email templates', () => {
+  it('has a text for every kind in every language', () => {
+    expect(Object.keys(TEMPLATES).sort()).toEqual([...NOTIFICATION_KINDS].sort());
+    for (const kind of NOTIFICATION_KINDS) {
+      expect(Object.keys(TEMPLATES[kind]).sort()).toEqual([...LOCALES].sort());
+    }
+  });
+
+  it('writes a plan change in English and German, with the tenant and both plans', () => {
+    const en = renderEmail(planChanged, 'en', 'North');
+    expect(en.subject).toBe('North: plan changed to standard');
+    expect(en.text).toContain('The plan of North changed from free to standard.');
+    expect(en.text).toContain('You can stop them on the tenant’s page.');
+    const de = renderEmail(planChanged, 'de', 'North');
+    expect(de.subject).toBe('North: Tarif auf standard geändert');
+    expect(de.text).toContain('Der Tarif von North wurde von free auf standard geändert.');
+  });
+
+  it('writes a reached limit with the meter and the limit', () => {
+    expect(renderEmail(limitReached, 'en', 'North')).toMatchObject({
+      subject: 'North: limit reached for members',
+    });
+    expect(renderEmail(limitReached, 'en', 'North').text).toContain(
+      'North reached the limit of its plan for members (3).',
+    );
+    expect(renderEmail(limitReached, 'de', 'North').subject).toBe(
+      'North: Grenze für members erreicht',
+    );
+  });
+
+  it('keeps the subject on one line, whatever the tenant name holds', () => {
+    const separators = [
+      '\r\n',
+      '\n',
+      '\r',
+      String.fromCharCode(0x2028),
+      String.fromCharCode(0x2029),
+    ];
+    for (const separator of separators) {
+      const { subject } = renderEmail(
+        planChanged,
+        'en',
+        `North${separator}Bcc: someone@example.test`,
+      );
+      expect(subject).toBe('North Bcc: someone@example.test: plan changed to standard');
+    }
+  });
+
+  it('drops invisible format characters, which could make a subject read otherwise', () => {
+    const marks = [0x200e, 0x200f, 0x061c, 0x200b, 0xfeff].map((code) => String.fromCharCode(code));
+    expect(renderEmail(planChanged, 'en', `No${marks.join('')}rth`).subject).toBe(
+      'North: plan changed to standard',
+    );
+    // U+202E (right-to-left override) and U+2066 (left-to-right isolate).
+    const name = `North${String.fromCharCode(0x202e)}gpj.exe${String.fromCharCode(0x2066)}`;
+    const { subject, text } = renderEmail(planChanged, 'en', name);
+    expect(subject).toBe('Northgpj.exe: plan changed to standard');
+    expect(text).toContain('The plan of Northgpj.exe changed');
+  });
+});
+
+describe('the languages', () => {
+  it("are the web app's, so every page language has its emails (apps/web/messages)", () => {
+    // The web app's messages, one file per language. A copy that moves the web app changes this.
+    const messages = path.join(import.meta.dirname, '..', '..', '..', 'apps', 'web', 'messages');
+    if (!existsSync(messages)) throw new Error(`no web app messages at ${messages}`);
+    const web = readdirSync(messages)
+      .filter((name) => name.endsWith('.json'))
+      .map((name) => name.slice(0, -'.json'.length));
+    expect([...LOCALES].sort()).toEqual(web.sort());
+  });
+});

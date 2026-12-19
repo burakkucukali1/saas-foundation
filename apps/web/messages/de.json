@@ -56,6 +56,25 @@
         "api-calls": "API-Aufrufe in diesem Monat"
       }
     },
+    "notifications": {
+      "title": "Benachrichtigungen",
+      "description": "Was die Mitglieder dieses Mandanten erfahren, neueste zuerst.",
+      "empty": "Noch keine Benachrichtigungen.",
+      "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden.",
+      "kinds": {
+        "plan-changed": "Der Tarif wurde von {previousPlan} auf {plan} geändert.",
+        "limit-reached": "Die Grenze für {meter} ({limit, number}) ist erreicht.",
+        "other": "Eine Benachrichtigung dieses Mandanten."
+      },
+      "email": {
+        "off": "Sie erhalten diese Benachrichtigungen nicht per E-Mail.",
+        "on": "Sie erhalten diese Benachrichtigungen per E-Mail an {address}.",
+        "start": "Diese Benachrichtigungen per E-Mail erhalten",
+        "stop": "E-Mails abbestellen",
+        "noVerifiedEmail": "Ihr Konto hat keine bestätigte E-Mail-Adresse.",
+        "failed": "Die Auswahl konnte nicht gespeichert werden. Bitte erneut versuchen."
+      }
+    },
     "activity": {
       "title": "Aktivität",
       "description": "Die zuletzt aufgezeichneten Ereignisse dieses Mandanten, neueste zuerst.",

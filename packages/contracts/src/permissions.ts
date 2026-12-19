@@ -25,6 +25,10 @@ export const PERMISSIONS = {
   // audit:begin
   'audit.records.read': "See the tenant's audit records",
   // audit:end
+  // notification:begin
+  'notification.notifications.read':
+    "See the tenant's notifications, and get them by email at one's own address",
+  // notification:end
   // generated-services:end
 } as const satisfies Readonly<Record<string, string>>;
 

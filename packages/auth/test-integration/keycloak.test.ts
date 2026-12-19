@@ -93,6 +93,8 @@ describe('access tokens of the realm', () => {
     expect(principal.username).toBe('alice');
     expect(principal.clientId).toBe('web');
     expect(principal.subject).toBe(decodeJwt(alice.access_token).sub);
+    // The realm's default `email` scope puts the verified address into the access token.
+    expect(principal.email).toBe('alice@example.test');
   });
 
   it('refuses the same token once it has expired', async () => {

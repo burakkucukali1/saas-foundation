@@ -82,6 +82,16 @@ describe('the API client', () => {
     expect(fake.calls[0]?.init.headers).toMatchObject({ 'content-type': 'application/json' });
   });
 
+  it('sends a PUT with its JSON body and parses the answer', async () => {
+    const fake = fakeFetch(() => json({ slug: 'north', name: 'North' }));
+    const client = createApiClient({ baseUrl: 'http://x.test', fetch: fake.fetch });
+    expect(
+      await client.request('PUT', '/subscription', { body: { locale: 'en' }, schema: tenant }),
+    ).toEqual({ slug: 'north', name: 'North' });
+    expect(fake.calls[0]?.init).toMatchObject({ method: 'PUT', body: '{"locale":"en"}' });
+    expect(fake.calls[0]?.init.headers).toMatchObject({ 'content-type': 'application/json' });
+  });
+
   it('sends a DELETE without a body or content type', async () => {
     const fake = fakeFetch(() => new Response(null, { status: 204 }));
     const client = createApiClient({ baseUrl: 'http://x.test', fetch: fake.fetch });

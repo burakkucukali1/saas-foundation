@@ -124,6 +124,10 @@ The entitlement service knows which plan each tenant is on, the features and lim
 
 The audit service records every event of the foundation's services, per tenant, in a table nothing in the app can change: the app role may only insert and read, and triggers refuse updates, deletes and truncation for every role. Each event is checked against its contract and recorded once. Members with `audit.records.read` read them newest first with `GET /tenants/{id}/audit-records` (cursor paging); the tenant page shows the latest ones. Events do not name who caused them yet; the correlation id links a record to the request's logs and trace. Details: [ADR 0020](docs/adr/0020-audit-records.md) and [services/audit](services/audit/README.md).
 
+## Notifications
+
+The notification service turns the entitlement service's plan changes and reached limits into notifications of the tenant, shown on the tenant page to members with `notification.notifications.read`. A member can ask for them by email: the address is the verified one of their account, never typed in. Emails are queued with their state, sent over SMTP (locally to Mailpit, which catches them all), retried with backoff and kept as failed after the last attempt. Details: [ADR 0021](docs/adr/0021-notifications.md) and [services/notification](services/notification/README.md).
+
 ## Events
 
 Services publish past-tense facts (`tenancy.tenant.provisioned.v1`) to one RabbitMQ topic exchange, `events`. An event is written to the service's outbox in the transaction of the change it reports and published by a relay after the commit, so a rolled-back change publishes nothing and events survive a broker outage. Consumers handle each event once (inbox), in its tenant's transaction, with retries and a dead-letter queue per consumer. Each service has its own broker user that may publish only its own event types and use only its own queues. Logs and traces carry the tenant and the correlation id from the request to every consumer. Details: [ADR 0012](docs/adr/0012-messaging-outbox-inbox-and-dead-letters.md) and [packages/messaging](packages/messaging/README.md).

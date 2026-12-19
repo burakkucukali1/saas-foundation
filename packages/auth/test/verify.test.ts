@@ -94,6 +94,24 @@ describe('createAccessTokenVerifier', () => {
     });
   });
 
+  it('returns the email address only when it is verified and well formed', async () => {
+    const verified = { email: 'alice@example.test', email_verified: true };
+    await expect(verifier.verify(await token({ claims: verified }))).resolves.toMatchObject({
+      email: 'alice@example.test',
+    });
+    for (const claims of [
+      { email: 'alice@example.test', email_verified: false },
+      { email: 'alice@example.test' },
+      { email: 'alice@example.test', email_verified: 'true' },
+      { email: 'not an address', email_verified: true },
+      { email: 42, email_verified: true },
+      { email_verified: true },
+    ]) {
+      const principal = await verifier.verify(await token({ claims }));
+      expect(principal, JSON.stringify(claims)).not.toHaveProperty('email');
+    }
+  });
+
   it.each([
     ['expired', { exp: nowSeconds - 1 }],
     ['not-yet-valid', { nbf: nowSeconds + 60 }],

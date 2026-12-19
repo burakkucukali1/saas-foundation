@@ -62,7 +62,7 @@ export interface ApiClient {
   get<T>(path: string, schema: z.ZodType<T>): Promise<T>;
   request<T>(
     // The methods in use; add one with its first caller.
-    method: 'POST' | 'DELETE',
+    method: 'POST' | 'PUT' | 'DELETE',
     path: string,
     options?: RequestOptions<T>,
   ): Promise<T | undefined>;

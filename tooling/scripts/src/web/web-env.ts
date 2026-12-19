@@ -40,8 +40,10 @@ export function webEnv(
 }
 
 /**
- * For the end-to-end tests only: the password of the fictional local users, and Grafana's local
- * admin login, through which the observability tests read Tempo and Loki (apps/web/e2e).
+ * For the end-to-end tests only: the password of the fictional local users; Grafana's local admin
+ * login, through which the observability tests read Tempo and Loki; and Mailpit's API, where the
+ * notification tests read the emails (apps/web/e2e). An operator action of the tests runs through
+ * e2e-operator.ts, which reads its secret itself.
  */
 export function e2eEnv(
   context: Pick<ComposeContext, 'ports'>,
@@ -53,6 +55,7 @@ export function e2eEnv(
     E2E_GRAFANA_URL: `http://127.0.0.1:${String(context.ports.GRAFANA_PORT)}`,
     E2E_GRAFANA_USER: dotenv['GRAFANA_ADMIN_USER'] ?? '',
     E2E_GRAFANA_PASSWORD: dotenv['GRAFANA_ADMIN_PASSWORD'] ?? '',
+    E2E_MAILPIT_URL: `http://127.0.0.1:${String(context.ports.MAILPIT_UI_PORT)}`,
     // The observability tests send a traceparent and look its trace up; outside the tests the web
     // app ignores trace context from the browser (@workspace/telemetry/web).
     WEB_TRUST_INCOMING_TRACE: 'true',

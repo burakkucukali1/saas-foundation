@@ -4,6 +4,21 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+### Stage 14: notifications
+
+- `services/notification` (new, ADR 0021), made from the service template:
+  - consumes `entitlement.plan.changed.v1` and `entitlement.limit.reached.v1` (notifications of the tenant), and `tenancy.member.added.v1` and `tenancy.member.removed.v1` (membership by version: a removal ends the member's subscription and refuses a new one until a later `member.added`);
+  - kinds and email templates (en, de) are code;
+  - email subscriptions at the verified address of the caller's token; `GET /tenants/{id}/notifications`, `GET|PUT|DELETE /tenants/{id}/email-subscription`;
+  - delivery state per email (`pending`, `sent`, `failed`), retries with backoff, at most 5 attempts, sent over SMTP (nodemailer; Mailpit locally) with TLS required unless `SMTP_REQUIRE_TLS=false`; `EMAIL_FROM` is required;
+  - control-plane data: one database, no placement consumer, no outbox relay.
+- `@workspace/auth`: `Principal.email`, only when the token marks it verified.
+- `@workspace/contracts`: permission `notification.notifications.read`.
+- `@workspace/web-core`: the API client sends PUT.
+- `@workspace/testing`: `startTestMailpit`, `readMailpit` and `listMailpit`.
+- `apps/web`: a Notifications panel on the tenant page with a switch for the emails; new required configuration `NOTIFICATION_URL`.
+- `tooling/scripts`: `web:dev|web:e2e` also start the notification service (port `portBase+405`, emails to Mailpit); `web:e2e` gives the tests the tenants' ids and Mailpit's API; `e2e-operator.ts` changes a plan for them with its own database credentials.
+
 ### Stage 13: audit records
 
 - `services/audit` (new, ADR 0020), made from the service template:
