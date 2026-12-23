@@ -43,6 +43,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names            |
 | `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)            |
 | `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`                   |
+| `pnpm template:link`         | Once after install: let the editor resolve `tooling/service-template` (ADR 0022)         |
 | `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser        |
 | `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys           |
 | `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints                  |

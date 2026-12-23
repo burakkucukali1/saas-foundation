@@ -1,5 +1,7 @@
 # Dependencies and build output
 node_modules/
+# A link, not a folder, so the pattern above does not match it on Linux or macOS (pnpm template:link)
+/tooling/service-template/node_modules
 dist/
 coverage/
 .turbo/
