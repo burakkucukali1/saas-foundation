@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CATALOG_FILE, updateCatalog, withoutServicePermissions } from '../service/catalog.ts';
+import { TEMPLATE_MODULES, unlinkTemplateModules } from '../service/template-link.ts';
 import { SAMPLE } from '../service/template.ts';
 
 /**
@@ -69,6 +70,8 @@ export function removeSamples(root: string): string[] {
       removed.push(path.relative(root, parent).split(path.sep).join('/'));
     }
   }
+  // The editor link to the sample's dependencies (docs/adr/0022) would point nowhere now.
+  if (unlinkTemplateModules(root)) removed.push(`${TEMPLATE_MODULES} (link)`);
   if (updateCatalog(root, (source) => withoutServicePermissions(source, SAMPLE.name))) {
     removed.push(SAMPLE_PERMISSIONS);
   }
