@@ -13,6 +13,7 @@ import {
   RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
 import { stopOnlyPlaceholders } from './env-file.ts';
+import { applyRealmLook } from './keycloak-realm.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -105,6 +106,13 @@ switch (command) {
     }
     if (provisionRabbitMq() !== 0) {
       console.error('RabbitMQ provisioning failed. Inspect with `pnpm infra:logs`.');
+      process.exit(1);
+    }
+    // The realm file's login theme and languages, also for a realm imported before (docs/adr/0026).
+    if (applyRealmLook(context) !== 0) {
+      console.error(
+        'Applying the login theme to the realm failed. Inspect with `pnpm infra:logs`.',
+      );
       process.exit(1);
     }
     printEndpoints();

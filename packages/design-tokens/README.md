@@ -6,3 +6,4 @@ The single theme file of the frontend (docs/adr/0016): `tokens.json`. Change its
 - `themeCss(tokens)`: Tailwind CSS v4's `@theme` block. It starts with `--*: initial`, so Tailwind's own palette and scales are gone and only tokens exist.
 - `ColorToken`, `RadiusToken`, `TextToken`, `Tokens`: types from the schema.
 - `node src/generate-cli.ts <out.css> [theme.json]`: writes the block; the web app runs it before `next dev` and `next build`.
+- `src/keycloak.ts` `keycloakLoginCss(tokens)` (not exported from the index: only its CLI uses it): the stylesheet of the Keycloak login theme (docs/adr/0026): the same variables, with PatternFly's pointed at them. `pnpm keycloak:theme` (`src/keycloak-cli.ts`) writes `infra/keycloak/themes/app/login/resources/css/app.css`; a test fails while that file is out of date.

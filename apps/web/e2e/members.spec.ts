@@ -247,6 +247,8 @@ test('bob, who may manage members, cannot give or take more than he holds', asyn
 });
 
 test("North's plan allows three members, and a fourth is refused", async ({ browser, baseURL }) => {
+  // Many requests, then the clean-up: like the long test above, more than the 30 s default.
+  test.setTimeout(90_000);
   const origin = String(baseURL);
   const alice = await signedIn(browser, 'alice', `/t/${NORTH.slug}`);
   await expect(alice.getByTestId('tenant-plan')).toHaveText('Free');

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0008 (Redis), docs/adr/0011 (backfills under row-level security), docs/adr/0012 (broker users and the events exchange); docs/adr/0017 (Grafana dashboards and alert rules from files; per-queue RabbitMQ metrics); docs/adr/0018 (environments local and ci; secrets only in the generated .env)
+- Amended by: docs/adr/0008 (Redis), docs/adr/0011 (backfills under row-level security), docs/adr/0012 (broker users and the events exchange); docs/adr/0017 (Grafana dashboards and alert rules from files; per-queue RabbitMQ metrics); docs/adr/0018 (environments local and ci; secrets only in the generated .env); docs/adr/0026 (the login theme is mounted from `infra/keycloak/themes`; `infra:up` applies the realm file's theme and language settings to an existing realm)
 
 ## Context
 
