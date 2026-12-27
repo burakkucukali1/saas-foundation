@@ -4,7 +4,7 @@ import { scrubEvent } from '../src/scrub.ts';
 
 // An event as an SDK could build it, with everything that must never leave the process. All values
 // are fictional.
-const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJmaWN0aW9uYWwifQ.c2lnbmF0dXJl';
+const TOKEN = 'eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJmaWN0aW9uYWwifQ.c2lnbmF0dXJl'; // gitleaks:allow (fictional)
 
 function fullEvent(): ErrorEvent {
   return {

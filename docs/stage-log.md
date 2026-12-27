@@ -866,6 +866,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Tests: one high, fixed: no test showed a web server error reaching Sentry (now the real instrumentation in a child process). Mediums fixed: the services' wiring under the preload; the browser without a DSN; the page-address check (now a unit test, since frames of code run by the test have no address). Lows fixed: clearer event-count assertions, the uncaught-exception payload, exact contexts in `@workspace/http`.
 - Re-checks (tests, security): every finding fixed or recorded, nothing new above low. Two lows fixed: a bracketed value containing `)` is blanked whole; the fixtures wait for the rejection event instead of a fixed 200 ms.
 - `pnpm verify`.
+- CI's secret scan found the fictional JWT in `scrub.test.ts` (gitleaks `jwt` rule). It is marked `gitleaks:allow` now, and its published commit is listed in `.gitleaksignore`, as the file says (no history rewrite). `pnpm secrets:scan` passes.
 
 **For the user**
 
