@@ -8,7 +8,7 @@ FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b
 ENV TURBO_TELEMETRY_DISABLED=1
 # Build tools only, at exact versions (the repository's own); not in the final image. They are not
 # checked against the lockfile's integrity hashes yet (docs/adr/0007, not done yet).
-RUN npm install --global --ignore-scripts pnpm@12.29.0 turbo@2.11.14
+RUN npm install --global --ignore-scripts pnpm@12.29.0 turbo@2.11.17
 
 # Only the service and the workspace packages it depends on, with a matching pruned lockfile.
 FROM tools AS prune

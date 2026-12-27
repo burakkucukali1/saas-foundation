@@ -200,7 +200,11 @@ describe('PostgreSQL roles and databases', () => {
         `${service}_migrator:${service}`,
       ]),
     ].sort();
-    expect(lines(result.stdout).sort()).toEqual(expected);
+    // Silo tenants, which other tests and local use provision, add `<service>_<tenant id>`
+    // databases (siloDatabaseName, @workspace/db); a service's roles may connect to its own only.
+    const ownSilo = new RegExp(`^(${SERVICES.join('|')})_(app|migrator):\\1_[0-9a-f]{32}$`);
+    const grants = lines(result.stdout);
+    expect(grants.filter((grant) => !ownSilo.test(grant)).sort()).toEqual(expected);
   });
 
   it('gives no app role the TEMPORARY privilege on any database', () => {
@@ -896,6 +900,20 @@ describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
       async () => {
         const up = await promql('up{job="rabbitmq-queues"}');
         expect(up.map((series) => series.value)).toEqual([[expect.anything(), '1']]);
+      },
+      { timeout: 60_000, interval: 3000 },
+    );
+  }, 90_000);
+
+  it("scrapes the collector's own export counters, which show what each exporter sent", async () => {
+    await vi.waitFor(
+      async () => {
+        const up = await promql('up{job="otel-collector"}');
+        expect(up.map((series) => series.value)).toEqual([[expect.anything(), '1']]);
+        // Per exporter from the start; the sent and failed counters (otelcol_exporter_sent_spans,
+        // otelcol_exporter_send_failed_spans, …) appear with the first data.
+        const queues = await promql('otelcol_exporter_queue_capacity{exporter="otlp/tempo"}');
+        expect(queues.length).toBeGreaterThan(0);
       },
       { timeout: 60_000, interval: 3000 },
     );

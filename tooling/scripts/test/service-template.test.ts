@@ -186,6 +186,21 @@ describe('the real template', () => {
     expect(rendered.get('Dockerfile')).toContain('turbo prune @workspace/orders-service');
     expect(rendered.get('README.md')).toContain('orders_migrator');
   });
+
+  it('takes every outside dependency from the pnpm catalog, which Dependabot bumps (docs/adr/0029)', () => {
+    const manifest = JSON.parse(rendered.get('package.json') ?? '{}') as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    const specs = Object.entries({ ...manifest.dependencies, ...manifest.devDependencies });
+    const outside = specs.filter(([name]) => !name.startsWith('@workspace/'));
+    expect(outside.length).toBeGreaterThan(0);
+    for (const [name, spec] of outside) expect(spec, name).toBe('catalog:');
+    const workspaceFile = readFileSync(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
+    const catalog = /^catalog:\n((?: {2}.+\n)+)/m.exec(workspaceFile)?.[1] ?? '';
+    for (const [name] of outside)
+      expect(catalog, name).toMatch(new RegExp(`^ {2}'?${name}'?: \\S`, 'm'));
+  });
 });
 
 describe('templateDrift', () => {

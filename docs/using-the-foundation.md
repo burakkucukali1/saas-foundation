@@ -60,7 +60,7 @@ The command copies `tooling/service-template`, adds the service's permissions to
 8. Optional, to run it with `web:dev`: add it to `LOCAL_SERVICES` in `tooling/scripts/src/web/local-services.ts` with a port offset in `tooling/scripts/src/infra/ports.ts`.
 9. `pnpm verify` and `pnpm test:integration`.
 
-The generated service's `README.md` explains its access, tenant data, placement, events and layers. If you change the template, change `examples/sample` the same way: `pnpm check:template` keeps them equal. Details: [ADR 0007](adr/0007-service-template.md).
+The generated service's `README.md` explains its access, tenant data, placement, events and layers. If you change the template, change `examples/sample` the same way: `pnpm check:template` keeps them equal. The template takes its outside dependencies from the default catalog in `pnpm-workspace.yaml` (`"zod": "catalog:"`), so a version bump changes only the catalog ([ADR 0029](adr/0029-template-versions-in-a-pnpm-catalog-and-delivery-checks.md)). Details: [ADR 0007](adr/0007-service-template.md).
 
 ## Add a permission
 

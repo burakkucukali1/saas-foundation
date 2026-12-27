@@ -23,20 +23,20 @@
     "@workspace/messaging": "workspace:*",
     "@workspace/tenancy": "workspace:*",
     "@workspace/telemetry": "workspace:*",
-    "zod": "4.6.7"
+    "zod": "catalog:"
   },
   "devDependencies": {
-    "@types/express": "5.0.6",
-    "@types/node": "26.6.12",
-    "@types/pg": "8.23.1",
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
     "@workspace/eslint-config": "workspace:*",
     "@workspace/testing": "workspace:*",
     "@workspace/tsconfig": "workspace:*",
-    "amqplib": "2.4.4",
-    "eslint": "10.17.0",
-    "pg": "8.23.1",
-    "testcontainers": "12.2.2",
-    "typescript": "6.0.3",
-    "vitest": "5.1.2"
+    "amqplib": "catalog:",
+    "eslint": "catalog:",
+    "pg": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
   }
 }

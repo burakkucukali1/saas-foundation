@@ -25,6 +25,16 @@ exporters:
     endpoint: http://prometheus:9090/api/v1/otlp
 
 service:
+  # The collector's own metrics, on the compose network only (not published), for Prometheus
+  # (infra/prometheus): what each exporter sent and failed to send (docs/adr/0028).
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
   pipelines:
     traces:
       receivers: [otlp]

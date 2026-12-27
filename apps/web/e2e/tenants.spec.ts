@@ -38,9 +38,12 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
 
-  // The switcher offers alice's tenants only.
+  // The switcher offers alice's tenants and not West, where she is no member. Other tests and local
+  // use may have given her more tenants, so the list is not compared whole.
   const switcher = page.getByLabel('Tenant', { exact: true });
-  await expect(switcher.locator('option')).toHaveText([NORTH.name, SOUTH.name]);
+  await expect(switcher.locator('option', { hasText: NORTH.name })).toHaveCount(1);
+  await expect(switcher.locator('option', { hasText: SOUTH.name })).toHaveCount(1);
+  await expect(switcher.locator('option', { hasText: WEST.name })).toHaveCount(0);
 
   const northRole = unique('north');
   await createRole(page, northRole);

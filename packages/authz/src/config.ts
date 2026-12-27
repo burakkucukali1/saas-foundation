@@ -11,13 +11,8 @@ export const accessUrl = z
   .refine(
     (value) => {
       const url = URL.parse(value);
-      return (
-        url !== null &&
-        url.search === '' &&
-        url.hash === '' &&
-        url.username === '' &&
-        url.password === ''
-      );
+      // `url?.search === ''` is false for an unparsable value (null), and narrows `url` after it.
+      return url?.search === '' && url.hash === '' && url.username === '' && url.password === '';
     },
     { error: 'must not carry a query, fragment or credentials' },
   )
