@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  assertGrafanaCloudStartable,
   compose,
   composeContext,
   ENV_EXAMPLE_FILE,
@@ -22,6 +23,16 @@ const command = process.argv[2];
 function requireEnvFile(): void {
   if (!existsSync(path.join(context.root, ENV_FILE))) {
     console.error('No .env found. Run `pnpm env:init` first.');
+    process.exit(1);
+  }
+}
+
+/** Before starting the collector: a half-set Grafana Cloud export is a mistake (docs/adr/0028). */
+function requireGrafanaCloudSetting(): void {
+  try {
+    assertGrafanaCloudStartable(context);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 }
@@ -58,6 +69,7 @@ function printEndpoints(): void {
     ],
     ['OTLP gRPC / HTTP', `127.0.0.1:${p.OTEL_GRPC_PORT} / http://127.0.0.1:${p.OTEL_HTTP_PORT}`],
     ['Grafana', `http://127.0.0.1:${p.GRAFANA_PORT}`],
+    ['Grafana Cloud export', context.grafanaCloud === true ? 'on (docs/adr/0028)' : 'off'],
   ];
   console.log('\nEndpoints (credentials are in .env):');
   for (const [label, value] of rows) console.log(`  ${(label ?? '').padEnd(20)} ${value ?? ''}`);
@@ -99,6 +111,7 @@ async function check(timeoutSeconds: number): Promise<boolean> {
 switch (command) {
   case 'up': {
     requireEnvFile();
+    requireGrafanaCloudSetting();
     const result = compose(context, ['up', '--detach', '--wait', '--wait-timeout', '300']);
     if (result.status !== 0) {
       console.error('infra:up failed. Inspect with `pnpm infra:logs`.');

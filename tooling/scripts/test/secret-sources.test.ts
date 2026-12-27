@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
+  checkCollectorConfig,
   checkCompose,
   checkEnvExample,
   checkTrackedFiles,
@@ -24,6 +25,16 @@ describe('checkEnvExample', () => {
     'EXAMPLE_SIGNING_KEY=abc',
   ])('refuses a value for a secret: %s', (line) => {
     expect(checkEnvExample('.env.example', line)).toHaveLength(1);
+  });
+
+  it('accepts an external secret only when it is empty (docs/adr/0028)', () => {
+    // GRAFANA_CLOUD_API_TOKEN is in EXTERNAL_SECRETS; other secret names still must be generated.
+    expect(checkEnvExample('.env.example', 'OTHER_API_TOKEN=\n')).toHaveLength(1);
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=\n')).toEqual([]);
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=__GENERATE__')).toEqual([
+      '.env.example: GRAFANA_CLOUD_API_TOKEN must be empty, not a value',
+    ]);
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=fictional')).toHaveLength(1);
   });
 
   it('passes the repository example file', () => {
@@ -71,9 +82,40 @@ describe('checkCompose', () => {
     expect(checkCompose('compose.yaml', text).join('\n')).toContain('POSTGRES_PASSWORD');
   });
 
-  it('passes the repository Compose file', () => {
-    const file = path.join(ROOT, 'infra', 'compose.yaml');
-    expect(checkCompose('infra/compose.yaml', readFileSync(file, 'utf8'))).toEqual([]);
+  it.each(['compose.yaml', 'compose.grafana-cloud.yaml'])(
+    'passes the repository file infra/%s',
+    (name) => {
+      const file = path.join(ROOT, 'infra', name);
+      expect(checkCompose(`infra/${name}`, readFileSync(file, 'utf8'))).toEqual([]);
+    },
+  );
+});
+
+describe('checkCollectorConfig', () => {
+  it('accepts secrets taken from the environment', () => {
+    const text = [
+      'extensions:',
+      '  basic_auth/example:',
+      '    client_auth:',
+      '      username: ${env:EXAMPLE_USER}',
+      '      password: ${env:EXAMPLE_TOKEN}',
+    ].join('\n');
+    expect(checkCollectorConfig('example.yaml', text)).toEqual([]);
+  });
+
+  it.each([
+    '      password: fictional-value',
+    '      password: "${env:EXAMPLE_TOKEN}-suffix"',
+    '      token: fictional-value',
+    '      api_key: fictional-value',
+  ])('refuses a literal secret: %s', (line) => {
+    const text = ['extensions:', '  example:', '    client_auth:', line].join('\n');
+    expect(checkCollectorConfig('example.yaml', text)).toHaveLength(1);
+  });
+
+  it.each(['config.yaml', 'grafana-cloud.yaml'])('passes the repository file %s', (name) => {
+    const file = path.join(ROOT, 'infra', 'otel-collector', name);
+    expect(checkCollectorConfig(name, readFileSync(file, 'utf8'))).toEqual([]);
   });
 });
 

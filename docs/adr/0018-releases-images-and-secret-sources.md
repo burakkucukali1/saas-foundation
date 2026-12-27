@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
+- Amended by: docs/adr/0028 (external secrets such as `GRAFANA_CLOUD_API_TOKEN` cannot be generated: they stay empty in `.env.example`, and the person sets them in `.env`)
 
 ## Context
 

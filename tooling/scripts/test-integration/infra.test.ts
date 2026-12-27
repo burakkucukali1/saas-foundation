@@ -612,6 +612,79 @@ describe('RabbitMQ', () => {
   });
 });
 
+describe('The Grafana Cloud overlay (docs/adr/0028)', () => {
+  // `docker compose config` resolves every variable, .env's secrets too: the output is only
+  // compared, never printed.
+  const FICTIONAL = {
+    GRAFANA_CLOUD_OTLP_ENDPOINT: 'https://otlp-gateway.example.test/otlp',
+    GRAFANA_CLOUD_INSTANCE_ID: '123456',
+    GRAFANA_CLOUD_API_TOKEN: 'fictional-grafana-cloud-token',
+  };
+  const serviceSchema = z.object({
+    command: z.array(z.string()).optional(),
+    volumes: z
+      .array(
+        z.object({ source: z.string(), target: z.string(), read_only: z.boolean().optional() }),
+      )
+      .default([]),
+    environment: z.record(z.string(), z.string().nullable()).default({}),
+  });
+
+  function config(grafanaCloud: boolean): Record<string, unknown> {
+    const result = compose({ ...context, grafanaCloud }, ['config', '--format', 'json'], {
+      capture: true,
+      env: FICTIONAL,
+    });
+    // stderr may name a file or a key, never a value; stdout holds values and is not shown.
+    expect(result.status, result.stderr).toBe(0);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      // A SyntaxError would quote the output, which holds .env's values.
+      throw new Error('docker compose config did not print JSON');
+    }
+    return z.object({ services: z.record(z.string(), z.unknown()) }).parse(parsed).services;
+  }
+
+  it('changes only the collector: both configuration files mounted read-only, both passed, the keys set', () => {
+    const off = config(false);
+    const on = config(true);
+    expect(Object.keys(on).sort()).toEqual(Object.keys(off).sort());
+    const changed = Object.keys(on).filter(
+      (name) => JSON.stringify(on[name]) !== JSON.stringify(off[name]),
+    );
+    expect(changed).toEqual(['otel-collector']);
+
+    const before = serviceSchema.parse(off['otel-collector']);
+    const after = serviceSchema.parse(on['otel-collector']);
+    const mounts = after.volumes.map((volume) => [volume.target, volume.read_only === true]);
+    expect(mounts).toEqual(
+      expect.arrayContaining([
+        ['/etc/otelcol/config.yaml', true],
+        ['/etc/otelcol/grafana-cloud.yaml', true],
+      ]),
+    );
+    expect(after.volumes.length).toBe(before.volumes.length + 1);
+    const exportMount = after.volumes.find(
+      (volume) => volume.target === '/etc/otelcol/grafana-cloud.yaml',
+    );
+    expect(exportMount?.source.replaceAll('\\', '/')).toMatch(
+      /\/infra\/otel-collector\/grafana-cloud\.yaml$/,
+    );
+    expect(after.command).toEqual([
+      ...(before.command ?? []),
+      '--config=/etc/otelcol/grafana-cloud.yaml',
+    ]);
+    expect(Object.keys(after.environment).sort()).toEqual(
+      [...Object.keys(before.environment), ...Object.keys(FICTIONAL)].sort(),
+    );
+    expect(after.environment['GRAFANA_CLOUD_OTLP_ENDPOINT']).toBe(
+      FICTIONAL.GRAFANA_CLOUD_OTLP_ENDPOINT,
+    );
+  });
+});
+
 describe('Observability', () => {
   it('accepts OTLP over HTTP at the collector', async () => {
     const response = await fetch(`http://127.0.0.1:${context.ports.OTEL_HTTP_PORT}/v1/traces`, {

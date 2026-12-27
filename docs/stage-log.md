@@ -904,3 +904,95 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Not verified: exemplar links in Grafana, the Grafana dashboard behind its login, the 8 GB Docker memory figure.
 - The lows listed under "Not taken" above.
+
+## Stage 21: optional export to Grafana Cloud (2026-12-28)
+
+**What changed**
+
+- `infra/otel-collector/grafana-cloud.yaml` (new): a `basic_auth/grafana_cloud` extension and an `otlphttp/grafana_cloud` exporter, added to the traces, logs and metrics pipelines next to the local exporter.
+- `infra/compose.grafana-cloud.yaml` (new): gives the collector that file as its second `--config`, mounted read-only, and passes `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_INSTANCE_ID` and `GRAFANA_CLOUD_API_TOKEN` to the collector only.
+- `config.yaml` and `compose.yaml` are unchanged.
+- `tooling/scripts`:
+  - `pnpm infra:*` adds the Compose file only when all three keys have a value, from `.env` or the shell;
+  - with only some keys set, a padded value, an endpoint that is not `https`, or `CI=true`, the export stays off and `infra:up` stops with a message naming the keys. `down`, `reset` and `logs` still work;
+  - `infra:up` prints "Grafana Cloud export on" or "off";
+  - `check:secret-sources` knows external secrets (`EXTERNAL_SECRETS`), which must be empty in `.env.example`. It reads every `infra/compose*.yaml`, and requires every secret-named setting of the collector configurations to be `${env:NAME}`.
+- `.env.example`: the three keys, empty, with where to find their values.
+- `@workspace/testing` exports `readComposeService`, `findRepositoryRoot` and `pinRyukImage`. Their second user is the new integration test in `@workspace/telemetry` (`pnpm test:integration`).
+- ADR 0028; ADRs 0005, 0017 and 0018 amended. Handbook:
+  - a "Grafana Cloud (optional)" section in running-and-checking;
+  - lines in the architecture, getting-started and using-the-foundation pages;
+  - the ADR index.
+
+**Decisions**
+
+- The switch is at the collector: services and the web app still send to the local collector only, and the local pipelines are unchanged.
+- The second collector file names the local exporter again in every pipeline. A list in a later `--config` replaces the earlier one (checked with the pinned image, not stated in the collector's docs).
+- `basic_auth`, the extension's current name; `basicauth` is a deprecated alias.
+- Not in CI: the workflows use no secret but `GITHUB_TOKEN` (ADR 0018). A Grafana Cloud token in GitHub's secrets would not be read until that rule changes.
+- Recommended by Grafana, not done: Alloy instead of the upstream collector.
+
+**Checks**
+
+- `pnpm verify` passed.
+- `@workspace/telemetry` integration test (Testcontainers, the pinned collector image and the real files and command):
+  - a span, a log record and a gauge reach a fake gateway that requires the fictional Basic credentials;
+  - stand-ins for Tempo, Loki and Prometheus, at the names `config.yaml` uses, still receive all three;
+  - with a wrong token the exporter logs the gateway's 401 and the local ends still receive;
+  - with an unreachable gateway the local ends receive every round;
+  - with the local exporter removed from the second file, all three fail (checked);
+  - after the review rewrite, four runs in a row passed.
+- `pnpm infra:test`'s new overlay test compares `docker compose config` with and without the overlay: only the collector differs, as intended. It fails with the overlay's mount target pointed at `config.yaml` (checked), and checks the mount's source.
+- Unit tests:
+  - the switch, `composeContext` with a temporary `.env`, and the Compose arguments;
+  - both new files against the local ones;
+  - the external secret and the collector-secret rule.
+- `pnpm copy:drill` passed.
+- On this machine, with fictional values and an unresolvable `.test` endpoint in the shell:
+  - `pnpm infra:up` printed "on", and the collector logged retries for the cloud exporter;
+  - `pnpm infra:test` passed 62 of 63, its observability tests among them. The one failure is the CONNECT-grant check, which also lists the silo database of a tenant left from earlier manual tests on this machine; CI starts empty.
+  - `pnpm web:e2e` passed 31 of 32, all observability tests among them (traces in Tempo, logs in Loki, metrics in Prometheus). The failure is "alice picks a tenant…", caused by the same leftover local tenants.
+- Then `pnpm infra:up` without the values printed "off".
+
+**Reviews** (no critical or high finding)
+
+- Architecture:
+  - Medium M1, fixed: a half-set export threw in every script, so `infra:down` failed too. Now only `infra:up` stops on it.
+  - Medium M2, fixed: ADR 0005 is amended.
+  - Lows fixed: all `infra/compose*.yaml` files are checked; secrets in the collector configurations are checked; the e2e traffic is accepted as a deliberate difference from ADR 0027.
+  - Not taken: moving the integration test out of `@workspace/telemetry`. `tooling/scripts` has only the running-stack suite, and the telemetry package's suite already runs in CI's services job. Also not taken: rewording `CLAUDE.md`'s secret-sources line; the token still lives only in `.env`.
+- Tests, mediums, all fixed:
+  - the 401 is now matched per log line, with the unreachable case as the control;
+  - a test of the unreachable gateway;
+  - the Compose merge tested with `docker compose config`;
+  - one log buffer per container, probe names per signal, a fresh network per test.
+
+  A first version still matched the gateway's batches by position in its log, which interleaves between signals. It failed once in six runs, and that is what led to the per-signal probe names. Lows fixed: `composeContext` tested, the overlay's pipelines and extensions pinned, both Compose files in the repository test, padded values refused.
+
+- Security, lows:
+  - fixed: with `CI=true` and the keys set, `infra:up` refuses to start; collector configurations are checked for literal secrets;
+  - documented: any local process can send through the token; `docker inspect` shows the token, so give it only write rights and an expiry.
+  - The https rule holds only through `pnpm infra:*`; the overlay says never to run it by hand.
+- Re-checks of the fixes (architecture, tests): every finding resolved; nothing above low.
+  - Lows fixed: the CI wording (with the keys set, `infra:up` refuses to start in CI); a redundant pattern; the new mount's source; the overlay may not redefine a local component; the start check as a tested function (`assertGrafanaCloudStartable`); no quote of the resolved config when its parse fails; cleanup that survives a failed stop.
+  - Kept: `grafanaCloud` stays optional in `ComposeContext`, since the existing test contexts omit it.
+    $1 and the handbook: SQL text, database and role names (silo names carry the tenant id) and error messages also leave; `tenant.id` is the requested tenant; the collector forwards what it receives.
+  - Not taken: making `infra:test`'s CONNECT check accept silo databases. It is outside this stage; recorded below.
+
+**Stage 20, after the fact**
+
+- In PR #24's second CI run, `examples/sample/test-integration/image.test.ts` ("migrates, starts ready under row-level security, and requires an access token") failed once with `TypeError: fetch failed` (`SocketError: other side closed`). The POST went out on the connection kept alive after `/health/ready`, and the server had closed it.
+- The job passed when it was re-run, without code changes. It is recorded as a flake, most likely a keep-alive race between the test's client and the server's idle timeout. It was not reproduced, so a keep-alive problem in the service is not ruled out.
+
+**For the person**
+
+- Create the Grafana Cloud stack. From its OpenTelemetry tile, set `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_INSTANCE_ID` and `GRAFANA_CLOUD_API_TOKEN` in `.env` (after `pnpm env:init`), then run `pnpm infra:up`.
+- In GitHub secrets they would be unused: CI does not export.
+
+**Deferred**
+
+- Exporting from CI (needs ADR 0018's secret rule changed).
+- Making the sample image test's requests independent of keep-alive.
+- `infra:test`'s CONNECT check accepting the grants of silo databases (`<service>_(app|migrator)` on `<service>_<32 hex>`), so a machine with silo tenants passes.
+- A collector pipeline with its own redaction for the cloud export.
+- Not verified: the token's access policy scopes, and an export to a real Grafana Cloud stack.

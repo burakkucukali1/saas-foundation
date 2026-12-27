@@ -41,7 +41,7 @@ flowchart LR
 
 2. **Check the repository.** `pnpm verify` runs formatting, lint, typecheck, unit tests and the repository checks. It needs no Docker.
 
-3. **Create your local configuration.** `pnpm env:init` copies `.env.example` to `.env` and replaces every `__GENERATE__` placeholder with a random value. It never prints the values. A second run only adds keys that are new in `.env.example`; it never changes a value you already have. The `SENTRY_*` keys stay empty, which turns error reporting off; set `SENTRY_DSN` in `.env` yourself to turn it on ([ADR 0027](adr/0027-error-reporting-with-sentry.md)).
+3. **Create your local configuration.** `pnpm env:init` copies `.env.example` to `.env` and replaces every `__GENERATE__` placeholder with a random value. It never prints the values. A second run only adds keys that are new in `.env.example`; it never changes a value you already have. The `SENTRY_*` keys stay empty, which turns error reporting off; set `SENTRY_DSN` in `.env` yourself to turn it on. The `GRAFANA_CLOUD_*` keys also stay empty (no export to Grafana Cloud; see [Running and checking](running-and-checking.md#grafana-cloud-optional)) ([ADR 0027](adr/0027-error-reporting-with-sentry.md)).
 
 4. **Start Docker Desktop** yourself, and wait until it says the engine is running. Nothing in the repository starts it for you.
 

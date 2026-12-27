@@ -12,7 +12,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **Events** with an outbox, an inbox, retries and dead-letter queues.
 - **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
 - **A web app** with a design-token theme, components, a page frame (header, sidebar, language switcher), two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
-- **Observability**: traces, logs and metrics end to end, a dashboard and two alerts, and error reports to Sentry when `SENTRY_DSN` is set.
+- **Observability**: traces, logs and metrics end to end, a dashboard and two alerts, error reports to Sentry when `SENTRY_DSN` is set, and an export to Grafana Cloud when its keys are set.
 - **CI**, image scanning with SBOMs, a secret scan, a release workflow, and a local stack with one command.
 
 ## What it deliberately does not give
