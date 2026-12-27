@@ -3,7 +3,9 @@ import {
   AccessRuleError,
   createRole,
   decide,
+  editRole,
   mayHandOver,
+  sameRole,
   unknownPermissions,
   type DecisionQuery,
   type Grant,
@@ -143,6 +145,33 @@ describe('roles', () => {
     expect(() => createRole({ id: 'r1', name, permissions }, testCatalog, NOW)).toThrow(
       AccessRuleError,
     );
+  });
+
+  it('edits a role, keeping its id and creation time, under the same rules as a new one', () => {
+    const role = createRole({ id: 'r1', name: 'editors', permissions: [READ] }, testCatalog, NOW);
+    const later = new Date('2030-01-01T00:00:00Z');
+    expect(
+      editRole(
+        { ...role, createdAt: later },
+        { name: 'writers', permissions: [WRITE, READ] },
+        testCatalog,
+      ),
+    ).toEqual({ id: 'r1', name: 'writers', permissions: [READ, WRITE], createdAt: later });
+    expect(() => editRole(role, { name: 'writers', permissions: [REMOVED] }, testCatalog)).toThrow(
+      AccessRuleError,
+    );
+  });
+
+  it('sees an edit as no change when name and permission set are the same', () => {
+    const role = createRole(
+      { id: 'r1', name: 'editors', permissions: [READ, WRITE] },
+      testCatalog,
+      NOW,
+    );
+    expect(sameRole(role, { ...role, permissions: [WRITE, READ, WRITE] })).toBe(true);
+    expect(sameRole(role, { ...role, name: 'writers' })).toBe(false);
+    expect(sameRole(role, { ...role, permissions: [READ] })).toBe(false);
+    expect(sameRole(role, { ...role, permissions: [READ, REPORTS] })).toBe(false);
   });
 });
 

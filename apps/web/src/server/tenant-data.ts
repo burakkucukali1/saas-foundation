@@ -215,3 +215,18 @@ export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
   if (created === undefined) throw new ApiError(502);
   return created;
 }
+
+/**
+ * Replaces a tenant role's name and permissions (needs access.roles.manage, and both the old and
+ * the new permissions). The access service then tells the services caching its decisions
+ * (access.role.changed.v1).
+ */
+export async function updateRole(tenant: Tenant, roleId: string, role: NewRole): Promise<Role> {
+  const access = await client('access');
+  const updated = await access.request('PUT', apiPath`/v1/tenants/${tenant.id}/roles/${roleId}`, {
+    body: { name: role.name, permissions: role.permissions },
+    schema: roleSchema,
+  });
+  if (updated === undefined) throw new ApiError(502);
+  return updated;
+}

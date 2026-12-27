@@ -46,6 +46,9 @@ export const createRoleBody = z.strictObject({
   permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
 });
 
+/** A role's new name and permissions: the whole role, replaced. */
+export const updateRoleBody = createRoleBody;
+
 /** A system role by key, or a role of the tenant by id. */
 export const roleRefSchema = z.discriminatedUnion('kind', [
   z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_NAME) }),
@@ -101,6 +104,8 @@ export const accessOperations = [
         schema: z.strictObject({
           systemRoles: z.array(systemRoleSchema),
           items: z.array(roleSchema),
+          /** Every permission of the catalog: what a tenant role may name. */
+          permissions: z.array(permissionKey),
         }),
       },
     },
@@ -118,6 +123,18 @@ export const accessOperations = [
     responses: { 201: { description: 'The created role', schema: roleSchema } },
     authenticated: true,
     problems: [401, 403, 409, 422],
+  },
+  {
+    operationId: 'updateRole',
+    method: 'put',
+    path: '/v1/tenants/:tenantId/roles/:roleId',
+    summary:
+      'Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed',
+    params: roleParams,
+    body: updateRoleBody,
+    responses: { 200: { description: 'The changed role', schema: roleSchema } },
+    authenticated: true,
+    problems: [401, 403, 404, 409, 422],
   },
   {
     operationId: 'deleteRole',

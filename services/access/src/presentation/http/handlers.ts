@@ -84,7 +84,11 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
     },
     listRoles: async ({ params }, _request, response) => {
       const roles = await mapped(access.listRoles(principalOf(response).subject, params.tenantId));
-      response.json({ systemRoles, items: roles.map(roleJson) });
+      response.json({
+        systemRoles,
+        items: roles.items.map(roleJson),
+        permissions: roles.permissions,
+      });
     },
     createRole: async ({ params, body }, _request, response) => {
       const role = await mapped(
@@ -94,6 +98,18 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
         .status(201)
         .location(`/v1/tenants/${params.tenantId}/roles/${role.id}`)
         .json(roleJson(role));
+    },
+    updateRole: async ({ params, body }, _request, response) => {
+      const role = await mapped(
+        access.updateRole(
+          principalOf(response).subject,
+          params.tenantId,
+          params.roleId,
+          body,
+          correlationId(),
+        ),
+      );
+      response.json(roleJson(role));
     },
     deleteRole: async ({ params }, _request, response) => {
       await mapped(

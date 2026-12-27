@@ -170,6 +170,41 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       });
     },
 
+    async updateRole(tenantId, previous, next, event) {
+      try {
+        return await withTenantTransaction(pool, tenantId, async (client) => {
+          // Compare and set: only the version the caller's checks were made against is replaced.
+          const { rowCount } = await client.query(
+            `UPDATE roles SET name = $3, permissions = $4
+              WHERE tenant_id = $1 AND id = $2 AND name = $5 AND permissions = $6`,
+            [
+              tenantId,
+              previous.id,
+              next.name,
+              next.permissions,
+              previous.name,
+              previous.permissions,
+            ],
+          );
+          if (rowCount === 1) {
+            // Every service forgets the tenant's cached decisions, and audit records the change.
+            await enqueue(client, tenantId, event);
+            return 'updated';
+          }
+          const { rowCount: exists } = await client.query(
+            'SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2',
+            [tenantId, previous.id],
+          );
+          return exists === 1 ? 'stale' : 'missing';
+        });
+      } catch (error) {
+        if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
+          throw new AccessConflictError(`The tenant has a role named ${next.name} already.`);
+        }
+        throw error;
+      }
+    },
+
     async listAssignments(tenantId, filter) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         // NULL parameters mean "any subject" and "no limit".

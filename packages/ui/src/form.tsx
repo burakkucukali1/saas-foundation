@@ -21,6 +21,28 @@ export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElem
   return <input className={cn(FIELD, className)} {...props} />;
 }
 
+/**
+ * A native checkbox, coloured by the theme: keyboard and screen reader behaviour come from the
+ * browser. The caller labels it, by wrapping it in a Label or with htmlFor.
+ */
+export function Checkbox({
+  className,
+  ...props
+}: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>): ReactNode {
+  return (
+    <input
+      type="checkbox"
+      className={cn(
+        'size-4 shrink-0 accent-primary',
+        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        'disabled:cursor-not-allowed disabled:opacity-50',
+        className,
+      )}
+      {...props}
+    />
+  );
+}
+
 /** A native select: keyboard, screen reader and mobile behaviour come from the browser. */
 export function Select({
   className,

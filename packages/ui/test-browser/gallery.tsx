@@ -9,6 +9,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Checkbox,
   Input,
   Label,
   Select,
@@ -20,6 +21,7 @@ import {
 /** A CSS property and the theme value it must have. */
 export interface Expectation {
   readonly property:
+    | 'accent-color'
     | 'background-color'
     | 'color'
     | 'border-top-color'
@@ -165,6 +167,15 @@ export const SPECIMENS: readonly Specimen[] = [
     expect: [
       { property: 'border-top-color', value: (t) => t.color.input },
       { property: 'color', value: (t) => t.color.foreground },
+    ],
+  },
+  {
+    components: ['Checkbox'],
+    id: 'checkbox',
+    element: <Checkbox aria-label="Can read items" defaultChecked />,
+    expect: [
+      { property: 'accent-color', value: (t) => t.color.primary },
+      { property: 'height', value: (t) => times(t.spacing, 4) },
     ],
   },
   {

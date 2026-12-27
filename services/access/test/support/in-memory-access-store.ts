@@ -92,6 +92,21 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       events.push({ ...event, tenantId });
       return Promise.resolve(true);
     },
+    updateRole(tenantId, previous, next, event) {
+      const { roles } = data(tenantId);
+      const current = roles.get(previous.id);
+      if (current === undefined) return Promise.resolve('missing');
+      const unchanged =
+        current.name === previous.name &&
+        current.permissions.join('\n') === previous.permissions.join('\n');
+      if (!unchanged) return Promise.resolve('stale');
+      if ([...roles.values()].some((other) => other.id !== next.id && other.name === next.name)) {
+        return Promise.reject(new AccessConflictError(`duplicate role ${next.name}`));
+      }
+      roles.set(next.id, next);
+      events.push({ ...event, tenantId });
+      return Promise.resolve('updated');
+    },
     listAssignments(tenantId, filter) {
       return Promise.resolve(
         [...data(tenantId).assignments.values()]

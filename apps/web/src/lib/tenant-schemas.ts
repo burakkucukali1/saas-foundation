@@ -26,6 +26,8 @@ export const roleSchema = z.object({
 export const rolesSchema = z.object({
   systemRoles: z.array(z.object({ key: z.string(), permissions: z.array(z.string()) })),
   items: z.array(roleSchema),
+  /** Every permission of the catalog (packages/contracts), the choice for a tenant's roles. */
+  permissions: z.array(z.string()),
 });
 
 /** A tenant's plan and usage, as the entitlement service reports them (docs/adr/0019). */
@@ -86,10 +88,13 @@ export const EMAIL_LOCALES = ['en', 'de'] as const;
  */
 export const emailSubscriptionRequestSchema = z.strictObject({ locale: z.enum(EMAIL_LOCALES) });
 
-/** What the browser may send to create a role; the access service checks it again. */
+/**
+ * What the browser may send to create or edit a role (a role is edited as a whole); the access
+ * service checks it again. At most 200 permissions, as services/access allows.
+ */
 export const newRoleSchema = z.strictObject({
   name: z.string().regex(ROLE_NAME),
-  permissions: z.array(z.string().min(1).max(200)).min(1).max(20),
+  permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
 });
 
 export type Tenant = z.infer<typeof tenantSchema>;

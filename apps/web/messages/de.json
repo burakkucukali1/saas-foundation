@@ -30,17 +30,31 @@
         "title": "Neue Rolle",
         "name": "Name",
         "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben.",
-        "permission": "Berechtigung",
         "submit": "Rolle anlegen",
         "submitting": "Wird angelegt …",
         "created": "Rolle angelegt.",
         "failed": "Die Rolle konnte nicht angelegt werden.",
-        "exists": "Eine Rolle mit diesem Namen gibt es schon."
+        "exists": "Eine Rolle mit diesem Namen gibt es schon.",
+        "permissions": "Berechtigungen",
+        "permissionsHint": "Mindestens eine auswählen.",
+        "denied": "Sie können nur Berechtigungen vergeben, die Sie selbst haben."
       },
       "delete": {
         "submit": "Löschen",
         "label": "Rolle {name} löschen",
         "failed": "Die Rolle konnte nicht gelöscht werden."
+      },
+      "edit": {
+        "submit": "Bearbeiten",
+        "label": "Rolle {name} bearbeiten",
+        "title": "Rolle {name} bearbeiten",
+        "save": "Speichern",
+        "saving": "Wird gespeichert …",
+        "cancel": "Abbrechen",
+        "saved": "Rolle gespeichert.",
+        "failed": "Die Rolle konnte nicht gespeichert werden.",
+        "conflict": "Eine andere Rolle hat diesen Namen, oder die Rolle wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
+        "denied": "Sie können nur Rollen ändern, deren Berechtigungen Sie haben, und nur Berechtigungen vergeben, die Sie selbst haben."
       }
     },
     "plan": {
