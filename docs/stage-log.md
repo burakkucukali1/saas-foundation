@@ -1041,6 +1041,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - Mediums fixed: tests for `failed: timeout` and for a malformed DSN. That case printed a stack trace before; it now prints only the error class. The CLI also ends after the result when an unanswered request would keep it alive.
   - Lows fixed: every local exporter's series is checked; the YAML is parsed; username-only URLs are refused in both URL tests; `sentryCheckEnv` is pulled out and tested.
   - Kept: the retry in the export test has no test of its own. It is test code with a documented contract.
+- Re-checks of the fixes (architecture, tests): every finding resolved. Low, kept: no test of the `failed: not delivered` result, which needs a fake transport.
 - Security, lows:
   - fixed: the collector's metrics level is pinned to `normal`, since `detailed` would label HTTP client metrics with the exporters' hosts;
   - kept: the child of `sentry:check` gets the rest of the shell's environment, as `web:dev` does; the Dockerfiles' `turbo@` pin (deferred).
