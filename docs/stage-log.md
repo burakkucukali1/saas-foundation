@@ -597,3 +597,53 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - The handbook (pull request "Docs: handbook", not merged yet) should mention `pnpm template:link` in getting-started and the command list once both are on `main`.
 - Not verified by hand on Linux or macOS (this machine cannot create symlinks); the `git check-ignore` test runs there in CI.
+
+## Stage 16: roles with several permissions, and role editing (2026-12-27)
+
+**What changed**
+
+- Access service:
+  - `PUT /v1/tenants/{tenantId}/roles/{roleId}` edits a tenant role's name and permissions. It needs `access.roles.manage` and, as for creating and deleting, every permission of the role, before and after the edit. The body is the create body (Zod, 1–200 catalog permissions).
+  - The store replaces the role only while it is the version the checks were made against (compare-and-set): 409 when it changed meanwhile or the name is taken.
+  - A real change writes `access.role.changed.v1` to the outbox in the same transaction, so services forget cached decisions and audit records it. An edit that changes nothing writes no event.
+  - `GET …/roles` adds `permissions`: every key of the catalog. It reaches the handler through the `Catalog` port (`permissions()`).
+  - Domain: `editRole`, `sameRole`. No migration: the app role already has UPDATE, and RLS has USING and WITH CHECK.
+- Web app:
+  - The roles panel's create form has a checkbox per catalog permission, replacing the single select.
+  - Each tenant role has an Edit action: an inline form with name, checkboxes, Save and Cancel. A refusal shows a translated message (escalation, name taken or changed meanwhile, other).
+  - System roles stay badges, with no actions.
+  - BFF: `PUT /api/tenants/{slug}/roles/{roleId}`, with the origin, content-type, size and Zod checks of the create. `newRoleSchema` allows 200 permissions, as the service does.
+  - Messages in `en` and `de`.
+- `packages/ui`: `Checkbox`, a native checkbox coloured by the theme, in the gallery and its theme and axe tests.
+- `services/access/README.md`, ADR 0013 amended, ADR 0023.
+
+**Decisions** (docs/adr/0023)
+
+- The choice of permissions comes from the catalog (`packages/contracts/src/permissions.ts`), served by the access service. The old union of the system roles' permissions was complete only because `owner` holds everything.
+- The form shows permission keys, not the catalog's English descriptions, so every locale has every text.
+- A role is replaced as a whole (`PUT`), with compare-and-set. The caller must hold the old and the new permissions.
+- A role that names a permission the catalog dropped can be edited, and saving removes the dropped permission.
+- Accepted, as for creating and deleting: the caller's grants are read just before the write, not locked with it.
+
+**Checks**
+
+- Access unit tests (285), integration tests (39) against PostgreSQL, including two truly overlapping edits of which only one wins. A mutation without the compare-and-set condition fails the integration test.
+- Web unit tests (125), including a render test of the panel with a system role holding less than the catalog. `pnpm ui:test` (8).
+- `pnpm web:e2e`:
+  - 18 of 19 pass, among them the new role editing test and the PUT checks (another site, form body, no session, another tenant, a system role).
+  - The one failure is `alice picks a tenant …`. Alice's local database holds two more tenants made by hand ("Saga Deneme", "Silo Deneme"), and the test expects exactly North and South. The data was left untouched; CI starts from an empty database.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical findings; one high from the test review.
+  - Test, high: nothing could fail if the choice went back to the union of system roles, because `owner` holds every permission. Fixed: the list comes through the `Catalog` port; the HTTP test uses the fictional catalog, and the panel test uses a system role with fewer permissions.
+  - Architecture, medium: ADR 0023 wrongly said a role with a dropped permission could not be edited. Corrected, with a test.
+  - Architecture, medium: ADR 0013 still called editing deferred. Corrected, along with its cache and escalation lines.
+  - Test, medium: system roles staying read-only, a stale edit by permissions alone, and editing through alice's other tenant. Tests added.
+  - Database, low: a test of truly overlapping edits and a deleted role in the same tenant. Added.
+  - Security, low: the service README, and the check-then-write gap. README updated; the gap is recorded as accepted in ADR 0023.
+  - Remaining lows done: cleanup in `finally`, unknown role id, `roles.read` without `roles.manage`, the refusal messages, tenant A unchanged after a refused cross-tenant edit, and 413 for an oversized PUT.
+  - Test re-review: every finding confirmed fixed; no critical or high open.
+
+**Deferred**
+
+- Audit keeps only that a role changed, not its old and new contents: the event carries `{ roleId }`. A richer event would be a new version.
+- The form offers the whole catalog, not only what the user holds, and the service refuses the rest (403, shown translated).

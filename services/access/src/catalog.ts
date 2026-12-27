@@ -3,6 +3,7 @@
 // composition root hands this in.
 import {
   isPermission,
+  PERMISSION_KEYS,
   SYSTEM_ROLE_KEYS,
   SYSTEM_ROLES,
   type SystemRole,
@@ -15,5 +16,6 @@ function isSystemRole(key: string): key is SystemRole {
 
 export const contractsCatalog: Catalog = {
   isPermission,
+  permissions: () => PERMISSION_KEYS,
   systemRolePermissions: (key) => (isSystemRole(key) ? SYSTEM_ROLES[key].permissions : undefined),
 };

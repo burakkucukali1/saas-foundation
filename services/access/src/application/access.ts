@@ -6,7 +6,9 @@
 import {
   createRole,
   decide,
+  editRole,
   mayHandOver,
+  sameRole,
   unknownPermissions,
   type Assignment,
   type Catalog,
@@ -51,6 +53,17 @@ export interface AccessStore {
   addRole(tenantId: string, role: Role): Promise<void>;
   /** Deletes the role and its assignments; false when there was none. */
   removeRole(tenantId: string, roleId: string, event: OutgoingEvent): Promise<boolean>;
+  /**
+   * Replaces the role's name and permissions with `next`, only while it is still `previous` (the
+   * caller's checks were made against it): 'stale' when it changed meanwhile, 'missing' when it is
+   * gone. Throws AccessConflictError when another role of the tenant has the new name.
+   */
+  updateRole(
+    tenantId: string,
+    previous: Role,
+    next: Role,
+    event: OutgoingEvent,
+  ): Promise<UpdateResult>;
   /** Oldest first; only one subject's, and at most `limit`, when given. */
   listAssignments(tenantId: string, filter: AssignmentFilter): Promise<Assignment[]>;
   findAssignment(tenantId: string, id: string): Promise<Assignment | undefined>;
@@ -67,6 +80,8 @@ export interface AccessStore {
 }
 
 export type RemoveResult = 'removed' | 'missing' | 'last-owner';
+
+export type UpdateResult = 'updated' | 'missing' | 'stale';
 
 export interface AssignmentFilter {
   readonly subject?: string;
@@ -112,6 +127,11 @@ export interface RoleView extends Role {
   readonly unknownPermissions: readonly string[];
 }
 
+export interface RoleList {
+  readonly items: readonly RoleView[];
+  readonly permissions: readonly string[];
+}
+
 export interface NewAssignment {
   readonly subject: string;
   readonly role: RoleRef;
@@ -125,7 +145,8 @@ export interface NewAssignment {
 export interface AccessUseCases {
   /** May the caller do this? Any authenticated caller may ask, and only about itself. */
   decide(caller: string, tenantId: string, query: DecisionQuery): Promise<boolean>;
-  listRoles(caller: string, tenantId: string): Promise<RoleView[]>;
+  /** The tenant's roles, and every permission of the catalog (what a role may name). */
+  listRoles(caller: string, tenantId: string): Promise<RoleList>;
   createRole(
     caller: string,
     tenantId: string,
@@ -137,6 +158,13 @@ export interface AccessUseCases {
     roleId: string,
     correlationId: string,
   ): Promise<void>;
+  updateRole(
+    caller: string,
+    tenantId: string,
+    roleId: string,
+    input: { readonly name: string; readonly permissions: readonly string[] },
+    correlationId: string,
+  ): Promise<RoleView>;
   listAssignments(
     caller: string,
     tenantId: string,
@@ -203,7 +231,10 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
 
     async listRoles(caller, tenantId) {
       await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.rolesRead);
-      return (await store.listRoles(tenantId)).map(view);
+      return {
+        items: (await store.listRoles(tenantId)).map(view),
+        permissions: [...catalog.permissions()],
+      };
     },
 
     async createRole(caller, tenantId, input) {
@@ -239,6 +270,35 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
         roleChanged(roleId, correlationId, dependencies.clock()),
       );
       if (!removed) throw new NotFoundError(`Role ${roleId}`);
+    },
+
+    async updateRole(caller, tenantId, roleId, input, correlationId) {
+      const grants = await requireTenantPermission(
+        caller,
+        tenantId,
+        ACCESS_PERMISSIONS.rolesManage,
+      );
+      const existing = await store.findRole(tenantId, roleId);
+      if (existing === undefined) throw new NotFoundError(`Role ${roleId}`);
+      const edited = editRole(existing, input, catalog);
+      // The caller must hold what the role grants today (or a manager could strip a stronger role)
+      // and what it will grant (or the edit would escalate whoever holds it).
+      const touched = [...new Set([...existing.permissions, ...edited.permissions])];
+      if (!mayHandOver(grants, touched, { kind: 'tenant' }, catalog)) {
+        throw new AccessDeniedError();
+      }
+      if (sameRole(existing, edited)) return view(existing);
+      const result = await store.updateRole(
+        tenantId,
+        existing,
+        edited,
+        roleChanged(roleId, correlationId, dependencies.clock()),
+      );
+      if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
+      if (result === 'stale') {
+        throw new AccessConflictError('The role was changed meanwhile; load it again.');
+      }
+      return view(edited);
     },
 
     async listAssignments(caller, tenantId, filter) {

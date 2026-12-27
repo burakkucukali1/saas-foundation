@@ -30,17 +30,31 @@
         "title": "New role",
         "name": "Name",
         "nameHint": "Lowercase letters, digits and hyphens, starting with a letter.",
-        "permission": "Permission",
         "submit": "Create role",
         "submitting": "Creating…",
         "created": "Role created.",
         "failed": "The role could not be created.",
-        "exists": "A role with this name exists already."
+        "exists": "A role with this name exists already.",
+        "permissions": "Permissions",
+        "permissionsHint": "Choose at least one.",
+        "denied": "You can only give permissions you hold yourself."
       },
       "delete": {
         "submit": "Delete",
         "label": "Delete role {name}",
         "failed": "The role could not be deleted."
+      },
+      "edit": {
+        "submit": "Edit",
+        "label": "Edit role {name}",
+        "title": "Edit role {name}",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "saved": "Role saved.",
+        "failed": "The role could not be saved.",
+        "conflict": "Another role has this name, or the role was changed meanwhile. Reload the page and try again.",
+        "denied": "You can only change roles whose permissions you hold, and only give permissions you hold yourself."
       }
     },
     "plan": {

@@ -37,6 +37,8 @@ export interface Grant {
 /** The permission catalog and the system roles, as the domain needs them. */
 export interface Catalog {
   isPermission(key: string): boolean;
+  /** Every permission of the catalog: what a tenant role may name. */
+  permissions(): readonly string[];
   /** Permissions of a system role; undefined for a key that is none. */
   systemRolePermissions(key: string): readonly string[] | undefined;
 }
@@ -116,6 +118,29 @@ export function createRole(
     throw new AccessRuleError(`Not in the permission catalog: ${unknown.join(', ')}`);
   }
   return { id: input.id, name: input.name, permissions, createdAt };
+}
+
+/**
+ * A tenant role with a new name and permissions, checked as a new one is. It keeps its id and its
+ * creation time.
+ */
+export function editRole(
+  existing: Role,
+  input: { readonly name: string; readonly permissions: readonly string[] },
+  catalog: Catalog,
+): Role {
+  return createRole({ id: existing.id, ...input }, catalog, existing.createdAt);
+}
+
+/** Does the edit change anything? Permissions compare as sets. */
+export function sameRole(a: Role, b: Role): boolean {
+  const left = [...new Set(a.permissions)].sort();
+  const right = [...new Set(b.permissions)].sort();
+  return (
+    a.name === b.name &&
+    left.length === right.length &&
+    left.every((permission, index) => right[index] === permission)
+  );
 }
 
 /**
