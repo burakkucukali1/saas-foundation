@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0024 (members other than the owner, through the tenancy members API)
 
 ## Context
 
@@ -110,7 +111,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
   - The tenancy service itself runs no outbox relay; only the CLI publishes. Events left in its outbox wait for the next CLI run.
   - The CLI needs the access service running against the same broker and database server. No local command starts services yet, so `pnpm cli` against the local infrastructure reaches the owner step and fails there (compensated) until one does. That was not run (unverified); the wrapper's environment is unit-tested, and the CLI itself is tested end to end.
 - **Deferred:**
-  - Members other than the owner: the access service handles `member.added` and `member.removed` for anyone, but tenancy has no API that adds or removes members yet.
+  - Members other than the owner: the access service handles `member.added` and `member.removed` for anyone, but tenancy has no API that adds or removes members yet. **Done in Stage 17** (docs/adr/0024): the members API adds them without a system role, and the role is given through access.
   - Silo databases for a tenant-data service added after its silo tenants were provisioned: a backfill command that creates and migrates them.
   - Moving a tenant between placements, and deleting tenants.
   - A self-service sign-up route.

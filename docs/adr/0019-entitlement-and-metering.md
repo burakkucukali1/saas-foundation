@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
+- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member)
 
 ## Context
 
@@ -37,7 +38,7 @@ Stage 12 adds entitlement and metering: plans, the features and limits they give
 - **Gauge**: a current amount the service observes. `members` is kept from `tenancy.member.added.v1` and `tenancy.member.removed.v1`.
   - Each subject's last applied membership version is stored, and only a higher one applies. This is the rule access follows (ADR 0015), so a late event changes nothing.
   - The count changes by one for each event that changes a subject's state, under the tenant lock. Recommended over recounting the membership rows on every event, which costs O(members) while the tenant is locked.
-  - The tenancy service adds members without asking here, so the gauge can pass its limit. Enforcing it (tenancy asking before it adds) is deferred until members can be invited.
+  - The tenancy service adds members without asking here, so the gauge can pass its limit. Enforcing it (tenancy asking before it adds) is deferred until members can be invited. **Done in Stage 17** (docs/adr/0024): tenancy reads the limit from `GET /tenants/{id}/entitlements` and counts its own memberships under the tenant lock; the gauge still only reports.
 - **Monthly counter**: usage recorded through `POST /tenants/{id}/usage/{meter}`, per calendar month in UTC, named by the month's first day.
   - A recording is all or nothing: if the quantity would pass the limit, nothing is recorded and the answer is 409.
   - Recommended over partial grants, which callers would have to handle.

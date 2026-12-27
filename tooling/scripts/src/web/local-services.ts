@@ -18,7 +18,15 @@ export interface LocalService {
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
-  { name: 'tenancy', dir: 'services/tenancy', port: 'TENANCY_PORT' },
+  // Adding a member asks the entitlement service for the plan's member limit (docs/adr/0024).
+  {
+    name: 'tenancy',
+    dir: 'services/tenancy',
+    port: 'TENANCY_PORT',
+    env: ({ ports }) => ({
+      ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
+    }),
+  },
   { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
   // Counts members from the tenancy service's events, so it starts before the e2e tenants are made.
   { name: 'entitlement', dir: 'services/entitlement', port: 'ENTITLEMENT_PORT' },

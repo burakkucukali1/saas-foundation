@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog)
+- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner)
 
 ## Context
 
@@ -58,7 +58,7 @@ Stage 7 must show these properties:
 - The tenancy service's memberships and the access service's assignments are kept consistent by provisioning (Stage 8): adding a member gives a role, and removing a member removes their assignments (through events, so caches forget them too). Until then:
   - a membership without an assignment allows nothing;
   - an assignment whose subject is no longer a member, or never was one, still allows. The access service does not check memberships when an assignment is given. This is a known gap, accepted while no product is deployed and Stage 8 is next.
-  - **Since Stage 8:** the access service gives the system role named in `tenancy.member.added.v1` and removes all of a subject's assignments on `tenancy.member.removed.v1`, and answers each `member.added` (docs/adr/0015). Provisioning uses this for the owner. Tenancy has no API for other members yet, and an assignment given directly is still not checked against memberships.
+  - **Since Stage 8:** the access service gives the system role named in `tenancy.member.added.v1` and removes all of a subject's assignments on `tenancy.member.removed.v1`, and answers each `member.added` (docs/adr/0015). Provisioning uses this for the owner. Tenancy has no API for other members yet, and an assignment given directly is still not checked against memberships. **Since Stage 17** tenancy has that API (docs/adr/0024); assignments are still not checked against memberships.
 
 ### `@workspace/authz`: the services' side
 

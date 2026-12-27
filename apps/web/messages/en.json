@@ -13,7 +13,9 @@
   "account": {
     "title": "Your account",
     "signedInAs": "Signed in as",
-    "signOut": "Sign out"
+    "signOut": "Sign out",
+    "userId": "Your user ID",
+    "userIdHint": "Give it to a tenant’s owner to be added as a member."
   },
   "tenant": {
     "switcher": "Tenant",
@@ -103,6 +105,42 @@
         "access-membership-applied": "Member role given",
         "entitlement-plan-changed": "Plan changed",
         "entitlement-limit-reached": "Limit reached"
+      }
+    },
+    "members": {
+      "title": "Members",
+      "description": "Who belongs to this tenant, and the role each one holds.",
+      "loading": "Loading members…",
+      "loadFailed": "The members could not be loaded.",
+      "you": "you",
+      "noRole": "no role",
+      "roleOf": "Role of {subject}",
+      "chooseRole": "Choose a role",
+      "change": {
+        "submit": "Change role",
+        "label": "Change role of {subject}",
+        "denied": "You can only give and take away roles whose permissions you hold.",
+        "conflict": "The tenant’s last owner must keep the owner role.",
+        "failed": "The role could not be changed."
+      },
+      "remove": {
+        "submit": "Remove",
+        "label": "Remove member {subject}",
+        "denied": "You can only remove members whose roles you could take away yourself.",
+        "conflict": "The tenant’s last owner cannot be removed.",
+        "failed": "The member could not be removed."
+      },
+      "add": {
+        "title": "Add a member",
+        "subject": "User ID",
+        "subjectHint": "The user finds their ID on their account page.",
+        "role": "Role",
+        "submit": "Add member",
+        "submitting": "Adding…",
+        "added": "Member added.",
+        "denied": "You may not add members, or not with this role.",
+        "conflict": "This user is a member already, or the plan allows no more members.",
+        "failed": "The member could not be added."
       }
     }
   },
