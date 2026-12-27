@@ -54,6 +54,19 @@ export function errorReportingEnv(
 }
 
 /**
+ * The environment of `pnpm sentry:check`: the shell's, with its SENTRY_* values replaced by the
+ * env file's (errorReportingEnv), so it reports exactly as `web:dev` would.
+ */
+export function sentryCheckEnv(
+  shell: Readonly<Record<string, string | undefined>>,
+  dotenv: Readonly<Record<string, string>>,
+): Record<string, string | undefined> {
+  const keys: readonly string[] = ERROR_REPORTING_KEYS;
+  const rest = Object.entries(shell).filter(([key]) => !keys.includes(key));
+  return { ...Object.fromEntries(rest), ...errorReportingEnv(dotenv) };
+}
+
+/**
  * For the end-to-end tests only: the password of the fictional local users; Grafana's local admin
  * login, through which the observability tests read Tempo and Loki; and Mailpit's API, where the
  * notification tests read the emails (apps/web/e2e). An operator action of the tests runs through

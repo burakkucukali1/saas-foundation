@@ -14,6 +14,7 @@ describe('accessUrl', () => {
     'http://access:3000/?debug=1',
     'http://access:3000/#x',
     'http://user:fictional@access:3000',
+    'http://user@access:3000',
     'not a url',
   ])('refuses %s', (value) => {
     expect(accessUrl.safeParse(value).success).toBe(false);

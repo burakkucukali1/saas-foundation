@@ -1,6 +1,7 @@
 # 0028. Export telemetry to Grafana Cloud from the collector, only when its credentials are set
 
 - Status: Accepted
+- Amended by: docs/adr/0029 (token scopes, the collector's export counters, the real export)
 - Date: 2026-12-28
 
 ## Context

@@ -5,7 +5,7 @@ packages:
   - examples/*
   - tooling/*
 
-# The versions tooling/service-template shares with the services generated from it (examples/sample):
+# The versions tooling/service-template shares with the services generated from it (such as examples/sample):
 # both name them as "catalog:", so Dependabot bumps them here once and the template cannot drift
 # (docs/adr/0029).
 catalog:

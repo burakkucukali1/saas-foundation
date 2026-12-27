@@ -35,7 +35,7 @@ scrape_configs:
     static_configs:
       - targets: ['loki:3100']
   # The collector's own metrics: spans, log records and metric points sent and failed per exporter
-  # (otelcol_exporter_*), e.g. for the Grafana Cloud export (docs/adr/0028).
+  # (otelcol_exporter_*), e.g. for the Grafana Cloud export (docs/adr/0028, 0029).
   - job_name: otel-collector
     static_configs:
       - targets: ['otel-collector:8888']

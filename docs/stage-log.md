@@ -1004,7 +1004,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The 23 minor and patch updates of Dependabot's #25, applied on our own branch with the same versions. Among them: Next.js 16.5.3, next-intl 4.17.5, OpenTelemetry 3.2.0 / 0.303.0 and its instrumentations, testcontainers 12.2.3, Playwright 1.66.1, typescript-eslint 8.77.0, prettier 3.10.3 and turbo 2.11.17. `packages/telemetry`'s testcontainers devDependency, added in Stage 21 after #25's base, is bumped too. The Dockerfiles' `turbo@` pin follows the root (2.11.17). None was left out.
 - `prefer-optional-chain` (typescript-eslint 8.76+) fixed in code in `packages/auth/src/issuer.ts` and in `packages/authz/src/config.ts`, the second case #25's CI did not reach.
 - The template's outside dependencies come from pnpm's default catalog (`pnpm-workspace.yaml`). `package.json.template` and `examples/sample/package.json` name them `catalog:`, and a unit test keeps it so.
-- `pnpm sentry:check` (new): `packages/error-reporting/src/check.ts` and `check-cli.ts`, `tooling/scripts/src/web/sentry-check-cli.ts`.
+- `pnpm sentry:check` (new): `packages/error-reporting/scripts/check.ts` and `check-cli.ts` (export `./check-cli`), run by `tooling/scripts/src/web/sentry-check-cli.ts` with `sentryCheckEnv`.
 - The collector exposes its own metrics on the compose network (port 8888), and Prometheus scrapes them (job `otel-collector`). An `infra:test` test checks it.
 - Data-dependent tests made independent of leftovers:
   - `infra:test`'s CONNECT test accepts a service's roles on that service's own silo databases;
@@ -1024,12 +1024,29 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 **Checks** (2026-12-28, after `pnpm infra:reset --yes`)
 
-- `pnpm verify` passed. `pnpm images:scan` OK: 0 critical with a fix; 3 HIGH reported in the base image's busybox (CVE-2026-124747, fixed in 1.38.0-r12). `pnpm ui:test` 8/8. `pnpm copy:drill` OK.
+- `pnpm verify` passed. `pnpm images:scan` OK: 0 critical with a fix; 3 HIGH reported in the base image's busybox (CVE-2026-124747, fixed in 1.38.0-r12). `pnpm ui:test` 8/8. `pnpm copy:drill` OK, after one failure: the changeset named `@workspace/sample-service`, which the drill removes; it no longer does.
 - `pnpm infra:up` printed "Grafana Cloud export on"; `infra:check` OK; `pnpm infra:test` 65/65 on the clean database, the CONNECT test included. The new counter test failed first because the counters have no `_total` suffix; fixed.
 - `pnpm test:integration`: 13/13 on the third run. The first run failed once in the export test (ECONNRESET on the host's POST to the collector; 3/3 when run alone, then the retry above). The second failed once in access ("two owners removing each other": the Postgres container's connection timed out; 39/39 alone). Both are dropped host-to-container connections under load, and both were recorded as flakes.
 - `pnpm web:e2e` 32/32 on the clean database, "alice picks a tenant" included. It needed `playwright install chromium` once for Playwright 1.66.1.
 - Sentry: `pnpm sentry:check` printed `sent` (the project answered 2xx).
 - Grafana Cloud, the collector's counters after the runs: `otlphttp/grafana_cloud` sent 17110 spans, 915 log records and 584 metric points, the same as `otlp/tempo`, `otlphttp/loki` and `otlphttp/prometheus`. There was no `send_failed` series and no error line in the collector's log. Its warnings are the deprecated `otlp`/`otlphttp` aliases and the batch processor.
+
+**Reviews** (no critical or high finding)
+
+- Architecture:
+  - Medium, fixed: the tooling ran `packages/error-reporting/src/check-cli.ts` by path. It is now the package export `./check-cli`, which `tooling/scripts` declares as a dependency.
+  - Medium, fixed: the check-only code sat in `src/`, which every service image copies. It moved to `packages/error-reporting/scripts/`.
+  - Lows fixed: "Amended by" lines in ADRs 0007, 0027 and 0028; the comments of the scrape cite ADR 0029; the catalog comment no longer names only the sample; the catalog test parses the YAML; ADR 0029 notes that Dependabot moves the catalog and the other packages' pins separately.
+- Tests:
+  - Mediums fixed: tests for `failed: timeout` and for a malformed DSN. That case printed a stack trace before; it now prints only the error class. The CLI also ends after the result when an unanswered request would keep it alive.
+  - Lows fixed: every local exporter's series is checked; the YAML is parsed; username-only URLs are refused in both URL tests; `sentryCheckEnv` is pulled out and tested.
+  - Kept: the retry in the export test has no test of its own. It is test code with a documented contract.
+- Security, lows:
+  - fixed: the collector's metrics level is pinned to `normal`, since `detailed` would label HTTP client metrics with the exporters' hosts;
+  - kept: the child of `sentry:check` gets the rest of the shell's environment, as `web:dev` does; the Dockerfiles' `turbo@` pin (deferred).
+- Database, lows, kept:
+  - the CONNECT filter does not check that a silo database is owned by `<service>_migrator`;
+  - service names from `compose.yaml` go into SQL and a RegExp unescaped (as before; they follow `SERVICE_NAME`).
 
 **For the person**
 

@@ -11,6 +11,7 @@
     "test:infra": "vitest run --config vitest.integration.config.ts"
   },
   "dependencies": {
+    "@workspace/error-reporting": "workspace:*",
     "yaml": "2.9.1",
     "zod": "4.6.7"
   },

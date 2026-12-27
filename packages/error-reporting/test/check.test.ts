@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 // `pnpm sentry:check` (docs/adr/0029): the real CLI in a child process, against a fake Sentry
 // server on this machine that accepts or refuses the event.
 
-const CLI = path.join(import.meta.dirname, '..', 'src', 'check-cli.ts');
+const CLI = path.join(import.meta.dirname, '..', 'scripts', 'check-cli.ts');
 const PROJECT_ID = '4500000000000001';
 const KEY = 'fictionalcheckkey';
 
@@ -17,11 +17,16 @@ let server: Server | undefined;
 afterEach(async () => {
   const current = server;
   server = undefined;
-  if (current !== undefined) await new Promise((resolve) => current.close(resolve));
+  if (current === undefined) return;
+  current.closeAllConnections();
+  await new Promise((resolve) => current.close(resolve));
 });
 
-/** A fake Sentry answering every request with `status`; returns its DSN and the bodies received. */
-async function fakeSentry(status: number): Promise<{ dsn: string; bodies: string[] }> {
+/**
+ * A fake Sentry answering every request with `status`, or never with `null`; returns its DSN and
+ * the bodies received.
+ */
+async function fakeSentry(status: number | null): Promise<{ dsn: string; bodies: string[] }> {
   const bodies: string[] = [];
   const created = createServer((request, response) => {
     const chunks: Buffer[] = [];
@@ -31,7 +36,9 @@ async function fakeSentry(status: number): Promise<{ dsn: string; bodies: string
       bodies.push(
         (request.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw).toString('utf8'),
       );
-      response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
+      if (status !== null) {
+        response.writeHead(status, { 'content-type': 'application/json' }).end('{}');
+      }
     });
   });
   server = created;
@@ -40,12 +47,15 @@ async function fakeSentry(status: number): Promise<{ dsn: string; bodies: string
   return { dsn: `http://${KEY}@127.0.0.1:${String(port)}/${PROJECT_ID}`, bodies };
 }
 
-function run(env: Record<string, string>): Promise<{ code: number | null; output: string }> {
+function run(
+  env: Record<string, string>,
+  args: readonly string[] = [],
+): Promise<{ code: number | null; output: string }> {
   const rest = Object.fromEntries(
     Object.entries(process.env).filter(([key]) => !key.startsWith('SENTRY_')),
   );
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [CLI], {
+    const child = spawn(process.execPath, [CLI, ...args], {
       env: { ...rest, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -96,6 +106,18 @@ describe('pnpm sentry:check', () => {
     const result = await run({ SENTRY_DSN: sentry.dsn });
     expect(result).toEqual({ code: 1, output: 'failed: HTTP 403\n' });
     expect(result.output).not.toContain(KEY);
+  });
+
+  it('prints only "failed: timeout" when Sentry does not answer in time', async () => {
+    const sentry = await fakeSentry(null);
+    const result = await run({ SENTRY_DSN: sentry.dsn }, ['300']);
+    expect(result).toEqual({ code: 1, output: 'failed: timeout\n' });
+  });
+
+  it('refuses a malformed DSN with the error class only, never the DSN', async () => {
+    const result = await run({ SENTRY_DSN: `ftp://${KEY}@127.0.0.1/1` });
+    expect(result.code).toBe(1);
+    expect(result.output).toBe('failed: Error (check the SENTRY_* settings)\n');
   });
 
   it('says it is off and sends nothing without SENTRY_DSN', async () => {

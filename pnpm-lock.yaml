@@ -1425,6 +1425,9 @@ importers:
 
   tooling/scripts:
     dependencies:
+      '@workspace/error-reporting':
+        specifier: workspace:*
+        version: link:../../packages/error-reporting
       yaml:
         specifier: 2.9.1
         version: 2.9.1

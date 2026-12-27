@@ -1,5 +1,5 @@
 import * as Sentry from '@sentry/node';
-import { reportError, startErrorReporting } from './node.ts';
+import { reportError, startErrorReporting } from '../src/node.ts';
 
 // `pnpm sentry:check` (docs/adr/0029): sends one test error through the same setup the services
 // and the web server use (startErrorReporting, the allowlist in scrub.ts), and says whether Sentry

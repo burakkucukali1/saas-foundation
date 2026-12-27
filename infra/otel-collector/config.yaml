@@ -26,9 +26,11 @@ exporters:
 
 service:
   # The collector's own metrics, on the compose network only (not published), for Prometheus
-  # (infra/prometheus): what each exporter sent and failed to send (docs/adr/0028).
+  # (infra/prometheus): what each exporter sent and failed to send (docs/adr/0029).
   telemetry:
     metrics:
+      # Keep `normal`: `detailed` adds HTTP client metrics labelled with the exporters' hosts.
+      level: normal
       readers:
         - pull:
             exporter:

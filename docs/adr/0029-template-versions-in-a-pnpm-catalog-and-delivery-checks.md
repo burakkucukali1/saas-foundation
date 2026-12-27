@@ -73,6 +73,14 @@ set` or `failed: HTTP <status>` / `timeout` / `not delivered`, from the transpor
 
 ## Consequences
 
+- The packages outside the catalog pin the same versions themselves (zod, eslint, typescript,
+  vitest and others). Dependabot moves the catalog entry and those pins as separate updates of one
+  grouped pull request, so they can differ for a while; `ignore` for typescript `>=6.1.0` covers
+  both, which keeps ADR 0002's 6.0.x rule.
+- `pnpm sentry:check`'s code lives in `packages/error-reporting/scripts/`, outside `src/`, and is
+  reached through the package export `./check-cli`, which `tooling/scripts` declares as a
+  dependency. A setting that does not parse prints only its error class.
+
 - A Dependabot pull request that bumps a catalog dependency changes `pnpm-workspace.yaml` and the
   lockfile. Not verified until Dependabot's next run: that the grouped update writes the catalog
   entry and passes `check:template`. If it does not, that pull request fails as before and shows

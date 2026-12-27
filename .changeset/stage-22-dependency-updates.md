@@ -4,7 +4,6 @@
 '@workspace/auth': minor
 '@workspace/authz': minor
 '@workspace/telemetry': minor
-'@workspace/sample-service': minor
 ---
 
 The 23 minor and patch updates of Dependabot's #25 (Next.js 16.5.3, OpenTelemetry 3.2 / 0.303,

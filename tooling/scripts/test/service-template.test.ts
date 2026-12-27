@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { z } from 'zod';
 import { repoRoot } from '../src/project/repo-root.ts';
 import {
   generateService,
@@ -197,9 +199,10 @@ describe('the real template', () => {
     expect(outside.length).toBeGreaterThan(0);
     for (const [name, spec] of outside) expect(spec, name).toBe('catalog:');
     const workspaceFile = readFileSync(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
-    const catalog = /^catalog:\n((?: {2}.+\n)+)/m.exec(workspaceFile)?.[1] ?? '';
-    for (const [name] of outside)
-      expect(catalog, name).toMatch(new RegExp(`^ {2}'?${name}'?: \\S`, 'm'));
+    const { catalog } = z
+      .object({ catalog: z.record(z.string(), z.string().min(1)) })
+      .parse(parse(workspaceFile));
+    for (const [name] of outside) expect(Object.hasOwn(catalog, name), name).toBe(true);
   });
 });
 

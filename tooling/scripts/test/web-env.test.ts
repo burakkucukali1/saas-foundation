@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
-import { e2eEnv, errorReportingEnv, webEnv } from '../src/web/web-env.ts';
+import { e2eEnv, errorReportingEnv, sentryCheckEnv, webEnv } from '../src/web/web-env.ts';
 
 const context = {
   config: { name: 'example-product', scope: '@example', portBase: 20000 },
@@ -81,6 +81,19 @@ describe('error reporting environment (docs/adr/0027)', () => {
     expect(errorReportingEnv(dotenv)).toEqual({
       SENTRY_DSN: '',
       SENTRY_ENVIRONMENT: '',
+      SENTRY_RELEASE: '',
+    });
+  });
+
+  it('gives sentry:check the SENTRY_* values of the env file over those of the shell, and keeps the rest', () => {
+    const shell = {
+      PATH: '/fictional/bin',
+      SENTRY_DSN: 'https://shellkey@o1.ingest.example.test/2',
+    };
+    expect(sentryCheckEnv(shell, { ...dotenv, SENTRY_ENVIRONMENT: 'local' })).toEqual({
+      PATH: '/fictional/bin',
+      SENTRY_DSN: '',
+      SENTRY_ENVIRONMENT: 'local',
       SENTRY_RELEASE: '',
     });
   });

@@ -912,8 +912,10 @@ describe('Dashboards and alerts (provisioned from infra/grafana)', () => {
         expect(up.map((series) => series.value)).toEqual([[expect.anything(), '1']]);
         // Per exporter from the start; the sent and failed counters (otelcol_exporter_sent_spans,
         // otelcol_exporter_send_failed_spans, …) appear with the first data.
-        const queues = await promql('otelcol_exporter_queue_capacity{exporter="otlp/tempo"}');
-        expect(queues.length).toBeGreaterThan(0);
+        const queues = await promql('count by (exporter) (otelcol_exporter_queue_capacity)');
+        expect(queues.map((series) => series.metric['exporter'])).toEqual(
+          expect.arrayContaining(['otlp/tempo', 'otlphttp/loki', 'otlphttp/prometheus']),
+        );
       },
       { timeout: 60_000, interval: 3000 },
     );
