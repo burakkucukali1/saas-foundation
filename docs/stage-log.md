@@ -942,7 +942,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - with an unreachable gateway the local ends receive every round;
   - with the local exporter removed from the second file, all three fail (checked);
   - after the review rewrite, four runs in a row passed.
-- `pnpm infra:test`'s new overlay test compares `docker compose config` with and without the overlay: only the collector differs, as intended. It fails with the overlay's mount pointed at `config.yaml` (checked).
+- `pnpm infra:test`'s new overlay test compares `docker compose config` with and without the overlay: only the collector differs, as intended. It fails with the overlay's mount target pointed at `config.yaml` (checked), and checks the mount's source.
 - Unit tests:
   - the switch, `composeContext` with a temporary `.env`, and the Compose arguments;
   - both new files against the local ones;
@@ -970,10 +970,13 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   A first version still matched the gateway's batches by position in its log, which interleaves between signals. It failed once in six runs, and that is what led to the per-signal probe names. Lows fixed: `composeContext` tested, the overlay's pipelines and extensions pinned, both Compose files in the repository test, padded values refused.
 
 - Security, lows:
-  - fixed: `CI=true` keeps the export off; collector configurations are checked for literal secrets;
+  - fixed: with `CI=true` and the keys set, `infra:up` refuses to start; collector configurations are checked for literal secrets;
   - documented: any local process can send through the token; `docker inspect` shows the token, so give it only write rights and an expiry.
   - The https rule holds only through `pnpm infra:*`; the overlay says never to run it by hand.
-- Database, lows, documented in ADR 0028 and the handbook: SQL text, database and role names (silo names carry the tenant id) and error messages also leave; `tenant.id` is the requested tenant; the collector forwards what it receives.
+- Re-checks of the fixes (architecture, tests): every finding resolved; nothing above low.
+  - Lows fixed: the CI wording (with the keys set, `infra:up` refuses to start in CI); a redundant pattern; the new mount's source; the overlay may not redefine a local component; the start check as a tested function (`assertGrafanaCloudStartable`); no quote of the resolved config when its parse fails; cleanup that survives a failed stop.
+  - Kept: `grafanaCloud` stays optional in `ComposeContext`, since the existing test contexts omit it.
+    $1 and the handbook: SQL text, database and role names (silo names carry the tenant id) and error messages also leave; `tenant.id` is the requested tenant; the collector forwards what it receives.
   - Not taken: making `infra:test`'s CONNECT check accept silo databases. It is outside this stage; recorded below.
 
 **Stage 20, after the fact**

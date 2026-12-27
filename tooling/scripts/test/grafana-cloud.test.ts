@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 import {
+  assertGrafanaCloudStartable,
   composeArgs,
   composeContext,
   GRAFANA_CLOUD_COMPOSE_FILE,
@@ -124,6 +125,21 @@ describe('composeContext', () => {
   });
 });
 
+describe('assertGrafanaCloudStartable', () => {
+  it('lets infra:up start with the export on or off, and stops it with the problem', () => {
+    expect(() => {
+      assertGrafanaCloudStartable({});
+    }).not.toThrow();
+    const problem = grafanaCloudExport({ ...ALL, GRAFANA_CLOUD_API_TOKEN: '' });
+    expect(problem.on).toBe(false);
+    expect(() => {
+      assertGrafanaCloudStartable({
+        ...(problem.on ? {} : { grafanaCloudProblem: problem.problem ?? '' }),
+      });
+    }).toThrow('GRAFANA_CLOUD_API_TOKEN is empty');
+  });
+});
+
 describe('composeArgs with the Grafana Cloud export', () => {
   const context = {
     root: ROOT,
@@ -204,6 +220,20 @@ describe('infra/otel-collector/grafana-cloud.yaml', () => {
         ...(base.service.pipelines[name]?.['exporters'] ?? []),
         'otlphttp/grafana_cloud',
       ]);
+    }
+  });
+
+  it('adds components only, never redefining one of the local configuration', () => {
+    const raw = (file: string): Record<string, unknown> =>
+      z.record(z.string(), z.unknown()).parse(parse(read('infra', 'otel-collector', file)));
+    const local = raw('config.yaml');
+    const export_ = raw('grafana-cloud.yaml');
+    expect(Object.keys(export_).sort()).toEqual(['exporters', 'extensions', 'service']);
+    for (const section of ['receivers', 'processors', 'exporters', 'extensions', 'connectors']) {
+      const names = (value: unknown): string[] =>
+        Object.keys(z.record(z.string(), z.unknown()).optional().parse(value) ?? {});
+      const shared = names(export_[section]).filter((name) => names(local[section]).includes(name));
+      expect(shared, section).toEqual([]);
     }
   });
 

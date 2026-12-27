@@ -171,8 +171,9 @@ async function setUp(options: { endpoint?: string; token?: string } = {}): Promi
 
 afterEach(async () => {
   for (const stream of started.streams) stream.destroy();
-  await Promise.all(started.containers.map((container) => container.stop()));
-  await started.network?.stop();
+  // Every container is stopped, and the network too, even if one stop fails; Ryuk reaps the rest.
+  await Promise.allSettled(started.containers.map((container) => container.stop()));
+  await started.network?.stop().catch(() => undefined);
   started.streams = [];
   started.containers = [];
   delete started.network;

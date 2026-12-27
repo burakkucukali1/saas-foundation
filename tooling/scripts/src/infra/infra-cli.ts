@@ -3,6 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import {
+  assertGrafanaCloudStartable,
   compose,
   composeContext,
   ENV_EXAMPLE_FILE,
@@ -28,8 +29,10 @@ function requireEnvFile(): void {
 
 /** Before starting the collector: a half-set Grafana Cloud export is a mistake (docs/adr/0028). */
 function requireGrafanaCloudSetting(): void {
-  if (context.grafanaCloudProblem !== undefined) {
-    console.error(context.grafanaCloudProblem);
+  try {
+    assertGrafanaCloudStartable(context);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
   }
 }

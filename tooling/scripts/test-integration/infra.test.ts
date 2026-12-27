@@ -637,9 +637,14 @@ describe('The Grafana Cloud overlay (docs/adr/0028)', () => {
     });
     // stderr may name a file or a key, never a value; stdout holds values and is not shown.
     expect(result.status, result.stderr).toBe(0);
-    return z
-      .object({ services: z.record(z.string(), z.unknown()) })
-      .parse(JSON.parse(result.stdout)).services;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      // A SyntaxError would quote the output, which holds .env's values.
+      throw new Error('docker compose config did not print JSON');
+    }
+    return z.object({ services: z.record(z.string(), z.unknown()) }).parse(parsed).services;
   }
 
   it('changes only the collector: both configuration files mounted read-only, both passed, the keys set', () => {
@@ -661,6 +666,12 @@ describe('The Grafana Cloud overlay (docs/adr/0028)', () => {
       ]),
     );
     expect(after.volumes.length).toBe(before.volumes.length + 1);
+    const exportMount = after.volumes.find(
+      (volume) => volume.target === '/etc/otelcol/grafana-cloud.yaml',
+    );
+    expect(exportMount?.source.replaceAll('\\', '/')).toMatch(
+      /\/infra\/otel-collector\/grafana-cloud\.yaml$/,
+    );
     expect(after.command).toEqual([
       ...(before.command ?? []),
       '--config=/etc/otelcol/grafana-cloud.yaml',

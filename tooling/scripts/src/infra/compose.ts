@@ -80,6 +80,13 @@ export function grafanaCloudExport(
   return { on: true };
 }
 
+/** Stops `infra:up` before Compose runs when the export is half set (docs/adr/0028). */
+export function assertGrafanaCloudStartable(
+  context: Pick<ComposeContext, 'grafanaCloudProblem'>,
+): void {
+  if (context.grafanaCloudProblem !== undefined) throw new Error(context.grafanaCloudProblem);
+}
+
 export function composeContext(root: string = repoRoot): ComposeContext {
   const config = readConfig(root);
   const envFile = path.join(root, ENV_FILE);

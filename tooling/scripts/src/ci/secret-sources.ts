@@ -68,7 +68,7 @@ export function checkCompose(fileName: string, text: string): string[] {
 }
 
 /** A collector setting that holds a secret (lowercase keys, as the collector's are). */
-const COLLECTOR_SECRET_NAME = /(password|token|secret|_key|api_key|authorization)$/i;
+const COLLECTOR_SECRET_NAME = /(password|token|secret|_key|authorization)$/i;
 const COLLECTOR_ENV_VARIABLE = /^\$\{env:[A-Z0-9_]+\}$/;
 
 /**

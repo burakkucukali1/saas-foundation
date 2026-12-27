@@ -66,7 +66,7 @@ What the documentation says (checked 2026-12-28):
   - It reads every `infra/compose*.yaml`.
   - New: in every `infra/otel-collector/*.yaml`, a secret-named setting (`password`, `token`, `…_key`) must be `${env:NAME}`.
 - **Not in CI.** The workflows use no GitHub secret but `GITHUB_TOKEN` (ADR 0018), and CI's
-  telemetry is test traffic. `CI=true` keeps the export off even if a workflow set the keys, for
+  telemetry is test traffic. With `CI=true`, `infra:up` refuses to start when a workflow sets the keys, for
   example from repository variables. Exporting from CI would need both rules changed first.
 - **Recommended, not done:** Grafana's own collector, Alloy, or exporting from the services
   directly. Either would change what runs locally.
@@ -122,7 +122,7 @@ What the documentation says (checked 2026-12-28):
   - Only the collector differs.
   - Both configuration files are mounted read-only, the command is compose.yaml's plus the second
     `--config`, and the environment gains the three keys.
-  - Pointing the overlay's mount at `config.yaml` makes it fail (checked).
+  - Pointing the overlay's mount target at `config.yaml` makes it fail (checked); the mount's source is checked too.
 - Unit tests (`tooling/scripts/test/grafana-cloud.test.ts`, `secret-sources.test.ts`):
   - the switch: off, on, partial, padded, a bad endpoint, CI, and no values in its problems;
   - `composeContext` from a temporary `.env`: the shell wins, and a half-set export does not
