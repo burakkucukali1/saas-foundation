@@ -1,6 +1,7 @@
 # 0028. Export telemetry to Grafana Cloud from the collector, only when its credentials are set
 
 - Status: Accepted
+- Amended by: docs/adr/0029 (token scopes, the collector's export counters, the real export)
 - Date: 2026-12-28
 
 ## Context
@@ -99,9 +100,15 @@ What the documentation says (checked 2026-12-28):
 - A token change needs `pnpm infra:up` again (the collector reads the variables at start).
 - Grafana Cloud's free tier has limits on series, log volume and traces. Local development traffic
   is small; heavy e2e runs with the export on use up quota.
-- Not verified: the access policy scopes the token needs (Grafana's pages do not name them here).
-  Also not verified: any export to a real Grafana Cloud stack. Only a fake gateway (a collector with
-  `basic_auth` on its receiver) was used.
+- Token scopes (amended by ADR 0029, checked 2026-12-28): the access policy page lists
+  `metrics:write`, `logs:write` and `traces:write` ("Write metrics/logs/traces to a Grafana Cloud
+  stack"), and the export sends all three signals, so the token needs those three and nothing else.
+  The OTLP page names no scope; it creates the token from the stack's OpenTelemetry tile. Not
+  verified: which scopes that tile gives a token by default.
+- Export to a real Grafana Cloud stack (ADR 0029, 2026-12-28): after `infra:reset`, `infra:up` and the
+  local test suites, the collector's own counters showed `otlphttp/grafana_cloud` sending as many
+  spans, log records and metric points as the local exporters, with no failed sends and no export
+  error in its log. Seeing the data in the stack's UI is left to its owner.
 
 ## Verification
 

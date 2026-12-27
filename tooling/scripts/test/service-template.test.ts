@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
+import { z } from 'zod';
 import { repoRoot } from '../src/project/repo-root.ts';
 import {
   generateService,
@@ -185,6 +187,22 @@ describe('the real template', () => {
     expect(rendered.get('Dockerfile')).toContain('WORKDIR /app/services/orders');
     expect(rendered.get('Dockerfile')).toContain('turbo prune @workspace/orders-service');
     expect(rendered.get('README.md')).toContain('orders_migrator');
+  });
+
+  it('takes every outside dependency from the pnpm catalog, which Dependabot bumps (docs/adr/0029)', () => {
+    const manifest = JSON.parse(rendered.get('package.json') ?? '{}') as {
+      dependencies: Record<string, string>;
+      devDependencies: Record<string, string>;
+    };
+    const specs = Object.entries({ ...manifest.dependencies, ...manifest.devDependencies });
+    const outside = specs.filter(([name]) => !name.startsWith('@workspace/'));
+    expect(outside.length).toBeGreaterThan(0);
+    for (const [name, spec] of outside) expect(spec, name).toBe('catalog:');
+    const workspaceFile = readFileSync(path.join(repoRoot, 'pnpm-workspace.yaml'), 'utf8');
+    const { catalog } = z
+      .object({ catalog: z.record(z.string(), z.string().min(1)) })
+      .parse(parse(workspaceFile));
+    for (const [name] of outside) expect(Object.hasOwn(catalog, name), name).toBe(true);
   });
 });
 

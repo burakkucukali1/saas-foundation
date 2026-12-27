@@ -16,6 +16,7 @@ describe('issuerUrl', () => {
     'https://login.example.test/realms/fictional?x=1',
     'https://login.example.test/realms/fictional#top',
     'https://user:secret@login.example.test/realms/fictional',
+    'https://user@login.example.test/realms/fictional',
     'not a url',
   ])('refuses %s', (value) => {
     expect(issuerUrl.safeParse(value).success).toBe(false);

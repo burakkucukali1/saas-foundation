@@ -238,12 +238,28 @@ async function send(exporting: Watched, probe: string): Promise<void> {
     },
   };
   for (const [signal, body] of Object.entries(bodies)) {
-    const response = await fetch(`${base}/v1/${signal}`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-    });
+    const response = await post(`${base}/v1/${signal}`, JSON.stringify(body));
     expect(response.status, signal).toBe(200);
+  }
+}
+
+/**
+ * Posts, trying again when the connection itself fails: under the load of the whole
+ * `test:integration` run, Docker's port forwarding reset one (ECONNRESET, 2026-12-28). An answer,
+ * whatever its status, is returned as it is.
+ */
+async function post(url: string, body: string): Promise<Response> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await fetch(url, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
+      });
+    } catch (error) {
+      if (attempt === 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
   }
 }
 

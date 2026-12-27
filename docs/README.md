@@ -14,37 +14,38 @@ Read in this order if you are new to the repository:
 
 [Architecture decision records](adr/), one per decision. The handbook summarizes each and links to it.
 
-| ADR                                                             | Decision                                    |
-| --------------------------------------------------------------- | ------------------------------------------- |
-| [0000](adr/0000-template.md)                                    | Template for new ADRs                       |
-| [0001](adr/0001-record-architecture-decisions.md)               | Record architecture decisions               |
-| [0002](adr/0002-monorepo-and-toolchain.md)                      | Monorepo and toolchain                      |
-| [0003](adr/0003-distribute-foundation-by-copy.md)               | Distribute the foundation by copy           |
-| [0004](adr/0004-phase-1-architecture-baseline.md)               | Phase 1 architecture baseline               |
-| [0005](adr/0005-local-infrastructure.md)                        | Local infrastructure                        |
-| [0006](adr/0006-backend-core-packages.md)                       | Backend core packages                       |
-| [0007](adr/0007-service-template.md)                            | Service template                            |
-| [0008](adr/0008-redis.md)                                       | Redis                                       |
-| [0009](adr/0009-authentication.md)                              | Authentication                              |
-| [0010](adr/0010-tenancy-and-row-level-security.md)              | Tenancy and row-level security              |
-| [0011](adr/0011-data-backfills-under-row-level-security.md)     | Data backfills under row-level security     |
-| [0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md)     | Messaging: outbox, inbox and dead letters   |
-| [0013](adr/0013-access-and-authorization.md)                    | Access and authorization                    |
-| [0014](adr/0014-stage-pull-requests-and-merges.md)              | Stage pull requests and merges              |
-| [0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md) | Tenant provisioning saga and silo placement |
-| [0016](adr/0016-frontend-foundation.md)                         | Frontend foundation                         |
-| [0017](adr/0017-observability-end-to-end.md)                    | Observability end to end                    |
-| [0018](adr/0018-releases-images-and-secret-sources.md)          | Releases, images and secret sources         |
-| [0019](adr/0019-entitlement-and-metering.md)                    | Entitlement and metering                    |
-| [0020](adr/0020-audit-records.md)                               | Audit records                               |
-| [0021](adr/0021-notifications.md)                               | Notifications                               |
-| [0022](adr/0022-editor-resolution-of-the-service-template.md)   | Editor resolution of the service template   |
-| [0023](adr/0023-role-editing-and-the-permission-choice.md)      | Role editing and the permission choice      |
-| [0024](adr/0024-tenant-members-through-tenancy.md)              | Tenant members through tenancy              |
-| [0025](adr/0025-app-layout-and-viewer-preferences.md)           | App layout and viewer preferences           |
-| [0026](adr/0026-keycloak-login-theme.md)                        | Keycloak login theme                        |
-| [0027](adr/0027-error-reporting-with-sentry.md)                 | Error reporting with Sentry                 |
-| [0028](adr/0028-optional-export-to-grafana-cloud.md)            | Optional export to Grafana Cloud            |
+| ADR                                                                         | Decision                                                 |
+| --------------------------------------------------------------------------- | -------------------------------------------------------- |
+| [0000](adr/0000-template.md)                                                | Template for new ADRs                                    |
+| [0001](adr/0001-record-architecture-decisions.md)                           | Record architecture decisions                            |
+| [0002](adr/0002-monorepo-and-toolchain.md)                                  | Monorepo and toolchain                                   |
+| [0003](adr/0003-distribute-foundation-by-copy.md)                           | Distribute the foundation by copy                        |
+| [0004](adr/0004-phase-1-architecture-baseline.md)                           | Phase 1 architecture baseline                            |
+| [0005](adr/0005-local-infrastructure.md)                                    | Local infrastructure                                     |
+| [0006](adr/0006-backend-core-packages.md)                                   | Backend core packages                                    |
+| [0007](adr/0007-service-template.md)                                        | Service template                                         |
+| [0008](adr/0008-redis.md)                                                   | Redis                                                    |
+| [0009](adr/0009-authentication.md)                                          | Authentication                                           |
+| [0010](adr/0010-tenancy-and-row-level-security.md)                          | Tenancy and row-level security                           |
+| [0011](adr/0011-data-backfills-under-row-level-security.md)                 | Data backfills under row-level security                  |
+| [0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md)                 | Messaging: outbox, inbox and dead letters                |
+| [0013](adr/0013-access-and-authorization.md)                                | Access and authorization                                 |
+| [0014](adr/0014-stage-pull-requests-and-merges.md)                          | Stage pull requests and merges                           |
+| [0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md)             | Tenant provisioning saga and silo placement              |
+| [0016](adr/0016-frontend-foundation.md)                                     | Frontend foundation                                      |
+| [0017](adr/0017-observability-end-to-end.md)                                | Observability end to end                                 |
+| [0018](adr/0018-releases-images-and-secret-sources.md)                      | Releases, images and secret sources                      |
+| [0019](adr/0019-entitlement-and-metering.md)                                | Entitlement and metering                                 |
+| [0020](adr/0020-audit-records.md)                                           | Audit records                                            |
+| [0021](adr/0021-notifications.md)                                           | Notifications                                            |
+| [0022](adr/0022-editor-resolution-of-the-service-template.md)               | Editor resolution of the service template                |
+| [0023](adr/0023-role-editing-and-the-permission-choice.md)                  | Role editing and the permission choice                   |
+| [0024](adr/0024-tenant-members-through-tenancy.md)                          | Tenant members through tenancy                           |
+| [0025](adr/0025-app-layout-and-viewer-preferences.md)                       | App layout and viewer preferences                        |
+| [0026](adr/0026-keycloak-login-theme.md)                                    | Keycloak login theme                                     |
+| [0027](adr/0027-error-reporting-with-sentry.md)                             | Error reporting with Sentry                              |
+| [0028](adr/0028-optional-export-to-grafana-cloud.md)                        | Optional export to Grafana Cloud                         |
+| [0029](adr/0029-template-versions-in-a-pnpm-catalog-and-delivery-checks.md) | Template versions in a pnpm catalog, and delivery checks |
 
 ## History
 

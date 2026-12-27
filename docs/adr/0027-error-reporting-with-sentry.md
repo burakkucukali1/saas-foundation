@@ -1,6 +1,7 @@
 # 0027. Report errors to Sentry, off without a DSN, with events built from an allowlist
 
 - Status: Accepted
+- Amended by: docs/adr/0029 (`pnpm sentry:check` sends a test event)
 - Date: 2026-12-27
 
 ## Context
