@@ -48,9 +48,18 @@ css/app.css` keeps the parent's stylesheet and adds ours after it (Keycloak's th
   running realm through Keycloak's admin CLI inside the container (as it re-applies RabbitMQ's
   settings, ADR 0012). It signs in as the container's bootstrap admin, the password passed through
   `KC_CLI_PASSWORD` (not an argument), and deletes the CLI's token file afterwards. Nothing is
-  deleted; no `infra:reset` is needed.
+  deleted; no `infra:reset` is needed. The realm file wins: a language or login theme set by hand
+  in the local admin console is replaced on the next `infra:up`. Only `infra:up` applies them
+  (`infra:provision` re-applies database and broker settings only). The bootstrap admin is used on
+  purpose and only for the local stack: a service account with only `manage-realm` would be a new
+  realm client to keep for one local step.
+- **The theme's name is fixed:** the directory is `app`, and products change its contents (the
+  stylesheet through `tokens.json`, the logo, the texts), not its name. `pnpm keycloak:theme` and
+  the generator's test use that path.
 - **Not done:** no themes for the account console, admin console or emails; no copy of the
-  login templates; no password form or password grant anywhere in the web app.
+  login templates; no password form or password grant anywhere in the web app. The realm's
+  `local-dev-cli` client (password grant, local only, ADR 0005) is older and unchanged; the `web`
+  client refuses the password grant (tested).
 
 ## Consequences
 

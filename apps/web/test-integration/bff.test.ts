@@ -214,6 +214,22 @@ describe('login', () => {
     );
   });
 
+  it('refuses the password grant for the web client: passwords go only to the login page', async () => {
+    const response = await fetch(`${keycloak.issuer()}/protocol/openid-connect/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'password',
+        client_id: 'web',
+        client_secret: keycloak.secrets.webClientSecret,
+        username: 'alice',
+        password: keycloak.secrets.testUserPassword,
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe('unauthorized_client');
+  });
+
   it('finishes a login only once', async () => {
     const { authorizationUrl, loginId } = await auth.startLogin('/');
     const callback = await keycloak.authorize(
@@ -285,6 +301,8 @@ describe('the login page (docs/adr/0026)', () => {
     expect(await logo.text()).toContain('<svg');
   });
 
+  // Keycloak's own titles are "Sign in to your account" and "Bei Ihrem Konto anmelden": these
+  // shorter ones come from the theme's message files.
   it("shows the login form in the app's language, English or German", async () => {
     const english = await loginPage('en');
     expect(english).toMatch(/<html[^>]* lang="en"/);
@@ -293,6 +311,13 @@ describe('the login page (docs/adr/0026)', () => {
     expect(german).toMatch(/<html[^>]* lang="de"/);
     expect(german).toMatch(/id="kc-page-title">(<!--[^>]*-->)?\s*Anmelden\s*</);
     for (const page of [english, german]) expect(page).toMatch(/<form[^>]+id="kc-form-login"/);
+  });
+
+  it('asks for a language only when it was given one', async () => {
+    const without = await auth.startLogin('/');
+    expect(without.authorizationUrl.searchParams.has('ui_locales')).toBe(false);
+    const withLocale = await auth.startLogin('/', 'de');
+    expect(withLocale.authorizationUrl.searchParams.get('ui_locales')).toBe('de');
   });
 
   it('falls back to English for a language the realm does not offer', async () => {

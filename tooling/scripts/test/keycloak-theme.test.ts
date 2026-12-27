@@ -17,6 +17,7 @@ function properties(file: string): Map<string, string> {
     .filter((line) => line.trim() !== '' && !/^\s*[#!]/.test(line))
     .map((line): [string, string] => {
       const index = line.indexOf('=');
+      expect(index, `no key=value: ${line}`).toBeGreaterThan(0);
       return [line.slice(0, index).trim(), line.slice(index + 1).trim()];
     });
   return new Map(entries);

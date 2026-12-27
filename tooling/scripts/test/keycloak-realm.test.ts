@@ -17,9 +17,9 @@ describe('the realm look that infra:up applies', () => {
   it('refuses a realm file without one of the settings, or with a malformed one', () => {
     const withoutTheme: Partial<typeof look> = { ...look };
     delete withoutTheme.loginTheme;
-    expect(() => readRealmLook(withoutTheme)).toThrow();
-    expect(() => readRealmLook({ ...look, loginTheme: '../base' })).toThrow();
-    expect(() => readRealmLook({ ...look, supportedLocales: [] })).toThrow();
+    expect(() => readRealmLook(withoutTheme)).toThrow(/loginTheme/);
+    expect(() => readRealmLook({ ...look, loginTheme: '../base' })).toThrow(/loginTheme/);
+    expect(() => readRealmLook({ ...look, supportedLocales: [] })).toThrow(/supportedLocales/);
     expect(() => readRealmLook({ ...look, defaultLocale: 'fr' })).toThrow('supportedLocales');
   });
 

@@ -25,6 +25,15 @@ test("the login page has the app's colours and logo", async ({ page }) => {
     'color',
     rgb(tokens.color['primary-foreground']),
   );
+  // The card's border and the font are the theme file's; Keycloak's own has neither.
+  await expect(page.locator('.pf-v5-c-login__main')).toHaveCSS(
+    'border-left-color',
+    rgb(tokens.color.border),
+  );
+  const font = await page
+    .locator('#username')
+    .evaluate((input) => getComputedStyle(input).fontFamily);
+  expect(font.replaceAll(/["']/g, '')).toBe(tokens.font.sans.replaceAll(/["']/g, ''));
   const logo = await page.locator('#kc-header-wrapper').evaluate((header) => {
     const style = getComputedStyle(header, '::before');
     return {
@@ -44,6 +53,7 @@ test("the login page follows the app's language, and signs in as before", async 
 }) => {
   expect(password, 'E2E_USER_PASSWORD (run with pnpm web:e2e)').not.toBe('');
   await page.goto('/');
+  await expect(page.locator('input[type="password"]')).toHaveCount(0);
   const banner = page.getByRole('banner');
   await banner.getByLabel('Language').selectOption('de');
   await banner.getByRole('button', { name: 'Change language' }).click();
@@ -52,9 +62,16 @@ test("the login page follows the app's language, and signs in as before", async 
   await page.goto('/auth/login?returnTo=/account');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page.locator('#kc-page-title')).toHaveText('Anmelden');
+  // The password field is Keycloak's, on Keycloak's origin: never one of the web app.
+  expect(new URL(page.url()).origin).not.toBe(new URL(String(baseURL)).origin);
+  expect(new URL(page.url()).pathname).toMatch(/^\/realms\//);
   await page.locator('#username').fill('alice');
   await page.locator('#password').fill(password);
   await page.locator('#kc-login').click();
   await expect(page).toHaveURL(`${String(baseURL)}/account`);
   await expect(page.getByTestId('username')).toHaveText('alice');
+  for (const path of ['/account', '/']) {
+    await page.goto(path);
+    await expect(page.locator('input[type="password"]')).toHaveCount(0);
+  }
 });

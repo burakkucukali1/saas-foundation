@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { keycloakLoginCss, parseTokens, readTokens, themeVariables } from '../src/index.ts';
+import { parseTokens, readTokens, themeVariables } from '../src/index.ts';
+import { keycloakLoginCss } from '../src/keycloak.ts';
 
 const COMMITTED = path.join(
   import.meta.dirname,

@@ -788,7 +788,27 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
   The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
 
+- `pnpm infra:test`: the running Keycloak serves the theme in German, and a realm drifted to "before Stage 19" (no theme, English only) gets the four settings back from `infra:up` with every other setting unchanged; a second run changes nothing, and an unknown realm fails.
+- `pnpm test:integration`: everything passes. One RabbitMQ test in `packages/messaging` hit its 60 s timeout once while the e2e run and the reviewers loaded the machine; run alone, it passed (25 of 25). Messaging is unchanged in this stage.
 - `pnpm verify`.
+- Reviewers (architecture, security, test, database):
+  - Test high: no test that the `web` client refuses the password grant. Added (Keycloak answers `unauthorized_client`).
+  - Test high: no test that the password is typed on Keycloak's origin, or that the app has no password field. Added to the e2e test, for `/` signed out, and for `/account` and `/` signed in.
+  - Test medium: the `infra:up` step never ran in a test (a fresh import already has the theme). Added the drift test above; `applyRealmLook` moved into `keycloak-realm.ts` for it.
+  - Test lows:
+    - error messages are named in the refusal tests;
+    - colours that Keycloak shares with the theme are now backed by the card border and the font;
+    - a comment says why the titles prove the theme's own texts;
+    - a test that `ui_locales` is absent without a language;
+    - a clear failure for a message line without `=`.
+  - Architecture lows:
+    - `keycloakLoginCss` is no longer exported from the package index;
+    - the ADR says that the theme's directory name `app` is fixed and that only `infra:up` applies the settings.
+  - Architecture and database lows: the ADR says the realm file wins over settings changed by hand in the admin console.
+  - Security lows:
+    - the ADR says why the bootstrap admin is used (local only, on purpose);
+    - the older `local-dev-cli` password-grant client of the local realm is unchanged and recorded.
+- The `members.spec` plan-limit test timed out at the 30 s default once (a page snapshot shows it mid-way); it does many requests plus a clean-up and now has 90 s like the other long members test.
 
 **Deferred**
 

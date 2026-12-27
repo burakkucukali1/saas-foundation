@@ -2,9 +2,11 @@
 // file only into an empty database (`--import-realm` skips a realm that exists), so a machine set
 // up before a change of these settings would never see it. `pnpm infra:up` therefore applies these
 // settings, and only these, from the realm file to the running realm; nothing else is changed.
+import type { SpawnSyncReturns } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
+import { compose, type ComposeContext } from './compose.ts';
 
 const realmLook = z.object({
   loginTheme: z.string().regex(/^[a-z][a-z0-9-]*$/),
@@ -37,14 +39,48 @@ export function readRealmLookFile(root: string, realmName: string): RealmLook {
 }
 
 /**
- * Runs inside the keycloak container as `bash -c <script> _ <realm>`, with the settings as JSON on
- * stdin. Signs in as the bootstrap admin of the container's own environment; the password goes
- * through KC_CLI_PASSWORD, never an argument, and the CLI's token file is deleted afterwards.
+ * A script for `bash -c <script> _ <realm>` inside the keycloak container: signs in to Keycloak's
+ * admin CLI, then runs `command` (which may use "$cfg" and "$1"). It signs in as the bootstrap admin
+ * of the container's own environment, on purpose and for the local stack only (docs/adr/0026): the
+ * password goes through KC_CLI_PASSWORD, never an argument, and the CLI's token file is deleted.
  */
-export const APPLY_REALM_LOOK_SCRIPT = [
-  'set -euo pipefail',
-  'cfg=$(mktemp)',
-  `trap 'rm -f "$cfg"' EXIT`,
-  'KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" /opt/keycloak/bin/kcadm.sh config credentials --config "$cfg" --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" >/dev/null',
+export function kcadmScript(command: string): string {
+  return [
+    'set -euo pipefail',
+    'cfg=$(mktemp)',
+    `trap 'rm -f "$cfg"' EXIT`,
+    'KC_CLI_PASSWORD="$KC_BOOTSTRAP_ADMIN_PASSWORD" /opt/keycloak/bin/kcadm.sh config credentials --config "$cfg" --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" >/dev/null',
+    command,
+  ].join('\n');
+}
+
+/** Updates the realm with the JSON on stdin; Keycloak changes only the fields it is given. */
+export const APPLY_REALM_LOOK_SCRIPT = kcadmScript(
   '/opt/keycloak/bin/kcadm.sh update "realms/$1" --config "$cfg" -f -',
-].join('\n');
+);
+
+/** Runs a `kcadmScript` for a realm in the running keycloak container. */
+export function runKcadm(
+  context: ComposeContext,
+  script: string,
+  realmName: string,
+  options: { readonly input?: string; readonly capture?: boolean } = {},
+): SpawnSyncReturns<string> {
+  return compose(
+    context,
+    ['exec', '-T', 'keycloak', 'bash', '-c', script, '_', realmName],
+    options,
+  );
+}
+
+/**
+ * The realm file's login theme and languages, applied to the running realm: the import skips a
+ * realm that exists already. Idempotent; changes no other setting. Returns the exit status.
+ */
+export function applyRealmLook(context: ComposeContext, realmName = context.config.name): number {
+  const look = readRealmLookFile(context.root, context.config.name);
+  return (
+    runKcadm(context, APPLY_REALM_LOOK_SCRIPT, realmName, { input: JSON.stringify(look) }).status ??
+    1
+  );
+}
