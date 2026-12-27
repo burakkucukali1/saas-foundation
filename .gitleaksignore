@@ -5,3 +5,6 @@
 # Stage 2: fictional JWT and password in the logger tests.
 1800b0b2541faf826e1405f4e7daecefc489921b:packages/logger/test/logger.test.ts:jwt:8
 1800b0b2541faf826e1405f4e7daecefc489921b:packages/logger/test/logger.test.ts:generic-api-key:250
+
+# Stage 20: fictional JWT in the error-reporting allowlist test (marked gitleaks:allow since).
+0c5b12bd2d323b132df8019a717ccc868b1590cd:packages/error-reporting/test/scrub.test.ts:jwt:7

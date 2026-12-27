@@ -150,6 +150,8 @@ services:
       WEB_PORT: ${WEB_PORT:?}
     volumes:
       - ./keycloak/realms:/opt/keycloak/data/import:ro
+      # The app's login theme (docs/adr/0026); the realm selects it as its loginTheme.
+      - ./keycloak/themes:/opt/keycloak/themes:ro
     ports:
       - 127.0.0.1:${KEYCLOAK_PORT:?}:8080
     depends_on:

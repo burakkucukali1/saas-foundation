@@ -288,6 +288,118 @@ describe('postgresAccessStore', () => {
     expect(await outbox()).toHaveLength(1);
   });
 
+  it('edits a role only while it is the version the checks were made against, with its event', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    await addAssignment(
+      TENANT_A,
+      assignment(1, { role: { kind: 'tenant', roleId: readers.id }, scope: { kind: 'tenant' } }),
+    );
+    const writers = { ...readers, name: 'writers', permissions: ['demo.items.write'] };
+    const event = roleChanged(readers.id, 'req-edit', NOW);
+
+    await expect(store().updateRole(TENANT_A, readers, writers, event)).resolves.toBe('updated');
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
+    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual([
+      expect.objectContaining({ permissions: ['demo.items.write'] }),
+    ]);
+    // A second edit made against the old version must not overwrite the first.
+    await expect(
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'other' }, event),
+    ).resolves.toBe('stale');
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
+    await expect(store().updateRole(TENANT_B, writers, readers, event)).resolves.toBe('missing');
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
+    expect((await outbox()).filter((row) => row.type === 'access.role.changed.v1')).toEqual([
+      { tenant_id: TENANT_A, type: 'access.role.changed.v1', payload: { roleId: readers.id } },
+    ]);
+  });
+
+  it('sees a change of the permissions alone as a newer version', async () => {
+    const readers = role(1, 'readers', ['demo.items.read']);
+    await addRole(TENANT_A, readers);
+    const wider = { ...readers, permissions: ['demo.items.read', 'demo.items.write'] };
+    const event = roleChanged(readers.id, 'req', NOW);
+    await expect(store().updateRole(TENANT_A, readers, wider, event)).resolves.toBe('updated');
+    await expect(
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'renamed' }, event),
+    ).resolves.toBe('stale');
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(wider);
+  });
+
+  it('lets only one of two edits of the same version at the same time succeed', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const edits = [
+      { ...readers, name: 'first' },
+      { ...readers, name: 'second' },
+    ];
+    // A third transaction holds the row until both edits wait on it, so they truly overlap: an
+    // edit that read the role and then replaced it by id alone would overwrite the other.
+    const updates = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
+      await blocker.query('SELECT id FROM roles FOR UPDATE');
+      const pending = edits.map((next) =>
+        store().updateRole(TENANT_A, readers, next, roleChanged(readers.id, 'req', NOW)),
+      );
+      const started = Date.now();
+      for (;;) {
+        const { rows } = await migrator().query<{ waiting: number }>(
+          'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+        );
+        if ((rows[0]?.waiting ?? 0) >= 2) break;
+        if (Date.now() - started > 10_000) throw new Error('The edits never waited.');
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return pending;
+    });
+    const results = await Promise.all(updates);
+    expect(results.toSorted()).toEqual(['stale', 'updated']);
+    const winner = edits[results.indexOf('updated')];
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(winner);
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it('reports a role deleted in the same tenant as missing, with no event', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    await store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW));
+    await expect(
+      store().updateRole(
+        TENANT_A,
+        readers,
+        { ...readers, name: 'gone' },
+        roleChanged(readers.id, 'req', NOW),
+      ),
+    ).resolves.toBe('missing');
+    expect(await outbox()).toHaveLength(1);
+  });
+
+  it('refuses to rename a role to a name the tenant uses, and writes no event', async () => {
+    const readers = role(1, 'readers');
+    const writers = role(2, 'writers');
+    await addRole(TENANT_A, readers);
+    await addRole(TENANT_A, writers);
+    await addRole(TENANT_B, role(3, 'auditors'));
+    await expect(
+      store().updateRole(
+        TENANT_A,
+        readers,
+        { ...readers, name: 'writers' },
+        roleChanged(readers.id, 'req', NOW),
+      ),
+    ).rejects.toThrow(AccessConflictError);
+    // Names are unique per tenant only.
+    await expect(
+      store().updateRole(
+        TENANT_A,
+        readers,
+        { ...readers, name: 'auditors' },
+        roleChanged(readers.id, 'req', NOW),
+      ),
+    ).resolves.toBe('updated');
+    expect(await outbox()).toHaveLength(1);
+  });
+
   it('deletes a role with its assignments', async () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);

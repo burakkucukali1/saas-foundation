@@ -108,6 +108,22 @@ describe('proxy configuration', () => {
     expect(config.baseUrl.origin).toBe('http://localhost:15000');
   });
 
+  it("gives Sentry's origin when SENTRY_DSN is set, and none without it", () => {
+    const base = {
+      PROJECT_NAME: 'example-product',
+      WEB_BASE_URL: 'http://localhost:15000',
+      OIDC_ISSUER: 'http://localhost:15080/realms/example-product',
+    };
+    expect(readProxyConfig(base).errorReportingOrigin).toBeUndefined();
+    expect(readProxyConfig({ ...base, SENTRY_DSN: '' }).errorReportingOrigin).toBeUndefined();
+    expect(
+      readProxyConfig({
+        ...base,
+        SENTRY_DSN: 'https://fictionalkey@o000000.ingest.example.test/4500000000000000',
+      }).errorReportingOrigin,
+    ).toBe('https://o000000.ingest.example.test');
+  });
+
   it('refuses a missing project name instead of guessing a cookie name', () => {
     expect(() =>
       readProxyConfig({

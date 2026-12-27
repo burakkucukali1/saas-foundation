@@ -63,6 +63,10 @@ describe('the access contract', () => {
     }
   });
 
+  it('offers every permission of the catalog for tenant roles', () => {
+    expect(contractsCatalog.permissions()).toEqual(PERMISSION_KEYS);
+  });
+
   it('gives the system owner every permission of the catalog, and knows no other system role', () => {
     expect(contractsCatalog.systemRolePermissions('owner')).toEqual(PERMISSION_KEYS);
     expect(contractsCatalog.systemRolePermissions('superuser')).toBeUndefined();

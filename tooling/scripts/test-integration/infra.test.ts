@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   compose,
   composeContext,
@@ -13,6 +14,12 @@ import {
   type ComposeContext,
 } from '../src/infra/compose.ts';
 import { readEnvFile } from '../src/infra/env-file.ts';
+import {
+  applyRealmLook,
+  kcadmScript,
+  readRealmLookFile,
+  runKcadm,
+} from '../src/infra/keycloak-realm.ts';
 
 /**
  * The provisioned services: the scripts' own list, and those compose adds through EXTRA_SERVICES (the
@@ -326,6 +333,91 @@ describe('Keycloak', () => {
     const withoutPkce = await authorize(callback, false);
     expect(withoutPkce.status).toBe(302);
     expect(withoutPkce.headers.get('location')).toContain('error=invalid_request');
+  });
+
+  it('shows the login page with the mounted app theme, in the language asked for (docs/adr/0026)', async () => {
+    const page = await fetch(
+      `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${context.config.name}/protocol/openid-connect/auth?${String(
+        new URLSearchParams({
+          client_id: 'web',
+          response_type: 'code',
+          scope: 'openid',
+          redirect_uri: `http://localhost:${context.ports.WEB_PORT}/auth/callback`,
+          state: 'fictional-state',
+          code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+          code_challenge_method: 'S256',
+          ui_locales: 'de',
+        }),
+      )}`,
+    );
+    expect(page.status).toBe(200);
+    const html = await page.text();
+    // Selected by the realm file on a fresh database, by infra:up on an older one (next test).
+    expect(html).toMatch(/href="[^"]*\/login\/app\/css\/app\.css"/);
+    expect(html).toMatch(/<html[^>]* lang="de"/);
+    const css = /href="([^"]*\/login\/app\/css\/app\.css)"/.exec(html)?.[1] ?? '';
+    const sheet = await fetch(new URL(css, `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`));
+    expect(sheet.status).toBe(200);
+    expect(await sheet.text()).toContain('--color-primary');
+  });
+
+  it('infra:up gives a realm imported before the theme its theme and languages, and changes nothing else', () => {
+    const realmName = context.config.name;
+    const read = (): Record<string, unknown> => {
+      const result = runKcadm(
+        context,
+        kcadmScript('/opt/keycloak/bin/kcadm.sh get "realms/$1" --config "$cfg"'),
+        realmName,
+        { capture: true },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return JSON.parse(result.stdout) as Record<string, unknown>;
+    };
+    const update = kcadmScript(
+      '/opt/keycloak/bin/kcadm.sh update "realms/$1" --config "$cfg" -f -',
+    );
+    const before = read();
+    // The realm as a machine set up before Stage 19 has it: Keycloak's theme, English only.
+    const drift = {
+      loginTheme: 'base',
+      internationalizationEnabled: false,
+      supportedLocales: ['en'],
+    };
+    try {
+      expect(runKcadm(context, update, realmName, { input: JSON.stringify(drift) }).status).toBe(0);
+      expect(read()).toMatchObject(drift);
+
+      expect(applyRealmLook(context)).toBe(0);
+      const after = read();
+      const look = readRealmLookFile(context.root, realmName);
+      expect(after['loginTheme']).toBe(look.loginTheme);
+      expect(after['internationalizationEnabled']).toBe(true);
+      expect([...z.array(z.string()).parse(after['supportedLocales'])].sort()).toEqual(
+        [...look.supportedLocales].sort(),
+      );
+      expect(after['defaultLocale']).toBe(look.defaultLocale);
+      // Everything else is as it was.
+      const rest = (realm: Record<string, unknown>): Record<string, unknown> =>
+        Object.fromEntries(
+          Object.entries(realm).filter(
+            ([key]) =>
+              ![
+                'loginTheme',
+                'internationalizationEnabled',
+                'supportedLocales',
+                'defaultLocale',
+              ].includes(key),
+          ),
+        );
+      expect(rest(after)).toEqual(rest(before));
+      // Idempotent: a second run succeeds and changes nothing.
+      expect(applyRealmLook(context)).toBe(0);
+      expect(read()).toEqual(after);
+      // A realm that does not exist fails the step (and so infra:up).
+      expect(applyRealmLook(context, 'no-such-realm')).not.toBe(0);
+    } finally {
+      expect(applyRealmLook(context)).toBe(0);
+    }
   });
 
   it('rejects a wrong password', async () => {

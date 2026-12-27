@@ -26,6 +26,7 @@ export const CATALOG_PERMISSIONS = [
 
 export const testCatalog: Catalog = {
   isPermission: (key) => (CATALOG_PERMISSIONS as readonly string[]).includes(key),
+  permissions: () => CATALOG_PERMISSIONS,
   systemRolePermissions: (key) => (key === 'owner' ? CATALOG_PERMISSIONS : undefined),
 };
 

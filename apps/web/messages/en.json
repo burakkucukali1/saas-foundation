@@ -2,18 +2,53 @@
   "app": {
     "title": "SaaS Foundation"
   },
-  "home": {
-    "signIn": "Sign in",
-    "loginFailed": "Sign-in failed. Please try again.",
-    "signedInAs": "Signed in as {username}.",
+  "layout": {
+    "skipToContent": "Skip to content",
+    "menu": "Menu",
+    "navigation": "Main navigation",
+    "home": "Home",
     "account": "Your account",
+    "overview": "Overview",
+    "roles": "Roles",
+    "members": "Members",
+    "language": "Language",
+    "changeLanguage": "Change language",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as {username}"
+  },
+  "locales": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "loginFailed": "Sign-in failed. Please try again.",
     "tenants": "Your tenants",
-    "noTenants": "You are not a member of any tenant yet."
+    "noTenants": "You are not a member of any tenant yet.",
+    "welcome": "Welcome",
+    "intro": "A starting point for a product: sign in to see your tenants.",
+    "placeholder": "Placeholder",
+    "cards": {
+      "start": {
+        "title": "Getting started",
+        "body": "Steps for new users will go here."
+      },
+      "team": {
+        "title": "Your team",
+        "body": "A summary of the team will go here."
+      },
+      "usage": {
+        "title": "Usage",
+        "body": "Figures about the plan will go here."
+      }
+    },
+    "tenantsFailed": "Your tenants could not be loaded. Try again later."
   },
   "account": {
     "title": "Your account",
     "signedInAs": "Signed in as",
-    "signOut": "Sign out"
+    "userId": "Your user ID",
+    "userIdHint": "Give it to a tenant’s owner to be added as a member."
   },
   "tenant": {
     "switcher": "Tenant",
@@ -30,17 +65,31 @@
         "title": "New role",
         "name": "Name",
         "nameHint": "Lowercase letters, digits and hyphens, starting with a letter.",
-        "permission": "Permission",
         "submit": "Create role",
         "submitting": "Creating…",
         "created": "Role created.",
         "failed": "The role could not be created.",
-        "exists": "A role with this name exists already."
+        "exists": "A role with this name exists already.",
+        "permissions": "Permissions",
+        "permissionsHint": "Choose at least one.",
+        "denied": "You can only give permissions you hold yourself."
       },
       "delete": {
         "submit": "Delete",
         "label": "Delete role {name}",
         "failed": "The role could not be deleted."
+      },
+      "edit": {
+        "submit": "Edit",
+        "label": "Edit role {name}",
+        "title": "Edit role {name}",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel",
+        "saved": "Role saved.",
+        "failed": "The role could not be saved.",
+        "conflict": "Another role has this name, or the role was changed meanwhile. Reload the page and try again.",
+        "denied": "You can only change roles whose permissions you hold, and only give permissions you hold yourself."
       }
     },
     "plan": {
@@ -90,6 +139,43 @@
         "entitlement-plan-changed": "Plan changed",
         "entitlement-limit-reached": "Limit reached"
       }
+    },
+    "members": {
+      "title": "Members",
+      "description": "Who belongs to this tenant, and the role each one holds.",
+      "loading": "Loading members…",
+      "loadFailed": "The members could not be loaded.",
+      "you": "you",
+      "noRole": "no role",
+      "roleOf": "Role of {subject}",
+      "chooseRole": "Choose a role",
+      "change": {
+        "submit": "Change role",
+        "label": "Change role of {subject}",
+        "denied": "You can only give and take away roles whose permissions you hold.",
+        "conflict": "The tenant’s last owner must keep the owner role.",
+        "failed": "The role could not be changed."
+      },
+      "remove": {
+        "submit": "Remove",
+        "label": "Remove member {subject}",
+        "denied": "You can only remove members whose roles you could take away yourself.",
+        "conflict": "The tenant’s last owner cannot be removed.",
+        "failed": "The member could not be removed."
+      },
+      "add": {
+        "title": "Add a member",
+        "subject": "User ID",
+        "subjectHint": "The user finds their ID on their account page.",
+        "role": "Role",
+        "submit": "Add member",
+        "submitting": "Adding…",
+        "added": "Member added.",
+        "denied": "You may not add members, or not with this role.",
+        "conflict": "This user is a member already, or the plan allows no more members.",
+        "failed": "The member could not be added."
+      },
+      "hidden": "You cannot see the members of this tenant: your role does not allow it."
     }
   },
   "errors": {

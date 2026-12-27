@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped)
+- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner)
 
 ## Context
 
@@ -38,7 +38,7 @@ Stage 7 must show these properties:
 - **An assignment cannot cross tenants.** It references its tenant role through a composite foreign key `(tenant_id, role_id) → roles (tenant_id, id)`. A role of another tenant does not exist for it, and deleting a role deletes its assignments.
 - The same role for the same scope is stored once per subject (`UNIQUE NULLS NOT DISTINCT`, PostgreSQL 15 and later).
 - A new role must name only permissions of the catalog. A role that names one the catalog later dropped keeps the name, grants nothing for it, and is listed with `unknownPermissions` (flagged) until someone edits or deletes it.
-- **No escalation:** a caller may give or take away a role only when it holds every permission of that role itself, with a scope that covers the assignment's. The same rule applies to creating and deleting a tenant role. Taking a role away needs this too, so a manager cannot strip an owner.
+- **No escalation:** a caller may give or take away a role only when it holds every permission of that role itself, with a scope that covers the assignment's. The same rule applies to creating, editing and deleting a tenant role (editing needs the permissions before and after, docs/adr/0023). Taking a role away needs this too, so a manager cannot strip an owner.
 - **The last owner stays:** removing the tenant's last tenant-wide `owner` assignment is refused (409), so a tenant cannot lock itself out. The check and the delete run in one transaction that first locks the tenant-wide owner rows (`SELECT … FOR UPDATE`), so of two owners removing each other at the same moment only one succeeds.
 - The permission check and the write run in separate transactions. A grant taken away from the caller between the two does not stop a change already under way; the window is one request long, and it never crosses tenants.
 - Lists of assignments return at most 500 (100 by default), oldest first. Paging comes when a product needs it.
@@ -58,7 +58,7 @@ Stage 7 must show these properties:
 - The tenancy service's memberships and the access service's assignments are kept consistent by provisioning (Stage 8): adding a member gives a role, and removing a member removes their assignments (through events, so caches forget them too). Until then:
   - a membership without an assignment allows nothing;
   - an assignment whose subject is no longer a member, or never was one, still allows. The access service does not check memberships when an assignment is given. This is a known gap, accepted while no product is deployed and Stage 8 is next.
-  - **Since Stage 8:** the access service gives the system role named in `tenancy.member.added.v1` and removes all of a subject's assignments on `tenancy.member.removed.v1`, and answers each `member.added` (docs/adr/0015). Provisioning uses this for the owner. Tenancy has no API for other members yet, and an assignment given directly is still not checked against memberships.
+  - **Since Stage 8:** the access service gives the system role named in `tenancy.member.added.v1` and removes all of a subject's assignments on `tenancy.member.removed.v1`, and answers each `member.added` (docs/adr/0015). Provisioning uses this for the owner. Tenancy has no API for other members yet, and an assignment given directly is still not checked against memberships. **Since Stage 17** tenancy has that API (docs/adr/0024); assignments are still not checked against memberships.
 
 ### `@workspace/authz`: the services' side
 
@@ -71,7 +71,7 @@ Stage 7 must show these properties:
 
 - `createAccessClient` caches decisions, allowed and denied alike, per tenant (compared in lower case), subject, permission and resource: 30 seconds, at most 10 000 entries, the oldest dropped first. A decision fetched while a forget happened is not stored. A check whose tenant is not a UUID or whose subject is not printable ASCII is never cached, so no part of a cache key can contain its separator.
 - Any authenticated caller can fill the cache with distinct resources and push out other entries. That costs only extra questions to the access service; per-subject limits come if it matters.
-- The access service writes `access.assignments.changed.v1` (`{ subject }`) and `access.role.changed.v1` (`{ roleId }`) to its outbox in the transaction of the change (docs/adr/0012). An assignment change forgets that subject's decisions in that tenant. Deleting a role forgets the tenant's. Creating a role reports nothing: nobody holds it yet, so no decision changes; it is not observable outside the service until it is given. The names differ on purpose: one event is about a subject's set of assignments, the other about one role.
+- The access service writes `access.assignments.changed.v1` (`{ subject }`) and `access.role.changed.v1` (`{ roleId }`) to its outbox in the transaction of the change (docs/adr/0012). An assignment change forgets that subject's decisions in that tenant. Deleting or editing a role (docs/adr/0023) forgets the tenant's. Creating a role reports nothing: nobody holds it yet, so no decision changes; it is not observable outside the service until it is given. The names differ on purpose: one event is about a subject's set of assignments, the other about one role.
 - Each instance of each service listens on its own exclusive queue `<service>.decision-cache.<uuid>`, which the broker deletes when the connection closes. It accepts only events whose broker-validated `user_id` is `access`. Messages are not acknowledged and do not go through an inbox: forgetting twice is harmless, and a lost one is bounded by the 30-second time to live (an exception to docs/adr/0012, recorded there).
 - On every (re)connection the whole cache is forgotten, since events may have passed while it was away. While the broker is unreachable, the time to live alone bounds how long a stale decision lives.
 
@@ -84,7 +84,7 @@ Stage 7 must show these properties:
 ### Not decided here
 
 - The administrative revocation route of docs/adr/0009 is still not built. The decisions here are per tenant, and ending a user's sessions everywhere is a platform-wide action. It comes with platform administration, decided with the frontend foundation (Stage 9).
-- Editing a role's permissions (`PUT`) and paging the role and assignment lists come when a product needs them. Deleting and creating covers Phase 1.
+- Editing a role came in Stage 16 (docs/adr/0023). Paging the role and assignment lists comes when a product needs it.
 
 ## Consequences
 

@@ -4,6 +4,7 @@ import { HttpInstrumentation } from '@opentelemetry/instrumentation-http';
 import { PgInstrumentation } from '@opentelemetry/instrumentation-pg';
 import { PinoInstrumentation } from '@opentelemetry/instrumentation-pino';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { flushErrorReporting } from '@workspace/error-reporting/node';
 import {
   resourceDetectors,
   traceSampler,
@@ -59,9 +60,9 @@ export function startTelemetry(): void {
   sdk.start();
 }
 
-/** Flushes and stops telemetry. Call it during graceful shutdown. */
+/** Flushes and stops telemetry, and sends queued error reports. Call it during graceful shutdown. */
 export async function shutdownTelemetry(): Promise<void> {
   const running = sdk;
   sdk = undefined;
-  await running?.shutdown();
+  await Promise.all([running?.shutdown(), flushErrorReporting()]);
 }

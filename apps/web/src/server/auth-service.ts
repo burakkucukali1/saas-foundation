@@ -85,7 +85,11 @@ export interface FinishedLogin {
 
 export interface AuthService {
   readonly redirectUri: string;
-  startLogin(returnTo: string | null | undefined): Promise<StartedLogin>;
+  /**
+   * Starts a login. `uiLocale` is the app's language: Keycloak's login page uses it (OpenID
+   * Connect `ui_locales`), so the viewer signs in in the language they were reading.
+   */
+  startLogin(returnTo: string | null | undefined, uiLocale?: string): Promise<StartedLogin>;
   /**
    * Checks Keycloak's redirect back (state, PKCE, ID token with nonce), creates a session and ends
    * the browser's previous one.
@@ -183,7 +187,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   return {
     redirectUri,
 
-    async startLogin(returnTo) {
+    async startLogin(returnTo, uiLocale) {
       const codeVerifier = oidc.randomPKCECodeVerifier();
       const state = oidc.randomState();
       const nonce = oidc.randomNonce();
@@ -201,6 +205,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         code_challenge_method: 'S256',
         state,
         nonce,
+        ...(uiLocale === undefined ? {} : { ui_locales: uiLocale }),
       });
       return { authorizationUrl, loginId };
     },

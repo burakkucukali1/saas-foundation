@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
-import { e2eEnv, webEnv } from '../src/web/web-env.ts';
+import { e2eEnv, errorReportingEnv, webEnv } from '../src/web/web-env.ts';
 
 const context = {
   config: { name: 'example-product', scope: '@example', portBase: 20000 },
@@ -59,5 +59,35 @@ describe('web app environment', () => {
       'lacks SESSION_ENCRYPTION_KEY',
     );
     expect(() => e2eEnv(context, {})).toThrow('LOCAL_TEST_USER_PASSWORD');
+  });
+});
+
+describe('error reporting environment (docs/adr/0027)', () => {
+  it('passes the SENTRY_* values of the env file, and only those', () => {
+    expect(
+      errorReportingEnv({
+        ...dotenv,
+        SENTRY_DSN: ' https://fictionalkey@o000000.ingest.example.test/1 ',
+        SENTRY_ENVIRONMENT: 'local',
+      }),
+    ).toEqual({
+      SENTRY_DSN: 'https://fictionalkey@o000000.ingest.example.test/1',
+      SENTRY_ENVIRONMENT: 'local',
+      SENTRY_RELEASE: '',
+    });
+  });
+
+  it('sets every key, empty, when the env file has none, so the shell cannot turn it on', () => {
+    expect(errorReportingEnv(dotenv)).toEqual({
+      SENTRY_DSN: '',
+      SENTRY_ENVIRONMENT: '',
+      SENTRY_RELEASE: '',
+    });
+  });
+
+  it('is not part of the web app environment itself', () => {
+    expect(Object.keys(webEnv(context, dotenv)).filter((key) => key.startsWith('SENTRY_'))).toEqual(
+      [],
+    );
   });
 });

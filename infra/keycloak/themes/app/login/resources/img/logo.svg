@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <!-- Placeholder logo, used as a mask: app.css paints it in the theme's primary colour.
+       Replace this file with the product's logo. -->
+  <path d="M8 0h32a8 8 0 0 1 8 8v32a8 8 0 0 1-8 8H8a8 8 0 0 1-8-8V8a8 8 0 0 1 8-8Zm6 30h20L24 14Zm0 2v3h20v-3Z" fill-rule="evenodd"/>
+</svg>

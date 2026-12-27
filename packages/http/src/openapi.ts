@@ -1,7 +1,7 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
 import { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
-import { bindRequestTenant, HEALTH_PATH_PREFIX } from './request-context.ts';
+import { bindRequestTenant, HEALTH_PATH_PREFIX, markTenantAuthorized } from './request-context.ts';
 import { parseBody, parseParams, parseQuery } from './validation.ts';
 
 // One description of each operation drives both the Express routes and the OpenAPI document, so the
@@ -375,6 +375,11 @@ export function registerOperations<const Operations extends readonly ApiOperatio
       const tenantId = tenantIdOf(input.params);
       if (tenantId !== undefined) bindRequestTenant(tenantId);
       if (guard !== undefined) await guard(input, request, response);
+      // Only a permission check scopes the caller to the tenant (operations that are only
+      // `authenticated` check membership in their use cases): only then is it put on error reports.
+      if (guard !== undefined && operation.permission !== undefined && tenantId !== undefined) {
+        markTenantAuthorized(tenantId);
+      }
       await handler(input, request, response);
     });
   }

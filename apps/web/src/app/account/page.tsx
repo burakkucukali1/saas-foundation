@@ -1,4 +1,3 @@
-import { Button } from '@workspace/ui';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -15,11 +14,15 @@ export default async function AccountPage(): Promise<ReactNode> {
       <p>
         {t('signedInAs')} <strong data-testid="username">{user.username}</strong>.
       </p>
-      <form method="post" action="/auth/logout">
-        <Button type="submit" variant="secondary">
-          {t('signOut')}
-        </Button>
-      </form>
+      <section className="flex flex-col gap-1" aria-labelledby="user-id">
+        <h2 id="user-id" className="text-sm font-medium">
+          {t('userId')}
+        </h2>
+        <code className="text-sm" data-testid="user-id">
+          {user.subject}
+        </code>
+        <p className="text-sm text-muted-foreground">{t('userIdHint')}</p>
+      </section>
     </main>
   );
 }

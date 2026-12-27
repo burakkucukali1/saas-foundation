@@ -5,13 +5,14 @@ import { readComposeService, readProjectName } from './compose-service.ts';
 import { findRepositoryRoot, pinRyukImage } from './postgres.ts';
 
 // A throwaway Keycloak for integration tests with the realm of the local infrastructure (same image
-// digest, same realm file, fictional users), on its embedded development database. Start-up takes
+// digest, same realm file and login theme, fictional users), on its embedded development database. Start-up takes
 // about half a minute.
 
 const HTTP_PORT = 8080;
 const MANAGEMENT_PORT = 9000;
 const IMPORT_DIR = '/opt/keycloak/data/import';
 const REALM_DIR = 'infra/keycloak/realms';
+const THEMES_DIR = 'infra/keycloak/themes';
 
 export interface TestKeycloakOptions {
   /** Port the web app's redirect URIs use (http://localhost:<port>/auth/callback). */
@@ -170,6 +171,9 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
         source: path.join(root, REALM_DIR, `${realm}-realm.json`),
         target: `${IMPORT_DIR}/${realm}-realm.json`,
       },
+    ])
+    .withCopyDirectoriesToContainer([
+      { source: path.join(root, THEMES_DIR), target: '/opt/keycloak/themes' },
     ])
     .withCopyContentToContainer(
       (options.extraRealms ?? []).map((representation) => ({

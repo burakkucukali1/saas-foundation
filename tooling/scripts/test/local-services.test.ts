@@ -38,6 +38,11 @@ describe('the local services', () => {
     expect(env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://127.0.0.1:15318');
     expect(env['OTEL_METRIC_EXPORT_INTERVAL']).toBe('15000');
     expect(env['LOG_LEVEL']).toBe('info');
+    // Adding a member asks the entitlement service for the plan's limit, and the access service
+    // decides each member operation (docs/adr/0024).
+    expect(env['ENTITLEMENT_URL']).toBe('http://127.0.0.1:15403');
+    expect(env['ACCESS_URL']).toBe('http://127.0.0.1:15401');
+    expect(localServiceEnv(access, context, dotenv)['ENTITLEMENT_URL']).toBeUndefined();
     expect(localServiceEnv(access, context, dotenv)['OTEL_SERVICE_NAME']).toBe('access');
     expect(localServiceEnv(access, context, dotenv)['DATABASE_URL']).toContain(
       'access_app:fictional-access-app@127.0.0.1:15432/access',

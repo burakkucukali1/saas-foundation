@@ -17,9 +17,15 @@ function watchPolicy(page: Page): string[] {
   return violations;
 }
 
-async function createRole(page: Page, name: string): Promise<void> {
-  await page.getByLabel('Name', { exact: true }).fill(name);
-  await page.getByRole('button', { name: 'Create role' }).click();
+async function createRole(
+  page: Page,
+  name: string,
+  permissions: readonly string[] = ['access.roles.read'],
+): Promise<void> {
+  const form = page.getByRole('form', { name: 'New role' });
+  await form.getByLabel('Name', { exact: true }).fill(name);
+  for (const permission of permissions) await form.getByLabel(permission).check();
+  await form.getByRole('button', { name: 'Create role' }).click();
   await expect(page.getByTestId('tenant-roles')).toContainText(name);
 }
 
@@ -70,6 +76,95 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   expect(violations).toEqual([]);
 });
 
+/** Deletes, through the API, the roles of a tenant with these names that a test left behind. */
+async function removeRoles(
+  page: Page,
+  baseURL: string | undefined,
+  slug: string,
+  names: readonly string[],
+): Promise<void> {
+  const listed = (await (await page.request.get(`/api/tenants/${slug}/roles`)).json()) as {
+    items: { id: string; name: string }[];
+  };
+  for (const role of listed.items.filter((each) => names.includes(each.name))) {
+    await page.request.delete(`/api/tenants/${slug}/roles/${role.id}`, {
+      headers: { origin: String(baseURL) },
+    });
+  }
+}
+
+test('alice creates a role with several permissions, edits it, and deletes it', async ({
+  page,
+  baseURL,
+}) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  const name = unique('editors');
+  const renamed = unique('reviewers');
+  const other = unique('other');
+  try {
+    const create = page.getByRole('form', { name: 'New role' });
+    // Every permission of the catalog can be chosen, not only those of the system roles.
+    for (const permission of ['access.roles.read', 'sample.notes.write', 'audit.records.read']) {
+      await expect(create.getByLabel(permission)).toBeVisible();
+    }
+    // Without a permission, the role cannot be created.
+    await create.getByLabel('Name', { exact: true }).fill(unique('empty'));
+    await expect(create.getByRole('button', { name: 'Create role' })).toBeDisabled();
+    // System roles are shown, but cannot be edited or deleted.
+    await expect(page.getByRole('button', { name: 'Edit role owner' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete role owner' })).toHaveCount(0);
+
+    await createRole(page, name, ['sample.notes.read', 'sample.notes.write']);
+    const roles = page.getByTestId('tenant-roles');
+    await expect(roles.getByRole('listitem').filter({ hasText: name })).toContainText(
+      '2 permissions',
+    );
+
+    // Editing starts from the role as it is, and replaces its name and permissions.
+    await page.getByRole('button', { name: `Edit role ${name}` }).click();
+    const edit = page.getByRole('form', { name: `Edit role ${name}` });
+    await expect(edit.getByLabel('sample.notes.read')).toBeChecked();
+    await expect(edit.getByLabel('sample.notes.write')).toBeChecked();
+    await expect(edit.getByLabel('audit.records.read')).not.toBeChecked();
+    await edit.getByLabel('Name', { exact: true }).fill(renamed);
+    await edit.getByLabel('sample.notes.write').uncheck();
+    await edit.getByLabel('audit.records.read').check();
+    await edit.getByLabel('access.roles.read').check();
+    await edit.getByRole('button', { name: 'Save' }).click();
+    await expect(page.getByText('Role saved.')).toBeVisible();
+    await expect(edit).toHaveCount(0);
+    await expect(roles.getByRole('listitem').filter({ hasText: renamed })).toContainText(
+      '3 permissions',
+    );
+    await expect(roles).not.toContainText(name);
+
+    // The service keeps the edit: a fresh page shows it, with exactly the chosen permissions.
+    await page.reload();
+    await page.getByRole('button', { name: `Edit role ${renamed}` }).click();
+    const again = page.getByRole('form', { name: `Edit role ${renamed}` });
+    await expect(again.getByLabel('sample.notes.write')).not.toBeChecked();
+    await expect(again.getByLabel('audit.records.read')).toBeChecked();
+    // A name another role has is refused, and nothing changes.
+    await again.getByRole('button', { name: 'Cancel' }).click();
+    await createRole(page, other);
+    await page.getByRole('button', { name: `Edit role ${renamed}` }).click();
+    const clash = page.getByRole('form', { name: `Edit role ${renamed}` });
+    await clash.getByLabel('Name', { exact: true }).fill(other);
+    await clash.getByRole('button', { name: 'Save' }).click();
+    await expect(clash.getByRole('alert')).toContainText('Another role has this name');
+    await clash.getByRole('button', { name: 'Cancel' }).click();
+    await expect(roles).toContainText(renamed);
+
+    for (const role of [renamed, other]) {
+      await page.getByRole('button', { name: `Delete role ${role}` }).click();
+      await expect(page.getByText(role)).toHaveCount(0);
+    }
+  } finally {
+    await removeRoles(page, baseURL, NORTH.slug, [name, renamed, other]);
+  }
+});
+
 test("bob's tenant does not exist for alice, in pages and in the API", async ({
   page,
   baseURL,
@@ -113,6 +208,17 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
   const nowhereDelete = await remove('no-such-tenant');
   expect(foreignDelete.status()).toBe(404);
   expect(await foreignDelete.json()).toEqual(await nowhereDelete.json());
+
+  // And editing in it.
+  const edit = (slug: string) =>
+    page.request.put(`/api/tenants/${slug}/roles/${randomUUID()}`, {
+      headers: { origin: String(baseURL), 'content-type': 'application/json' },
+      data: JSON.stringify({ name: unique('intruder'), permissions: ['access.roles.read'] }),
+    });
+  const foreignEdit = await edit(WEST.slug);
+  const nowhereEdit = await edit('no-such-tenant');
+  expect(foreignEdit.status()).toBe(404);
+  expect(await foreignEdit.json()).toEqual(await nowhereEdit.json());
 });
 
 test("a role of one of alice's tenants cannot be deleted through her other tenant", async ({
@@ -136,6 +242,20 @@ test("a role of one of alice's tenants cannot be deleted through her other tenan
     expect(crossing.status()).toBe(404);
     const northRoles = await page.request.get(`/api/tenants/${NORTH.slug}/roles`);
     expect(JSON.stringify(await northRoles.json())).toContain(roleId);
+    // Nor edited through it: the role keeps its name.
+    const json = { ...headers, 'content-type': 'application/json' };
+    const edit = (slug: string, id: string) =>
+      page.request.put(`/api/tenants/${slug}/roles/${id}`, {
+        headers: json,
+        data: JSON.stringify({ name: unique('crossed'), permissions: ['access.roles.read'] }),
+      });
+    expect((await edit(SOUTH.slug, roleId)).status()).toBe(404);
+    const unchanged = await page.request.get(`/api/tenants/${NORTH.slug}/roles`);
+    const items = ((await unchanged.json()) as { items: { id: string; name: string }[] }).items;
+    expect(items.find((each) => each.id === roleId)?.name).toMatch(/^crossing-/);
+    // A system role is not one of the tenant's roles: it cannot be edited.
+    expect((await edit(NORTH.slug, 'owner')).status()).toBe(404);
+    expect((await edit(NORTH.slug, 'not-a-uuid')).status()).toBe(404);
     // A role id that is not one is not found either.
     const malformed = await page.request.delete(`/api/tenants/${NORTH.slug}/roles/not-a-uuid`, {
       headers,
@@ -149,7 +269,7 @@ test("a role of one of alice's tenants cannot be deleted through her other tenan
   }
 });
 
-test('a role cannot be created or deleted by a request from another site or as a form', async ({
+test('a role cannot be created, edited or deleted by a request from another site or as a form', async ({
   page,
   request,
   baseURL,
@@ -190,6 +310,33 @@ test('a role cannot be created or deleted by a request from another site or as a
   expect((await page.request.delete(roleUrl)).status()).toBe(403);
   const anonymousDelete = await request.delete(roleUrl, { headers: { origin: String(baseURL) } });
   expect(anonymousDelete.status()).toBe(401);
+  // A PUT needs our Origin, a JSON role, and a session.
+  const foreignEdit = await page.request.put(roleUrl, {
+    headers: { origin: 'http://evil.example.test', 'content-type': 'application/json' },
+    data: body,
+  });
+  expect(foreignEdit.status()).toBe(403);
+  const formEdit = await page.request.put(roleUrl, {
+    headers: { origin: String(baseURL), 'content-type': 'application/x-www-form-urlencoded' },
+    data: 'name=forged',
+  });
+  expect(formEdit.status()).toBe(403);
+  const invalidEdit = await page.request.put(roleUrl, {
+    headers: { origin: String(baseURL), 'content-type': 'application/json' },
+    data: JSON.stringify({ name: 'forged', permissions: [] }),
+  });
+  expect(invalidEdit.status()).toBe(422);
+  const anonymousEdit = await request.put(roleUrl, {
+    headers: { origin: String(baseURL), 'content-type': 'application/json' },
+    data: body,
+  });
+  expect(anonymousEdit.status()).toBe(401);
+  // A body over the size limit is refused before it is read.
+  const oversizedEdit = await page.request.put(roleUrl, {
+    headers: { origin: String(baseURL), 'content-type': 'application/json' },
+    data: JSON.stringify({ name: 'forged', permissions: ['x'.repeat(64 * 1024)] }),
+  });
+  expect(oversizedEdit.status()).toBe(413);
 });
 
 test('the pages pass the axe checks and carry the security headers', async ({ page }) => {

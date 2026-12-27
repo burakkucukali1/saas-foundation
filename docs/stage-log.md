@@ -564,3 +564,314 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A claim with a lease instead of the lock held during the send; per-tenant fairness of rounds.
 - Tying a delivery to its subscription's generation.
 - Keying the inbox on the event type too (`@workspace/messaging`, every consumer), as in Stage 13.
+
+## Stage 15: service template in the editor (2026-12-24)
+
+**What changed**
+
+- Diagnosis: the editor's errors in `tooling/service-template` (`@workspace/tsconfig/node.json` not found, `Cannot find module` for `zod` and `@workspace/*`) appear only in the editor. The template is not a workspace package (ADR 0007), so it has no `node_modules`. `pnpm typecheck`, `pnpm verify` and `pnpm check:template` passed before the change.
+- `pnpm template:link` (`tooling/scripts/src/service/template-link.ts`): links `tooling/service-template/node_modules` to `examples/sample/node_modules` (a junction on Windows, a relative symlink elsewhere). Idempotent; replaces a wrong or dangling link; refuses a real folder; explains a missing install, a removed sample or a missing template.
+- `.gitignore`: a line of its own for the link, because `node_modules/` does not match a symlink.
+- `pnpm project:remove-sample` also removes the link.
+- Tests in `tooling/scripts/test/template-link.test.ts` and `remove-sample.test.ts`.
+- README command table; ADR 0007 amended by ADR 0022.
+
+**Decisions** (docs/adr/0022)
+
+- An explicit command, not a root `postinstall`: that would run in every install, including image builds, whose install stage has only the manifests.
+- The template stays outside the workspace, and its `tsconfig.json` stays unchanged, so nothing editor-specific reaches a generated service.
+- No new CI check: `pnpm copy:drill` already generates a service and runs `pnpm verify` on it.
+
+**Checks**
+
+- With the link: `tsc -p tooling/service-template/tsconfig.json` and ESLint in the template folder pass (117 errors before); `pnpm verify` and `pnpm copy:drill` pass.
+- `pnpm service:new widgets`, `pnpm install`, then the new service's typecheck, lint, unit tests (32) and integration tests (23) passed; the service, its catalog block and its lockfile entries were removed again.
+- The new tests fail when the real-folder guard is removed, when the renderer follows links, when the `.gitignore` line is removed and when `remove-sample` keeps the link.
+- Reviewers (architecture, security, test; no database change):
+  - test, high, and security, medium: `node_modules/` does not match a symlink, so on Linux and macOS the link could be committed and would break `pnpm copy:drill`. Fixed with its own `.gitignore` line and a `git check-ignore` test;
+  - architecture, medium, and security, low: the ADR's second reason against a `postinstall` was wrong (`allowBuilds` covers dependencies only). Corrected;
+  - lows fixed: `remove-sample` left a dangling link; the sample path was defined twice; an unused platform option; tests for a dangling link, a kept link, a missing template and a link under another name.
+- Re-reviews (security, test): every finding confirmed fixed; no critical, high or medium. The test re-review's lows were done: a control showing `node_modules/` alone does not match, a real-symlink test where symlinks can be made (Linux CI; skipped on this machine), git without the developer's configuration, and a kept link checked by its timestamp.
+
+**Deferred**
+
+- The handbook (pull request "Docs: handbook", not merged yet) should mention `pnpm template:link` in getting-started and the command list once both are on `main`.
+- Not verified by hand on Linux or macOS (this machine cannot create symlinks); the `git check-ignore` test runs there in CI.
+
+## Stage 16: roles with several permissions, and role editing (2026-12-27)
+
+**What changed**
+
+- Access service:
+  - `PUT /v1/tenants/{tenantId}/roles/{roleId}` edits a tenant role's name and permissions. It needs `access.roles.manage` and, as for creating and deleting, every permission of the role, before and after the edit. The body is the create body (Zod, 1–200 catalog permissions).
+  - The store replaces the role only while it is the version the checks were made against (compare-and-set): 409 when it changed meanwhile or the name is taken.
+  - A real change writes `access.role.changed.v1` to the outbox in the same transaction, so services forget cached decisions and audit records it. An edit that changes nothing writes no event.
+  - `GET …/roles` adds `permissions`: every key of the catalog. It reaches the handler through the `Catalog` port (`permissions()`).
+  - Domain: `editRole`, `sameRole`. No migration: the app role already has UPDATE, and RLS has USING and WITH CHECK.
+- Web app:
+  - The roles panel's create form has a checkbox per catalog permission, replacing the single select.
+  - Each tenant role has an Edit action: an inline form with name, checkboxes, Save and Cancel. A refusal shows a translated message (escalation, name taken or changed meanwhile, other).
+  - System roles stay badges, with no actions.
+  - BFF: `PUT /api/tenants/{slug}/roles/{roleId}`, with the origin, content-type, size and Zod checks of the create. `newRoleSchema` allows 200 permissions, as the service does.
+  - Messages in `en` and `de`.
+- `packages/ui`: `Checkbox`, a native checkbox coloured by the theme, in the gallery and its theme and axe tests.
+- `services/access/README.md`, ADR 0013 amended, ADR 0023.
+
+**Decisions** (docs/adr/0023)
+
+- The choice of permissions comes from the catalog (`packages/contracts/src/permissions.ts`), served by the access service. The old union of the system roles' permissions was complete only because `owner` holds everything.
+- The form shows permission keys, not the catalog's English descriptions, so every locale has every text.
+- A role is replaced as a whole (`PUT`), with compare-and-set. The caller must hold the old and the new permissions.
+- A role that names a permission the catalog dropped can be edited, and saving removes the dropped permission.
+- Accepted, as for creating and deleting: the caller's grants are read just before the write, not locked with it.
+
+**Checks**
+
+- Access unit tests (285), integration tests (39) against PostgreSQL, including two truly overlapping edits of which only one wins. A mutation without the compare-and-set condition fails the integration test.
+- Web unit tests (125), including a render test of the panel with a system role holding less than the catalog. `pnpm ui:test` (8).
+- `pnpm web:e2e`:
+  - 18 of 19 pass, among them the new role editing test and the PUT checks (another site, form body, no session, another tenant, a system role).
+  - The one failure is `alice picks a tenant …`. Alice's local database holds two more tenants made by hand ("Saga Deneme", "Silo Deneme"), and the test expects exactly North and South. The data was left untouched; CI starts from an empty database.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical findings; one high from the test review.
+  - Test, high: nothing could fail if the choice went back to the union of system roles, because `owner` holds every permission. Fixed: the list comes through the `Catalog` port; the HTTP test uses the fictional catalog, and the panel test uses a system role with fewer permissions.
+  - Architecture, medium: ADR 0023 wrongly said a role with a dropped permission could not be edited. Corrected, with a test.
+  - Architecture, medium: ADR 0013 still called editing deferred. Corrected, along with its cache and escalation lines.
+  - Test, medium: system roles staying read-only, a stale edit by permissions alone, and editing through alice's other tenant. Tests added.
+  - Database, low: a test of truly overlapping edits and a deleted role in the same tenant. Added.
+  - Security, low: the service README, and the check-then-write gap. README updated; the gap is recorded as accepted in ADR 0023.
+  - Remaining lows done: cleanup in `finally`, unknown role id, `roles.read` without `roles.manage`, the refusal messages, tenant A unchanged after a refused cross-tenant edit, and 413 for an oversized PUT.
+  - Test re-review: every finding confirmed fixed; no critical or high open.
+
+**Deferred**
+
+- Audit keeps only that a role changed, not its old and new contents: the event carries `{ roleId }`. A richer event would be a new version.
+- The form offers the whole catalog, not only what the user holds, and the service refuses the rest (403, shown translated).
+
+## Stage 17: members who are not owners (2026-12-27)
+
+**What changed**
+
+- Contracts: two new permissions, `tenancy.members.read` and `tenancy.members.manage` (the `owner` system role holds them, as it holds every permission).
+- Tenancy service:
+  - `GET`/`POST /tenants/{tenantId}/members` and `DELETE /tenants/{tenantId}/members/{subject}`, guarded by access decisions (`authorizeOperations`, deny by default). A member is added without a role.
+  - Adding asks the entitlement service for the plan's `members` limit with the caller's token and counts the memberships under the tenant row's `FOR UPDATE` lock: 409 at the limit, 503 without an answer.
+  - Removing asks the access service whether the subject still holds roles: 409 while any remain.
+  - `tenancy.member.added.v1` / `removed.v1` through the outbox, with the same version sequence as provisioning (shared helpers in `membership-events.ts`).
+  - The service runs an outbox relay and a decision cache with invalidation; it needs `RABBITMQ_URL`, `ACCESS_URL` and `ENTITLEMENT_URL` (local services and image test updated). A 503's reason is logged.
+- Web app:
+  - The tenant page has a members panel: the members with their tenant-wide role, add (user ID and role), change role, remove. Shown only to users with `tenancy.members.read` and `access.assignments.read`.
+  - BFF routes `/api/tenants/{slug}/members` and `…/members/{subject}` with the origin, content-type, size and Zod checks of the roles routes.
+  - Add: membership in tenancy, then the role through access; when access refuses the role, the membership is taken back. Change: the new role first, then the old ones; members only (404 otherwise). Remove: every assignment (the owner role last), then the membership.
+  - The account page shows the user's ID, which is how a member is named.
+  - Messages in `en` and `de`; the change and remove buttons' accessible names start with their visible text.
+- ADR 0024; ADR 0013, 0015 and 0019 amended; tenancy README; the entitlement gauge's comment.
+- `e2e/observability.spec.ts`: the Prometheus test now waits for its own 401 to be exported instead of checking once (it passed only while earlier tests were slow enough).
+
+**Decisions** (docs/adr/0024)
+
+- Tenancy owns the members API; roles stay with access, so its rules (no escalation, last owner) apply unchanged.
+- Members are named by user ID. Invites by email are deferred: there is no user directory. Any valid subject is accepted, except `.` and `..`, which could never be removed again.
+- The member limit is asked of entitlement at add time; no copy of the plan in tenancy.
+- Membership and roles are kept consistent by the BFF's order of calls, with a compensation on add, not by a saga: each step is a request the user waits for.
+- Accepted race: a role given between removal's check and its delete is dropped by `member.removed` without access's rules, in the worst case the last owner. Closing it (a new removal event version, or memberships checked in access) is deferred.
+
+**Checks**
+
+- Tenancy unit tests (95) and integration tests (45). A deterministic test that an add waits for the tenant lock fails when `FOR UPDATE` is removed (checked).
+- Web unit tests (147, among them the BFF's order of calls and compensation, the panel with missing messages failing the render), integration tests (20). Access integration tests (39).
+- `pnpm web:e2e`: 22 of 23 pass, among them four new member tests: bob added with a role of North's own, refused the rest, an edit of the role reaching the entitlement service's cache within seconds, the members gauge following add and remove, role change, last owner kept, removal; bob with member management unable to add an owner, promote himself or remove alice; the free plan refusing a fourth member; the routes' origin and body checks. The one failure is still `alice picks a tenant …`, from the two hand-made local tenants ("Saga Deneme", "Silo Deneme"), left untouched.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical or high findings.
+  - Security M1 / architecture / database medium: the removal race. Recorded in ADR 0024 with the last-owner case; fix deferred.
+  - Security M2 / architecture low: the role change gave roles to non-members, and ADR 0024 claimed every route checks memberships. The BFF now checks membership (404); the ADR is corrected.
+  - Architecture medium / security low: partial removal. The owner role is taken last; partial outcomes and the 500-assignment page are documented.
+  - Security lows: dot-segment subjects refused (tenancy and BFF); the 503 reason logged; a plan without the meter means no limit (documented).
+  - Test mediums: e2e tests for the limit against the real entitlement service, escalation and the real compensation, and the relay (members gauge). Lows: the deterministic lock test, 403 for refusals and inactive tenants, DELETE 400, independent event counts, the failed compensation, `membersOf` failures, `memberRoleSchema`, missing messages failing the panel test, browser contexts closed.
+  - Architecture lows: the relay wording, the README layer row, the entitlement comment.
+
+**Deferred**
+
+- Invites by email; checking that a subject is a real user.
+- Memberships checked in access decisions, and a removal event that keeps the last owner.
+- Following `hasMore` past 500 assignments.
+
+## Stage 18: the page frame (2026-12-27)
+
+**What changed**
+
+- `packages/ui`: `Header`, `Sidebar` (a named `nav`, hidden when collapsed), `SidebarHeading`, `NavLink` (`aria-current`) and `SkipLink`, styled only from tokens, in the theme gallery.
+- Web app:
+  - Every page has the same frame (`app/layout.tsx`): "Skip to content", a header with the menu button, the app's name, the language switcher and signing in (link to `/auth/login`) or out (form to `/auth/logout`), the sidebar, and the page.
+  - The sidebar links to home, the account, and the shown tenant (else the first): its page and its `#roles` and `#members` panels. A viewer who may not see the members gets a card saying so, so the anchor always exists.
+  - Collapsing is remembered per browser in `__Host-<project>-sidebar`, written by the browser and read by the server, so the page renders in the right state.
+  - Language: `POST /preferences/locale` (our Origin, form-encoded, Zod-checked, `safeReturnTo`) sets the HttpOnly `__Host-<project>-locale`; the locale is that cookie's, else `Accept-Language`.
+  - The home page: a welcome, the viewer's tenants (with a message when tenancy does not answer), and three placeholder cards.
+  - The account page's own sign-out button moved into the header; `myTenants` is cached per render so layout and page share it.
+  - Messages in `en` and `de`.
+- ADR 0025; ADR 0016 amended; `packages/ui` README.
+
+**Decisions** (docs/adr/0025)
+
+- "Per viewer" is per browser: the two choices are cookies apart from the session, kept after signing out, with no user data.
+- The language switcher is a plain form, so it works without JavaScript; it returns to the path only.
+- Roles and members are anchors on the tenant page, not new pages.
+- Below `md` the sidebar sits above the content; one layout for all widths.
+
+**Checks**
+
+- `pnpm ui:test` (8): the new components with both themes, and axe.
+- Web unit tests (162): the locale choice, the navigation, the frame's first render.
+- `pnpm web:e2e`: 28 of 29 pass, among them six new layout tests:
+  - axe and the skip link;
+  - collapsing by mouse, Tab, Enter and Space, remembered after a reload, out of the tab order while collapsed;
+  - the language switched and back, and the route refusing other sites, missing Origin, JSON, unknown languages and foreign return paths;
+  - the sidebar's links, no token in any page or RSC answer or script-readable cookie, and the preferences kept after signing out;
+  - 360 px without sideways scrolling.
+
+  The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
+
+- In one run, the long members test passed the 30 s default once; every step had passed (the page snapshot shows the cleanup done). It now has 90 s. The cause was not found; the next runs took 8.5 s.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical or high findings.
+  - Architecture and test medium: the sidebar linked to `#members` for viewers without the panel. Fixed with the card, and an e2e check that every sidebar anchor exists for bob.
+  - Test medium: no test that the frame keeps tokens out of the browser. Added.
+  - Security lows: the route now parses with Zod and takes form bodies only.
+  - Database low: the layout asked tenancy again on pages that ask anyway. `myTenants` is wrapped in React's `cache` (sharing is unverified by a test).
+  - Architecture lows: the ADR's cost and soft-navigation wording, ADR 0016's locale line, the `session.ts` comment, the path-only return, a comment on the project name's source, and a failure message on the home page.
+  - Test lows: Tab reaching the menu, Space, the cookie value read back, apart from the session cookies, missing Origin and missing locale, the placeholder badges, attribute-order-free asserts, the trailing slash and slug encoding, the preferences after signing out. Not covered: the sidebar when tenancy does not answer.
+
+**Deferred**
+
+- A `next/link` variant of `NavLink`; the query string kept when the language changes; a test that counts the tenancy requests of a page.
+
+## Stage 19: the login screen (2026-12-27)
+
+**What changed**
+
+- A Keycloak login theme `app` (`infra/keycloak/themes/app/login`):
+  - it extends `keycloak.v2` and adds one stylesheet after Keycloak's; no template is copied;
+  - the stylesheet is generated from `tokens.json` (`keycloakLoginCss` in `packages/design-tokens`, `pnpm keycloak:theme`): the app's variables, with PatternFly's pointed at them;
+  - a logo area: a placeholder SVG used as a mask in the primary colour, above the realm's name;
+  - English and German, with the same keys in both message files.
+- The realm selects the theme and offers `en` and `de` (default `en`); Compose mounts the themes read-only. The test Keycloak copies them.
+- The BFF passes the app's language (the language cookie, else `Accept-Language`) as `ui_locales`, so the login page speaks the language the viewer was reading.
+- `pnpm infra:up` applies the realm file's theme and language settings, and only those, to an existing realm with Keycloak's admin CLI. Keycloak's import skips a realm that exists ("Import skipped" in its log), so without this an existing machine would never see the theme. The `compose` helper now pipes stdin when it is given input.
+- Passwords are still typed on Keycloak's page; the web app has no password form and uses no password grant.
+- ADR 0026; ADR 0005 amended; `packages/design-tokens` README.
+
+**Decisions** (docs/adr/0026)
+
+- Extend `keycloak.v2` and restyle it through PatternFly's variables, instead of copying templates: Keycloak upgrades keep their fixes to the form.
+- The stylesheet is generated and committed. The infrastructure needs no build step, and a test fails when the stylesheet is out of date.
+- The logo is a mask in the primary colour, so a change of the theme file recolours it too; a product replaces the SVG.
+- The app's language reaches Keycloak through the OpenID Connect `ui_locales` parameter. A language the realm does not offer falls back to English.
+- Existing realms get only the four look settings through the admin CLI. The password goes through `KC_CLI_PASSWORD`, and the CLI's token file is deleted. Nothing else changes, and no data is deleted.
+
+**Checks**
+
+- Unit tests:
+  - the generator: every token present, only its own variables used, it follows a changed token, the committed file is current;
+  - static checks of the theme, realm, Compose mount and languages;
+  - the realm settings that `infra:up` applies.
+- Web integration tests (24) against a real Keycloak:
+  - the theme's stylesheet comes after Keycloak's, and its logo is served;
+  - English and German titles for `ui_locales`, with English as the fallback;
+  - signing in through the themed form.
+
+  Without `loginTheme` in the realm, two of them fail (checked).
+
+- `pnpm infra:up` on this machine's existing realm: theme, languages and default applied (read back with the admin CLI); a second run is idempotent.
+- `pnpm web:e2e`: 30 of 31 pass, among them the two new login-theme tests:
+  - the computed colours of page, button text and background, and logo match the theme file;
+  - the app switched to German gives a German login page, and the sign-in completes.
+
+  The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
+
+- `pnpm infra:test`: the running Keycloak serves the theme in German, and a realm drifted to "before Stage 19" (no theme, English only) gets the four settings back from `infra:up` with every other setting unchanged; a second run changes nothing, and an unknown realm fails.
+- `pnpm test:integration`: everything passes. One RabbitMQ test in `packages/messaging` hit its 60 s timeout once while the e2e run and the reviewers loaded the machine; run alone, it passed (25 of 25). Messaging is unchanged in this stage.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database):
+  - Test high: no test that the `web` client refuses the password grant. Added (Keycloak answers `unauthorized_client`).
+  - Test high: no test that the password is typed on Keycloak's origin, or that the app has no password field. Added to the e2e test, for `/` signed out, and for `/account` and `/` signed in.
+  - Test medium: the `infra:up` step never ran in a test (a fresh import already has the theme). Added the drift test above; `applyRealmLook` moved into `keycloak-realm.ts` for it.
+  - Test lows:
+    - error messages are named in the refusal tests;
+    - colours that Keycloak shares with the theme are now backed by the card border and the font;
+    - a comment says why the titles prove the theme's own texts;
+    - a test that `ui_locales` is absent without a language;
+    - a clear failure for a message line without `=`.
+  - Architecture lows:
+    - `keycloakLoginCss` is no longer exported from the package index;
+    - the ADR says that the theme's directory name `app` is fixed and that only `infra:up` applies the settings.
+  - Architecture and database lows: the ADR says the realm file wins over settings changed by hand in the admin console.
+  - Test re-check of the fixes: all resolved. One new medium: the drift never showed that the login theme had changed. It now drifts to Keycloak's `base` theme and asserts the drift before restoring. One new low: a unit test now checks that `infra:up` runs the step after the containers start and exits when it fails.
+  - Security lows:
+    - the ADR says why the bootstrap admin is used (local only, on purpose);
+    - the older `local-dev-cli` password-grant client of the local realm is unchanged and recorded.
+- The `members.spec` plan-limit test timed out at the 30 s default once (a page snapshot shows it mid-way); it does many requests plus a clean-up and now has 90 s like the other long members test.
+
+**Deferred**
+
+- Themes for the account console, the admin console and emails; a dark variant (the theme file has one set of colours).
+
+## Stage 20: error reporting with Sentry (2026-12-27)
+
+**What changed**
+
+- `packages/error-reporting` (new; `@sentry/node`, `@sentry/browser` and `@sentry/core` 11.29.0):
+  - configuration from `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE`. Without a DSN nothing starts and nothing is sent;
+  - `scrubEvent` rebuilds every event from an allowlist, with texts redacted by `@workspace/logger/redact`. The only tags are `service`, `tenant_id` and `request_id`;
+  - errors only: no Sentry tracing, no default integrations, no breadcrumbs, every kind of data collection off.
+- Services: the telemetry preload starts error reporting, and `shutdownTelemetry` flushes it. The error handler of `@workspace/http` reports 5xx with the request id, and with the tenant id once the permission guard has authorized it. Uncaught exceptions and unhandled rejections are reported, and still end the process.
+- Web app:
+  - the server reports through `onRequestError`, started with the web telemetry and flushed by its shutdown. Unhandled rejections are reported and the server goes on, as Next.js does;
+  - the browser reports through a client component that the layout renders only with a DSN. The SDK loads only then;
+  - the CSP's `connect-src` gains the DSN's origin.
+- Local scripts:
+  - `web:dev`/`web:start` pass the env file's `SENTRY_*` values (all keys, empty when absent);
+  - `web:e2e` starts a fake Sentry on 127.0.0.1 and points every process at it;
+  - `web-cli` now waits for its child with an async spawn, so the fake server can answer.
+- A dependency rule, `apps-report-errors-through-telemetry`: apps reach the Node reporter only through `@workspace/telemetry/web`.
+- `.env.example` lists the three keys (DSN empty). ADR 0027; ADRs 0016 and 0017 amended; package README.
+
+**Decisions** (docs/adr/0027)
+
+- Events are built from an allowlist in `beforeSend`, not filtered against a denylist: SDK v11 collects everything by default, and a later version cannot add a field that gets through.
+- Sentry reports errors only. OpenTelemetry stays the app's own: Sentry v11 sets none up unless asked.
+- Unhandled rejections: `crash` for the services (the process ends, as Node ends it without a listener, `AbortError` included, which the SDK itself skips); `keep` for the web server, where Next.js logs them and goes on serving.
+- The tenant id goes on an event only after a permission check for it, not as the path asked for it (the logs keep that).
+- The browser gets its configuration from the server at run time (no `NEXT_PUBLIC_` value), and only when a DSN is set.
+- End-to-end tests never report to a real project: a fake Sentry receives their events and the tests read it.
+
+**Checks**
+
+- Unit tests:
+  - `packages/error-reporting` (21): the configuration, the allowlist (PostgreSQL's input values, page addresses in frames), and the real Node SDK in a child process against a fake Sentry. With every kind of secret and personal data on the scope, nothing comes through. Nothing is sent without a DSN. The process still ends on a rejection, an `AbortError` rejection or an uncaught exception, and goes on with `keep`. The payload test fails without the allowlist, the `AbortError` test without our listener (both checked);
+  - `@workspace/telemetry`: a service app under the real preload with a DSN reports a 5xx with service, tenant id and request id, without the request's cookie, bearer token or body, and still exports traces. It fails without the preload's start call (checked);
+  - `@workspace/http`: a 5xx is reported with tenant id and request id, a tenant no permission check authorized is left out, a 4xx is not;
+  - web: the real `register` and `onRequestError` with a DSN in a child process: the error arrives with the service tag only, without the request's address or cookie, and an unhandled rejection does not end the server (fails with `crash`, checked). `onRequestError` passes the error alone; the browser's configuration is absent without a DSN; the CSP gains only the DSN's origin;
+  - scripts: the env helper, the fake Sentry (it refuses broken, oversized and zip-bomb bodies, and pages cannot read what it received), and the new dependency rule.
+- `pnpm test:integration`: everything passes.
+- `pnpm images:scan`: no CRITICAL vulnerability with a fix. A first run failed in Trivy's database download ("cannot allocate memory") while the integration suite ran; alone it passed.
+- `pnpm web:e2e`: 31 of 32 pass, among them the new error-reporting test: a rejection in a signed-in page reaches the fake Sentry with the service tag only, redacted, with `infer_ip: never`, without the session cookie or the page address and query, and `connect-src` names the fake Sentry. The observability tests pass with Sentry loaded. The one failure is still `alice picks a tenant …` (the two hand-made local tenants). In one run the members plan-limit test also timed out (a run that took 3.6 minutes instead of 2.1); it passed in the next.
+
+**Reviews**
+
+- Database: one low, fixed (PostgreSQL's quoted input values blanked in error texts).
+- Security: one medium, fixed: with `strict`, any unhandled rejection would have ended the web server once a DSN was set (Next.js keeps serving). Lows:
+  - fixed: the tenant tag only after authorization; values in `Key (…)=(…)` blanked; page addresses in frames lose query and fragment; why `sdk` must stay, with an e2e check of `infer_ip`; the fake Sentry hardened;
+  - recorded in the ADR: absolute paths in Node frames; the quota (rate limits are set in the Sentry project).
+- Architecture: two mediums, fixed: the dependency rule against a bundled second SDK; the flush on shutdown. Lows fixed: the browser configuration moved out of `session.ts`; the index exports only the configuration; ADRs 0017 and 0027 name `@workspace/telemetry/web` as the web server's only way to the reporter. One low left unverified: whether pg is still patched with Sentry loaded (http and express are, by test).
+- Tests: one high, fixed: no test showed a web server error reaching Sentry (now the real instrumentation in a child process). Mediums fixed: the services' wiring under the preload; the browser without a DSN; the page-address check (now a unit test, since frames of code run by the test have no address). Lows fixed: clearer event-count assertions, the uncaught-exception payload, exact contexts in `@workspace/http`.
+- Re-checks (tests, security): every finding fixed or recorded, nothing new above low. Two lows fixed: a bracketed value containing `)` is blanked whole; the fixtures wait for the rejection event instead of a fixed 200 ms.
+- `pnpm verify`.
+- CI's secret scan found the fictional JWT in `scrub.test.ts` (gitleaks `jwt` rule). It is marked `gitleaks:allow` now, and its published commit is listed in `.gitleaksignore`, as the file says (no history rewrite). `pnpm secrets:scan` passes.
+
+**For the user**
+
+- Create the Sentry project, then run `pnpm env:init` (it adds the new keys, empty) and set `SENTRY_DSN` in `.env`; `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE` are optional. `pnpm web:dev` then reports.
+
+**Deferred**
+
+- Tenant and request ids on the web app's events; reports from messaging handlers and the outbox relay (they retry and log); source map upload; relative paths in Node frames; sampling or a rate limit in the reporter.

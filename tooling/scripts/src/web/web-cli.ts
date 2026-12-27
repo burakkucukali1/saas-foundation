@@ -2,13 +2,14 @@
 // infrastructure (web-env.ts), after starting the services it calls (local-services.ts). For e2e it
 // also provisions the fictional test tenants (e2e-fixtures.ts). Start the infrastructure first:
 // `pnpm infra:up`.
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { composeContext, ENV_FILE } from '../infra/compose.ts';
 import { readEnvFile } from '../infra/env-file.ts';
 import { provisionE2eTenants } from './e2e-fixtures.ts';
+import { startFakeSentry } from './fake-sentry.ts';
 import { localServiceUrls, localTelemetryEnv, startLocalServices } from './local-services.ts';
-import { e2eEnv, webEnv } from './web-env.ts';
+import { e2eEnv, errorReportingEnv, webEnv } from './web-env.ts';
 
 /** Scripts of apps/web to run, in order, for each command. */
 const SCRIPTS = { dev: ['dev'], start: ['build', 'start'], e2e: ['test:e2e'] } as const;
@@ -24,17 +25,26 @@ if (!isCommand(command)) {
 }
 const context = composeContext();
 const dotenv = readEnvFile(path.join(context.root, ENV_FILE));
+// Error reporting (docs/adr/0027): the developer's own DSN for dev and start; the end-to-end tests
+// report to a fake Sentry on this machine, never to a real project, and read what arrived.
+const fakeSentry = command === 'e2e' ? await startFakeSentry() : undefined;
+const errorReporting =
+  fakeSentry === undefined
+    ? errorReportingEnv(dotenv)
+    : { SENTRY_DSN: fakeSentry.dsn, SENTRY_ENVIRONMENT: 'e2e', SENTRY_RELEASE: '' };
 const env: Record<string, string | undefined> = {
   ...process.env,
   ...webEnv(context, dotenv),
   ...localServiceUrls(context),
   ...localTelemetryEnv('web', context),
+  ...errorReporting,
   ...(command === 'e2e' ? e2eEnv(context, dotenv) : {}),
+  ...(fakeSentry === undefined ? {} : { E2E_SENTRY_RECEIVED_URL: fakeSentry.receivedUrl }),
 };
 
 let status = 1;
 try {
-  const services = await startLocalServices(context, dotenv);
+  const services = await startLocalServices(context, dotenv, errorReporting);
   const stop = (): void => {
     services.stop();
   };
@@ -50,15 +60,19 @@ try {
     const commandLine = SCRIPTS[command]
       .map((script) => `pnpm --filter @workspace/web run ${script}`)
       .join(' && ');
-    const result = spawnSync(commandLine, {
-      cwd: context.root,
-      env,
-      stdio: 'inherit',
-      shell: true,
+    // Not spawnSync: this process keeps serving the fake Sentry while the tests run.
+    status = await new Promise<number>((resolve) => {
+      const child = spawn(commandLine, { cwd: context.root, env, stdio: 'inherit', shell: true });
+      child.on('error', () => {
+        resolve(1);
+      });
+      child.on('close', (code) => {
+        resolve(code ?? 1);
+      });
     });
-    status = result.status ?? 1;
   } finally {
     stop();
+    await fakeSentry?.close();
   }
 } catch (error) {
   console.error(error instanceof Error ? error.message : error);

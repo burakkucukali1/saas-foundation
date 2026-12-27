@@ -1,3 +1,4 @@
+import { ingestOrigin, readErrorReportingConfig } from '@workspace/error-reporting';
 import { z } from 'zod';
 
 // Configuration of the web app's backend-for-frontend, read once from the environment. Locally
@@ -48,6 +49,8 @@ export interface ProxyConfig {
   readonly baseUrl: URL;
   /** Keycloak: the logout form ends there, so the Content-Security-Policy allows it as a form target. */
   readonly issuer: URL;
+  /** Sentry's origin, when SENTRY_DSN is set: the browser may send error reports there. */
+  readonly errorReportingOrigin?: string;
 }
 
 /** Parses PROJECT_NAME, WEB_BASE_URL and OIDC_ISSUER like readWebConfig; throws naming the variables. */
@@ -60,10 +63,12 @@ export function readProxyConfig(env: Readonly<Record<string, string | undefined>
       `Invalid web app configuration: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`,
     );
   }
+  const errorReporting = readErrorReportingConfig(env);
   return {
     projectName: result.data.PROJECT_NAME,
     baseUrl: result.data.WEB_BASE_URL,
     issuer: result.data.OIDC_ISSUER,
+    ...(errorReporting === undefined ? {} : { errorReportingOrigin: ingestOrigin(errorReporting) }),
   };
 }
 

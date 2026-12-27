@@ -39,6 +39,20 @@ export function webEnv(
   };
 }
 
+/** The error reporting variables (docs/adr/0027), all optional; empty means off. */
+export const ERROR_REPORTING_KEYS = ['SENTRY_DSN', 'SENTRY_ENVIRONMENT', 'SENTRY_RELEASE'] as const;
+
+/**
+ * Error reporting for `web:dev` and `web:start`: the values of .env, where the developer puts
+ * their own DSN. Every key is set, empty when .env has none, so a value exported in the shell
+ * cannot turn reporting on unnoticed.
+ */
+export function errorReportingEnv(
+  dotenv: Readonly<Record<string, string>>,
+): Readonly<Record<string, string>> {
+  return Object.fromEntries(ERROR_REPORTING_KEYS.map((key) => [key, dotenv[key]?.trim() ?? '']));
+}
+
 /**
  * For the end-to-end tests only: the password of the fictional local users; Grafana's local admin
  * login, through which the observability tests read Tempo and Loki; and Mailpit's API, where the

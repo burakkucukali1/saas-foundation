@@ -320,14 +320,20 @@ test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per
     })
     .toContain('access');
 
-  // The labels the 5xx rule and the latency panel select on exist.
-  expect(
-    (
-      await prometheus(
-        'count by (http_response_status_code) (http_server_request_duration_seconds_count{job="access"})',
-      )
-    ).map((series) => series.metric['http_response_status_code']),
-  ).toContain('401');
+  // The labels the 5xx rule and the latency panel select on exist. The 401 of this test reaches
+  // Prometheus with the next export (every 15 s locally): earlier tests may have made the access
+  // series exist already, so the polls above can pass before it.
+  await expect
+    .poll(
+      async () =>
+        (
+          await prometheus(
+            'count by (http_response_status_code) (http_server_request_duration_seconds_count{job="access"})',
+          )
+        ).map((series) => series.metric['http_response_status_code']),
+      { timeout: 90_000, intervals: [2000, 5000] },
+    )
+    .toContain('401');
   expect(
     (await prometheus('http_server_request_duration_seconds_bucket{job="access"}')).length,
   ).toBeGreaterThan(0);

@@ -45,7 +45,7 @@ export async function failure(error: unknown): Promise<NextResponse> {
     if (error.status === 401) return problem(401, 'Not signed in');
     if (error.status === 403) return problem(403, 'Not allowed');
     if (error.status === 404) return problem(404, 'Not found');
-    if (error.status === 409) return problem(409, 'Already exists');
+    if (error.status === 409) return problem(409, 'Conflict');
     if (error.status === 422) return problem(422, 'Not accepted');
   }
   const { logger } = await webRuntime();

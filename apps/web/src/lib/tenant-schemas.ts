@@ -26,6 +26,8 @@ export const roleSchema = z.object({
 export const rolesSchema = z.object({
   systemRoles: z.array(z.object({ key: z.string(), permissions: z.array(z.string()) })),
   items: z.array(roleSchema),
+  /** Every permission of the catalog (packages/contracts), the choice for a tenant's roles. */
+  permissions: z.array(z.string()),
 });
 
 /** A tenant's plan and usage, as the entitlement service reports them (docs/adr/0019). */
@@ -86,13 +88,62 @@ export const EMAIL_LOCALES = ['en', 'de'] as const;
  */
 export const emailSubscriptionRequestSchema = z.strictObject({ locale: z.enum(EMAIL_LOCALES) });
 
-/** What the browser may send to create a role; the access service checks it again. */
+/**
+ * What the browser may send to create or edit a role (a role is edited as a whole); the access
+ * service checks it again. At most 200 permissions, as services/access allows.
+ */
 export const newRoleSchema = z.strictObject({
   name: z.string().regex(ROLE_NAME),
-  permissions: z.array(z.string().min(1).max(200)).min(1).max(20),
+  permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
 });
 
+/** A user's id as the identity provider issues it (Keycloak's `sub`), as the services accept it. */
+export const SUBJECT = /^[\x21-\x7e]{1,255}$/;
+
+/** A system role by key, or one of the tenant's roles by id, as the access service names them. */
+export const roleRefSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_NAME) }),
+  z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
+]);
+
+/** One of the access service's assignments, as the members panel needs it. */
+export const assignmentSchema = z.object({
+  id: z.uuid(),
+  subject: z.string(),
+  role: roleRefSchema,
+  resource: z.object({ type: z.string(), id: z.string() }).optional(),
+});
+
+/** A tenant's members, with the roles each holds tenant-wide (docs/adr/0024). */
+export const membersSchema = z.object({
+  items: z.array(
+    z.object({
+      subject: z.string(),
+      since: z.iso.datetime(),
+      roles: z.array(roleRefSchema),
+    }),
+  ),
+});
+
+/** What the browser may send to add a member: the user's id and the role to give. */
+export const newMemberSchema = z.strictObject({
+  // '.' and '..' are path segments a URL drops, so such a member could not be removed again.
+  subject: z
+    .string()
+    .regex(SUBJECT)
+    .refine((subject) => subject !== '.' && subject !== '..', 'not a path segment'),
+  role: roleRefSchema,
+});
+
+/** What the browser may send to change a member's role. */
+export const memberRoleSchema = z.strictObject({ role: roleRefSchema });
+
 export type Tenant = z.infer<typeof tenantSchema>;
+export type RoleRef = z.infer<typeof roleRefSchema>;
+export type Assignment = z.infer<typeof assignmentSchema>;
+export type Members = z.infer<typeof membersSchema>;
+export type Member = Members['items'][number];
+export type NewMember = z.infer<typeof newMemberSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;
 export type NewRole = z.infer<typeof newRoleSchema>;
@@ -103,6 +154,11 @@ export type Notifications = z.infer<typeof notificationsSchema>;
 export type TenantNotification = Notifications['items'][number];
 export type EmailSubscription = z.infer<typeof emailSubscriptionSchema>;
 export type EmailSubscriptionRequest = z.infer<typeof emailSubscriptionRequestSchema>;
+
+/** The query key of a tenant's members, the same on the server (prefetch) and in the browser. */
+export function membersQueryKey(tenantSlug: string): readonly ['tenant', string, 'members'] {
+  return ['tenant', tenantSlug, 'members'];
+}
 
 /** The query key of a tenant's roles, the same on the server (prefetch) and in the browser. */
 export function rolesQueryKey(tenantSlug: string): readonly ['tenant', string, 'roles'] {

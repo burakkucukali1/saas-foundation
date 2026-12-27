@@ -1,7 +1,9 @@
 import 'server-only';
 import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/web-core';
+import { cache } from 'react';
 import { z } from 'zod';
 import {
+  assignmentSchema,
   auditRecordsSchema,
   emailSubscriptionSchema,
   entitlementsSchema,
@@ -10,7 +12,11 @@ import {
   rolesSchema,
   TENANT_SLUG,
   tenantSchema,
+  type Assignment,
   type AuditRecords,
+  type Members,
+  type NewMember,
+  type RoleRef,
   type EmailSubscription,
   type EmailSubscriptionRequest,
   type Entitlements,
@@ -47,12 +53,15 @@ async function client(service: Service): Promise<ApiClient> {
   });
 }
 
-/** The signed-in user's tenants. */
-export async function myTenants(): Promise<Tenant[]> {
+/**
+ * The signed-in user's tenants. Asked once per server render (React's cache): the layout's sidebar
+ * and the page share the answer (docs/adr/0025).
+ */
+export const myTenants = cache(async (): Promise<Tenant[]> => {
   const tenancy = await client('tenancy');
   const { items } = await tenancy.get('/me/tenants', z.object({ items: z.array(tenantSchema) }));
   return items;
-}
+});
 
 /**
  * The tenant of a slug, when the signed-in user is a member; undefined otherwise. The tenancy
@@ -214,4 +223,143 @@ export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
   });
   if (created === undefined) throw new ApiError(502);
   return created;
+}
+
+/**
+ * Replaces a tenant role's name and permissions (needs access.roles.manage, and both the old and
+ * the new permissions). The access service then tells the services caching its decisions
+ * (access.role.changed.v1).
+ */
+export async function updateRole(tenant: Tenant, roleId: string, role: NewRole): Promise<Role> {
+  const access = await client('access');
+  const updated = await access.request('PUT', apiPath`/v1/tenants/${tenant.id}/roles/${roleId}`, {
+    body: { name: role.name, permissions: role.permissions },
+    schema: roleSchema,
+  });
+  if (updated === undefined) throw new ApiError(502);
+  return updated;
+}
+
+/** The most assignments read at once: the access service's own limit for one page. */
+const ASSIGNMENT_PAGE = 500;
+
+async function assignmentsOf(tenant: Tenant, subject?: string): Promise<Assignment[]> {
+  const access = await client('access');
+  const query = subject === undefined ? '' : `subject=${encodeURIComponent(subject)}&`;
+  const { items } = await access.get(
+    `${apiPath`/v1/tenants/${tenant.id}/assignments`}?${query}limit=${String(ASSIGNMENT_PAGE)}`,
+    z.object({ items: z.array(assignmentSchema) }),
+  );
+  return items;
+}
+
+/**
+ * The tenant's members (tenancy service), each with the roles it holds tenant-wide (access
+ * service). `'hidden'` when the user may not see them: only roles with tenancy.members.read and
+ * access.assignments.read may, and that is not a failure.
+ */
+async function membershipsOf(tenant: Tenant): Promise<{ subject: string; since: string }[]> {
+  const tenancy = await client('tenancy');
+  const { items } = await tenancy.get(
+    apiPath`/tenants/${tenant.id}/members`,
+    z.object({ items: z.array(z.object({ subject: z.string(), since: z.iso.datetime() })) }),
+  );
+  return items;
+}
+
+export async function membersOf(tenant: Tenant): Promise<Members | 'hidden'> {
+  try {
+    const [memberships, assignments] = await Promise.all([
+      membershipsOf(tenant),
+      assignmentsOf(tenant),
+    ]);
+    const members = { items: memberships };
+    return {
+      items: members.items.map((member) => ({
+        ...member,
+        roles: assignments
+          .filter((each) => each.subject === member.subject && each.resource === undefined)
+          .map((each) => each.role),
+      })),
+    };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
+}
+
+function sameRole(left: RoleRef, right: RoleRef): boolean {
+  if (left.kind === 'system') return right.kind === 'system' && right.key === left.key;
+  return right.kind === 'tenant' && right.roleId === left.roleId;
+}
+
+async function giveRole(tenant: Tenant, subject: string, role: RoleRef): Promise<void> {
+  const access = await client('access');
+  await access.request('POST', apiPath`/v1/tenants/${tenant.id}/assignments`, {
+    body: { subject, role },
+    schema: assignmentSchema,
+  });
+}
+
+async function takeAssignment(tenant: Tenant, assignmentId: string): Promise<void> {
+  const access = await client('access');
+  await access.request('DELETE', apiPath`/v1/tenants/${tenant.id}/assignments/${assignmentId}`);
+}
+
+/**
+ * Adds an existing user as a member (tenancy service, within the plan's member limit) and gives
+ * them a role (access service, under its rules: no escalation). When the role cannot be given, the
+ * membership is taken back, so no member is left without the role the user asked for.
+ */
+export async function addMember(tenant: Tenant, member: NewMember): Promise<void> {
+  const tenancy = await client('tenancy');
+  await tenancy.request('POST', apiPath`/tenants/${tenant.id}/members`, {
+    body: { subject: member.subject },
+    schema: z.object({ subject: z.string() }),
+  });
+  try {
+    await giveRole(tenant, member.subject, member.role);
+  } catch (error) {
+    await tenancy
+      .request('DELETE', apiPath`/tenants/${tenant.id}/members/${member.subject}`)
+      .catch((undo: unknown) => reportFailure('member without role left behind', undo));
+    throw error;
+  }
+}
+
+/**
+ * Gives a member another tenant-wide role: the new one first, then the others are taken away, so
+ * the member is never left without one. The access service's rules apply to each step: no
+ * escalation, and the last owner stays (409). A subject that is not a member is "not found": this
+ * route gives roles to members only.
+ */
+export async function changeMemberRole(
+  tenant: Tenant,
+  subject: string,
+  role: RoleRef,
+): Promise<void> {
+  if (!(await membershipsOf(tenant)).some((member) => member.subject === subject)) {
+    throw new ApiError(404);
+  }
+  const held = (await assignmentsOf(tenant, subject)).filter((each) => each.resource === undefined);
+  if (!held.some((each) => sameRole(each.role, role))) await giveRole(tenant, subject, role);
+  for (const each of held.filter((assignment) => !sameRole(assignment.role, role))) {
+    await takeAssignment(tenant, each.id);
+  }
+}
+
+/**
+ * Removes a member: first every role it holds in the tenant (access service, under its rules: the
+ * last owner stays), then the membership (tenancy service, which refuses while roles are left).
+ * The owner role goes last, so a last owner who is refused (409) keeps their other roles too.
+ */
+export async function removeMember(tenant: Tenant, subject: string): Promise<void> {
+  const held = await assignmentsOf(tenant, subject);
+  const isOwner = (each: Assignment): boolean =>
+    each.role.kind === 'system' && each.role.key === 'owner';
+  for (const each of [...held.filter((one) => !isOwner(one)), ...held.filter(isOwner)]) {
+    await takeAssignment(tenant, each.id);
+  }
+  const tenancy = await client('tenancy');
+  await tenancy.request('DELETE', apiPath`/tenants/${tenant.id}/members/${subject}`);
 }

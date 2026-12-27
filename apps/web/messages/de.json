@@ -2,18 +2,53 @@
   "app": {
     "title": "SaaS Foundation"
   },
-  "home": {
-    "signIn": "Anmelden",
-    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "signedInAs": "Angemeldet als {username}.",
+  "layout": {
+    "skipToContent": "Zum Inhalt springen",
+    "menu": "Menü",
+    "navigation": "Hauptnavigation",
+    "home": "Startseite",
     "account": "Ihr Konto",
+    "overview": "Übersicht",
+    "roles": "Rollen",
+    "members": "Mitglieder",
+    "language": "Sprache",
+    "changeLanguage": "Sprache wechseln",
+    "signIn": "Anmelden",
+    "signOut": "Abmelden",
+    "signedInAs": "Angemeldet als {username}"
+  },
+  "locales": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "tenants": "Ihre Mandanten",
-    "noTenants": "Sie sind noch Mitglied keines Mandanten."
+    "noTenants": "Sie sind noch Mitglied keines Mandanten.",
+    "welcome": "Willkommen",
+    "intro": "Ein Ausgangspunkt für ein Produkt: Melden Sie sich an, um Ihre Mandanten zu sehen.",
+    "placeholder": "Platzhalter",
+    "cards": {
+      "start": {
+        "title": "Erste Schritte",
+        "body": "Hier stehen später Schritte für neue Nutzer."
+      },
+      "team": {
+        "title": "Ihr Team",
+        "body": "Hier steht später eine Übersicht über das Team."
+      },
+      "usage": {
+        "title": "Nutzung",
+        "body": "Hier stehen später Zahlen zum Tarif."
+      }
+    },
+    "tenantsFailed": "Ihre Mandanten konnten nicht geladen werden. Versuchen Sie es später erneut."
   },
   "account": {
     "title": "Ihr Konto",
     "signedInAs": "Angemeldet als",
-    "signOut": "Abmelden"
+    "userId": "Ihre Benutzer-ID",
+    "userIdHint": "Geben Sie sie dem Eigentümer eines Mandanten, um als Mitglied hinzugefügt zu werden."
   },
   "tenant": {
     "switcher": "Mandant",
@@ -30,17 +65,31 @@
         "title": "Neue Rolle",
         "name": "Name",
         "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben.",
-        "permission": "Berechtigung",
         "submit": "Rolle anlegen",
         "submitting": "Wird angelegt …",
         "created": "Rolle angelegt.",
         "failed": "Die Rolle konnte nicht angelegt werden.",
-        "exists": "Eine Rolle mit diesem Namen gibt es schon."
+        "exists": "Eine Rolle mit diesem Namen gibt es schon.",
+        "permissions": "Berechtigungen",
+        "permissionsHint": "Mindestens eine auswählen.",
+        "denied": "Sie können nur Berechtigungen vergeben, die Sie selbst haben."
       },
       "delete": {
         "submit": "Löschen",
         "label": "Rolle {name} löschen",
         "failed": "Die Rolle konnte nicht gelöscht werden."
+      },
+      "edit": {
+        "submit": "Bearbeiten",
+        "label": "Rolle {name} bearbeiten",
+        "title": "Rolle {name} bearbeiten",
+        "save": "Speichern",
+        "saving": "Wird gespeichert …",
+        "cancel": "Abbrechen",
+        "saved": "Rolle gespeichert.",
+        "failed": "Die Rolle konnte nicht gespeichert werden.",
+        "conflict": "Eine andere Rolle hat diesen Namen, oder die Rolle wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
+        "denied": "Sie können nur Rollen ändern, deren Berechtigungen Sie haben, und nur Berechtigungen vergeben, die Sie selbst haben."
       }
     },
     "plan": {
@@ -90,6 +139,43 @@
         "entitlement-plan-changed": "Tarif geändert",
         "entitlement-limit-reached": "Limit erreicht"
       }
+    },
+    "members": {
+      "title": "Mitglieder",
+      "description": "Wer zu diesem Mandanten gehört, und welche Rolle jede Person hat.",
+      "loading": "Mitglieder werden geladen …",
+      "loadFailed": "Die Mitglieder konnten nicht geladen werden.",
+      "you": "Sie",
+      "noRole": "keine Rolle",
+      "roleOf": "Rolle von {subject}",
+      "chooseRole": "Rolle auswählen",
+      "change": {
+        "submit": "Rolle ändern",
+        "label": "Rolle ändern für {subject}",
+        "denied": "Sie können nur Rollen vergeben und entziehen, deren Berechtigungen Sie haben.",
+        "conflict": "Der letzte Eigentümer des Mandanten muss die Eigentümerrolle behalten.",
+        "failed": "Die Rolle konnte nicht geändert werden."
+      },
+      "remove": {
+        "submit": "Entfernen",
+        "label": "Entfernen: Mitglied {subject}",
+        "denied": "Sie können nur Mitglieder entfernen, deren Rollen Sie selbst entziehen könnten.",
+        "conflict": "Der letzte Eigentümer des Mandanten kann nicht entfernt werden.",
+        "failed": "Das Mitglied konnte nicht entfernt werden."
+      },
+      "add": {
+        "title": "Mitglied hinzufügen",
+        "subject": "Benutzer-ID",
+        "subjectHint": "Die Person findet ihre ID auf ihrer Kontoseite.",
+        "role": "Rolle",
+        "submit": "Mitglied hinzufügen",
+        "submitting": "Wird hinzugefügt …",
+        "added": "Mitglied hinzugefügt.",
+        "denied": "Sie dürfen keine Mitglieder hinzufügen, oder nicht mit dieser Rolle.",
+        "conflict": "Diese Person ist schon Mitglied, oder der Tarif erlaubt keine weiteren Mitglieder.",
+        "failed": "Das Mitglied konnte nicht hinzugefügt werden."
+      },
+      "hidden": "Sie können die Mitglieder dieses Mandanten nicht sehen: Ihre Rolle erlaubt es nicht."
     }
   },
   "errors": {

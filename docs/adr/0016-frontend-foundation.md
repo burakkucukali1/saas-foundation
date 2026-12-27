@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the sample service runs locally; role deletion)
+- Amended by: docs/adr/0017 (the sample service runs locally; role deletion), docs/adr/0025 (a language switcher: a cookie of the viewer's choice goes before `Accept-Language`), docs/adr/0027 (`connect-src` gains Sentry's origin when SENTRY_DSN is set)
 
 ## Context
 
@@ -42,7 +42,7 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
 
 - **Why a package of its own:** every product app copies the foundation and needs the same client, query setup and switcher (docs/adr/0003, 0004). Today `apps/web` is its only consumer; the package keeps that code out of the app the products replace. `react`, `next` and `@tanstack/react-query` are peer dependencies, so the app supplies one copy of each.
 - **TanStack Query:** a new `QueryClient` per server request and one in the browser. Server components prefetch with `query()` and pass the result through `HydrationBoundary`. Queries do not retry a 4xx.
-- **next-intl, without locale routing:** the locale comes from `Accept-Language` (`negotiateLocale`), so URLs carry the tenant only. Every page is dynamic anyway, because it reads the session, so next-intl's static rendering limits and Cache Components do not apply. `keyDifferences` backs the test that every locale has the same keys. The app has `en` (the default) and `de` as a second locale, to prove the setup; products choose their own.
+- **next-intl, without locale routing:** the locale comes from `Accept-Language` (`negotiateLocale`), or the viewer's choice in a cookie (docs/adr/0025), so URLs carry the tenant only. Every page is dynamic anyway, because it reads the session, so next-intl's static rendering limits and Cache Components do not apply. `keyDifferences` backs the test that every locale has the same keys. The app has `en` (the default) and `de` as a second locale, to prove the setup; products choose their own.
 - `TenantSwitcher` (a client component) only navigates to `/t/<slug>`. The server resolves the tenant again on every request, so the choice grants nothing.
 - `ErrorFallback` never shows an error's message.
 
@@ -112,7 +112,7 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
     - `Accept-Language: de` gives the German page.
 - **Not decided here:**
   - The administrative revocation route (docs/adr/0013) waits for platform administration.
-  - A locale switcher (a cookie overriding `Accept-Language`) comes when a product needs one.
+  - A locale switcher (a cookie overriding `Accept-Language`) comes when a product needs one. **Done in Stage 18** (docs/adr/0025).
   - Radix primitives come with the first component that needs one.
   - `Strict-Transport-Security` is left to the hosting's TLS terminator, which knows the domain; local development is plain HTTP.
   - The theme script of the web app runs `packages/design-tokens/src/generate-cli.ts` by relative path; a bin entry comes if a second app needs it.

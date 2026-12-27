@@ -10,6 +10,7 @@ import { createServiceApp, openApiDocument } from '../src/presentation/http/app.
 import { bearer, fakeVerifier } from './support/fake-verifier.ts';
 import {
   ADMIN,
+  CATALOG_PERMISSIONS,
   idSequence,
   MEMBER,
   NOW,
@@ -133,9 +134,13 @@ describe('access over HTTP', () => {
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
       systemRoles: { key: string }[];
+      permissions: string[];
       items: { name: string; unknownPermissions: string[] }[];
     };
     expect(body.systemRoles.map((role) => role.key)).toEqual(['owner']);
+    // Every permission of the service's catalog can be chosen: the fictional one here, whose
+    // permissions differ from the system roles the answer lists (those of @workspace/contracts).
+    expect(body.permissions).toEqual([...CATALOG_PERMISSIONS]);
     expect(body.items.find((role) => role.name === 'legacy')).toMatchObject({
       unknownPermissions: ['demo.legacy.purge'],
     });
@@ -179,6 +184,40 @@ describe('access over HTTP', () => {
     expect((await create('writers', [WRITE])).status).toBe(201);
     expect((await create('writers', [WRITE])).status).toBe(409);
     expect((await create('purgers', ['demo.legacy.purge'])).status).toBe(422);
+  });
+
+  it('edits a role’s name and permissions with PUT', async () => {
+    const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'editable',
+      permissions: [READ],
+    });
+    const { id: roleId } = (await created.json()) as { id: string };
+    const route = `/v1/tenants/${TENANT}/roles/${roleId}`;
+
+    const edited = await call(OWNER, 'PUT', route, { name: 'edited', permissions: [WRITE, READ] });
+    expect(edited.status).toBe(200);
+    expect(await edited.json()).toMatchObject({
+      id: roleId,
+      name: 'edited',
+      permissions: [READ, WRITE],
+    });
+
+    expect((await call(OWNER, 'PUT', route, { name: 'writers', permissions: [READ] })).status).toBe(
+      409,
+    );
+    const outside = await call(OWNER, 'PUT', route, {
+      name: 'edited',
+      permissions: ['demo.legacy.purge'],
+    });
+    expect(outside.status).toBe(422);
+    expect((await call(OWNER, 'PUT', route, { name: 'edited' })).status).toBe(400);
+    expect((await call(ADMIN, 'PUT', route, { name: 'edited', permissions: [READ] })).status).toBe(
+      403,
+    );
+    const unknown = `/v1/tenants/${TENANT}/roles/00000000-0000-4000-8000-0000000000ff`;
+    expect((await call(OWNER, 'PUT', unknown, { name: 'x', permissions: [READ] })).status).toBe(
+      404,
+    );
   });
 
   it.each([

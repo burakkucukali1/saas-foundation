@@ -18,7 +18,15 @@ export interface LocalService {
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
-  { name: 'tenancy', dir: 'services/tenancy', port: 'TENANCY_PORT' },
+  // Adding a member asks the entitlement service for the plan's member limit (docs/adr/0024).
+  {
+    name: 'tenancy',
+    dir: 'services/tenancy',
+    port: 'TENANCY_PORT',
+    env: ({ ports }) => ({
+      ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
+    }),
+  },
   { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
   // Counts members from the tenancy service's events, so it starts before the e2e tenants are made.
   { name: 'entitlement', dir: 'services/entitlement', port: 'ENTITLEMENT_PORT' },
@@ -185,6 +193,8 @@ export interface RunningServices {
 export async function startLocalServices(
   context: Pick<ComposeContext, 'root' | 'config' | 'ports'>,
   dotenv: Readonly<Record<string, string>>,
+  /** Set for every service as well, e.g. error reporting (docs/adr/0027). */
+  sharedEnv: Readonly<Record<string, string>> = {},
 ): Promise<RunningServices> {
   const children: ChildProcess[] = [];
   const started = LOCAL_SERVICES;
@@ -203,7 +213,7 @@ export async function startLocalServices(
       // As in the service's `start` script and image.
       const child = spawn(process.execPath, SERVICE_ARGS, {
         cwd,
-        env: { ...process.env, ...localServiceEnv(service, context, dotenv) },
+        env: { ...process.env, ...localServiceEnv(service, context, dotenv), ...sharedEnv },
         stdio: 'inherit',
       });
       children.push(child);

@@ -214,6 +214,22 @@ describe('login', () => {
     );
   });
 
+  it('refuses the password grant for the web client: passwords go only to the login page', async () => {
+    const response = await fetch(`${keycloak.issuer()}/protocol/openid-connect/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'password',
+        client_id: 'web',
+        client_secret: keycloak.secrets.webClientSecret,
+        username: 'alice',
+        password: keycloak.secrets.testUserPassword,
+      }),
+    });
+    expect(response.status).toBe(400);
+    expect(((await response.json()) as { error: string }).error).toBe('unauthorized_client');
+  });
+
   it('finishes a login only once', async () => {
     const { authorizationUrl, loginId } = await auth.startLogin('/');
     const callback = await keycloak.authorize(
@@ -254,6 +270,71 @@ describe('login', () => {
     const { sessionId } = await auth.finishLogin(callback, loginId, previous);
     expect(sessionId).not.toBe(previous);
     expect(await store.readSession(previous)).toBeUndefined();
+  });
+});
+
+/** Keycloak's login page for a login the BFF started, as a browser receives it. */
+async function loginPage(uiLocale?: string): Promise<string> {
+  const { authorizationUrl } = await auth.startLogin('/', uiLocale);
+  const response = await fetch(authorizationUrl);
+  expect(response.status).toBe(200);
+  return response.text();
+}
+
+describe('the login page (docs/adr/0026)', () => {
+  it("uses the app's login theme: its stylesheet after Keycloak's, and its logo", async () => {
+    const page = await loginPage('en');
+    const sheets = [...page.matchAll(/<link href="([^"]+\.css)" rel="stylesheet"/g)].map(
+      (match) => match[1] ?? '',
+    );
+    const app = sheets.findIndex((href) => href.endsWith('/login/app/css/app.css'));
+    expect(app).toBeGreaterThan(sheets.findIndex((href) => href.endsWith('/css/styles.css')));
+    expect(sheets.findIndex((href) => href.endsWith('/css/styles.css'))).toBeGreaterThan(-1);
+    const css = await fetch(new URL(sheets[app] ?? '', keycloak.baseUrl));
+    expect(css.status).toBe(200);
+    const text = await css.text();
+    expect(text).toContain('--pf-v5-global--primary-color--100: var(--color-primary);');
+    const logo = await fetch(
+      new URL(sheets[app] ?? '', keycloak.baseUrl).href.replace(/css\/app\.css$/, 'img/logo.svg'),
+    );
+    expect(logo.status).toBe(200);
+    expect(await logo.text()).toContain('<svg');
+  });
+
+  // Keycloak's own titles are "Sign in to your account" and "Bei Ihrem Konto anmelden": these
+  // shorter ones come from the theme's message files.
+  it("shows the login form in the app's language, English or German", async () => {
+    const english = await loginPage('en');
+    expect(english).toMatch(/<html[^>]* lang="en"/);
+    expect(english).toMatch(/id="kc-page-title">(<!--[^>]*-->)?\s*Sign in\s*</);
+    const german = await loginPage('de');
+    expect(german).toMatch(/<html[^>]* lang="de"/);
+    expect(german).toMatch(/id="kc-page-title">(<!--[^>]*-->)?\s*Anmelden\s*</);
+    for (const page of [english, german]) expect(page).toMatch(/<form[^>]+id="kc-form-login"/);
+  });
+
+  it('asks for a language only when it was given one', async () => {
+    const without = await auth.startLogin('/');
+    expect(without.authorizationUrl.searchParams.has('ui_locales')).toBe(false);
+    const withLocale = await auth.startLogin('/', 'de');
+    expect(withLocale.authorizationUrl.searchParams.get('ui_locales')).toBe('de');
+  });
+
+  it('falls back to English for a language the realm does not offer', async () => {
+    const page = await loginPage('fr');
+    expect(page).toMatch(/<html[^>]* lang="en"/);
+  });
+
+  it('still signs a user in through the themed form', async () => {
+    const { authorizationUrl, loginId } = await auth.startLogin('/account', 'de');
+    expect(authorizationUrl.searchParams.get('ui_locales')).toBe('de');
+    const callback = await keycloak.authorize(
+      authorizationUrl.href,
+      { username: 'bob', password: keycloak.secrets.testUserPassword },
+      auth.redirectUri,
+    );
+    const { returnTo } = await auth.finishLogin(callback, loginId, undefined);
+    expect(returnTo).toBe('/account');
   });
 });
 

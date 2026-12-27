@@ -1,15 +1,16 @@
 import { dehydrate, HydrationBoundary } from '@tanstack/react-query';
+import { Card, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
 import { makeQueryClient } from '@workspace/web-core';
 import { TenantSwitcher } from '@workspace/web-core/tenant-switcher';
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { panelState } from '../../../lib/panel.ts';
-import { rolesQueryKey } from '../../../lib/tenant-schemas.ts';
+import { membersQueryKey, rolesQueryKey } from '../../../lib/tenant-schemas.ts';
 import { currentUser } from '../../../server/session.ts';
 import {
   entitlementsOf,
+  membersOf,
   myTenants,
   notificationPanelOf,
   recentActivityOf,
@@ -18,6 +19,7 @@ import {
   tenantBySlug,
 } from '../../../server/tenant-data.ts';
 import { ActivityPanel } from './activity-panel.tsx';
+import { MembersPanel } from './members-panel.tsx';
 import { NotificationsPanel } from './notifications-panel.tsx';
 import { PlanPanel } from './plan-panel.tsx';
 import { RolesPanel } from './roles-panel.tsx';
@@ -39,7 +41,7 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [tenants, t, , entitlements, activity, notifications] = await Promise.all([
+  const [tenants, t, , entitlements, activity, notifications, members] = await Promise.all([
     myTenants(),
     getTranslations('tenant'),
     queryClient
@@ -58,7 +60,16 @@ export default async function TenantPage({
       await reportFailure('notifications failed', error);
       return 'failed' as const;
     }),
+    // Only users who may see the members get the panel (tenancy.members.read and
+    // access.assignments.read); a failed prefetch shows in the panel, which tries again.
+    membersOf(tenant).catch(async (error: unknown) => {
+      await reportFailure('members failed', error);
+      return 'failed' as const;
+    }),
   ]);
+  if (members !== 'hidden' && members !== 'failed') {
+    queryClient.setQueryData(membersQueryKey(tenant.slug), members);
+  }
 
   const plan = panelState(entitlements);
   const recent = panelState(activity);
@@ -66,9 +77,6 @@ export default async function TenantPage({
   return (
     <main className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
-        <Link className="text-sm text-primary underline underline-offset-4" href="/">
-          {(await getTranslations('app'))('title')}
-        </Link>
         <TenantSwitcher
           tenants={tenants.map(({ slug, name }) => ({ slug, name }))}
           current={tenant.slug}
@@ -82,6 +90,17 @@ export default async function TenantPage({
       {plan.show && <PlanPanel entitlements={plan.data} />}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
+        {members === 'hidden' ? (
+          // The sidebar links here (#members) for every member: say why there is nothing to see.
+          <Card id="members">
+            <CardHeader>
+              <CardTitle>{t('members.title')}</CardTitle>
+              <CardDescription>{t('members.hidden')}</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : (
+          <MembersPanel tenantSlug={tenant.slug} you={user.subject} />
+        )}
       </HydrationBoundary>
       {notified.show && <NotificationsPanel tenantSlug={tenant.slug} data={notified.data} />}
       {recent.show && <ActivityPanel records={recent.data} />}

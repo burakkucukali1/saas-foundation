@@ -1,7 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import path from 'node:path';
-import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import {
+  startTestPostgres,
+  startTestRabbitMq,
+  type TestPostgres,
+  type TestRabbitMq,
+} from '@workspace/testing';
 import {
   GenericContainer,
   Network,
@@ -28,6 +33,7 @@ const NO_TELEMETRY_EXPORT = {
 
 let network: StartedNetwork | undefined;
 let postgres: TestPostgres | undefined;
+let rabbitmq: TestRabbitMq | undefined;
 let service: StartedTestContainer | undefined;
 let migration: { status: number | null; output: string } | undefined;
 let base = '';
@@ -69,7 +75,10 @@ function database(): TestPostgres {
 beforeAll(async () => {
   docker(['build', '--file', DOCKERFILE, '--tag', IMAGE, '.']);
   network = await new Network().start();
-  postgres = await startTestPostgres({ extraServices: [SERVICE_NAME], network });
+  [postgres, rabbitmq] = await Promise.all([
+    startTestPostgres({ extraServices: [SERVICE_NAME], network }),
+    startTestRabbitMq({ extraServices: [SERVICE_NAME], network }),
+  ]);
 
   migration = migrateAs(`${SERVICE_NAME}_migrator`);
   if (migration.status !== 0) throw new Error(`migration failed:\n${migration.output}`);
@@ -78,8 +87,13 @@ beforeAll(async () => {
     .withNetwork(network)
     .withEnvironment({
       DATABASE_URL: database().networkConnectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
-      // Fictional; no token reaches the verifier in this test, so its keys are never fetched.
+      // The membership events' relay and the decision cache's listener use the broker.
+      RABBITMQ_URL: rabbitmq.networkUrl(SERVICE_NAME),
+      // Fictional; no token reaches the verifier in this test, so its keys are never fetched, and
+      // neither service is ever asked.
       OIDC_ISSUER: 'https://login.example.test/realms/fictional',
+      ACCESS_URL: 'http://access.example.test:3000',
+      ENTITLEMENT_URL: 'http://entitlement.example.test:3000',
       ...NO_TELEMETRY_EXPORT,
     })
     .withExposedPorts(PORT)
@@ -94,6 +108,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await service?.stop();
   await postgres?.stop();
+  await rabbitmq?.stop();
   await network?.stop();
   spawnSync('docker', ['image', 'rm', '--force', IMAGE]);
 });
