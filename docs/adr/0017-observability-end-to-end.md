@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
+- Amended by: docs/adr/0027 (the telemetry preload and the web telemetry also start error reporting to Sentry, off without SENTRY_DSN)
 
 ## Context
 

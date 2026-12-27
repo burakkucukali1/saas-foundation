@@ -27,6 +27,7 @@ export function proxy(request: NextRequest): NextResponse {
   const policy = contentSecurityPolicy({
     nonce,
     identityProvider: settings.issuer,
+    errorReporting: settings.errorReportingOrigin,
     development: process.env.NODE_ENV === 'development',
   });
   const headers = new Headers(request.headers);

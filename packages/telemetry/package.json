@@ -27,6 +27,7 @@
     "@opentelemetry/resources": "3.1.2",
     "@opentelemetry/sdk-node": "0.302.0",
     "@opentelemetry/sdk-trace": "3.1.2",
+    "@workspace/error-reporting": "workspace:*",
     "@workspace/logger": "workspace:*",
     "import-in-the-middle": "3.7.2"
   },

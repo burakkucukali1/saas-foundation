@@ -1,3 +1,4 @@
+import { readErrorReportingConfig, type ErrorReportingConfig } from '@workspace/error-reporting';
 import { cookies } from 'next/headers';
 import { isSidebarCollapsed, preferenceCookieNames } from '../lib/preferences.ts';
 import { webRuntime } from './runtime.ts';
@@ -29,6 +30,15 @@ export interface SidebarPreference {
   /** The cookie the browser writes when the viewer toggles the sidebar. */
   readonly cookieName: string;
   readonly collapsed: boolean;
+}
+
+/**
+ * The browser's error reporting configuration (docs/adr/0027), or undefined without SENTRY_DSN. The
+ * DSN carries the Sentry project's public key, which browsers send with every event by design; it
+ * is no session data and no token.
+ */
+export function browserErrorReporting(): ErrorReportingConfig | undefined {
+  return readErrorReportingConfig(process.env);
 }
 
 export async function sidebarPreference(): Promise<SidebarPreference> {

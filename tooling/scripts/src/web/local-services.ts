@@ -193,6 +193,8 @@ export interface RunningServices {
 export async function startLocalServices(
   context: Pick<ComposeContext, 'root' | 'config' | 'ports'>,
   dotenv: Readonly<Record<string, string>>,
+  /** Set for every service as well, e.g. error reporting (docs/adr/0027). */
+  sharedEnv: Readonly<Record<string, string>> = {},
 ): Promise<RunningServices> {
   const children: ChildProcess[] = [];
   const started = LOCAL_SERVICES;
@@ -211,7 +213,7 @@ export async function startLocalServices(
       // As in the service's `start` script and image.
       const child = spawn(process.execPath, SERVICE_ARGS, {
         cwd,
-        env: { ...process.env, ...localServiceEnv(service, context, dotenv) },
+        env: { ...process.env, ...localServiceEnv(service, context, dotenv), ...sharedEnv },
         stdio: 'inherit',
       });
       children.push(child);

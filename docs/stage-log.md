@@ -814,3 +814,50 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Themes for the account console, the admin console and emails; a dark variant (the theme file has one set of colours).
+
+## Stage 20: error reporting with Sentry (2026-12-27)
+
+**What changed**
+
+- `packages/error-reporting` (new; `@sentry/node`, `@sentry/browser` and `@sentry/core` 11.29.0):
+  - configuration from `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE`. Without a DSN nothing starts and nothing is sent;
+  - `scrubEvent` rebuilds every event from an allowlist, with texts redacted by `@workspace/logger/redact`. The only tags are `service`, `tenant_id` and `request_id`;
+  - errors only: no Sentry tracing, no default integrations, no breadcrumbs, every kind of data collection off.
+- Services: the telemetry preload starts error reporting. The error handler of `@workspace/http` reports 5xx with the request id and the requested tenant. Uncaught exceptions and unhandled rejections are reported, and still end the process.
+- Web app:
+  - the server reports through `onRequestError`, started with the web telemetry;
+  - the browser reports through a client component that the layout renders only with a DSN. The SDK loads only then;
+  - the CSP's `connect-src` gains the DSN's origin.
+- Local scripts:
+  - `web:dev`/`web:start` pass the env file's `SENTRY_*` values (all keys, empty when absent);
+  - `web:e2e` starts a fake Sentry on 127.0.0.1 and points every process at it;
+  - `web-cli` now waits for its child with an async spawn, so the fake server can answer.
+- `.env.example` lists the three keys (DSN empty). ADR 0027; ADRs 0016 and 0017 amended; package README.
+
+**Decisions** (docs/adr/0027)
+
+- Events are built from an allowlist in `beforeSend`, not filtered against a denylist: SDK v11 collects everything by default, and a later version cannot add a field that gets through.
+- Sentry reports errors only. OpenTelemetry stays the app's own: Sentry v11 sets none up unless asked.
+- Unhandled rejections in `strict` mode, so a process still ends as Node ends it without a listener.
+- The browser gets its configuration from the server at run time (no `NEXT_PUBLIC_` value), and only when a DSN is set.
+- End-to-end tests never report to a real project: a fake Sentry receives their events and the tests read it.
+
+**Checks**
+
+- Unit tests:
+  - `packages/error-reporting` (16): the configuration, the allowlist, and the real Node SDK in a child process against a fake Sentry. With every kind of secret and personal data on the scope, nothing comes through. Nothing is sent without a DSN, and the process still ends on a rejection or an uncaught exception. The payload test fails without the allowlist (checked);
+  - `@workspace/http`: a 5xx is reported with tenant id and request id, a 4xx is not;
+  - web: `onRequestError` passes the error alone, and the CSP gains only the DSN's origin;
+  - scripts: the env helper and the fake Sentry.
+- `pnpm test:integration`: everything passes.
+- `pnpm images:scan`: no CRITICAL vulnerability with a fix. A first run failed in Trivy's database download ("cannot allocate memory") while the integration suite ran; alone it passed.
+- `pnpm web:e2e`: 31 of 32 pass, among them the new error-reporting test: a rejection in a signed-in page reaches the fake Sentry with the service tag only, redacted, without the session cookie or the page address, and `connect-src` names the fake Sentry. The observability tests pass with Sentry loaded. The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
+- `pnpm verify`.
+
+**For the user**
+
+- Create the Sentry project, then run `pnpm env:init` (it adds the new keys, empty) and set `SENTRY_DSN` in `.env`; `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE` are optional. `pnpm web:dev` then reports.
+
+**Deferred**
+
+- Tenant and request ids on the web app's events; reports from messaging handlers and the outbox relay (they retry and log); source map upload.

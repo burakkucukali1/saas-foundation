@@ -19,6 +19,7 @@ const config: NextConfig = {
     '@workspace/ui',
     '@workspace/web-core',
     '@workspace/design-tokens',
+    '@workspace/error-reporting',
   ],
   // Loaded by Node.js at run time, not bundled: the OpenTelemetry SDK and its exporters are Node.js
   // packages, and Node.js strips the package's TypeScript types itself (docs/adr/0017).

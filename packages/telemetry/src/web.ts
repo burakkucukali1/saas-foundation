@@ -6,6 +6,7 @@
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import type { TextMapPropagator } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { startErrorReporting } from '@workspace/error-reporting/node';
 import {
   edgePropagator,
   resourceDetectors,
@@ -55,7 +56,15 @@ export function startWebTelemetry(env: Environment = process.env): void {
     void shutdownWebTelemetry();
   };
   process.once('SIGTERM', stopping);
+  // Errors to Sentry, only when SENTRY_DSN is set (docs/adr/0027), as in the services' preload.
+  startErrorReporting(env['OTEL_SERVICE_NAME'] ?? 'web', env);
 }
+
+/**
+ * Reports a failed request of the web app's server (Next.js's onRequestError) to Sentry; does
+ * nothing without SENTRY_DSN. Loaded through this package, so Node.js loads the SDK unbundled.
+ */
+export { reportError } from '@workspace/error-reporting/node';
 
 /** Flushes and stops the web app's telemetry. */
 export async function shutdownWebTelemetry(): Promise<void> {

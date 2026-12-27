@@ -32,6 +32,14 @@ export function getRequestContext(): RequestContext | undefined {
   return storage.getStore();
 }
 
+/**
+ * The tenant the current request asked for, for error reports only (docs/adr/0027), as the logs
+ * carry it: never for a decision. Not exported from the package.
+ */
+export function reportedTenantId(): string | undefined {
+  return storage.getStore()?.requestedTenantId;
+}
+
 /** The span attribute that carries the tenant; logs carry it as `tenantId`. */
 export const TENANT_SPAN_ATTRIBUTE = 'tenant.id';
 
