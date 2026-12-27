@@ -1,8 +1,10 @@
 import { cookies } from 'next/headers';
+import { isSidebarCollapsed, preferenceCookieNames } from '../lib/preferences.ts';
 import { webRuntime } from './runtime.ts';
 
-// The only part of the backend-for-frontend that pages and layouts may use (.dependency-cruiser.mjs):
-// it gives them who is signed in, never a token, so no token can reach a client component.
+// One of the two parts of the backend-for-frontend that pages and layouts may use
+// (.dependency-cruiser.mjs, with tenant-data.ts): it gives them who is signed in and the viewer's
+// preferences, never a token, so no token can reach a client component.
 
 /** What pages may know about the signed-in user. */
 export interface SignedInUser {
@@ -20,4 +22,18 @@ export async function currentUser(): Promise<SignedInUser | undefined> {
   return session === undefined
     ? undefined
     : { subject: session.subject, username: session.username };
+}
+
+/** The viewer's sidebar choice of this browser (docs/adr/0025): no user data, so pages may have it. */
+export interface SidebarPreference {
+  /** The cookie the browser writes when the viewer toggles the sidebar. */
+  readonly cookieName: string;
+  readonly collapsed: boolean;
+}
+
+export async function sidebarPreference(): Promise<SidebarPreference> {
+  const jar = await cookies();
+  const { config } = await webRuntime();
+  const cookieName = preferenceCookieNames(config.projectName).sidebar;
+  return { cookieName, collapsed: isSidebarCollapsed(jar.get(cookieName)?.value) };
 }

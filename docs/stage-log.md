@@ -695,3 +695,52 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Invites by email; checking that a subject is a real user.
 - Memberships checked in access decisions, and a removal event that keeps the last owner.
 - Following `hasMore` past 500 assignments.
+
+## Stage 18: the page frame (2026-12-27)
+
+**What changed**
+
+- `packages/ui`: `Header`, `Sidebar` (a named `nav`, hidden when collapsed), `SidebarHeading`, `NavLink` (`aria-current`) and `SkipLink`, styled only from tokens, in the theme gallery.
+- Web app:
+  - Every page has the same frame (`app/layout.tsx`): "Skip to content", a header with the menu button, the app's name, the language switcher and signing in (link to `/auth/login`) or out (form to `/auth/logout`), the sidebar, and the page.
+  - The sidebar links to home, the account, and the shown tenant (else the first): its page and its `#roles` and `#members` panels. A viewer who may not see the members gets a card saying so, so the anchor always exists.
+  - Collapsing is remembered per browser in `__Host-<project>-sidebar`, written by the browser and read by the server, so the page renders in the right state.
+  - Language: `POST /preferences/locale` (our Origin, form-encoded, Zod-checked, `safeReturnTo`) sets the HttpOnly `__Host-<project>-locale`; the locale is that cookie's, else `Accept-Language`.
+  - The home page: a welcome, the viewer's tenants (with a message when tenancy does not answer), and three placeholder cards.
+  - The account page's own sign-out button moved into the header; `myTenants` is cached per render so layout and page share it.
+  - Messages in `en` and `de`.
+- ADR 0025; ADR 0016 amended; `packages/ui` README.
+
+**Decisions** (docs/adr/0025)
+
+- "Per viewer" is per browser: the two choices are cookies apart from the session, kept after signing out, with no user data.
+- The language switcher is a plain form, so it works without JavaScript; it returns to the path only.
+- Roles and members are anchors on the tenant page, not new pages.
+- Below `md` the sidebar sits above the content; one layout for all widths.
+
+**Checks**
+
+- `pnpm ui:test` (8): the new components with both themes, and axe.
+- Web unit tests (162): the locale choice, the navigation, the frame's first render.
+- `pnpm web:e2e`: 28 of 29 pass, among them six new layout tests:
+  - axe and the skip link;
+  - collapsing by mouse, Tab, Enter and Space, remembered after a reload, out of the tab order while collapsed;
+  - the language switched and back, and the route refusing other sites, missing Origin, JSON, unknown languages and foreign return paths;
+  - the sidebar's links, no token in any page or RSC answer or script-readable cookie, and the preferences kept after signing out;
+  - 360 px without sideways scrolling.
+
+  The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
+
+- In one run, the long members test passed the 30 s default once; every step had passed (the page snapshot shows the cleanup done). It now has 90 s. The cause was not found; the next runs took 8.5 s.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical or high findings.
+  - Architecture and test medium: the sidebar linked to `#members` for viewers without the panel. Fixed with the card, and an e2e check that every sidebar anchor exists for bob.
+  - Test medium: no test that the frame keeps tokens out of the browser. Added.
+  - Security lows: the route now parses with Zod and takes form bodies only.
+  - Database low: the layout asked tenancy again on pages that ask anyway. `myTenants` is wrapped in React's `cache` (sharing is unverified by a test).
+  - Architecture lows: the ADR's cost and soft-navigation wording, ADR 0016's locale line, the `session.ts` comment, the path-only return, a comment on the project name's source, and a failure message on the home page.
+  - Test lows: Tab reaching the menu, Space, the cookie value read back, apart from the session cookies, missing Origin and missing locale, the placeholder badges, attribute-order-free asserts, the trailing slash and slug encoding, the preferences after signing out. Not covered: the sidebar when tenancy does not answer.
+
+**Deferred**
+
+- A `next/link` variant of `NavLink`; the query string kept when the language changes; a test that counts the tenancy requests of a page.

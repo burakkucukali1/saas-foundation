@@ -10,9 +10,14 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  Header,
   Input,
   Label,
+  NavLink,
   Select,
+  Sidebar,
+  SidebarHeading,
+  SkipLink,
 } from '../src/index.ts';
 
 // Every component of the package, with the computed styles each one must take from the theme file.
@@ -201,6 +206,77 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'background-color', value: (t) => t.color.muted },
       { property: 'color', value: (t) => t.color['muted-foreground'] },
       { property: 'border-top-left-radius', value: (t) => t.radius.sm },
+    ],
+  },
+  {
+    components: ['Header'],
+    id: 'header',
+    element: <Header>North team</Header>,
+    expect: [
+      { property: 'background-color', value: (t) => t.color.surface },
+      { property: 'color', value: (t) => t.color['surface-foreground'] },
+      { property: 'padding-left', value: (t) => times(t.spacing, 4) },
+    ],
+  },
+  {
+    components: ['Sidebar', 'SidebarHeading', 'NavLink'],
+    id: 'sidebar',
+    element: (
+      <Sidebar label="Specimen navigation">
+        <SidebarHeading>North</SidebarHeading>
+        <NavLink href="#overview" current>
+          Overview
+        </NavLink>
+        <NavLink href="#roles">Roles</NavLink>
+      </Sidebar>
+    ),
+    expect: [
+      { property: 'background-color', value: (t) => t.color.muted },
+      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'padding-left', value: (t) => times(t.spacing, 3) },
+    ],
+  },
+  {
+    components: ['SidebarHeading'],
+    id: 'sidebar-heading',
+    element: <SidebarHeading>North</SidebarHeading>,
+    expect: [
+      { property: 'color', value: (t) => t.color['muted-foreground'] },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+      { property: 'font-weight', value: (t) => t.fontWeight.semibold },
+    ],
+  },
+  {
+    components: ['NavLink'],
+    id: 'nav-link-current',
+    element: (
+      <NavLink href="#current" current>
+        Overview
+      </NavLink>
+    ),
+    expect: [
+      { property: 'background-color', value: (t) => t.color.primary },
+      { property: 'color', value: (t) => t.color['primary-foreground'] },
+      { property: 'border-top-left-radius', value: (t) => t.radius.md },
+      { property: 'font-weight', value: (t) => t.fontWeight.medium },
+    ],
+  },
+  {
+    components: ['NavLink'],
+    id: 'nav-link',
+    element: <NavLink href="#other">Members</NavLink>,
+    expect: [
+      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
+  },
+  {
+    components: ['SkipLink'],
+    id: 'skip-link',
+    element: <SkipLink href="#specimen-name">Skip to content</SkipLink>,
+    expect: [
+      { property: 'background-color', value: (t) => t.color.primary },
+      { property: 'color', value: (t) => t.color['primary-foreground'] },
     ],
   },
 ];

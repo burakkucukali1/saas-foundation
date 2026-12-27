@@ -1,6 +1,6 @@
 # @workspace/ui
 
-Components in the style of shadcn/ui, owned here, built on Tailwind CSS v4 (docs/adr/0016): `Button`, `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`), `Label`, `Input`, `Select`, `Alert`, `Badge`, and `cn`.
+Components in the style of shadcn/ui, owned here, built on Tailwind CSS v4 (docs/adr/0016): `Button`, `Card` (`CardHeader`, `CardTitle`, `CardDescription`, `CardContent`), `Label`, `Input`, `Select`, `Checkbox`, `Alert`, `Badge`, the page frame (`Header`, `Sidebar`, `SidebarHeading`, `NavLink`, `SkipLink`; docs/adr/0025), and `cn`.
 
 - Styles come only from token classes (`bg-primary`, `rounded-md`, `text-sm`). The lint rule `theme/no-literal-styles` refuses literal colors and lengths, arbitrary values, palette classes and inline styles in `src/`.
 - An app collects the classes with `@source` on this package's `src/` (see `apps/web/src/app/globals.css`).

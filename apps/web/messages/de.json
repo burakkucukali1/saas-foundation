@@ -2,18 +2,51 @@
   "app": {
     "title": "SaaS Foundation"
   },
-  "home": {
-    "signIn": "Anmelden",
-    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "signedInAs": "Angemeldet als {username}.",
+  "layout": {
+    "skipToContent": "Zum Inhalt springen",
+    "menu": "Menü",
+    "navigation": "Hauptnavigation",
+    "home": "Startseite",
     "account": "Ihr Konto",
+    "overview": "Übersicht",
+    "roles": "Rollen",
+    "members": "Mitglieder",
+    "language": "Sprache",
+    "changeLanguage": "Sprache wechseln",
+    "signIn": "Anmelden",
+    "signOut": "Abmelden",
+    "signedInAs": "Angemeldet als {username}"
+  },
+  "locales": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "tenants": "Ihre Mandanten",
-    "noTenants": "Sie sind noch Mitglied keines Mandanten."
+    "noTenants": "Sie sind noch Mitglied keines Mandanten.",
+    "welcome": "Willkommen",
+    "intro": "Ein Ausgangspunkt für ein Produkt: Melden Sie sich an, um Ihre Mandanten zu sehen.",
+    "placeholder": "Platzhalter",
+    "cards": {
+      "start": {
+        "title": "Erste Schritte",
+        "body": "Hier stehen später Schritte für neue Nutzer."
+      },
+      "team": {
+        "title": "Ihr Team",
+        "body": "Hier steht später eine Übersicht über das Team."
+      },
+      "usage": {
+        "title": "Nutzung",
+        "body": "Hier stehen später Zahlen zum Tarif."
+      }
+    },
+    "tenantsFailed": "Ihre Mandanten konnten nicht geladen werden. Versuchen Sie es später erneut."
   },
   "account": {
     "title": "Ihr Konto",
     "signedInAs": "Angemeldet als",
-    "signOut": "Abmelden",
     "userId": "Ihre Benutzer-ID",
     "userIdHint": "Geben Sie sie dem Eigentümer eines Mandanten, um als Mitglied hinzugefügt zu werden."
   },
@@ -141,7 +174,8 @@
         "denied": "Sie dürfen keine Mitglieder hinzufügen, oder nicht mit dieser Rolle.",
         "conflict": "Diese Person ist schon Mitglied, oder der Tarif erlaubt keine weiteren Mitglieder.",
         "failed": "Das Mitglied konnte nicht hinzugefügt werden."
-      }
+      },
+      "hidden": "Sie können die Mitglieder dieses Mandanten nicht sehen: Ihre Rolle erlaubt es nicht."
     }
   },
   "errors": {

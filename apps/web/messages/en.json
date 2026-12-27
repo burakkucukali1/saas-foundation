@@ -2,18 +2,51 @@
   "app": {
     "title": "SaaS Foundation"
   },
-  "home": {
-    "signIn": "Sign in",
-    "loginFailed": "Sign-in failed. Please try again.",
-    "signedInAs": "Signed in as {username}.",
+  "layout": {
+    "skipToContent": "Skip to content",
+    "menu": "Menu",
+    "navigation": "Main navigation",
+    "home": "Home",
     "account": "Your account",
+    "overview": "Overview",
+    "roles": "Roles",
+    "members": "Members",
+    "language": "Language",
+    "changeLanguage": "Change language",
+    "signIn": "Sign in",
+    "signOut": "Sign out",
+    "signedInAs": "Signed in as {username}"
+  },
+  "locales": {
+    "en": "English",
+    "de": "Deutsch"
+  },
+  "home": {
+    "loginFailed": "Sign-in failed. Please try again.",
     "tenants": "Your tenants",
-    "noTenants": "You are not a member of any tenant yet."
+    "noTenants": "You are not a member of any tenant yet.",
+    "welcome": "Welcome",
+    "intro": "A starting point for a product: sign in to see your tenants.",
+    "placeholder": "Placeholder",
+    "cards": {
+      "start": {
+        "title": "Getting started",
+        "body": "Steps for new users will go here."
+      },
+      "team": {
+        "title": "Your team",
+        "body": "A summary of the team will go here."
+      },
+      "usage": {
+        "title": "Usage",
+        "body": "Figures about the plan will go here."
+      }
+    },
+    "tenantsFailed": "Your tenants could not be loaded. Try again later."
   },
   "account": {
     "title": "Your account",
     "signedInAs": "Signed in as",
-    "signOut": "Sign out",
     "userId": "Your user ID",
     "userIdHint": "Give it to a tenant’s owner to be added as a member."
   },
@@ -141,7 +174,8 @@
         "denied": "You may not add members, or not with this role.",
         "conflict": "This user is a member already, or the plan allows no more members.",
         "failed": "The member could not be added."
-      }
+      },
+      "hidden": "You cannot see the members of this tenant: your role does not allow it."
     }
   },
   "errors": {

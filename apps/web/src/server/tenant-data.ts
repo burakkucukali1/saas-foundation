@@ -1,5 +1,6 @@
 import 'server-only';
 import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/web-core';
+import { cache } from 'react';
 import { z } from 'zod';
 import {
   assignmentSchema,
@@ -52,12 +53,15 @@ async function client(service: Service): Promise<ApiClient> {
   });
 }
 
-/** The signed-in user's tenants. */
-export async function myTenants(): Promise<Tenant[]> {
+/**
+ * The signed-in user's tenants. Asked once per server render (React's cache): the layout's sidebar
+ * and the page share the answer (docs/adr/0025).
+ */
+export const myTenants = cache(async (): Promise<Tenant[]> => {
   const tenancy = await client('tenancy');
   const { items } = await tenancy.get('/me/tenants', z.object({ items: z.array(tenantSchema) }));
   return items;
-}
+});
 
 /**
  * The tenant of a slug, when the signed-in user is a member; undefined otherwise. The tenancy
