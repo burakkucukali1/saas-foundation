@@ -904,3 +904,61 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Not verified: exemplar links in Grafana, the Grafana dashboard behind its login, the 8 GB Docker memory figure.
 - The lows listed under "Not taken" above.
+
+## Stage 21: optional export to Grafana Cloud (2026-12-28)
+
+**What changed**
+
+- `infra/otel-collector/grafana-cloud.yaml` (new): a `basic_auth/grafana_cloud` extension and an `otlphttp/grafana_cloud` exporter, added to the traces, logs and metrics pipelines next to the local exporter.
+- `infra/compose.grafana-cloud.yaml` (new): gives the collector that file as its second `--config`, mounted read-only, and passes `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_INSTANCE_ID` and `GRAFANA_CLOUD_API_TOKEN` to the collector only.
+- `config.yaml` and `compose.yaml` are unchanged.
+- `tooling/scripts`:
+  - `pnpm infra:*` adds the Compose file only when all three keys have a value, from `.env` or the shell;
+  - with only some keys set, or an endpoint that is not `https`, it stops with a message naming the keys;
+  - `infra:up` prints "Grafana Cloud export on" or "off";
+  - `check:secret-sources` knows external secrets (`EXTERNAL_SECRETS`), which must be empty in `.env.example`, and also checks the new Compose file.
+- `.env.example`: the three keys, empty, with where to find their values.
+- `@workspace/testing` exports `readComposeService`, `findRepositoryRoot` and `pinRyukImage`. Their second user is the new integration test in `@workspace/telemetry` (`pnpm test:integration`).
+- ADR 0028; ADRs 0017 and 0018 amended. Handbook:
+  - a "Grafana Cloud (optional)" section in running-and-checking;
+  - lines in the architecture, getting-started and using-the-foundation pages;
+  - the ADR index.
+
+**Decisions**
+
+- The switch is at the collector: services and the web app still send to the local collector only, and the local pipelines are unchanged.
+- The second collector file names the local exporter again in every pipeline. A list in a later `--config` replaces the earlier one (checked with the pinned image, not stated in the collector's docs).
+- `basic_auth`, the extension's current name; `basicauth` is a deprecated alias.
+- Not in CI: the workflows use no secret but `GITHUB_TOKEN` (ADR 0018). A Grafana Cloud token in GitHub's secrets would not be read until that rule changes.
+- Recommended by Grafana, not done: Alloy instead of the upstream collector.
+
+**Checks**
+
+- `pnpm verify` passed.
+- `@workspace/telemetry` integration test (Testcontainers, the pinned collector image and the real files and command):
+  - a span, a log record and a gauge reach a fake gateway that requires the fictional Basic credentials;
+  - stand-ins for Tempo, Loki and Prometheus, at the names `config.yaml` uses, still receive all three;
+  - with a wrong token the gateway refuses and the local ends still receive;
+  - with the local exporter removed from the second file, both tests fail (checked).
+- Unit tests: the switch, the Compose arguments, both new files against the local ones, and the external secret.
+- On this machine, with fictional values and an unresolvable `.test` endpoint in the shell:
+  - `pnpm infra:up` printed "on", and the collector logged retries for the cloud exporter;
+  - `pnpm infra:test` passed 62 of 63, its observability tests among them. The one failure is the CONNECT-grant check, which also lists the silo database of a tenant left from earlier manual tests on this machine; CI starts empty.
+  - `pnpm web:e2e` passed 31 of 32, all observability tests among them (traces in Tempo, logs in Loki, metrics in Prometheus). The failure is "alice picks a tenant…", caused by the same leftover local tenants.
+- Then `pnpm infra:up` without the values printed "off".
+
+**Stage 20, after the fact**
+
+- In PR #24's second CI run, `examples/sample/test-integration/image.test.ts` ("migrates, starts ready under row-level security, and requires an access token") failed once with `TypeError: fetch failed` (`SocketError: other side closed`). The POST went out on the connection kept alive after `/health/ready`, and the server had closed it.
+- The job passed when it was re-run, without code changes. It is recorded as a flake, most likely a keep-alive race between the test's client and the server's idle timeout. It was not reproduced, so a keep-alive problem in the service is not ruled out.
+
+**For the person**
+
+- Create the Grafana Cloud stack. From its OpenTelemetry tile, set `GRAFANA_CLOUD_OTLP_ENDPOINT`, `GRAFANA_CLOUD_INSTANCE_ID` and `GRAFANA_CLOUD_API_TOKEN` in `.env` (after `pnpm env:init`), then run `pnpm infra:up`.
+- In GitHub secrets they would be unused: CI does not export.
+
+**Deferred**
+
+- Exporting from CI (needs ADR 0018's secret rule changed).
+- Making the sample image test's requests independent of keep-alive.
+- Not verified: the token's access policy scopes, and an export to a real Grafana Cloud stack.

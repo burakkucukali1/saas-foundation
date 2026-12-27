@@ -807,6 +807,9 @@ importers:
       '@workspace/http':
         specifier: workspace:*
         version: link:../http
+      '@workspace/testing':
+        specifier: workspace:*
+        version: link:../testing
       '@workspace/tsconfig':
         specifier: workspace:*
         version: link:../../tooling/tsconfig
@@ -819,12 +822,18 @@ importers:
       pino:
         specifier: 10.4.0
         version: 10.4.0
+      testcontainers:
+        specifier: 12.2.2
+        version: 12.2.2(bare-buffer@3.7.4)(supports-color@7.2.0)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(vite@8.4.2(@types/node@26.6.12)(jiti@2.7.0)(yaml@2.9.1))
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
       zod:
         specifier: 4.6.7
         version: 4.6.7

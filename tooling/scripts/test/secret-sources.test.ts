@@ -26,6 +26,14 @@ describe('checkEnvExample', () => {
     expect(checkEnvExample('.env.example', line)).toHaveLength(1);
   });
 
+  it('accepts an external secret only when it is empty (docs/adr/0028)', () => {
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=\n')).toEqual([]);
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=__GENERATE__')).toEqual([
+      '.env.example: GRAFANA_CLOUD_API_TOKEN must be empty, not a value',
+    ]);
+    expect(checkEnvExample('.env.example', 'GRAFANA_CLOUD_API_TOKEN=fictional')).toHaveLength(1);
+  });
+
   it('passes the repository example file', () => {
     expect(
       checkEnvExample('.env.example', readFileSync(path.join(ROOT, '.env.example'), 'utf8')),

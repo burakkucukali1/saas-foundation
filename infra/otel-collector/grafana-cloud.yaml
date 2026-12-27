@@ -1,0 +1,26 @@
+# Optional export to Grafana Cloud (docs/adr/0028). `pnpm infra:*` passes this file to the collector
+# after config.yaml only when GRAFANA_CLOUD_OTLP_ENDPOINT, GRAFANA_CLOUD_INSTANCE_ID and
+# GRAFANA_CLOUD_API_TOKEN are all set (infra/compose.grafana-cloud.yaml). Each pipeline names the
+# local exporter again: a list in a later file replaces the earlier one, so Tempo, Loki and
+# Prometheus keep receiving everything they did before.
+extensions:
+  basic_auth/grafana_cloud:
+    client_auth:
+      username: ${env:GRAFANA_CLOUD_INSTANCE_ID}
+      password: ${env:GRAFANA_CLOUD_API_TOKEN}
+
+exporters:
+  otlphttp/grafana_cloud:
+    endpoint: ${env:GRAFANA_CLOUD_OTLP_ENDPOINT}
+    auth:
+      authenticator: basic_auth/grafana_cloud
+
+service:
+  extensions: [basic_auth/grafana_cloud]
+  pipelines:
+    traces:
+      exporters: [otlp/tempo, otlphttp/grafana_cloud]
+    logs:
+      exporters: [otlphttp/loki, otlphttp/grafana_cloud]
+    metrics:
+      exporters: [otlphttp/prometheus, otlphttp/grafana_cloud]

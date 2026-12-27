@@ -213,6 +213,7 @@ flowchart LR
 - The trace context travels in HTTP headers and inside outbox rows, so one trace covers a request and every consumer of its events.
 - Log lines carry `requestId`, `tenantId` and `correlationId`; spans carry `tenant.id`. Metrics never carry the tenant.
 - Errors (5xx in services, server and browser errors in the web app) go to Sentry only when `SENTRY_DSN` is set, never with tokens, cookies or bodies. Every event carries the service; a service's events also carry the request id, and the tenant id once the operation's permission check has passed. Web events carry the service only. The DSN is public in every page (and in `connect-src`), so set rate limits and inbound filters in the Sentry project ([ADR 0027](adr/0027-error-reporting-with-sentry.md)).
+- Optionally the collector also exports all three signals to Grafana Cloud, when the three `GRAFANA_CLOUD_*` keys are set; the local pipelines stay as they are ([ADR 0028](adr/0028-optional-export-to-grafana-cloud.md)).
 - Provisioned: one dashboard and two alert rules ([Running and checking](running-and-checking.md#dashboard-and-alerts)). Details: [ADR 0017](adr/0017-observability-end-to-end.md).
 
 ## Strategies

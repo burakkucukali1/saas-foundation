@@ -58,6 +58,7 @@ function printEndpoints(): void {
     ],
     ['OTLP gRPC / HTTP', `127.0.0.1:${p.OTEL_GRPC_PORT} / http://127.0.0.1:${p.OTEL_HTTP_PORT}`],
     ['Grafana', `http://127.0.0.1:${p.GRAFANA_PORT}`],
+    ['Grafana Cloud export', context.grafanaCloud === true ? 'on (docs/adr/0028)' : 'off'],
   ];
   console.log('\nEndpoints (credentials are in .env):');
   for (const [label, value] of rows) console.log(`  ${(label ?? '').padEnd(20)} ${value ?? ''}`);

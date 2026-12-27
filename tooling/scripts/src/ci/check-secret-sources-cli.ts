@@ -1,5 +1,5 @@
 // `pnpm check:secret-sources`: no secret outside the generated .env and GitHub's secrets
-// (docs/adr/0018). Reads .env.example, infra/compose.yaml, the workflows and the list of tracked
+// (docs/adr/0018). Reads .env.example, the Compose files in infra/, the workflows and the list of tracked
 // files; never the .env itself.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -18,7 +18,9 @@ const notes: string[] = [];
 const read = (relative: string): string => readFileSync(path.join(repoRoot, relative), 'utf8');
 
 problems.push(...checkEnvExample('.env.example', read('.env.example')));
-problems.push(...checkCompose('infra/compose.yaml', read(path.join('infra', 'compose.yaml'))));
+for (const file of ['compose.yaml', 'compose.grafana-cloud.yaml']) {
+  problems.push(...checkCompose(`infra/${file}`, read(path.join('infra', file))));
+}
 
 const workflows = path.join(repoRoot, '.github', 'workflows');
 for (const file of existsSync(workflows) ? readdirSync(workflows) : []) {

@@ -84,7 +84,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 ### OpenTelemetry Collector — the telemetry entrance
 
 - **For:** receiving traces, logs and metrics from the services and the web app, and forwarding them.
-- **In this project:** `infra/otel-collector/config.yaml`. OTLP gRPC on `15317`, OTLP HTTP on `15318`. Pipeline: memory limiter, batch, then traces to Tempo, logs to Loki, metrics to Prometheus.
+- **In this project:** `infra/otel-collector/config.yaml`. OTLP gRPC on `15317`, OTLP HTTP on `15318`. Pipeline: memory limiter, batch, then traces to Tempo, logs to Loki, metrics to Prometheus; optionally also all three to [Grafana Cloud](#grafana-cloud-optional).
 - **URL:** none to open.
 - **Healthy:** no health check of its own. `pnpm infra:test` proves the path to Loki. `pnpm infra:logs otel-collector` shows export errors.
 
@@ -114,6 +114,19 @@ Loki, Tempo and the collector have no container health check (the collector imag
 - **In this project:** everything is provisioned from files in `infra/grafana/provisioning` (data sources, the dashboard, alert rules). The UI cannot save changes to them. Anonymous access and sign-up are off. Traces link to their logs. The Prometheus data source is set up to link exemplars to Tempo, but Prometheus runs without exemplar storage and no panel asks for exemplars, so expect no metric-to-trace links (unverified in the UI).
 - **URL:** <http://localhost:15300>, user `admin`.
 - **Healthy:** <http://localhost:15300/api/health> answers `{"database":"ok",…}`.
+
+### Grafana Cloud (optional)
+
+- **For:** seeing the same traces, logs and metrics in a hosted Grafana, next to the local one. Off unless you turn it on ([ADR 0028](adr/0028-optional-export-to-grafana-cloud.md)).
+- **In this project:** the collector also sends every signal to Grafana Cloud's OTLP gateway (`infra/otel-collector/grafana-cloud.yaml`, added by `infra/compose.grafana-cloud.yaml`). The local Tempo, Loki, Prometheus and Grafana work exactly as before. Services and the web app are not changed. Prometheus's own scrapes (RabbitMQ, Keycloak, Tempo, Loki) stay local.
+- **Turn it on:**
+  1. In the Grafana Cloud portal, open your stack's OpenTelemetry tile (Configure). Note the OTLP endpoint and the instance ID, and create a token there.
+  2. Set all three in your `.env` (`pnpm env:init` adds the keys, empty): `GRAFANA_CLOUD_OTLP_ENDPOINT` (for example `https://otlp-gateway-<region>.grafana.net/otlp`), `GRAFANA_CLOUD_INSTANCE_ID`, `GRAFANA_CLOUD_API_TOKEN`. Never put them anywhere else.
+  3. `pnpm infra:up`. It prints `Grafana Cloud export on`.
+- **Turn it off:** empty all three, then `pnpm infra:up` (prints `off`). Only some of them set, or an endpoint that is not `https`, stops `infra:*` with a message naming the keys.
+- **What leaves your machine:** spans with tenant ids and routes, the services' redacted log lines with tenant and request ids, and metrics every 15 s. Decide that before turning it on.
+- **Healthy:** data appears in your stack's Explore within a minute. `pnpm infra:logs otel-collector` shows `Exporting failed` for `otlphttp/grafana_cloud` when the endpoint or the token is wrong (401). The local exporters keep working meanwhile.
+- **Not in CI:** the workflows use no secret but `GITHUB_TOKEN` ([ADR 0018](adr/0018-releases-images-and-secret-sources.md)), so a GitHub secret would not be read.
 
 ## Service health endpoints
 

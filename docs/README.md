@@ -44,6 +44,7 @@ Read in this order if you are new to the repository:
 | [0025](adr/0025-app-layout-and-viewer-preferences.md)           | App layout and viewer preferences           |
 | [0026](adr/0026-keycloak-login-theme.md)                        | Keycloak login theme                        |
 | [0027](adr/0027-error-reporting-with-sentry.md)                 | Error reporting with Sentry                 |
+| [0028](adr/0028-optional-export-to-grafana-cloud.md)            | Optional export to Grafana Cloud            |
 
 ## History
 

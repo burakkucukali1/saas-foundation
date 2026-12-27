@@ -1,0 +1,14 @@
+# Optional: the collector also exports to Grafana Cloud (docs/adr/0028). `pnpm infra:*` adds this
+# file after compose.yaml only when the three GRAFANA_CLOUD_* keys are set in .env (or the shell);
+# without them the local stack runs exactly as compose.yaml defines it. Never run it by hand.
+services:
+  otel-collector:
+    command:
+      - --config=/etc/otelcol/config.yaml
+      - --config=/etc/otelcol/grafana-cloud.yaml
+    volumes:
+      - ./otel-collector/grafana-cloud.yaml:/etc/otelcol/grafana-cloud.yaml:ro
+    environment:
+      GRAFANA_CLOUD_OTLP_ENDPOINT: ${GRAFANA_CLOUD_OTLP_ENDPOINT:?}
+      GRAFANA_CLOUD_INSTANCE_ID: ${GRAFANA_CLOUD_INSTANCE_ID:?}
+      GRAFANA_CLOUD_API_TOKEN: ${GRAFANA_CLOUD_API_TOKEN:?}
