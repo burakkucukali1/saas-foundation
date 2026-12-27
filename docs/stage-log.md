@@ -805,6 +805,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
     - `keycloakLoginCss` is no longer exported from the package index;
     - the ADR says that the theme's directory name `app` is fixed and that only `infra:up` applies the settings.
   - Architecture and database lows: the ADR says the realm file wins over settings changed by hand in the admin console.
+  - Test re-check of the fixes: all resolved. One new medium: the drift never showed that the login theme had changed. It now drifts to Keycloak's `base` theme and asserts the drift before restoring. One new low: a unit test now checks that `infra:up` runs the step after the containers start and exits when it fails.
   - Security lows:
     - the ADR says why the bootstrap admin is used (local only, on purpose);
     - the older `local-dev-cli` password-grant client of the local realm is unchanged and recorded.

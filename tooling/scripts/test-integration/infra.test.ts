@@ -5,6 +5,7 @@ import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { z } from 'zod';
 import {
   compose,
   composeContext,
@@ -377,20 +378,21 @@ describe('Keycloak', () => {
     );
     const before = read();
     // The realm as a machine set up before Stage 19 has it: Keycloak's theme, English only.
-    const drift = { loginTheme: '', internationalizationEnabled: false, supportedLocales: ['en'] };
+    const drift = {
+      loginTheme: 'base',
+      internationalizationEnabled: false,
+      supportedLocales: ['en'],
+    };
     try {
       expect(runKcadm(context, update, realmName, { input: JSON.stringify(drift) }).status).toBe(0);
-      expect(read()).toMatchObject({
-        internationalizationEnabled: false,
-        supportedLocales: ['en'],
-      });
+      expect(read()).toMatchObject(drift);
 
       expect(applyRealmLook(context)).toBe(0);
       const after = read();
       const look = readRealmLookFile(context.root, realmName);
       expect(after['loginTheme']).toBe(look.loginTheme);
       expect(after['internationalizationEnabled']).toBe(true);
-      expect([...(after['supportedLocales'] as string[])].sort()).toEqual(
+      expect([...z.array(z.string()).parse(after['supportedLocales'])].sort()).toEqual(
         [...look.supportedLocales].sort(),
       );
       expect(after['defaultLocale']).toBe(look.defaultLocale);
