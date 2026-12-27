@@ -46,30 +46,56 @@ What the documentation says (checked 2026-12-28):
   `GRAFANA_CLOUD_API_TOKEN`, from `.env` or the shell (the shell wins, as in Compose).
   - `pnpm infra:*` adds the Compose file when all three have a value. All empty: the stack is
     exactly what it was before this stage.
-    - Only some set, or an endpoint that is not an `https` URL without credentials in it: the
-      command stops with a message that names the keys, never their values.
+    - The export also stays off in these cases, and `pnpm infra:up` stops with a message that
+      names the keys, never their values:
+      - only some keys are set;
+      - a value has spaces around it (Compose would pass it on unchanged);
+      - the endpoint is not an `https` URL without credentials in it;
+      - `CI=true`.
+    - Commands that do not start the collector run on without the export: `infra:down`, `reset`,
+      `logs`, `provision`, and the web and provisioning scripts. A half-edited `.env` never
+      keeps anyone from stopping the stack.
   - `pnpm infra:up` prints "Grafana Cloud export on" or "off".
   - The switch is at the collector, so services and the web app change nothing: they still send to
     the local collector only.
 - **The token is an external secret.** `env:init` cannot generate it, so ADR 0018's rule "every
   secret-named key of `.env.example` is `__GENERATE__`" gets one exception list,
   `EXTERNAL_SECRETS` (`GRAFANA_CLOUD_API_TOKEN`), whose entries must be empty there.
-  `check:secret-sources` also checks the new Compose file. The secret still lives only in the
-  person's `.env`.
+  The secret still lives only in the person's `.env`.
+- **`check:secret-sources` covers the new files.**
+  - It reads every `infra/compose*.yaml`.
+  - New: in every `infra/otel-collector/*.yaml`, a secret-named setting (`password`, `token`, `…_key`) must be `${env:NAME}`.
 - **Not in CI.** The workflows use no GitHub secret but `GITHUB_TOKEN` (ADR 0018), and CI's
-  telemetry is test traffic. Exporting from CI would need that rule changed first.
+  telemetry is test traffic. `CI=true` keeps the export off even if a workflow set the keys, for
+  example from repository variables. Exporting from CI would need both rules changed first.
 - **Recommended, not done:** Grafana's own collector, Alloy, or exporting from the services
   directly. Either would change what runs locally.
 
 ## Consequences
 
-- What leaves the machine once it is on: everything the local stack receives. That is spans with
-  `tenant.id` and route names, log lines (already redacted, ADR 0006) with `tenantId` and
-  `requestId`, and the services' metrics, every 15 s. Turning it on is the person's decision about a
-  third party. Prometheus's scrapes of RabbitMQ, Keycloak, Tempo and Loki stay local: they do not
-  pass the collector.
-- If Grafana Cloud is unreachable or refuses the token, the collector retries and logs "Exporting
-  failed" for `otlphttp/grafana_cloud`. The local exporters are not held up.
+- What leaves the machine once it is on: everything the local collector receives.
+  - Spans with route names and the requested `tenant.id`. It is set from the path before the
+    permission check, so it can name a tenant the caller was refused.
+  - SQL statement text without parameter values, and database and role names. Silo database names
+    contain the tenant id.
+  - Log lines, already redacted (ADR 0006), with `tenantId` and `requestId`.
+  - Error messages, redacted by pattern only. PostgreSQL's can repeat input values.
+  - The services' metrics, every 15 s with `web:dev`.
+
+  The SDKs redact; the collector forwards what it gets. Any process on this machine can send to the
+  collector's 127.0.0.1 ports, and that goes out under the token too. Turning the export on is the
+  person's decision about a third party. Prometheus's scrapes of RabbitMQ, Keycloak, Tempo and Loki
+  stay local: they do not pass the collector.
+
+- Unlike Sentry in ADR 0027, `web:e2e` and `infra:test` traffic, fictional data, reaches the stack
+  when the export is on. That is accepted: it is the person's own stack and choice, and it shows the
+  export working. Turn the export off before long test runs to save quota.
+- The token is visible to anyone on this machine who can run `docker inspect`, as every `.env`
+  secret of the stack is. Give it only the write rights it needs and an expiry, if the portal
+  offers one.
+- If Grafana Cloud is unreachable, the collector retries and logs "Exporting failed" for
+  `otlphttp/grafana_cloud`. If it refuses the token, the collector logs the 401 and drops the batch.
+  Either way the local exporters are not held up (both tested).
 - A token change needs `pnpm infra:up` again (the collector reads the variables at start).
 - Grafana Cloud's free tier has limits on series, log volume and traces. Local development traffic
   is small; heavy e2e runs with the export on use up quota.
@@ -84,12 +110,28 @@ What the documentation says (checked 2026-12-28):
   - the exporting collector delivers a span, a log record and a gauge to a fake gateway that
     requires the fictional Basic credentials;
   - Tempo, Loki and Prometheus stand-ins (at the names `config.yaml` uses) still receive all three;
-  - with a wrong token the gateway refuses (401) and the local ends still receive.
-  - Removing the local exporter from the second file makes both tests fail (checked).
-- Unit tests (`tooling/scripts/test/grafana-cloud.test.ts`): the switch (off, on, partial, bad
-  endpoint, no values in errors), the Compose file only when on, the overlay's variables and
-  mount, each pipeline keeping the local exporters, `config.yaml` free of Grafana Cloud settings,
-  and the empty external secret.
+  - with a wrong token the exporter logs the gateway's 401, nothing arrives there, and the local
+    ends still receive;
+  - with an unreachable gateway the collector keeps accepting, and the local ends receive every
+    round.
+  - Each end is matched by the probe's service name per signal, and each test has its own network
+    and containers.
+  - Removing the local exporter from the second file makes all three fail (checked).
+- `tooling/scripts/test-integration/infra.test.ts`, run by `pnpm infra:test`, compares
+  `docker compose config` with and without the overlay.
+  - Only the collector differs.
+  - Both configuration files are mounted read-only, the command is compose.yaml's plus the second
+    `--config`, and the environment gains the three keys.
+  - Pointing the overlay's mount at `config.yaml` makes it fail (checked).
+- Unit tests (`tooling/scripts/test/grafana-cloud.test.ts`, `secret-sources.test.ts`):
+  - the switch: off, on, partial, padded, a bad endpoint, CI, and no values in its problems;
+  - `composeContext` from a temporary `.env`: the shell wins, and a half-set export does not
+    throw;
+  - the Compose file is added only when the export is on;
+  - the overlay keeps compose.yaml's command, and its variables and mount;
+  - each pipeline changes its exporters only, and the extensions are kept;
+  - `config.yaml` has no Grafana Cloud settings;
+  - the empty external secret and the collector-secret rule.
 - On this machine, with fictional values and an unresolvable `.test` endpoint in the shell:
   - `pnpm infra:up` printed "Grafana Cloud export on";
   - the collector logged retries for the cloud exporter;

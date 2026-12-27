@@ -26,6 +26,14 @@ function requireEnvFile(): void {
   }
 }
 
+/** Before starting the collector: a half-set Grafana Cloud export is a mistake (docs/adr/0028). */
+function requireGrafanaCloudSetting(): void {
+  if (context.grafanaCloudProblem !== undefined) {
+    console.error(context.grafanaCloudProblem);
+    process.exit(1);
+  }
+}
+
 /** Values for keys that .env lacks yet, so that stopping works before `env:init` (never used). */
 function stopOnly(): Readonly<Record<string, string>> {
   return stopOnlyPlaceholders(
@@ -100,6 +108,7 @@ async function check(timeoutSeconds: number): Promise<boolean> {
 switch (command) {
   case 'up': {
     requireEnvFile();
+    requireGrafanaCloudSetting();
     const result = compose(context, ['up', '--detach', '--wait', '--wait-timeout', '300']);
     if (result.status !== 0) {
       console.error('infra:up failed. Inspect with `pnpm infra:logs`.');

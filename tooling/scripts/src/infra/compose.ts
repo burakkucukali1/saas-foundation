@@ -29,29 +29,55 @@ export interface ComposeContext {
   readonly ports: InfraPorts;
   /** The collector also exports to Grafana Cloud (docs/adr/0028). */
   readonly grafanaCloud?: boolean;
+  /** Why the export is off although some of its keys are set; `infra:up` stops on it. */
+  readonly grafanaCloudProblem?: string;
 }
+
+export type GrafanaCloudExport =
+  { readonly on: true } | { readonly on: false; readonly problem?: string };
 
 /**
  * Whether the collector exports to Grafana Cloud: only when all three keys have a value. Some but not
- * all, or an endpoint that is not an https URL, is a mistake worth stopping for. Errors name keys,
- * never values.
+ * all, an endpoint that is not an https URL, or CI (which sends test traffic and holds no such secret,
+ * docs/adr/0018) leave it off with a problem that `infra:up` stops on. Problems name keys, never
+ * values. Commands that do not start the collector (down, reset, logs) just run without it.
  */
-export function grafanaCloudExport(values: Readonly<Record<string, string | undefined>>): boolean {
+export function grafanaCloudExport(
+  values: Readonly<Record<string, string | undefined>>,
+): GrafanaCloudExport {
   const set = GRAFANA_CLOUD_KEYS.filter((key) => (values[key] ?? '').trim() !== '');
-  if (set.length === 0) return false;
+  if (set.length === 0) return { on: false };
+  // Compose passes values as they are: a padded one would reach the collector broken.
+  const padded = set.filter((key) => values[key] !== values[key]?.trim());
+  if (padded.length > 0) {
+    return {
+      on: false,
+      problem: `${padded.join(', ')} has spaces around its value; remove them.`,
+    };
+  }
   if (set.length < GRAFANA_CLOUD_KEYS.length) {
     const missing = GRAFANA_CLOUD_KEYS.filter((key) => !set.includes(key));
-    throw new Error(
-      `The Grafana Cloud export needs all of ${GRAFANA_CLOUD_KEYS.join(', ')}; ${missing.join(', ')} is empty. Set it, or empty all three to turn the export off.`,
-    );
+    return {
+      on: false,
+      problem: `The Grafana Cloud export needs all of ${GRAFANA_CLOUD_KEYS.join(', ')}; ${missing.join(', ')} is empty. Set it, or empty all three to turn the export off.`,
+    };
   }
-  const endpoint = URL.parse(values['GRAFANA_CLOUD_OTLP_ENDPOINT']?.trim() ?? '');
+  if (values['CI'] === 'true') {
+    return {
+      on: false,
+      problem:
+        'The Grafana Cloud export is for local use only and stays off in CI (docs/adr/0028).',
+    };
+  }
+  const endpoint = URL.parse(values['GRAFANA_CLOUD_OTLP_ENDPOINT'] ?? '');
   if (endpoint?.protocol !== 'https:' || endpoint.username !== '' || endpoint.password !== '') {
-    throw new Error(
-      'GRAFANA_CLOUD_OTLP_ENDPOINT must be an https URL without credentials, e.g. https://otlp-gateway-<region>.grafana.net/otlp.',
-    );
+    return {
+      on: false,
+      problem:
+        'GRAFANA_CLOUD_OTLP_ENDPOINT must be an https URL without credentials, e.g. https://otlp-gateway-<region>.grafana.net/otlp.',
+    };
   }
-  return true;
+  return { on: true };
 }
 
 export function composeContext(root: string = repoRoot): ComposeContext {
@@ -59,11 +85,13 @@ export function composeContext(root: string = repoRoot): ComposeContext {
   const envFile = path.join(root, ENV_FILE);
   // As in Compose itself, a value in the shell wins over the env file.
   const values = { ...(existsSync(envFile) ? readEnvFile(envFile) : {}), ...process.env };
+  const cloud = grafanaCloudExport(values);
   return {
     root,
     config,
     ports: infraPorts(config.portBase),
-    grafanaCloud: grafanaCloudExport(values),
+    grafanaCloud: cloud.on,
+    ...(!cloud.on && cloud.problem !== undefined ? { grafanaCloudProblem: cloud.problem } : {}),
   };
 }
 

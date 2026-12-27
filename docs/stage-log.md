@@ -914,12 +914,12 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `config.yaml` and `compose.yaml` are unchanged.
 - `tooling/scripts`:
   - `pnpm infra:*` adds the Compose file only when all three keys have a value, from `.env` or the shell;
-  - with only some keys set, or an endpoint that is not `https`, it stops with a message naming the keys;
+  - with only some keys set, a padded value, an endpoint that is not `https`, or `CI=true`, the export stays off and `infra:up` stops with a message naming the keys. `down`, `reset` and `logs` still work;
   - `infra:up` prints "Grafana Cloud export on" or "off";
-  - `check:secret-sources` knows external secrets (`EXTERNAL_SECRETS`), which must be empty in `.env.example`, and also checks the new Compose file.
+  - `check:secret-sources` knows external secrets (`EXTERNAL_SECRETS`), which must be empty in `.env.example`. It reads every `infra/compose*.yaml`, and requires every secret-named setting of the collector configurations to be `${env:NAME}`.
 - `.env.example`: the three keys, empty, with where to find their values.
 - `@workspace/testing` exports `readComposeService`, `findRepositoryRoot` and `pinRyukImage`. Their second user is the new integration test in `@workspace/telemetry` (`pnpm test:integration`).
-- ADR 0028; ADRs 0017 and 0018 amended. Handbook:
+- ADR 0028; ADRs 0005, 0017 and 0018 amended. Handbook:
   - a "Grafana Cloud (optional)" section in running-and-checking;
   - lines in the architecture, getting-started and using-the-foundation pages;
   - the ADR index.
@@ -938,14 +938,43 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `@workspace/telemetry` integration test (Testcontainers, the pinned collector image and the real files and command):
   - a span, a log record and a gauge reach a fake gateway that requires the fictional Basic credentials;
   - stand-ins for Tempo, Loki and Prometheus, at the names `config.yaml` uses, still receive all three;
-  - with a wrong token the gateway refuses and the local ends still receive;
-  - with the local exporter removed from the second file, both tests fail (checked).
-- Unit tests: the switch, the Compose arguments, both new files against the local ones, and the external secret.
+  - with a wrong token the exporter logs the gateway's 401 and the local ends still receive;
+  - with an unreachable gateway the local ends receive every round;
+  - with the local exporter removed from the second file, all three fail (checked);
+  - after the review rewrite, four runs in a row passed.
+- `pnpm infra:test`'s new overlay test compares `docker compose config` with and without the overlay: only the collector differs, as intended. It fails with the overlay's mount pointed at `config.yaml` (checked).
+- Unit tests:
+  - the switch, `composeContext` with a temporary `.env`, and the Compose arguments;
+  - both new files against the local ones;
+  - the external secret and the collector-secret rule.
+- `pnpm copy:drill` passed.
 - On this machine, with fictional values and an unresolvable `.test` endpoint in the shell:
   - `pnpm infra:up` printed "on", and the collector logged retries for the cloud exporter;
   - `pnpm infra:test` passed 62 of 63, its observability tests among them. The one failure is the CONNECT-grant check, which also lists the silo database of a tenant left from earlier manual tests on this machine; CI starts empty.
   - `pnpm web:e2e` passed 31 of 32, all observability tests among them (traces in Tempo, logs in Loki, metrics in Prometheus). The failure is "alice picks a tenant…", caused by the same leftover local tenants.
 - Then `pnpm infra:up` without the values printed "off".
+
+**Reviews** (no critical or high finding)
+
+- Architecture:
+  - Medium M1, fixed: a half-set export threw in every script, so `infra:down` failed too. Now only `infra:up` stops on it.
+  - Medium M2, fixed: ADR 0005 is amended.
+  - Lows fixed: all `infra/compose*.yaml` files are checked; secrets in the collector configurations are checked; the e2e traffic is accepted as a deliberate difference from ADR 0027.
+  - Not taken: moving the integration test out of `@workspace/telemetry`. `tooling/scripts` has only the running-stack suite, and the telemetry package's suite already runs in CI's services job. Also not taken: rewording `CLAUDE.md`'s secret-sources line; the token still lives only in `.env`.
+- Tests, mediums, all fixed:
+  - the 401 is now matched per log line, with the unreachable case as the control;
+  - a test of the unreachable gateway;
+  - the Compose merge tested with `docker compose config`;
+  - one log buffer per container, probe names per signal, a fresh network per test.
+
+  A first version still matched the gateway's batches by position in its log, which interleaves between signals. It failed once in six runs, and that is what led to the per-signal probe names. Lows fixed: `composeContext` tested, the overlay's pipelines and extensions pinned, both Compose files in the repository test, padded values refused.
+
+- Security, lows:
+  - fixed: `CI=true` keeps the export off; collector configurations are checked for literal secrets;
+  - documented: any local process can send through the token; `docker inspect` shows the token, so give it only write rights and an expiry.
+  - The https rule holds only through `pnpm infra:*`; the overlay says never to run it by hand.
+- Database, lows, documented in ADR 0028 and the handbook: SQL text, database and role names (silo names carry the tenant id) and error messages also leave; `tenant.id` is the requested tenant; the collector forwards what it receives.
+  - Not taken: making `infra:test`'s CONNECT check accept silo databases. It is outside this stage; recorded below.
 
 **Stage 20, after the fact**
 
@@ -961,4 +990,6 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Exporting from CI (needs ADR 0018's secret rule changed).
 - Making the sample image test's requests independent of keep-alive.
+- `infra:test`'s CONNECT check accepting the grants of silo databases (`<service>_(app|migrator)` on `<service>_<32 hex>`), so a machine with silo tenants passes.
+- A collector pipeline with its own redaction for the cloud export.
 - Not verified: the token's access policy scopes, and an export to a real Grafana Cloud stack.

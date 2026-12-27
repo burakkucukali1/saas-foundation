@@ -1,9 +1,11 @@
 // The optional Grafana Cloud export (docs/adr/0028), with the collector image, configuration and
-// command of the local infrastructure. Two more collectors of the same image stand in for the other
+// command of the local infrastructure. More collectors of the same image stand in for the other
 // ends: "local" answers as tempo, loki and prometheus, and "cloud" accepts OTLP only with the
-// fictional Basic credentials below. Every container and the network are removed afterwards.
+// fictional Basic credentials below. Each test has its own network and containers, all removed
+// at its end.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import type { Readable } from 'node:stream';
 import { findRepositoryRoot, pinRyukImage, readComposeService } from '@workspace/testing';
 import {
   GenericContainer,
@@ -12,7 +14,7 @@ import {
   type StartedNetwork,
   type StartedTestContainer,
 } from 'testcontainers';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { z } from 'zod';
 
@@ -34,9 +36,10 @@ const EXPORTER_COMMAND = overlay.services['otel-collector'].command;
 const INSTANCE_ID = '123456';
 const TOKEN = 'fictional-grafana-cloud-token';
 const READY = /Everything is ready/;
+const SIGNALS = ['traces', 'logs', 'metrics'];
 
-// The local ends, at the addresses config.yaml names. Each signal goes to its own debug exporter,
-// so the log says which end received what.
+// The local ends, at the addresses config.yaml names. Debug exporters log every batch in detail,
+// with its resource's service name.
 const LOCAL_CONFIG = `
 receivers:
   otlp/tempo:
@@ -54,9 +57,9 @@ receivers:
         endpoint: 0.0.0.0:9090
         metrics_url_path: /api/v1/otlp/v1/metrics
 exporters:
-  debug/tempo: {}
-  debug/loki: {}
-  debug/prometheus: {}
+  debug/tempo: { verbosity: detailed }
+  debug/loki: { verbosity: detailed }
+  debug/prometheus: { verbosity: detailed }
 service:
   pipelines:
     traces: { receivers: [otlp/tempo], exporters: [debug/tempo] }
@@ -82,9 +85,9 @@ receivers:
         logs_url_path: /otlp/v1/logs
         metrics_url_path: /otlp/v1/metrics
 exporters:
-  debug/cloud-traces: {}
-  debug/cloud-logs: {}
-  debug/cloud-metrics: {}
+  debug/cloud-traces: { verbosity: detailed }
+  debug/cloud-logs: { verbosity: detailed }
+  debug/cloud-metrics: { verbosity: detailed }
 service:
   extensions: [basic_auth/server]
   pipelines:
@@ -92,6 +95,31 @@ service:
     logs: { receivers: [otlp], exporters: [debug/cloud-logs] }
     metrics: { receivers: [otlp], exporters: [debug/cloud-metrics] }
 `;
+
+/** A started container with everything it logged so far. */
+interface Watched {
+  readonly container: StartedTestContainer;
+  log(): string;
+}
+
+/** What one test started; stopped by afterEach. */
+const started: {
+  network?: StartedNetwork;
+  streams: Readable[];
+  containers: StartedTestContainer[];
+} = { streams: [], containers: [] };
+
+async function watch(container: GenericContainer): Promise<Watched> {
+  const running = await container.start();
+  started.containers.push(running);
+  const stream = await running.logs();
+  started.streams.push(stream);
+  let text = '';
+  stream.on('data', (chunk: Buffer | string) => {
+    text += chunk.toString();
+  });
+  return { container: running, log: () => text };
+}
 
 function collector(network: StartedNetwork, config: string, aliases: string[]): GenericContainer {
   return new GenericContainer(IMAGE)
@@ -104,10 +132,7 @@ function collector(network: StartedNetwork, config: string, aliases: string[]): 
     .withWaitStrategy(Wait.forLogMessage(READY));
 }
 
-async function startExporter(
-  network: StartedNetwork,
-  token: string,
-): Promise<StartedTestContainer> {
+function exporter(network: StartedNetwork, endpoint: string, token: string): GenericContainer {
   return new GenericContainer(IMAGE)
     .withNetwork(network)
     .withCopyContentToContainer([
@@ -115,29 +140,62 @@ async function startExporter(
       { content: CLOUD_CONFIG, target: '/etc/otelcol/grafana-cloud.yaml', mode: 0o644 },
     ])
     .withEnvironment({
-      GRAFANA_CLOUD_OTLP_ENDPOINT: 'http://grafana-cloud:4318/otlp',
+      GRAFANA_CLOUD_OTLP_ENDPOINT: endpoint,
       GRAFANA_CLOUD_INSTANCE_ID: INSTANCE_ID,
       GRAFANA_CLOUD_API_TOKEN: token,
     })
     .withCommand(EXPORTER_COMMAND)
     .withExposedPorts(4318)
-    .withWaitStrategy(Wait.forLogMessage(READY))
-    .start();
+    .withWaitStrategy(Wait.forLogMessage(READY));
 }
+
+interface Setup {
+  readonly local: Watched;
+  readonly cloud: Watched;
+  readonly exporter: Watched;
+}
+
+/** A network with the local ends, the fake gateway, and the collector under test. */
+async function setUp(options: { endpoint?: string; token?: string } = {}): Promise<Setup> {
+  const network = await new Network().start();
+  started.network = network;
+  const [local, cloud] = await Promise.all([
+    watch(collector(network, LOCAL_CONFIG, ['tempo', 'loki', 'prometheus'])),
+    watch(collector(network, CLOUD_FAKE_CONFIG, ['grafana-cloud'])),
+  ]);
+  const exporting = await watch(
+    exporter(network, options.endpoint ?? 'http://grafana-cloud:4318/otlp', options.token ?? TOKEN),
+  );
+  return { local, cloud, exporter: exporting };
+}
+
+afterEach(async () => {
+  for (const stream of started.streams) stream.destroy();
+  await Promise.all(started.containers.map((container) => container.stop()));
+  await started.network?.stop();
+  started.streams = [];
+  started.containers = [];
+  delete started.network;
+});
 
 function resource(probe: string): unknown {
   return { attributes: [{ key: 'service.name', value: { stringValue: probe } }] };
 }
 
-/** One span, one log record and one gauge point, each from the service `probe`. */
-async function send(exporter: StartedTestContainer, probe: string): Promise<void> {
-  const base = `http://${exporter.getHost()}:${String(exporter.getMappedPort(4318))}`;
+/**
+ * One span, one log record and one gauge point, from the services `<probe>-traces`, `<probe>-logs`
+ * and `<probe>-metrics`: an end's log then shows which signals reached it, even when batches of
+ * different signals are logged interleaved.
+ */
+async function send(exporting: Watched, probe: string): Promise<void> {
+  const container = exporting.container;
+  const base = `http://${container.getHost()}:${String(container.getMappedPort(4318))}`;
   const now = `${String(Date.now())}000000`;
   const bodies: Record<string, unknown> = {
     traces: {
       resourceSpans: [
         {
-          resource: resource(probe),
+          resource: resource(`${probe}-traces`),
           scopeSpans: [
             {
               spans: [
@@ -158,7 +216,7 @@ async function send(exporter: StartedTestContainer, probe: string): Promise<void
     logs: {
       resourceLogs: [
         {
-          resource: resource(probe),
+          resource: resource(`${probe}-logs`),
           scopeLogs: [{ logRecords: [{ timeUnixNano: now, body: { stringValue: 'probe' } }] }],
         },
       ],
@@ -166,7 +224,7 @@ async function send(exporter: StartedTestContainer, probe: string): Promise<void
     metrics: {
       resourceMetrics: [
         {
-          resource: resource(probe),
+          resource: resource(`${probe}-metrics`),
           scopeMetrics: [
             {
               metrics: [
@@ -188,38 +246,25 @@ async function send(exporter: StartedTestContainer, probe: string): Promise<void
   }
 }
 
-async function logsOf(container: StartedTestContainer): Promise<string> {
-  const stream = await container.logs();
-  let text = '';
-  await new Promise<void>((resolve) => {
-    stream.on('data', (chunk: Buffer | string) => {
-      text += chunk.toString();
-    });
-    stream.on('end', () => {
-      resolve();
-    });
-    // The stream follows the container; what it has after a moment is enough.
-    setTimeout(resolve, 1000);
-  });
-  return text;
+/** The signals of `send(…, probe)` that an end logged as received. */
+function receivedBy(watched: Watched, probe: string): Set<string> {
+  const log = watched.log();
+  return new Set(SIGNALS.filter((signal) => log.includes(`service.name: Str(${probe}-${signal})`)));
 }
 
-/** The debug exporters that logged a batch, e.g. ['debug/tempo', 'debug/loki']. */
-async function receivedBy(container: StartedTestContainer): Promise<Set<string>> {
-  const names = new Set<string>();
-  for (const match of (await logsOf(container)).matchAll(
-    /"otelcol\.component\.id":\s*"([^"]+)"/g,
-  )) {
-    if (match[1]?.startsWith('debug/') === true) names.add(match[1]);
-  }
-  return names;
+/** Log lines in which the Grafana Cloud exporter reports a 401 from the gateway. */
+function refusedLines(watched: Watched): string[] {
+  return watched
+    .log()
+    .split('\n')
+    .filter((line) => line.includes('otlphttp/grafana_cloud') && /\b401\b/.test(line));
 }
 
-async function eventually(check: () => Promise<void>, timeoutMs = 20_000): Promise<void> {
+async function eventually(check: () => void, timeoutMs = 30_000): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
-      await check();
+      check();
       return;
     } catch (error) {
       if (Date.now() > deadline) throw error;
@@ -229,68 +274,44 @@ async function eventually(check: () => Promise<void>, timeoutMs = 20_000): Promi
 }
 
 describe('the Grafana Cloud export of the collector (infra/otel-collector/grafana-cloud.yaml)', () => {
-  let network: StartedNetwork;
-  let local: StartedTestContainer;
-  let cloud: StartedTestContainer;
-  /** Every container started, stopped once at the end. */
-  const started: StartedTestContainer[] = [];
-
-  beforeAll(async () => {
-    network = await new Network().start();
-    [local, cloud] = await Promise.all([
-      collector(network, LOCAL_CONFIG, ['tempo', 'loki', 'prometheus']).start(),
-      collector(network, CLOUD_FAKE_CONFIG, ['grafana-cloud']).start(),
-    ]);
-    started.push(local, cloud);
-  });
-
-  afterAll(async () => {
-    await Promise.all(started.map((container) => container.stop()));
-    // Undefined only when beforeAll failed before the network was up.
-    await (network as StartedNetwork | undefined)?.stop();
-  });
-
   it('sends traces, logs and metrics to Grafana Cloud with the credentials, and still to Tempo, Loki and Prometheus', async () => {
-    const exporter = await startExporter(network, TOKEN);
-    started.push(exporter);
-    await send(exporter, 'probe-right-token');
+    const { local, cloud, exporter: exporting } = await setUp();
+    await send(exporting, 'probe-right-token');
 
-    await eventually(async () => {
-      expect(await receivedBy(cloud)).toEqual(
-        new Set(['debug/cloud-traces', 'debug/cloud-logs', 'debug/cloud-metrics']),
-      );
-      expect(await receivedBy(local)).toEqual(
-        new Set(['debug/tempo', 'debug/loki', 'debug/prometheus']),
-      );
+    await eventually(() => {
+      expect(receivedBy(cloud, 'probe-right-token')).toEqual(new Set(SIGNALS));
+      expect(receivedBy(local, 'probe-right-token')).toEqual(new Set(SIGNALS));
     });
+    expect(refusedLines(exporting)).toEqual([]);
   });
 
-  it('is refused by Grafana Cloud with a wrong token, while the local ends still receive', async () => {
-    // A fresh pair of ends, so that the first test's batches do not count.
-    const [freshLocal, freshCloud] = await Promise.all([
-      collector(network, LOCAL_CONFIG, ['tempo', 'loki', 'prometheus']).start(),
-      collector(network, CLOUD_FAKE_CONFIG, ['grafana-cloud']).start(),
-    ]);
-    // The first pair goes, or the names would resolve to both.
-    await Promise.all([local.stop(), cloud.stop()]);
-    started.splice(0, started.length, ...started.filter((c) => c !== local && c !== cloud));
-    started.push(freshLocal, freshCloud);
-    [local, cloud] = [freshLocal, freshCloud];
+  it('is refused by Grafana Cloud with a wrong token (401), while the local ends still receive', async () => {
+    const { local, cloud, exporter: exporting } = await setUp({ token: 'wrong-fictional-token' });
+    await send(exporting, 'probe-wrong-token');
 
-    const exporter = await startExporter(network, 'wrong-fictional-token');
-    started.push(exporter);
-    await send(exporter, 'probe-wrong-token');
+    await eventually(() => {
+      expect(receivedBy(local, 'probe-wrong-token')).toEqual(new Set(SIGNALS));
+      expect(refusedLines(exporting).length).toBeGreaterThan(0);
+    });
+    expect(receivedBy(cloud, 'probe-wrong-token')).toEqual(new Set());
+  });
 
-    await eventually(async () => {
-      expect(await receivedBy(local)).toEqual(
-        new Set(['debug/tempo', 'debug/loki', 'debug/prometheus']),
-      );
+  it('keeps accepting and delivering locally while Grafana Cloud is unreachable', async () => {
+    // A name nobody answers to: every export to the cloud fails and is retried.
+    const { local, exporter: exporting } = await setUp({
+      endpoint: 'http://grafana-cloud-absent:4318/otlp',
     });
-    await eventually(async () => {
-      expect(await logsOf(exporter)).toMatch(
-        /otlphttp\/grafana_cloud[\s\S]*401|401[\s\S]*otlphttp\/grafana_cloud/,
-      );
+    for (const round of [1, 2, 3]) {
+      await send(exporting, `probe-unreachable-${String(round)}`);
+    }
+
+    await eventually(() => {
+      for (const round of [1, 2, 3]) {
+        expect(receivedBy(local, `probe-unreachable-${String(round)}`)).toEqual(new Set(SIGNALS));
+      }
+      expect(exporting.log()).toMatch(/Exporting failed[^\n]*otlphttp\/grafana_cloud/);
     });
-    expect(await receivedBy(cloud)).toEqual(new Set());
+    // Unreachable is not refused: the 401 check of the test above is specific.
+    expect(refusedLines(exporting)).toEqual([]);
   });
 });

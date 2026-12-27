@@ -67,6 +67,25 @@ export function checkCompose(fileName: string, text: string): string[] {
     .map(([key]) => `${fileName}: ${key} must come from .env as \${NAME:?}, not a value`);
 }
 
+/** A collector setting that holds a secret (lowercase keys, as the collector's are). */
+const COLLECTOR_SECRET_NAME = /(password|token|secret|_key|api_key|authorization)$/i;
+const COLLECTOR_ENV_VARIABLE = /^\$\{env:[A-Z0-9_]+\}$/;
+
+/**
+ * Every secret-named setting of an OpenTelemetry Collector configuration (infra/otel-collector)
+ * comes from the container's environment as `${env:NAME}`, which Compose fills from .env.
+ */
+export function checkCollectorConfig(fileName: string, text: string): string[] {
+  const entries: [string, unknown][] = [];
+  composeEntries(parse(text) as unknown, entries);
+  return entries
+    .filter(([key, value]) => COLLECTOR_SECRET_NAME.test(key) && typeof value !== 'object')
+    .filter(([, value]) => typeof value !== 'string' || !COLLECTOR_ENV_VARIABLE.test(value))
+    .map(
+      ([key]) => `${fileName}: ${key} must come from the environment as \${env:NAME}, not a value`,
+    );
+}
+
 /** Every key and string value of parsed YAML, decoded (escapes resolved, quotes removed). */
 function yamlStrings(node: unknown, found: string[]): void {
   if (typeof node === 'string') found.push(node);
