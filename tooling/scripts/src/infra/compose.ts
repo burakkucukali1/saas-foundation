@@ -72,7 +72,11 @@ export function compose(
     cwd: context.root,
     env: { ...composeEnv(context), ...options.env },
     encoding: 'utf8',
-    stdio: options.capture === true ? 'pipe' : 'inherit',
+    // `input` needs a pipe for stdin even when the output goes to the terminal.
+    stdio:
+      options.capture === true
+        ? 'pipe'
+        : [options.input === undefined ? 'inherit' : 'pipe', 'inherit', 'inherit'],
     ...(options.input === undefined ? {} : { input: options.input }),
     maxBuffer: 32 * 1024 * 1024,
   });

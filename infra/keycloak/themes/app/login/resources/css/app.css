@@ -1,0 +1,110 @@
+/* Generated from the theme file by @workspace/design-tokens (pnpm keycloak:theme). Do not edit. */
+:root {
+  --color-background: #ffffff;
+  --color-foreground: #18181b;
+  --color-muted: #f4f4f5;
+  --color-muted-foreground: #52525b;
+  --color-surface: #ffffff;
+  --color-surface-foreground: #18181b;
+  --color-border: #d4d4d8;
+  --color-input: #71717a;
+  --color-ring: #2563eb;
+  --color-primary: #1d4ed8;
+  --color-primary-foreground: #ffffff;
+  --color-danger: #b91c1c;
+  --color-danger-foreground: #ffffff;
+  --radius-sm: 0.25rem;
+  --radius-md: 0.375rem;
+  --radius-lg: 0.5rem;
+  --spacing: 0.25rem;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "Cascadia Code", Menlo, monospace;
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.125rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+  --container-sm: 24rem;
+  --container-md: 28rem;
+  --container-lg: 48rem;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+
+  --pf-v5-global--FontFamily--text: var(--font-sans);
+  --pf-v5-global--FontFamily--heading: var(--font-sans);
+  --pf-v5-global--FontFamily--monospace: var(--font-mono);
+  --pf-v5-global--Color--100: var(--color-foreground);
+  --pf-v5-global--Color--200: var(--color-muted-foreground);
+  --pf-v5-global--BackgroundColor--100: var(--color-surface);
+  --pf-v5-global--BackgroundColor--200: var(--color-muted);
+  --pf-v5-global--BackgroundColor--light-100: var(--color-surface);
+  --pf-v5-global--BorderColor--100: var(--color-border);
+  --pf-v5-global--BorderColor--200: var(--color-input);
+  --pf-v5-global--BorderColor--300: var(--color-border);
+  --pf-v5-global--BorderColor--400: var(--color-input);
+  --pf-v5-global--primary-color--100: var(--color-primary);
+  --pf-v5-global--primary-color--200: var(--color-primary);
+  --pf-v5-global--link--Color: var(--color-primary);
+  --pf-v5-global--link--Color--hover: var(--color-primary);
+  --pf-v5-global--active-color--100: var(--color-ring);
+  --pf-v5-global--danger-color--100: var(--color-danger);
+  --pf-v5-global--danger-color--200: var(--color-danger);
+  --pf-v5-global--BorderRadius--sm: var(--radius-md);
+  --pf-v5-global--FontWeight--normal: var(--font-weight-normal);
+  --pf-v5-global--FontWeight--bold: var(--font-weight-semibold);
+  --keycloak-card-top-color: var(--color-primary);
+}
+
+.login-pf body {
+  background: var(--color-background);
+  color: var(--color-foreground);
+  font-family: var(--font-sans);
+}
+
+.pf-v5-c-login__main {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: none;
+}
+
+/* Text on primary buttons, in every state. */
+.pf-v5-c-button {
+  --pf-v5-c-button--m-primary--Color: var(--color-primary-foreground);
+  --pf-v5-c-button--m-primary--hover--Color: var(--color-primary-foreground);
+  --pf-v5-c-button--m-primary--focus--Color: var(--color-primary-foreground);
+  --pf-v5-c-button--m-primary--active--Color: var(--color-primary-foreground);
+}
+
+/* The logo area: the theme's logo (a mask, in the primary colour) above the realm's display name. */
+#kc-header-wrapper {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: calc(var(--spacing) * 3);
+  color: var(--color-foreground) !important;
+  font-size: var(--text-xl);
+  line-height: var(--text-xl--line-height);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
+#kc-header-wrapper::before {
+  content: '';
+  display: block;
+  width: calc(var(--spacing) * 12);
+  height: calc(var(--spacing) * 12);
+  background: var(--color-primary);
+  mask: url('../img/logo.svg') no-repeat center / contain;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}

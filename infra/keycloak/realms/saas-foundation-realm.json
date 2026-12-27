@@ -1,6 +1,10 @@
 {
   "realm": "saas-foundation",
   "displayName": "saas-foundation (local development)",
+  "loginTheme": "app",
+  "internationalizationEnabled": true,
+  "supportedLocales": ["en", "de"],
+  "defaultLocale": "en",
   "enabled": true,
   "sslRequired": "external",
   "registrationAllowed": false,

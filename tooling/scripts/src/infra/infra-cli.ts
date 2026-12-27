@@ -13,6 +13,7 @@ import {
   RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
 import { stopOnlyPlaceholders } from './env-file.ts';
+import { APPLY_REALM_LOOK_SCRIPT, readRealmLookFile } from './keycloak-realm.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -40,6 +41,18 @@ function stopOnly(): Readonly<Record<string, string>> {
 function provisionRabbitMq(): number {
   return (
     compose(context, ['exec', '-T', 'rabbitmq', 'bash', RABBITMQ_PROVISION_SCRIPT]).status ?? 1
+  );
+}
+
+/**
+ * The realm file's login theme and languages, applied to the running realm (docs/adr/0026): the
+ * import skips a realm that exists already. Idempotent, and changes no other setting.
+ */
+function applyRealmLook(): number {
+  const look = readRealmLookFile(context.root, context.config.name);
+  const args = ['exec', '-T', 'keycloak', 'bash', '-c', APPLY_REALM_LOOK_SCRIPT, '_'];
+  return (
+    compose(context, [...args, context.config.name], { input: JSON.stringify(look) }).status ?? 1
   );
 }
 
@@ -105,6 +118,12 @@ switch (command) {
     }
     if (provisionRabbitMq() !== 0) {
       console.error('RabbitMQ provisioning failed. Inspect with `pnpm infra:logs`.');
+      process.exit(1);
+    }
+    if (applyRealmLook() !== 0) {
+      console.error(
+        'Applying the login theme to the realm failed. Inspect with `pnpm infra:logs`.',
+      );
       process.exit(1);
     }
     printEndpoints();

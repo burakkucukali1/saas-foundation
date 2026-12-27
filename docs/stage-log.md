@@ -744,3 +744,52 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - A `next/link` variant of `NavLink`; the query string kept when the language changes; a test that counts the tenancy requests of a page.
+
+## Stage 19: the login screen (2026-12-27)
+
+**What changed**
+
+- A Keycloak login theme `app` (`infra/keycloak/themes/app/login`):
+  - it extends `keycloak.v2` and adds one stylesheet after Keycloak's; no template is copied;
+  - the stylesheet is generated from `tokens.json` (`keycloakLoginCss` in `packages/design-tokens`, `pnpm keycloak:theme`): the app's variables, with PatternFly's pointed at them;
+  - a logo area: a placeholder SVG used as a mask in the primary colour, above the realm's name;
+  - English and German, with the same keys in both message files.
+- The realm selects the theme and offers `en` and `de` (default `en`); Compose mounts the themes read-only. The test Keycloak copies them.
+- The BFF passes the app's language (the language cookie, else `Accept-Language`) as `ui_locales`, so the login page speaks the language the viewer was reading.
+- `pnpm infra:up` applies the realm file's theme and language settings, and only those, to an existing realm with Keycloak's admin CLI. Keycloak's import skips a realm that exists ("Import skipped" in its log), so without this an existing machine would never see the theme. The `compose` helper now pipes stdin when it is given input.
+- Passwords are still typed on Keycloak's page; the web app has no password form and uses no password grant.
+- ADR 0026; ADR 0005 amended; `packages/design-tokens` README.
+
+**Decisions** (docs/adr/0026)
+
+- Extend `keycloak.v2` and restyle it through PatternFly's variables, instead of copying templates: Keycloak upgrades keep their fixes to the form.
+- The stylesheet is generated and committed. The infrastructure needs no build step, and a test fails when the stylesheet is out of date.
+- The logo is a mask in the primary colour, so a change of the theme file recolours it too; a product replaces the SVG.
+- The app's language reaches Keycloak through the OpenID Connect `ui_locales` parameter. A language the realm does not offer falls back to English.
+- Existing realms get only the four look settings through the admin CLI. The password goes through `KC_CLI_PASSWORD`, and the CLI's token file is deleted. Nothing else changes, and no data is deleted.
+
+**Checks**
+
+- Unit tests:
+  - the generator: every token present, only its own variables used, it follows a changed token, the committed file is current;
+  - static checks of the theme, realm, Compose mount and languages;
+  - the realm settings that `infra:up` applies.
+- Web integration tests (24) against a real Keycloak:
+  - the theme's stylesheet comes after Keycloak's, and its logo is served;
+  - English and German titles for `ui_locales`, with English as the fallback;
+  - signing in through the themed form.
+
+  Without `loginTheme` in the realm, two of them fail (checked).
+
+- `pnpm infra:up` on this machine's existing realm: theme, languages and default applied (read back with the admin CLI); a second run is idempotent.
+- `pnpm web:e2e`: 30 of 31 pass, among them the two new login-theme tests:
+  - the computed colours of page, button text and background, and logo match the theme file;
+  - the app switched to German gives a German login page, and the sign-in completes.
+
+  The one failure is still `alice picks a tenant …` (the two hand-made local tenants).
+
+- `pnpm verify`.
+
+**Deferred**
+
+- Themes for the account console, the admin console and emails; a dark variant (the theme file has one set of colours).
