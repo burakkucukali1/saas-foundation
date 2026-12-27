@@ -23,7 +23,7 @@ Each service owns one database and talks to others only through HTTP APIs and ev
 
 | Service                  | Owns                                                    | HTTP API (besides `/health/*`)                                                                                          | Publishes                                                                                                           | Consumes                                                         | ADR                                                                                                                 |
 | ------------------------ | ------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
-| **tenancy**              | Tenant registry, placements (pool or silo), memberships | `GET /me/tenants`, `GET /tenants/{slug}`                                                                                | `tenancy.tenant.provisioned.v1`, `tenancy.member.added.v1`, `tenancy.member.removed.v1` (from the provisioning CLI) | `access.membership.applied.v1` (CLI, to confirm the owner)       | [0010](adr/0010-tenancy-and-row-level-security.md), [0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md) |
+| **tenancy**              | Tenant registry, placements (pool or silo), memberships | `GET /me/tenants`, `GET /tenants/{slug}`, `/tenants/{id}/members` (GET, POST, DELETE `.../{subject}`)                   | `tenancy.tenant.provisioned.v1` (from the provisioning CLI), `tenancy.member.added.v1`, `tenancy.member.removed.v1` | `access.membership.applied.v1` (CLI, to confirm the owner)       | [0010](adr/0010-tenancy-and-row-level-security.md), [0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md) |
 | **access**               | Roles, assignments, decisions                           | `/v1/tenants/{id}/decisions`, `.../roles`, `.../assignments`                                                            | `access.assignments.changed.v1`, `access.role.changed.v1`, `access.membership.applied.v1`                           | tenancy member events                                            | [0013](adr/0013-access-and-authorization.md)                                                                        |
 | **entitlement**          | Plans, features, limits, usage                          | `/tenants/{id}/entitlements`, `.../features/{feature}`, `POST .../usage/{meter}`; plans are assigned by an operator CLI | `entitlement.plan.changed.v1`, `entitlement.limit.reached.v1`                                                       | tenancy member events (members gauge)                            | [0019](adr/0019-entitlement-and-metering.md)                                                                        |
 | **audit**                | Append-only records of the platform's events            | `GET /tenants/{id}/audit-records`                                                                                       | —                                                                                                                   | tenancy, access and entitlement events                           | [0020](adr/0020-audit-records.md)                                                                                   |
@@ -34,22 +34,23 @@ Every service except tenancy and access also consumes the access service's event
 
 ## Packages
 
-| Package         | Role                                                                                                                      | Boundary                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
-| `auth`          | Verifies Keycloak access tokens (RS256, issuer, audience, expiry); Express middleware                                     | No session handling; that lives in the web app |
-| `authz`         | Asks the access service for decisions, caches them 30 s, forgets them on access events, guards operations                 | Never decides itself                           |
-| `config`        | Parses environment variables with Zod; invalid configuration stops the process                                            | —                                              |
-| `contracts`     | The permission catalog and the versioned API and event schemas shared between services                                    | Types and schemas only                         |
-| `db`            | Pool, `withTenantTransaction`, forward-only migration runner that runs only as the migrator role                          | PostgreSQL only                                |
-| `design-tokens` | `tokens.json`, the single theme, and its Tailwind v4 `@theme` block                                                       | Fixed keys; values are validated               |
-| `http`          | Express 5 app builder: request ids, strict Zod bodies, problem+json errors, health endpoints                              | No persistence                                 |
-| `logger`        | Pino with redaction                                                                                                       | —                                              |
-| `messaging`     | Event envelope, outbox and relay, inbox, retries, dead-letter queues                                                      | RabbitMQ only                                  |
-| `telemetry`     | OpenTelemetry over OTLP; `node --import @workspace/telemetry/register` for services, `instrumentation.ts` for the web app | —                                              |
-| `tenancy`       | Per-tenant pool or silo connections, placement read model, silo migrations                                                | —                                              |
-| `testing`       | Testcontainers for PostgreSQL, Redis, RabbitMQ, Mailpit and Keycloak                                                      | Tests only                                     |
-| `ui`            | shadcn/ui-style components styled only by tokens                                                                          | No literal styles                              |
-| `web-core`      | Typed API client, TanStack Query setup, next-intl helpers, tenant switcher, error fallback                                | Shared by product web apps                     |
+| Package           | Role                                                                                                                                            | Boundary                                       |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
+| `auth`            | Verifies Keycloak access tokens (RS256, issuer, audience, expiry); Express middleware                                                           | No session handling; that lives in the web app |
+| `authz`           | Asks the access service for decisions, caches them 30 s, forgets them on access events, guards operations                                       | Never decides itself                           |
+| `config`          | Parses environment variables with Zod; invalid configuration stops the process                                                                  | —                                              |
+| `contracts`       | The permission catalog and the versioned API and event schemas shared between services                                                          | Types and schemas only                         |
+| `db`              | Pool, `withTenantTransaction`, forward-only migration runner that runs only as the migrator role                                                | PostgreSQL only                                |
+| `design-tokens`   | `tokens.json`, the single theme, and its Tailwind v4 `@theme` block                                                                             | Fixed keys; values are validated               |
+| `http`            | Express 5 app builder: request ids, strict Zod bodies, problem+json errors, health endpoints                                                    | No persistence                                 |
+| `error-reporting` | Sentry for services and the web app, only with `SENTRY_DSN`; scrubs secrets and personal data ([0027](adr/0027-error-reporting-with-sentry.md)) | Apps use it through `telemetry`                |
+| `logger`          | Pino with redaction                                                                                                                             | —                                              |
+| `messaging`       | Event envelope, outbox and relay, inbox, retries, dead-letter queues                                                                            | RabbitMQ only                                  |
+| `telemetry`       | OpenTelemetry over OTLP; `node --import @workspace/telemetry/register` for services, `instrumentation.ts` for the web app                       | —                                              |
+| `tenancy`         | Per-tenant pool or silo connections, placement read model, silo migrations                                                                      | —                                              |
+| `testing`         | Testcontainers for PostgreSQL, Redis, RabbitMQ, Mailpit and Keycloak                                                                            | Tests only                                     |
+| `ui`              | shadcn/ui-style components styled only by tokens                                                                                                | No literal styles                              |
+| `web-core`        | Typed API client, TanStack Query setup, next-intl helpers, tenant switcher, error fallback                                                      | Shared by product web apps                     |
 
 Shared packages never depend on services or examples. `authz`, `contracts`, `design-tokens`, `messaging`, `tenancy`, `ui` and `web-core` have a `README.md` with their API; the others are documented in their source comments and in their ADRs: [0006](adr/0006-backend-core-packages.md) for most, [0009](adr/0009-authentication.md) for `auth`, [0017](adr/0017-observability-end-to-end.md) for `telemetry`.
 
@@ -82,7 +83,7 @@ The application layer may also use `zod`. Only its row is an allow-list in the r
 - `domain-is-pure`, `application-depends-inward`, `adapters-do-not-meet` (infrastructure and presentation never import each other);
 - `presentation-has-no-persistence`, `infrastructure-has-no-http`;
 - `no-cross-service` (no service imports another), `apps-use-service-apis` (the web app reaches services over HTTP only);
-- `pages-get-no-tokens` (web pages import only session and data modules that never return tokens);
+- `pages-get-no-tokens` (web pages import only session and data modules that never return tokens), `apps-report-errors-through-telemetry` (the web app reaches Sentry only through `@workspace/telemetry/web`);
 - `shared-code-does-not-depend-on-services`, `nothing-depends-on-examples`;
 - `source-does-not-import-tests`, `source-does-not-use-dev-dependencies`, `no-circular`, `no-unresolvable-in-source`.
 
@@ -184,7 +185,7 @@ sequenceDiagram
 - Access tokens are refreshed under a per-session lock; refresh tokens rotate and cannot be reused.
 - Logout deletes the session first, revokes the refresh token and ends the Keycloak session.
 - Services verify the token themselves with `@workspace/auth` (signature, issuer, audience `api`, expiry).
-- State-changing BFF routes require the app's own `Origin`, and those with a body also `application/json`, instead of CSRF tokens; the proxy sets a nonce-based Content-Security-Policy ([ADR 0016](adr/0016-frontend-foundation.md)).
+- State-changing BFF routes require the app's own `Origin`, and those with a body also `application/json` (the language switcher's form posts `application/x-www-form-urlencoded`), instead of CSRF tokens; the proxy sets a nonce-based Content-Security-Policy ([ADR 0016](adr/0016-frontend-foundation.md)).
 
 ## Authorization (RBAC)
 
@@ -211,6 +212,7 @@ flowchart LR
 - Services start with `node --import @workspace/telemetry/register`; the web app with Next.js's `instrumentation.ts`.
 - The trace context travels in HTTP headers and inside outbox rows, so one trace covers a request and every consumer of its events.
 - Log lines carry `requestId`, `tenantId` and `correlationId`; spans carry `tenant.id`. Metrics never carry the tenant.
+- Errors (5xx in services, server and browser errors in the web app) go to Sentry only when `SENTRY_DSN` is set, tagged with service, tenant id and request id, never with tokens, cookies or bodies ([ADR 0027](adr/0027-error-reporting-with-sentry.md)).
 - Provisioned: one dashboard and two alert rules ([Running and checking](running-and-checking.md#dashboard-and-alerts)). Details: [ADR 0017](adr/0017-observability-end-to-end.md).
 
 ## Strategies

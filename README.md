@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 14 (tenancy, access, entitlement, audit and notification services; web app; observability; CI and releases). See the [stage log](docs/stage-log.md).
+Status: Phase 1, through Stage 20 (tenancy, access, entitlement, audit and notification services; web app with roles, members, page frame and themed login; observability and error reporting; CI and releases). See the [stage log](docs/stage-log.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary.
 

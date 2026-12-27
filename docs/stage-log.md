@@ -875,3 +875,22 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Tenant and request ids on the web app's events; reports from messaging handlers and the outbox relay (they retry and log); source map upload; relative paths in Node frames; sampling or a rate limit in the reporter.
+
+## Handbook (2026-12-27)
+
+**What changed**
+
+- A handbook in `docs/`: getting started, running and checking, architecture, using the foundation, glossary, and an index of the ADRs (through 0027) and the stage log. `README.md` and `CLAUDE.md` point to it.
+- Written at Stage 14 and brought up to Stage 20 before merging: role editing and members (ADRs 0023, 0024), the page frame and the language cookie (0025), the login theme applied by `infra:up` (0026), Sentry and its `SENTRY_*` keys (0027), and the deferred table without the items those stages did.
+
+**Decisions**
+
+- The handbook summarizes and links to the ADRs; the ADRs stay the source of truth.
+
+**Checks**
+
+- `pnpm verify` passed. Four read-only reviewers checked the first version against the code; the update was reviewed again.
+
+**Deferred**
+
+- Not verified: the Keycloak admin console path to a user's id, exemplar links in Grafana, the Grafana dashboard behind its login, the 8 GB Docker memory figure.

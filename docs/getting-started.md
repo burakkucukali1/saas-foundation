@@ -41,7 +41,7 @@ flowchart LR
 
 2. **Check the repository.** `pnpm verify` runs formatting, lint, typecheck, unit tests and the repository checks. It needs no Docker.
 
-3. **Create your local configuration.** `pnpm env:init` copies `.env.example` to `.env` and replaces every `__GENERATE__` placeholder with a random value. It never prints the values. A second run only adds keys that are new in `.env.example`; it never changes a value you already have.
+3. **Create your local configuration.** `pnpm env:init` copies `.env.example` to `.env` and replaces every `__GENERATE__` placeholder with a random value. It never prints the values. A second run only adds keys that are new in `.env.example`; it never changes a value you already have. The `SENTRY_*` keys stay empty, which turns error reporting off; set `SENTRY_DSN` yourself to turn it on ([ADR 0027](adr/0027-error-reporting-with-sentry.md)).
 
 4. **Start Docker Desktop** yourself, and wait until it says the engine is running. Nothing in the repository starts it for you.
 
@@ -137,7 +137,7 @@ The `--filter` names are the `name` fields in each `package.json` (`@workspace/<
 ## Stop and reset
 
 - `pnpm infra:down` stops the containers and keeps the volumes (databases, Keycloak, broker, Grafana).
-- `pnpm infra:reset --yes` stops them and deletes this project's volumes. Use it when the Keycloak realm changed: Keycloak imports the realm only into an empty database. After a reset, run `pnpm infra:up` again. Your `.env` stays.
+- `pnpm infra:reset --yes` stops them and deletes this project's volumes. Use it when the Keycloak realm changed: Keycloak imports the realm only into an empty database. (The login theme and languages are the exception: `infra:up` applies them to an existing realm, [ADR 0026](adr/0026-keycloak-login-theme.md).) After a reset, run `pnpm infra:up` again. Your `.env` stays.
 
 ## Troubleshooting
 

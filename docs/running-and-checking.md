@@ -45,7 +45,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 ### Keycloak — identity
 
 - **For:** signing users in. It is the identity provider only; tenants and permissions live in the platform services ([ADR 0009](adr/0009-authentication.md)).
-- **In this project:** realm `saas-foundation`, imported from `infra/keycloak/realms/saas-foundation-realm.json` on first start. Clients: `web` (confidential, used by the BFF) and `local-dev-cli` (public, local only, used by tests to get tokens). Self-registration is off. Users `alice` and `bob`.
+- **In this project:** realm `saas-foundation`, imported from `infra/keycloak/realms/saas-foundation-realm.json` on first start; `pnpm infra:up` re-applies its login theme `app` and languages to an existing realm. Clients: `web` (confidential, used by the BFF) and `local-dev-cli` (public, local only, used by tests to get tokens). Self-registration is off. Users `alice` and `bob`.
 - **URL:** <http://localhost:15080>. Admin console: <http://localhost:15080/admin/>, user `admin`.
 - **Look at:** Users, Clients, Sessions of realm `saas-foundation`. Failed logins appear in `pnpm infra:logs keycloak` as `LOGIN_ERROR` lines.
 - **Healthy:** `infra:check` says `healthy` (the container checks port 9000 inside, which is not published). From the host: <http://localhost:15080/realms/saas-foundation/.well-known/openid-configuration> answers 200.

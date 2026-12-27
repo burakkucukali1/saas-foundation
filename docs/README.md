@@ -38,6 +38,12 @@ Read in this order if you are new to the repository:
 | [0019](adr/0019-entitlement-and-metering.md)                    | Entitlement and metering                    |
 | [0020](adr/0020-audit-records.md)                               | Audit records                               |
 | [0021](adr/0021-notifications.md)                               | Notifications                               |
+| [0022](adr/0022-editor-resolution-of-the-service-template.md)   | Editor resolution of the service template   |
+| [0023](adr/0023-role-editing-and-the-permission-choice.md)      | Role editing and the permission choice      |
+| [0024](adr/0024-tenant-members-through-tenancy.md)              | Tenant members through tenancy              |
+| [0025](adr/0025-app-layout-and-viewer-preferences.md)           | App layout and viewer preferences           |
+| [0026](adr/0026-keycloak-login-theme.md)                        | Keycloak login theme                        |
+| [0027](adr/0027-error-reporting-with-sentry.md)                 | Error reporting with Sentry                 |
 
 ## History
 
