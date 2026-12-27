@@ -254,7 +254,7 @@ export function MembersPanel({
   const choices = roles.data === undefined ? [] : roleChoices(roles.data);
 
   return (
-    <Card>
+    <Card id="members">
       <CardHeader>
         <CardTitle>{t('title')}</CardTitle>
         <CardDescription>{t('description')}</CardDescription>

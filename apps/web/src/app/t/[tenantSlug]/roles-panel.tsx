@@ -252,7 +252,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
   });
 
   return (
-    <Card>
+    <Card id="roles">
       <CardHeader>
         <CardTitle>{t('title')}</CardTitle>
         <CardDescription>{t('description')}</CardDescription>

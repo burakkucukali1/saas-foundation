@@ -84,6 +84,8 @@ test('bob, added to North with a role of its own, can do what the role allows an
   browser,
   baseURL,
 }) => {
+  // Two signed-in browsers and several waits for events (each well under the cache's 30 s).
+  test.setTimeout(90_000);
   const origin = String(baseURL);
   const { bob, bobId } = await bobsId(browser);
   const alice = await signedIn(browser, 'alice', `/t/${NORTH.slug}`);
@@ -121,7 +123,16 @@ test('bob, added to North with a role of its own, can do what the role allows an
     await expect(bob.getByTestId('tenant-name')).toHaveText(NORTH.name);
     await expect(bob.getByTestId('tenant-roles')).toContainText(readers);
     await expect(bob.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
-    await expect(bob.getByRole('heading', { name: 'Members' })).toHaveCount(0);
+    // The sidebar's #members leads to a card that says why there is nothing to see.
+    await expect(bob.locator('#members')).toContainText('your role does not allow it');
+    await expect(bob.getByRole('form', { name: 'Add a member' })).toHaveCount(0);
+    const sidebar = bob.getByRole('navigation', { name: 'Main navigation' });
+    for (const href of await sidebar
+      .getByRole('link')
+      .evaluateAll((links) => links.map((link) => link.getAttribute('href') ?? ''))) {
+      const hash = href.split('#')[1];
+      if (hash !== undefined) await expect(bob.locator(`#${hash}`)).toHaveCount(1);
+    }
     const json = { origin, 'content-type': 'application/json' };
     const created = await bob.request.post(`/api/tenants/${NORTH.slug}/roles`, {
       headers: json,

@@ -1,7 +1,7 @@
 import { dehydrate, HydrationBoundary } from '@tanstack/react-query';
+import { Card, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
 import { makeQueryClient } from '@workspace/web-core';
 import { TenantSwitcher } from '@workspace/web-core/tenant-switcher';
-import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -77,9 +77,6 @@ export default async function TenantPage({
   return (
     <main className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
-        <Link className="text-sm text-primary underline underline-offset-4" href="/">
-          {(await getTranslations('app'))('title')}
-        </Link>
         <TenantSwitcher
           tenants={tenants.map(({ slug, name }) => ({ slug, name }))}
           current={tenant.slug}
@@ -93,7 +90,17 @@ export default async function TenantPage({
       {plan.show && <PlanPanel entitlements={plan.data} />}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
-        {members !== 'hidden' && <MembersPanel tenantSlug={tenant.slug} you={user.subject} />}
+        {members === 'hidden' ? (
+          // The sidebar links here (#members) for every member: say why there is nothing to see.
+          <Card id="members">
+            <CardHeader>
+              <CardTitle>{t('members.title')}</CardTitle>
+              <CardDescription>{t('members.hidden')}</CardDescription>
+            </CardHeader>
+          </Card>
+        ) : (
+          <MembersPanel tenantSlug={tenant.slug} you={user.subject} />
+        )}
       </HydrationBoundary>
       {notified.show && <NotificationsPanel tenantSlug={tenant.slug} data={notified.data} />}
       {recent.show && <ActivityPanel records={recent.data} />}
