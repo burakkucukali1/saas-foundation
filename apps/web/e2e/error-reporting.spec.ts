@@ -38,6 +38,10 @@ test('a browser error reaches Sentry with the service only: no page, cookies, us
   const connect = policy.split('; ').find((entry) => entry.startsWith('connect-src ')) ?? '';
   expect(connect.split(' ').slice(1)).toEqual(["'self'", new URL(receivedUrl).origin]);
 
+  // At an address with a query, which nothing of the page's address on the event may carry.
+  await page.goto('/account?probe=fictional-query-value');
+  await expect(page.getByTestId('username')).toHaveText('alice');
+
   const marker = `e2e-browser-failure-${String(Date.now())}`;
   // An unhandled rejection in the page, with a secret in its message. Repeated until the SDK, loaded
   // after hydration, has seen one.
@@ -57,6 +61,8 @@ test('a browser error reaches Sentry with the service only: no page, cookies, us
   const [event] = eventsWith(all, marker);
   expect(event?.['tags']).toEqual({ service: 'web-browser' });
   expect(event?.['environment']).toBe('e2e');
+  // Sentry would store the sender's IP address unless the SDK says not to infer it.
+  expect(event?.['sdk']).toMatchObject({ settings: { infer_ip: 'never' } });
   for (const field of ['request', 'user', 'breadcrumbs', 'contexts', 'extra']) {
     expect(event, field).not.toHaveProperty(field);
   }
@@ -68,6 +74,9 @@ test('a browser error reaches Sentry with the service only: no page, cookies, us
   );
   expect(session?.value ?? '').not.toBe('');
   expect(text).not.toContain(session?.value ?? 'no-session');
-  // No page address: it can name the tenant, and its query can carry anything.
+  // No page address: it can name the tenant, and its query can carry anything. A safeguard only:
+  // this reporter adds no request data, and frames of code run here are `<anonymous>`. That a
+  // frame's page address keeps only its origin and path is shown by scrub.test.ts.
+  expect(text).not.toContain('fictional-query-value');
   expect(text).not.toContain(`${String(baseURL)}/account`);
 });

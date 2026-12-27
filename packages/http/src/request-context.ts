@@ -23,6 +23,8 @@ interface MutableRequestContext {
    * Handlers get their tenant from the authorization guard, never from here.
    */
   requestedTenantId?: string;
+  /** The tenant once the operation's permission guard has let the request through for it. */
+  authorizedTenantId?: string;
 }
 
 const storage = new AsyncLocalStorage<MutableRequestContext>();
@@ -33,11 +35,18 @@ export function getRequestContext(): RequestContext | undefined {
 }
 
 /**
- * The tenant the current request asked for, for error reports only (docs/adr/0027), as the logs
- * carry it: never for a decision. Not exported from the package.
+ * The tenant of the current request for error reports (docs/adr/0027): only once the permission
+ * guard has authorized the caller for it, so a caller cannot file errors under another tenant.
+ * Not exported from the package.
  */
 export function reportedTenantId(): string | undefined {
-  return storage.getStore()?.requestedTenantId;
+  return storage.getStore()?.authorizedTenantId;
+}
+
+/** Records that the permission guard let the current request through for this tenant. */
+export function markTenantAuthorized(tenantId: string): void {
+  const context = storage.getStore();
+  if (context !== undefined) context.authorizedTenantId = tenantId;
 }
 
 /** The span attribute that carries the tenant; logs carry it as `tenantId`. */

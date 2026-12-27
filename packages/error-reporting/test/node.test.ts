@@ -104,6 +104,7 @@ describe('error reporting with the Node SDK', () => {
     });
     expect(result.code).toBe(0);
     expect(result.stdout).toContain('started=true');
+    expect(events()).toHaveLength(1);
     const [event, ...others] = events();
     expect(others).toEqual([]);
     expect(event).toMatchObject({
@@ -138,6 +139,7 @@ describe('error reporting with the Node SDK', () => {
   it('reports an unhandled rejection, and the process still ends with an error', async () => {
     const result = await run('rejection', { SENTRY_DSN: dsn });
     expect(result.code).not.toBe(0);
+    expect(events()).toHaveLength(1);
     const [event] = events();
     const values = (event?.['exception'] as { values: { mechanism?: { handled?: boolean } }[] })
       .values;
@@ -149,6 +151,25 @@ describe('error reporting with the Node SDK', () => {
     const result = await run('uncaught', { SENTRY_DSN: dsn });
     expect(result.code).not.toBe(0);
     expect(events()).toHaveLength(1);
+    const [event] = events();
+    const values = (event?.['exception'] as { values: { mechanism?: { handled?: boolean } }[] })
+      .values;
+    expect(values.some((value) => value.mechanism?.handled === false)).toBe(true);
+    for (const leaked of LEAKS) expect(bodies.join('\n'), leaked).not.toContain(leaked);
+  });
+
+  it('still ends the process on an AbortError rejection, which the SDK itself skips', async () => {
+    const result = await run('abort', { SENTRY_DSN: dsn });
+    expect(result.code).not.toBe(0);
+    expect(events()).toHaveLength(1);
+  });
+
+  it('reports an unhandled rejection and keeps running when asked to, as the web server does', async () => {
+    const result = await run('keep', { SENTRY_DSN: dsn });
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('still running');
+    expect(events()).toHaveLength(1);
+    for (const leaked of LEAKS) expect(bodies.join('\n'), leaked).not.toContain(leaked);
   });
 
   it('ends with an error on an unhandled rejection without SENTRY_DSN too, as before', async () => {

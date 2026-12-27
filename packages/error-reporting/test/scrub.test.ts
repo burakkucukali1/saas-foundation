@@ -1,6 +1,6 @@
 import type { ErrorEvent } from '@sentry/core';
 import { describe, expect, it } from 'vitest';
-import { scrubEvent } from '../src/index.ts';
+import { scrubEvent } from '../src/scrub.ts';
 
 // An event as an SDK could build it, with everything that must never leave the process. All values
 // are fictional.
@@ -116,6 +116,52 @@ describe('the event allowlist', () => {
     expect(scrubbed.exception?.values?.[0]?.value).toBe(
       'could not connect to postgres://app:[REDACTED]@db/tenancy',
     );
+  });
+
+  it('blanks values that PostgreSQL quotes in its error messages', () => {
+    const event = fullEvent();
+    const [exception] = event.exception?.values ?? [];
+    if (exception !== undefined) {
+      exception.value = 'invalid input syntax for type uuid: "fictional-not-a-uuid"';
+    }
+    expect(scrubEvent(event).exception?.values?.[0]?.value).toBe(
+      'invalid input syntax for type uuid: "[REDACTED]"',
+    );
+  });
+
+  it('blanks the values PostgreSQL puts after a key in its error messages', () => {
+    const event = fullEvent();
+    const [exception] = event.exception?.values ?? [];
+    if (exception !== undefined) {
+      exception.value =
+        'duplicate key value violates unique constraint "members_name_key": Key (name)=(Alice (Example) Ltd) already exists.';
+    }
+    const value = scrubEvent(event).exception?.values?.[0]?.value;
+    expect(value).toBe(
+      'duplicate key value violates unique constraint "[REDACTED]": Key (name)=([REDACTED]) already exists.',
+    );
+  });
+
+  it("keeps only the origin and path of a page address in a frame's file", () => {
+    const event = fullEvent();
+    const frames = event.exception?.values?.[0]?.stacktrace?.frames ?? [];
+    frames.push(
+      {
+        filename:
+          'http://localhost:15000/t/north?state=fictional-state&token=fictional-query-token#top',
+        lineno: 1,
+      },
+      {
+        filename: 'https://user:fictional-url-password@app.example.test/t/north#fictional-fragment',
+        lineno: 2,
+      },
+    );
+    const scrubbed = scrubEvent(event).exception?.values?.[0]?.stacktrace?.frames ?? [];
+    expect(scrubbed.map((frame) => frame.filename)).toEqual([
+      '/app/src/main.ts',
+      'http://localhost:15000/t/north',
+      'https://app.example.test/t/north',
+    ]);
   });
 
   it('keeps the stack frames, without source lines or local variables', () => {

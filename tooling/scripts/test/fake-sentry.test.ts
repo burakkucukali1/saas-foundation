@@ -44,4 +44,32 @@ describe('the fake Sentry of the end-to-end tests', () => {
     ).toBe(404);
     expect(await received()).not.toContain('x');
   });
+
+  it('refuses broken, oversized and zip-bomb bodies, and keeps running', async () => {
+    const url = new URL(fake.dsn);
+    const endpoint = `http://${url.host}/api/1/envelope/`;
+    const before = await received();
+    const broken = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-encoding': 'gzip' },
+      body: 'not gzip at all',
+    });
+    expect(broken.status).toBe(400);
+    const bomb = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-encoding': 'gzip' },
+      body: gzipSync(Buffer.alloc(2 * 1024 * 1024)),
+    });
+    expect(bomb.status).toBe(400);
+    const large = await fetch(endpoint, { method: 'POST', body: Buffer.alloc(2 * 1024 * 1024) });
+    expect(large.status).toBe(413);
+    expect(await received()).toEqual(before);
+  });
+
+  it('lets no web page read what it received', async () => {
+    const response = await fetch(fake.receivedUrl, {
+      headers: { origin: 'https://elsewhere.example.test' },
+    });
+    expect(response.headers.get('access-control-allow-origin')).toBeNull();
+  });
 });

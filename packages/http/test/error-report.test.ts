@@ -28,6 +28,7 @@ beforeAll(async () => {
             method: 'get',
             path: '/v1/tenants/:tenantId/failing',
             summary: 'Fails',
+            permission: 'fictional.read',
             params: z.strictObject({ tenantId: z.uuid() }),
             responses: { 204: { description: 'Never' } },
           },
@@ -36,7 +37,17 @@ beforeAll(async () => {
             method: 'get',
             path: '/v1/tenants/:tenantId/refusing',
             summary: 'Refuses',
+            permission: 'fictional.read',
             params: z.strictObject({ tenantId: z.uuid() }),
+            responses: { 204: { description: 'Never' } },
+          },
+          {
+            operationId: 'unguarded',
+            method: 'post',
+            path: '/v1/tenants/:tenantId/unguarded',
+            summary: 'Fails without a permission check',
+            params: z.strictObject({ tenantId: z.uuid() }),
+            body: z.strictObject({ password: z.string() }),
             responses: { 204: { description: 'Never' } },
           },
         ],
@@ -47,7 +58,12 @@ beforeAll(async () => {
           refusing: () => {
             throw new HttpProblem(409);
           },
+          unguarded: () => {
+            throw new Error('fictional failure before any permission check');
+          },
         },
+        // Lets every request through: the permission check itself is tested in @workspace/authz.
+        { authorize: () => () => Promise.resolve() },
       );
       router.get('/v1/untenanted', () => {
         throw new Error('fictional failure without a tenant');
@@ -67,9 +83,13 @@ beforeEach(() => {
   vi.mocked(reportError).mockClear();
 });
 
-it('reports a failure with the tenant id and the request id, and nothing else', async () => {
+it('reports a failure with the authorized tenant id and the request id, and nothing else', async () => {
   const response = await fetch(`${url}/v1/tenants/${TENANT}/failing`, {
-    headers: { 'x-request-id': 'req-fictional-1', cookie: 'session=fictional' },
+    headers: {
+      'x-request-id': 'req-fictional-1',
+      cookie: 'session=fictional-session-id',
+      authorization: 'Bearer fictional.bearer.token',
+    },
   });
   expect(response.status).toBe(500);
   expect(reportError).toHaveBeenCalledTimes(1);
@@ -81,9 +101,21 @@ it('reports a failure with the tenant id and the request id, and nothing else', 
 it('reports a failure outside a tenant with the request id only', async () => {
   const response = await fetch(`${url}/v1/untenanted`);
   expect(response.status).toBe(500);
+  expect(reportError).toHaveBeenCalledTimes(1);
   const [, context] = vi.mocked(reportError).mock.calls[0] ?? [];
-  expect(context?.tenantId).toBeUndefined();
-  expect(context?.requestId).toBe(response.headers.get('x-request-id'));
+  expect(context).toEqual({ tenantId: undefined, requestId: response.headers.get('x-request-id') });
+});
+
+it('leaves out a tenant that no permission check has authorized the caller for', async () => {
+  const response = await fetch(`${url}/v1/tenants/${TENANT}/unguarded`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-request-id': 'req-fictional-2' },
+    body: JSON.stringify({ password: 'fictional-password' }),
+  });
+  expect(response.status).toBe(500);
+  expect(reportError).toHaveBeenCalledTimes(1);
+  const [, context] = vi.mocked(reportError).mock.calls[0] ?? [];
+  expect(context).toEqual({ tenantId: undefined, requestId: 'req-fictional-2' });
 });
 
 it('does not report a refusal', async () => {

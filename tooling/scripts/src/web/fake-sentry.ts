@@ -20,13 +20,15 @@ const MAX_BODY = 1024 * 1024;
 export async function startFakeSentry(): Promise<FakeSentry> {
   const envelopes: string[] = [];
   const server = createServer((request, response) => {
-    // Browsers post envelopes cross-origin, as to sentry.io, which allows any origin.
-    response.setHeader('access-control-allow-origin', '*');
+    // What arrived is read by the test runner, not by pages: no CORS header, so no other site open
+    // in a browser on this machine can read it.
     if (request.method === 'GET' && request.url === '/received') {
       response.writeHead(200, { 'content-type': 'application/json' });
       response.end(JSON.stringify({ envelopes }));
       return;
     }
+    // Browsers post envelopes cross-origin, as to sentry.io, which allows any origin.
+    response.setHeader('access-control-allow-origin', '*');
     if (request.method === 'OPTIONS') {
       response.setHeader('access-control-allow-headers', 'content-type');
       response.writeHead(204).end();
@@ -43,10 +45,23 @@ export async function startFakeSentry(): Promise<FakeSentry> {
       if (size <= MAX_BODY) chunks.push(chunk);
     });
     request.on('end', () => {
+      if (size > MAX_BODY) {
+        response.writeHead(413).end();
+        return;
+      }
       const raw = Buffer.concat(chunks);
-      envelopes.push(
-        (request.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw).toString('utf8'),
-      );
+      let body: Buffer;
+      try {
+        body =
+          request.headers['content-encoding'] === 'gzip'
+            ? gunzipSync(raw, { maxOutputLength: MAX_BODY })
+            : raw;
+      } catch {
+        // A broken or oversized gzip body is refused; it must not end the test run.
+        response.writeHead(400).end();
+        return;
+      }
+      envelopes.push(body.toString('utf8'));
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });

@@ -267,6 +267,20 @@ describe('dependency rules', { timeout: 60_000 }, () => {
       },
     ],
     [
+      'apps-report-errors-through-telemetry',
+      'the web server importing the Node error reporter itself',
+      {
+        'packages/error-reporting/package.json': JSON.stringify({
+          name: '@workspace/error-reporting',
+          exports: { './node': './src/node.ts' },
+        }),
+        'packages/error-reporting/src/node.ts': 'export const reportError = 1;\n',
+        'apps/web/src/instrumentation.ts':
+          "import { reportError } from '@workspace/error-reporting/node';\nexport const report = reportError;\n",
+      },
+      { 'node_modules/@workspace/error-reporting': 'packages/error-reporting' },
+    ],
+    [
       'shared-code-does-not-depend-on-services',
       'a package',
       {

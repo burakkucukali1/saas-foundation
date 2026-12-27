@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ingestOrigin, isDsn, readErrorReportingConfig } from '../src/index.ts';
+import { ingestOrigin, isDsn, readErrorReportingConfig } from '../src/config.ts';
 
 // Fictional DSNs: example hosts, made-up keys and project ids.
 const DSN = 'https://fictionalpublickey0123@o000000.ingest.example.test/4500000000000000';
