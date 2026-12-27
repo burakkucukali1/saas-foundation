@@ -875,3 +875,32 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Tenant and request ids on the web app's events; reports from messaging handlers and the outbox relay (they retry and log); source map upload; relative paths in Node frames; sampling or a rate limit in the reporter.
+
+## Handbook (2026-12-27)
+
+**What changed**
+
+- A handbook in `docs/`: getting started, running and checking, architecture, using the foundation, glossary, and an index of the ADRs (through 0027) and the stage log. `README.md` and `CLAUDE.md` point to it.
+- Written at Stage 14 and brought up to Stage 20 before merging: role editing and members (ADRs 0023, 0024), the page frame and the language cookie (0025), the login theme applied by `infra:up` (0026), Sentry and its `SENTRY_*` keys (0027), and the deferred table without the items those stages did.
+
+**Decisions**
+
+- The handbook summarizes and links to the ADRs; the ADRs stay the source of truth.
+
+**Checks**
+
+- `pnpm verify` passed. Four read-only reviewers checked the first version against the code (one high, the notification service's locales, fixed) and the update again.
+
+**Reviews of the update** (no critical or high finding)
+
+- Architecture, mediums: tenancy also forgets cached decisions on access events; `template:link` and `keycloak:theme` were missing from the command list (this also closes the Stage 15 deferred item); the user id is on the account page since Stage 17, so the admin-console hint is gone. Lows: the error-reporting boundary and its dependency rule worded precisely, its README listed, ADRs 0023 and 0024 linked on the service rows, the email theme and the web events' ids in the deferred table, the login theme in "what runs automatically".
+- Tests, medium: the same missing commands. Lows: the `infra:test` description, the login theme's files as steps of "Add a locale", theme generation before `next build` too.
+- Security, lows: which events carry which tags (the tenant only after the permission check; web events the service only); the two form routes and their `Origin` check; services check assignments, not memberships; member management needs the member permissions, not the owner role; Node frame paths; the public DSN and rate limits in the Sentry project; `.env` named for `SENTRY_DSN`.
+- Database, medium: the migration runner refuses `SET LOCAL ROLE`, which the guide seemed to allow. Fixed.
+- Not taken (lows outside what Stages 15 to 20 changed, recorded for a later docs pass): the `app.provisioning` policy in the list of exceptions, cross-tenant indexes that lead with another column, a note on migrations of tables that hold data (5 s lock timeout, no `CONCURRENTLY`), the migration history's table without row-level security, the full list of packages with integration tests.
+- `apps/web/AGENTS.md`, which `next dev` generates, stays uncommitted on purpose.
+
+**Deferred**
+
+- Not verified: exemplar links in Grafana, the Grafana dashboard behind its login, the 8 GB Docker memory figure.
+- The lows listed under "Not taken" above.
