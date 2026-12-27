@@ -1239,6 +1239,9 @@ importers:
       '@workspace/auth':
         specifier: workspace:*
         version: link:../../packages/auth
+      '@workspace/authz':
+        specifier: workspace:*
+        version: link:../../packages/authz
       '@workspace/config':
         specifier: workspace:*
         version: link:../../packages/config

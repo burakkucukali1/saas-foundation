@@ -11,6 +11,7 @@ import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { memberUseCases } from '../src/application/members.ts';
 import { tenantUseCases } from '../src/application/tenants.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Tenant } from '../src/domain/tenant.ts';
@@ -18,7 +19,9 @@ import {
   postgresTenantDirectory,
   withSubjectTransaction,
 } from '../src/infrastructure/postgres-tenant-directory.ts';
+import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
 import { createServiceApp } from '../src/presentation/http/app.ts';
+import { fakeAccessClient } from '../test/support/fake-members.ts';
 import { bearer, fakeVerifier } from '../test/support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS, MEMBERSHIPS, NOBODY } from '../test/support/fixtures.ts';
 
@@ -225,6 +228,17 @@ describe('the HTTP API on the database', () => {
     const service = createServiceApp({
       logger,
       tenants: tenantUseCases({ tenants: postgresTenantDirectory(app()) }),
+      // Only the tenant operations are asked here: the member operations are covered by
+      // test/http.test.ts and postgres-member-store.test.ts.
+      members: memberUseCases({
+        store: postgresMemberStore(app()),
+        checks: {
+          memberLimit: () => Promise.reject(new Error('not asked here')),
+          holdsRoles: () => Promise.reject(new Error('not asked here')),
+        },
+        clock: () => new Date(),
+      }),
+      access: fakeAccessClient(() => false),
       verifier: fakeVerifier,
       readiness: {},
     });

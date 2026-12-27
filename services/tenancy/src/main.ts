@@ -2,6 +2,7 @@
 // adapters, hands them to the use cases and starts the server. Start it with the telemetry preload:
 //   node --import @workspace/telemetry/register src/main.ts
 import { createAccessTokenVerifier } from '@workspace/auth';
+import { createAccessClient, startDecisionCacheInvalidation } from '@workspace/authz';
 import { loadConfigOrExit } from '@workspace/config';
 import {
   createPool,
@@ -11,9 +12,13 @@ import {
 } from '@workspace/db';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
+import { startOutboxRelay } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
+import { memberUseCases } from './application/members.ts';
 import { tenantUseCases } from './application/tenants.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
+import { httpMemberChecks } from './infrastructure/http-member-checks.ts';
+import { postgresMemberStore } from './infrastructure/postgres-member-store.ts';
 import { postgresTenantDirectory } from './infrastructure/postgres-tenant-directory.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 
@@ -32,9 +37,37 @@ if (!(await rowSecurityHoldsAtStartup(pool, logger))) {
   process.exit(1);
 }
 
+// Publishes the membership events the member API (and the provisioning CLI) wrote to the outbox
+// (docs/adr/0012, 0024).
+const relay = startOutboxRelay({
+  pool,
+  service: SERVICE_NAME,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+});
+
+// Decisions of the access service, cached briefly and forgotten when its events say they changed
+// (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
+const access = createAccessClient({ baseUrl: config.ACCESS_URL });
+const invalidation = startDecisionCacheInvalidation({
+  client: access,
+  service: SERVICE_NAME,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+});
+
 const app = createServiceApp({
   logger,
   tenants: tenantUseCases({ tenants: postgresTenantDirectory(pool) }),
+  members: memberUseCases({
+    store: postgresMemberStore(pool),
+    checks: httpMemberChecks({
+      accessUrl: config.ACCESS_URL,
+      entitlementUrl: config.ENTITLEMENT_URL,
+    }),
+    clock: () => new Date(),
+  }),
+  access,
   verifier: createAccessTokenVerifier({
     issuer: config.OIDC_ISSUER,
     audience: config.TOKEN_AUDIENCE,
@@ -49,6 +82,8 @@ await startServer({
   logger,
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
+    await invalidation.stop();
+    await relay.stop();
     await pool.end();
     await shutdownTelemetry();
   },

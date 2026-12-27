@@ -647,3 +647,51 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Audit keeps only that a role changed, not its old and new contents: the event carries `{ roleId }`. A richer event would be a new version.
 - The form offers the whole catalog, not only what the user holds, and the service refuses the rest (403, shown translated).
+
+## Stage 17: members who are not owners (2026-12-27)
+
+**What changed**
+
+- Contracts: two new permissions, `tenancy.members.read` and `tenancy.members.manage` (the `owner` system role holds them, as it holds every permission).
+- Tenancy service:
+  - `GET`/`POST /tenants/{tenantId}/members` and `DELETE /tenants/{tenantId}/members/{subject}`, guarded by access decisions (`authorizeOperations`, deny by default). A member is added without a role.
+  - Adding asks the entitlement service for the plan's `members` limit with the caller's token and counts the memberships under the tenant row's `FOR UPDATE` lock: 409 at the limit, 503 without an answer.
+  - Removing asks the access service whether the subject still holds roles: 409 while any remain.
+  - `tenancy.member.added.v1` / `removed.v1` through the outbox, with the same version sequence as provisioning (shared helpers in `membership-events.ts`).
+  - The service runs an outbox relay and a decision cache with invalidation; it needs `RABBITMQ_URL`, `ACCESS_URL` and `ENTITLEMENT_URL` (local services and image test updated). A 503's reason is logged.
+- Web app:
+  - The tenant page has a members panel: the members with their tenant-wide role, add (user ID and role), change role, remove. Shown only to users with `tenancy.members.read` and `access.assignments.read`.
+  - BFF routes `/api/tenants/{slug}/members` and `…/members/{subject}` with the origin, content-type, size and Zod checks of the roles routes.
+  - Add: membership in tenancy, then the role through access; when access refuses the role, the membership is taken back. Change: the new role first, then the old ones; members only (404 otherwise). Remove: every assignment (the owner role last), then the membership.
+  - The account page shows the user's ID, which is how a member is named.
+  - Messages in `en` and `de`; the change and remove buttons' accessible names start with their visible text.
+- ADR 0024; ADR 0013, 0015 and 0019 amended; tenancy README; the entitlement gauge's comment.
+- `e2e/observability.spec.ts`: the Prometheus test now waits for its own 401 to be exported instead of checking once (it passed only while earlier tests were slow enough).
+
+**Decisions** (docs/adr/0024)
+
+- Tenancy owns the members API; roles stay with access, so its rules (no escalation, last owner) apply unchanged.
+- Members are named by user ID. Invites by email are deferred: there is no user directory. Any valid subject is accepted, except `.` and `..`, which could never be removed again.
+- The member limit is asked of entitlement at add time; no copy of the plan in tenancy.
+- Membership and roles are kept consistent by the BFF's order of calls, with a compensation on add, not by a saga: each step is a request the user waits for.
+- Accepted race: a role given between removal's check and its delete is dropped by `member.removed` without access's rules, in the worst case the last owner. Closing it (a new removal event version, or memberships checked in access) is deferred.
+
+**Checks**
+
+- Tenancy unit tests (95) and integration tests (45). A deterministic test that an add waits for the tenant lock fails when `FOR UPDATE` is removed (checked).
+- Web unit tests (147, among them the BFF's order of calls and compensation, the panel with missing messages failing the render), integration tests (20). Access integration tests (39).
+- `pnpm web:e2e`: 22 of 23 pass, among them four new member tests: bob added with a role of North's own, refused the rest, an edit of the role reaching the entitlement service's cache within seconds, the members gauge following add and remove, role change, last owner kept, removal; bob with member management unable to add an owner, promote himself or remove alice; the free plan refusing a fourth member; the routes' origin and body checks. The one failure is still `alice picks a tenant …`, from the two hand-made local tenants ("Saga Deneme", "Silo Deneme"), left untouched.
+- `pnpm verify`.
+- Reviewers (architecture, security, test, database): no critical or high findings.
+  - Security M1 / architecture / database medium: the removal race. Recorded in ADR 0024 with the last-owner case; fix deferred.
+  - Security M2 / architecture low: the role change gave roles to non-members, and ADR 0024 claimed every route checks memberships. The BFF now checks membership (404); the ADR is corrected.
+  - Architecture medium / security low: partial removal. The owner role is taken last; partial outcomes and the 500-assignment page are documented.
+  - Security lows: dot-segment subjects refused (tenancy and BFF); the 503 reason logged; a plan without the meter means no limit (documented).
+  - Test mediums: e2e tests for the limit against the real entitlement service, escalation and the real compensation, and the relay (members gauge). Lows: the deterministic lock test, 403 for refusals and inactive tenants, DELETE 400, independent event counts, the failed compensation, `membersOf` failures, `memberRoleSchema`, missing messages failing the panel test, browser contexts closed.
+  - Architecture lows: the relay wording, the README layer row, the entitlement comment.
+
+**Deferred**
+
+- Invites by email; checking that a subject is a real user.
+- Memberships checked in access decisions, and a removal event that keeps the last owner.
+- Following `hasMore` past 500 assignments.

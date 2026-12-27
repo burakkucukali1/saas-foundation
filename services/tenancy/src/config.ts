@@ -1,4 +1,5 @@
 import { issuerUrl } from '@workspace/auth';
+import { accessUrl } from '@workspace/authz';
 import { port } from '@workspace/config';
 import { LOG_LEVELS } from '@workspace/logger';
 import { z } from 'zod';
@@ -19,6 +20,24 @@ export const serviceConfig = z.object({
   OIDC_ISSUER: issuerUrl,
   /** The audience every accepted access token must contain. */
   TOKEN_AUDIENCE: z.string().min(1).default('api'),
+  /**
+   * The service's broker user (`<name>`, infra/rabbitmq): publishes the outbox's membership events
+   * and hears the access service's events for its decision cache. The service starts and serves
+   * without the broker; the events wait in the outbox until it is back.
+   */
+  RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
+  /**
+   * The access service, such as `http://access:3000`: the member operations run only when it allows
+   * the caller, and removing a member asks it whether the member still holds roles (docs/adr/0013,
+   * 0024). The caller's token is forwarded to it, so outside one private network use https.
+   */
+  ACCESS_URL: accessUrl,
+  /**
+   * The entitlement service, such as `http://entitlement:3000`: adding a member asks it for the
+   * plan's member limit, with the caller's token (docs/adr/0024). Outside one private network use
+   * https.
+   */
+  ENTITLEMENT_URL: z.url({ protocol: /^https?$/ }),
 });
 
 /** Environment of the migration step, which runs before the service starts (src/migrate.ts). */

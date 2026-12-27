@@ -2,12 +2,7 @@
 // tenant's transaction (row-level security, docs/adr/0010), and the events it causes go to the outbox
 // in the same transaction (docs/adr/0012). Only the lookup by slug reads across tenants, in a
 // transaction that sets app.provisioning (migrations/1766500000000_create-provisioning.sql).
-import {
-  TENANCY_EVENTS,
-  type MemberAddedPayload,
-  type MemberRemovedPayload,
-  type TenantProvisionedPayload,
-} from '@workspace/contracts';
+import { TENANCY_EVENTS, type TenantProvisionedPayload } from '@workspace/contracts';
 import { withSettingsTransaction, withTenantTransaction } from '@workspace/db';
 import { redactString } from '@workspace/logger';
 import { enqueueEvent } from '@workspace/messaging';
@@ -20,6 +15,7 @@ import {
   type ProvisioningSaga,
 } from '../domain/provisioning.ts';
 import { PLACEMENTS } from '../domain/tenant.ts';
+import { enqueueMemberAdded, enqueueMemberRemoved } from './membership-events.ts';
 
 /** The setting of the lookup policy on tenants. */
 export const PROVISIONING_SETTING = 'app.provisioning';
@@ -73,18 +69,6 @@ function isSlugTaken(error: unknown): boolean {
     'constraint' in error &&
     error.constraint === SLUG_CONSTRAINT
   );
-}
-
-/** The next membership event version (see the migration). */
-async function nextMembershipVersion(client: pg.PoolClient): Promise<number> {
-  const { rows } = await client.query<{ version: string }>(
-    `SELECT nextval('membership_event_versions')::text AS version`,
-  );
-  const version = Number(rows[0]?.version);
-  if (!Number.isSafeInteger(version) || version < 1) {
-    throw new Error('The membership event version is out of range.');
-  }
-  return version;
 }
 
 export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
@@ -222,19 +206,7 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
            ON CONFLICT (tenant_id, subject) DO NOTHING`,
           [tenantId, subject, at],
         );
-        const payload: MemberAddedPayload = {
-          subject,
-          version: await nextMembershipVersion(client),
-          systemRole: 'owner',
-        };
-        const event = await enqueueEvent(client, {
-          type: TENANCY_EVENTS.memberAdded,
-          tenantId,
-          correlationId,
-          occurredAt: at,
-          payload,
-        });
-        return event.id;
+        return enqueueMemberAdded(client, { tenantId, subject, correlationId, at }, 'owner');
       });
     },
 
@@ -244,17 +216,7 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
           tenantId,
           subject,
         ]);
-        const payload: MemberRemovedPayload = {
-          subject,
-          version: await nextMembershipVersion(client),
-        };
-        await enqueueEvent(client, {
-          type: TENANCY_EVENTS.memberRemoved,
-          tenantId,
-          correlationId,
-          occurredAt: at,
-          payload,
-        });
+        await enqueueMemberRemoved(client, { tenantId, subject, correlationId, at });
       });
     },
 
