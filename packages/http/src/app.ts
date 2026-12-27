@@ -1,7 +1,13 @@
+import { reportError } from '@workspace/error-reporting/node';
 import type { Logger } from '@workspace/logger';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { HttpProblem, PROBLEM_CONTENT_TYPE, toProblem } from './problem.ts';
-import { getRequestContext, HEALTH_PATH_PREFIX, requestContext } from './request-context.ts';
+import {
+  getRequestContext,
+  HEALTH_PATH_PREFIX,
+  reportedTenantId,
+  requestContext,
+} from './request-context.ts';
 
 /** A readiness check resolves when the dependency is usable and rejects (or times out) otherwise. */
 export type ReadinessCheck = () => Promise<void>;
@@ -111,8 +117,12 @@ function errorHandler(logger: Logger) {
     const context = getRequestContext();
     const problem = toProblem(error, context?.requestId);
     const requestLogger = context?.logger ?? logger;
-    if (problem.status >= 500) requestLogger.error({ err: error }, 'request failed');
-    else requestLogger.debug({ status: problem.status, title: problem.title }, 'request rejected');
+    if (problem.status >= 500) {
+      requestLogger.error({ err: error }, 'request failed');
+      // To Sentry when SENTRY_DSN is set, with only the tenant id and request id (docs/adr/0027).
+      reportError(error, { tenantId: reportedTenantId(), requestId: context?.requestId });
+    } else
+      requestLogger.debug({ status: problem.status, title: problem.title }, 'request rejected');
     response.status(problem.status).type(PROBLEM_CONTENT_TYPE).json(problem);
   };
 }

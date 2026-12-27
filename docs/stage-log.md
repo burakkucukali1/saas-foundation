@@ -814,3 +814,64 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Themes for the account console, the admin console and emails; a dark variant (the theme file has one set of colours).
+
+## Stage 20: error reporting with Sentry (2026-12-27)
+
+**What changed**
+
+- `packages/error-reporting` (new; `@sentry/node`, `@sentry/browser` and `@sentry/core` 11.29.0):
+  - configuration from `SENTRY_DSN`, `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE`. Without a DSN nothing starts and nothing is sent;
+  - `scrubEvent` rebuilds every event from an allowlist, with texts redacted by `@workspace/logger/redact`. The only tags are `service`, `tenant_id` and `request_id`;
+  - errors only: no Sentry tracing, no default integrations, no breadcrumbs, every kind of data collection off.
+- Services: the telemetry preload starts error reporting, and `shutdownTelemetry` flushes it. The error handler of `@workspace/http` reports 5xx with the request id, and with the tenant id once the permission guard has authorized it. Uncaught exceptions and unhandled rejections are reported, and still end the process.
+- Web app:
+  - the server reports through `onRequestError`, started with the web telemetry and flushed by its shutdown. Unhandled rejections are reported and the server goes on, as Next.js does;
+  - the browser reports through a client component that the layout renders only with a DSN. The SDK loads only then;
+  - the CSP's `connect-src` gains the DSN's origin.
+- Local scripts:
+  - `web:dev`/`web:start` pass the env file's `SENTRY_*` values (all keys, empty when absent);
+  - `web:e2e` starts a fake Sentry on 127.0.0.1 and points every process at it;
+  - `web-cli` now waits for its child with an async spawn, so the fake server can answer.
+- A dependency rule, `apps-report-errors-through-telemetry`: apps reach the Node reporter only through `@workspace/telemetry/web`.
+- `.env.example` lists the three keys (DSN empty). ADR 0027; ADRs 0016 and 0017 amended; package README.
+
+**Decisions** (docs/adr/0027)
+
+- Events are built from an allowlist in `beforeSend`, not filtered against a denylist: SDK v11 collects everything by default, and a later version cannot add a field that gets through.
+- Sentry reports errors only. OpenTelemetry stays the app's own: Sentry v11 sets none up unless asked.
+- Unhandled rejections: `crash` for the services (the process ends, as Node ends it without a listener, `AbortError` included, which the SDK itself skips); `keep` for the web server, where Next.js logs them and goes on serving.
+- The tenant id goes on an event only after a permission check for it, not as the path asked for it (the logs keep that).
+- The browser gets its configuration from the server at run time (no `NEXT_PUBLIC_` value), and only when a DSN is set.
+- End-to-end tests never report to a real project: a fake Sentry receives their events and the tests read it.
+
+**Checks**
+
+- Unit tests:
+  - `packages/error-reporting` (21): the configuration, the allowlist (PostgreSQL's input values, page addresses in frames), and the real Node SDK in a child process against a fake Sentry. With every kind of secret and personal data on the scope, nothing comes through. Nothing is sent without a DSN. The process still ends on a rejection, an `AbortError` rejection or an uncaught exception, and goes on with `keep`. The payload test fails without the allowlist, the `AbortError` test without our listener (both checked);
+  - `@workspace/telemetry`: a service app under the real preload with a DSN reports a 5xx with service, tenant id and request id, without the request's cookie, bearer token or body, and still exports traces. It fails without the preload's start call (checked);
+  - `@workspace/http`: a 5xx is reported with tenant id and request id, a tenant no permission check authorized is left out, a 4xx is not;
+  - web: the real `register` and `onRequestError` with a DSN in a child process: the error arrives with the service tag only, without the request's address or cookie, and an unhandled rejection does not end the server (fails with `crash`, checked). `onRequestError` passes the error alone; the browser's configuration is absent without a DSN; the CSP gains only the DSN's origin;
+  - scripts: the env helper, the fake Sentry (it refuses broken, oversized and zip-bomb bodies, and pages cannot read what it received), and the new dependency rule.
+- `pnpm test:integration`: everything passes.
+- `pnpm images:scan`: no CRITICAL vulnerability with a fix. A first run failed in Trivy's database download ("cannot allocate memory") while the integration suite ran; alone it passed.
+- `pnpm web:e2e`: 31 of 32 pass, among them the new error-reporting test: a rejection in a signed-in page reaches the fake Sentry with the service tag only, redacted, with `infer_ip: never`, without the session cookie or the page address and query, and `connect-src` names the fake Sentry. The observability tests pass with Sentry loaded. The one failure is still `alice picks a tenant …` (the two hand-made local tenants). In one run the members plan-limit test also timed out (a run that took 3.6 minutes instead of 2.1); it passed in the next.
+
+**Reviews**
+
+- Database: one low, fixed (PostgreSQL's quoted input values blanked in error texts).
+- Security: one medium, fixed: with `strict`, any unhandled rejection would have ended the web server once a DSN was set (Next.js keeps serving). Lows:
+  - fixed: the tenant tag only after authorization; values in `Key (…)=(…)` blanked; page addresses in frames lose query and fragment; why `sdk` must stay, with an e2e check of `infer_ip`; the fake Sentry hardened;
+  - recorded in the ADR: absolute paths in Node frames; the quota (rate limits are set in the Sentry project).
+- Architecture: two mediums, fixed: the dependency rule against a bundled second SDK; the flush on shutdown. Lows fixed: the browser configuration moved out of `session.ts`; the index exports only the configuration; ADRs 0017 and 0027 name `@workspace/telemetry/web` as the web server's only way to the reporter. One low left unverified: whether pg is still patched with Sentry loaded (http and express are, by test).
+- Tests: one high, fixed: no test showed a web server error reaching Sentry (now the real instrumentation in a child process). Mediums fixed: the services' wiring under the preload; the browser without a DSN; the page-address check (now a unit test, since frames of code run by the test have no address). Lows fixed: clearer event-count assertions, the uncaught-exception payload, exact contexts in `@workspace/http`.
+- Re-checks (tests, security): every finding fixed or recorded, nothing new above low. Two lows fixed: a bracketed value containing `)` is blanked whole; the fixtures wait for the rejection event instead of a fixed 200 ms.
+- `pnpm verify`.
+- CI's secret scan found the fictional JWT in `scrub.test.ts` (gitleaks `jwt` rule). It is marked `gitleaks:allow` now, and its published commit is listed in `.gitleaksignore`, as the file says (no history rewrite). `pnpm secrets:scan` passes.
+
+**For the user**
+
+- Create the Sentry project, then run `pnpm env:init` (it adds the new keys, empty) and set `SENTRY_DSN` in `.env`; `SENTRY_ENVIRONMENT` and `SENTRY_RELEASE` are optional. `pnpm web:dev` then reports.
+
+**Deferred**
+
+- Tenant and request ids on the web app's events; reports from messaging handlers and the outbox relay (they retry and log); source map upload; relative paths in Node frames; sampling or a rate limit in the reporter.

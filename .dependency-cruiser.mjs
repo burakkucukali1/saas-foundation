@@ -95,6 +95,14 @@ export default {
       },
     },
     {
+      name: 'apps-report-errors-through-telemetry',
+      severity: 'error',
+      comment:
+        'An app server reaches the Node error reporter only through @workspace/telemetry/web, which Node loads unbundled: a bundled copy of @workspace/error-reporting/node would be a second SDK that is never started, and reportError would do nothing (docs/adr/0027).',
+      from: { path: '^apps/[^/]+/src/' },
+      to: { path: '^packages/error-reporting/src/node[.]ts$' },
+    },
+    {
       name: 'shared-code-does-not-depend-on-services',
       severity: 'error',
       comment: 'Packages and tooling are shared; they never import services, examples or apps.',

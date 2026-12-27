@@ -6,6 +6,7 @@
 import { UndiciInstrumentation } from '@opentelemetry/instrumentation-undici';
 import type { TextMapPropagator } from '@opentelemetry/api';
 import { NodeSDK } from '@opentelemetry/sdk-node';
+import { flushErrorReporting, startErrorReporting } from '@workspace/error-reporting/node';
 import {
   edgePropagator,
   resourceDetectors,
@@ -55,13 +56,24 @@ export function startWebTelemetry(env: Environment = process.env): void {
     void shutdownWebTelemetry();
   };
   process.once('SIGTERM', stopping);
+  // Errors to Sentry, only when SENTRY_DSN is set (docs/adr/0027), as in the services' preload.
+  // Unhandled rejections keep the server running: Next.js logs them and goes on serving.
+  startErrorReporting(env['OTEL_SERVICE_NAME'] ?? 'web', env, { unhandledRejections: 'keep' });
 }
 
-/** Flushes and stops the web app's telemetry. */
+/**
+ * Reports a failed request of the web app's server (Next.js's onRequestError) to Sentry; does
+ * nothing without SENTRY_DSN. This is the web server's only way to the reporter: this package is
+ * loaded unbundled (serverExternalPackages), so it shares the one SDK instance started above. A
+ * bundled copy of @workspace/error-reporting/node would never be started (check:deps forbids it).
+ */
+export { reportError } from '@workspace/error-reporting/node';
+
+/** Flushes and stops the web app's telemetry, and sends queued error reports. */
 export async function shutdownWebTelemetry(): Promise<void> {
   const running = sdk;
   sdk = undefined;
   if (stopping !== undefined) process.off('SIGTERM', stopping);
   stopping = undefined;
-  await running?.shutdown();
+  await Promise.all([running?.shutdown(), flushErrorReporting()]);
 }

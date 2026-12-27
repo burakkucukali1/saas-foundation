@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the sample service runs locally; role deletion), docs/adr/0025 (a language switcher: a cookie of the viewer's choice goes before `Accept-Language`)
+- Amended by: docs/adr/0017 (the sample service runs locally; role deletion), docs/adr/0025 (a language switcher: a cookie of the viewer's choice goes before `Accept-Language`), docs/adr/0027 (`connect-src` gains Sentry's origin when SENTRY_DSN is set)
 
 ## Context
 

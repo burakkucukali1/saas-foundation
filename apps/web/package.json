@@ -20,6 +20,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.108.7",
     "@workspace/design-tokens": "workspace:*",
+    "@workspace/error-reporting": "workspace:*",
     "@workspace/logger": "workspace:*",
     "@workspace/telemetry": "workspace:*",
     "@workspace/ui": "workspace:*",

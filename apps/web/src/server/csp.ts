@@ -6,6 +6,8 @@
 export interface CspOptions {
   readonly nonce: string;
   readonly identityProvider: URL;
+  /** Where the browser sends error reports (docs/adr/0027): the DSN's origin, when SENTRY_DSN is set. */
+  readonly errorReporting?: string | undefined;
   /** `next dev` needs eval and inline styles for its overlay and hot reloading. */
   readonly development: boolean;
 }
@@ -13,6 +15,7 @@ export interface CspOptions {
 export function contentSecurityPolicy({
   nonce,
   identityProvider,
+  errorReporting,
   development,
 }: CspOptions): string {
   const directives: [string, ...string[]][] = [
@@ -27,7 +30,7 @@ export function contentSecurityPolicy({
     ['style-src', "'self'", ...(development ? ["'unsafe-inline'"] : [`'nonce-${nonce}'`])],
     ['img-src', "'self'", 'data:'],
     ['font-src', "'self'"],
-    ['connect-src', "'self'"],
+    ['connect-src', "'self'", ...(errorReporting === undefined ? [] : [errorReporting])],
     ['object-src', "'none'"],
     ['base-uri', "'none'"],
     ['form-action', "'self'", identityProvider.origin],

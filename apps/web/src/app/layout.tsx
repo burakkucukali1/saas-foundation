@@ -9,6 +9,8 @@ import type { ReactNode } from 'react';
 import { currentUser, sidebarPreference } from '../server/session.ts';
 import { myTenants, reportFailure } from '../server/tenant-data.ts';
 import { AppNav } from './_shell/app-nav.tsx';
+import { BrowserErrorReporting } from './_shell/browser-error-reporting.tsx';
+import { browserErrorReportingConfig } from './_shell/error-reporting-config.ts';
 import { AppShell } from './_shell/app-shell.tsx';
 import { LanguageSwitcher } from './_shell/language-switcher.tsx';
 
@@ -41,9 +43,11 @@ export default async function RootLayout({
           await reportFailure('navigation tenants failed', error);
           return [];
         });
+  const errorReporting = browserErrorReportingConfig();
   return (
     <html lang={locale}>
       <body className="min-h-screen bg-background font-sans text-base text-foreground">
+        {errorReporting === undefined ? null : <BrowserErrorReporting config={errorReporting} />}
         <NextIntlClientProvider>
           <QueryProvider>
             <AppShell
