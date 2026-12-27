@@ -564,3 +564,36 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A claim with a lease instead of the lock held during the send; per-tenant fairness of rounds.
 - Tying a delivery to its subscription's generation.
 - Keying the inbox on the event type too (`@workspace/messaging`, every consumer), as in Stage 13.
+
+## Stage 15: service template in the editor (2026-12-24)
+
+**What changed**
+
+- Diagnosis: the editor's errors in `tooling/service-template` (`@workspace/tsconfig/node.json` not found, `Cannot find module` for `zod` and `@workspace/*`) appear only in the editor. The template is not a workspace package (ADR 0007), so it has no `node_modules`. `pnpm typecheck`, `pnpm verify` and `pnpm check:template` passed before the change.
+- `pnpm template:link` (`tooling/scripts/src/service/template-link.ts`): links `tooling/service-template/node_modules` to `examples/sample/node_modules` (a junction on Windows, a relative symlink elsewhere). Idempotent; replaces a wrong or dangling link; refuses a real folder; explains a missing install, a removed sample or a missing template.
+- `.gitignore`: a line of its own for the link, because `node_modules/` does not match a symlink.
+- `pnpm project:remove-sample` also removes the link.
+- Tests in `tooling/scripts/test/template-link.test.ts` and `remove-sample.test.ts`.
+- README command table; ADR 0007 amended by ADR 0022.
+
+**Decisions** (docs/adr/0022)
+
+- An explicit command, not a root `postinstall`: that would run in every install, including image builds, whose install stage has only the manifests.
+- The template stays outside the workspace, and its `tsconfig.json` stays unchanged, so nothing editor-specific reaches a generated service.
+- No new CI check: `pnpm copy:drill` already generates a service and runs `pnpm verify` on it.
+
+**Checks**
+
+- With the link: `tsc -p tooling/service-template/tsconfig.json` and ESLint in the template folder pass (117 errors before); `pnpm verify` and `pnpm copy:drill` pass.
+- `pnpm service:new widgets`, `pnpm install`, then the new service's typecheck, lint, unit tests (32) and integration tests (23) passed; the service, its catalog block and its lockfile entries were removed again.
+- The new tests fail when the real-folder guard is removed, when the renderer follows links, when the `.gitignore` line is removed and when `remove-sample` keeps the link.
+- Reviewers (architecture, security, test; no database change):
+  - test, high, and security, medium: `node_modules/` does not match a symlink, so on Linux and macOS the link could be committed and would break `pnpm copy:drill`. Fixed with its own `.gitignore` line and a `git check-ignore` test;
+  - architecture, medium, and security, low: the ADR's second reason against a `postinstall` was wrong (`allowBuilds` covers dependencies only). Corrected;
+  - lows fixed: `remove-sample` left a dangling link; the sample path was defined twice; an unused platform option; tests for a dangling link, a kept link, a missing template and a link under another name.
+- Re-reviews (security, test): every finding confirmed fixed; no critical, high or medium. The test re-review's lows were done: a control showing `node_modules/` alone does not match, a real-symlink test where symlinks can be made (Linux CI; skipped on this machine), git without the developer's configuration, and a kept link checked by its timestamp.
+
+**Deferred**
+
+- The handbook (pull request "Docs: handbook", not merged yet) should mention `pnpm template:link` in getting-started and the command list once both are on `main`.
+- Not verified by hand on Linux or macOS (this machine cannot create symlinks); the `git check-ignore` test runs there in CI.

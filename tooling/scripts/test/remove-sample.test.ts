@@ -10,6 +10,7 @@ import {
   withoutSampleBlocks,
 } from '../src/project/remove-sample.ts';
 import { CATALOG_FILE, permissionBlock } from '../src/service/catalog.ts';
+import { linkTemplateModules, TEMPLATE_MODULES } from '../src/service/template-link.ts';
 
 let root: string;
 
@@ -99,6 +100,19 @@ describe('removeSamples', () => {
     write('examples/other/README.md');
     expect(removeSamples(root)).toEqual(['examples/sample']);
     expect(existsSync(path.join(root, 'examples/other/README.md'))).toBe(true);
+  });
+
+  it("removes the template's editor link to the sample's dependencies, which would point nowhere", () => {
+    write('examples/sample/node_modules/zod/index.js');
+    write('tooling/service-template/src/main.ts');
+    expect(linkTemplateModules(root)).toBe('created');
+    expect(removeSamples(root)).toEqual([
+      'examples/sample',
+      'examples',
+      `${TEMPLATE_MODULES} (link)`,
+    ]);
+    expect(existsSync(path.join(root, TEMPLATE_MODULES))).toBe(false);
+    expect(existsSync(path.join(root, 'tooling/service-template/src/main.ts'))).toBe(true);
   });
 
   it('removes nothing the second time', () => {
