@@ -61,6 +61,16 @@ const API_BODY_FLAG = /^(-f|-F|--field|--raw-field|--input)/;
 const OTHER_TARGET =
   /(^|[:$])(GH_REPO|GH_HOST|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_DIR|GIT_WORK_TREE)\b/i;
 
+/**
+ * Environment that makes git run a command of its own (editors, pager, ssh, external diff,
+ * askpass, its programs' directory): set in a command, it could run a push the guard never sees.
+ */
+const RUNS_COMMAND =
+  /(^|[:$])(GIT_EDITOR|GIT_SEQUENCE_EDITOR|GIT_PAGER|GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_PROXY_COMMAND|EDITOR|VISUAL|PAGER)=?$/i;
+
+/** git's subcommands that write refs on a remote. */
+const PUSH_WORD = /^(push|send-pack|receive-pack|http-push)$/;
+
 /** Commands that change the directory, so a later `gh` or `git` acts on another repository. */
 const CHANGES_DIRECTORY = /^(cd|pushd|popd|chdir|set-location|sl|push-location)$/i;
 
@@ -81,6 +91,8 @@ const GH_API_REFUSED = 'changing GitHub settings or data through gh api is left 
 const GH_REFUSED = 'this gh command changes GitHub, which is left to the user';
 const TARGET_REFUSED =
   'pointing git or gh at another repository, host, account or directory is refused';
+const RUNS_REFUSED =
+  'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
 const OUTSIDE_REFUSED = 'pushing, opening and merging run only from the project directory';
 const TOKEN_REFUSED = 'printing a token is refused';
@@ -134,7 +146,7 @@ function variants(word: string): string[] {
 }
 
 function isGit(word: string): boolean {
-  return variants(word).some((variant) => /(^|[\\/])git(\.exe)?$/i.test(variant));
+  return variants(word).some((variant) => /(^|[\\/=]|^-[A-Za-z])git(\.exe)?$/i.test(variant));
 }
 
 /** git's own programs that write refs, run directly (`.../libexec/git-core/git-push`). */
@@ -166,6 +178,20 @@ function deletionRefusal(branch: string, context: GuardContext): string | undefi
  */
 function classifyGit(words: readonly string[], deletions: string[]): string | undefined {
   if (words.some(isGitWriter)) return PUSH_REFUSED;
+  const firstGit = words.findIndex(isGit);
+  if (firstGit === -1) return undefined;
+  // With a second git in the command, a push word anywhere but as the first git's subcommand
+  // belongs to a git that another one runs (`--exec=git push`): refused, however it is spelled.
+  // A single git keeps its free text (`git commit -m "push later"`, `git log --grep push`).
+  const pushAt = subcommandIndex(words, firstGit);
+  if (
+    words.filter(isGit).length > 1 &&
+    words.some(
+      (word, i) => i !== pushAt && variants(word).some((variant) => PUSH_WORD.test(variant)),
+    )
+  ) {
+    return PUSH_REFUSED;
+  }
   let first = true;
   for (const [start, word] of words.entries()) {
     if (!isGit(word)) continue;
@@ -207,16 +233,13 @@ function classifyGitAt(
   const index = subcommandIndex(words, start);
   const subcommand = words[index];
   const globalOptions = words.slice(start + 1, index);
-  // The words of this git only: a later git is checked on its own.
-  const next = words.findIndex((word, i) => i > start && isGit(word));
-  const own = next === -1 ? words.slice(start) : words.slice(start, next);
 
   if (words.some((word) => /^GIT_CONFIG_/i.test(word))) {
     return 'git configuration through GIT_CONFIG_* variables is refused';
   }
   const setsConfig =
     (subcommand === 'config' && !words.some((word) => CONFIG_READ.test(word))) ||
-    globalOptions.includes('-c');
+    globalOptions.some((option) => option === '-c' || option.startsWith('--config-env'));
   if (setsConfig && words.some((word) => PUSH_CONFIG.test(word))) {
     return 'changing push, remote or alias configuration is left to the user';
   }
@@ -230,7 +253,9 @@ function classifyGitAt(
     return PUSH_REFUSED;
   }
   if (subcommand !== 'push') return undefined;
-  const normalized = ['git', ...own.slice(index - start)].join(' ');
+  // Every word to the end of the command: a later word that looks like git (`refs/heads/git`)
+  // does not end the push's arguments.
+  const normalized = ['git', ...words.slice(index)].join(' ');
   if (globalOptions.length > 0) return PUSH_REFUSED;
   const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
   if (deletion !== undefined) {
@@ -369,6 +394,14 @@ function classifySegments(
       )
     ) {
       return TARGET_REFUSED;
+    }
+    if (
+      words.some((word, i) => {
+        const name = word.split('=')[0] ?? '';
+        return RUNS_COMMAND.test(name) && (word.includes('=') || words[i + 1] === '=');
+      })
+    ) {
+      return RUNS_REFUSED;
     }
     const reason =
       classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));

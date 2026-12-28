@@ -121,6 +121,13 @@ describe('deleting a remote stage branch', () => {
     'git submodule foreach git push origin --delete stage/7-access',
     'git rebase -x "git push -u origin stage/7-access" HEAD~1',
     'git log --oneline -1 git push origin --delete stage/7-access',
+    // A word that ends in git does not end the push.
+    'git push -u origin stage/7-access HEAD:refs/heads/git HEAD:refs/heads/main',
+    'git push origin --delete stage/7-access refs/heads/git main',
+    // A git inside an option's value.
+    'git rebase --exec="git push origin +main" HEAD~1',
+    'git rebase -x"git push origin +main" HEAD~1',
+    'git rebase --exec="/usr/bin/git send-pack origin main" HEAD~1',
   ])('refuses %s, whatever its pull requests', (command) => {
     const pullRequestsOf = lookup(MERGED);
     expect(classifyGitCommand(command, { pullRequestsOf })).toMatch(/git push is allowed only as/);
@@ -217,14 +224,28 @@ describe('parsePullRequests', () => {
   );
 });
 
+describe('variables that make git run a command', () => {
+  it.each([
+    'GIT_SEQUENCE_EDITOR="git push origin +main #" git rebase -i HEAD~1',
+    'GIT_EDITOR=true git commit --allow-empty',
+    'export GIT_SSH_COMMAND=ssh',
+    'EDITOR=vi git commit',
+    '$env:GIT_PAGER = "less"; git log',
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/makes git run a command/);
+  });
+});
+
 describe('git configuration that runs a command', () => {
   it.each([
-    'git config core.pager "git push origin +main"',
+    'git config core.pager "less -R"',
     'git config --global core.editor vim',
     'git config sequence.editor true',
     'git -c core.sshCommand=ssh fetch',
     'git config pager.log cat',
     'git config diff.external x',
+    'git --config-env=core.editor=X commit --allow-empty',
+    'git --config-env core.pager=X log',
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toMatch(/push, remote or alias configuration/);
   });
@@ -321,6 +342,12 @@ describe('pullRequestsOf', () => {
       },
     ],
     ['origin is on another host', { git: { status: 0, stdout: 'https://example.test/o/r.git\n' } }],
+    [
+      'origin carries a user and password',
+      { git: { status: 0, stdout: 'https://user:fictional@example.test/o/r.git\n' } },
+    ],
+    ['origin is a local path', { git: { status: 0, stdout: 'file:///srv/o/r\n' } }],
+    ['origin is a Windows path', { git: { status: 0, stdout: 'C:/repos/o/r\n' } }],
     ['origin is not a repository URL', { git: { status: 0, stdout: 'nothing\n' } }],
   ])('gives undefined when %s', (_label, answers) => {
     const { calls, runCommand } = runner(answers);

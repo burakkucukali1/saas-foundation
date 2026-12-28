@@ -52,7 +52,16 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      an editor, `core.sshCommand`, `core.fsmonitor` or `diff.external` is refused too, as git
      runs those. This was a gap from before this ADR (the guard read only the first git).
 3. **After each squash-merge** Claude also deletes the local stage branch (`git branch -d`, which
-   refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
+   - a git inside an option's value (`--exec=git push …`, `-xgit`), and any push word in a
+     command that holds a second git; a push is always checked against every word to the end of
+     the command, so a refspec such as `refs/heads/git` does not end it;
+   - setting a variable that makes git run a command (`GIT_EDITOR`, `GIT_SEQUENCE_EDITOR`,
+     `GIT_PAGER`, `GIT_SSH_COMMAND`, `GIT_EXTERNAL_DIFF`, `GIT_ASKPASS`, `GIT_EXEC_PATH`, `EDITOR`,
+     `VISUAL`, `PAGER` and the like), and `--config-env` like `-c`;
+   - an `origin` that is not one of GitHub's URL forms (`https://github.com/`,
+     `ssh://git@github.com/`, `git@github.com:`, an SSH alias): another host, a user or password
+     in the URL, a local path.
+     refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`
      first, two `--delete`s, a Dependabot branch, `refs/…`;

@@ -14,11 +14,13 @@ const PULL_REQUESTS = z.array(z.object({ state: z.string(), isCrossRepository: z
 const GH_TARGET_VARIABLES =
   /^(GH_REPO|GH_HOST|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GH_CONFIG_DIR|GH_ENTERPRISE_HOST)$/i;
 
-/** `owner/name` of a remote URL: `git@host:o/n.git`, `alias:o/n.git`, `https://host/o/n(.git)`. */
-const REPOSITORY = /[:/]([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
-
-/** The host of a remote URL: `scheme://[user@]host`, `[user@]host:`. */
-const HOST = /^(?:[a-z][a-z0-9+.-]*:\/\/)?(?:[^@/:]+@)?([^:/]+)[:/]/i;
+/**
+ * The GitHub remote URLs understood, each ending in `owner/name(.git)`: `https://github.com/`,
+ * `ssh://git@github.com/`, `git@github.com:`, and an SSH alias of `~/.ssh/config` (`github-b1:`,
+ * no scheme, no user, at least two letters so a Windows drive is none).
+ */
+const GITHUB_URL =
+  /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|[A-Za-z0-9_-]{2,}:(?!\/))([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i;
 
 /** The most pull requests read; a full page is not trusted to be all of them. */
 const LIMIT = 100;
@@ -34,17 +36,11 @@ export function parsePullRequests(output: string): readonly BranchPullRequest[] 
 }
 
 /**
- * `owner/name` of the `origin` remote's URL, or undefined when it does not look like one. gh reads
- * github.com, so a URL of another real host (a name with a dot) is undefined too; an SSH alias of
- * `~/.ssh/config` (`github-b1:o/n.git`) has no dot and is taken as GitHub.
+ * `owner/name` of the `origin` remote's URL, or undefined when it is not one of GITHUB_URL's forms:
+ * gh reads github.com, so another host, a user or password in the URL, or a local path is refused.
  */
 export function repositoryOf(remoteUrl: string): string | undefined {
-  const url = remoteUrl.trim();
-  const host = HOST.exec(url)?.[1];
-  if (host === undefined || (host.includes('.') && host.toLowerCase() !== 'github.com')) {
-    return undefined;
-  }
-  const match = REPOSITORY.exec(url);
+  const match = GITHUB_URL.exec(remoteUrl.trim());
   return match === null ? undefined : `${match[1] ?? ''}/${match[2] ?? ''}`;
 }
 
