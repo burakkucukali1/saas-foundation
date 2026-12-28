@@ -1630,7 +1630,9 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm images:scan`: six images, billing included; no CRITICAL, 3 HIGH reported for each.
 - `pnpm copy:drill`: the first run failed in `packages/testing`, whose broker-user test still listed five services (see Deferred); OK after the fix.
 - `pnpm check:template`: OK (in `verify`).
+- `pnpm infra:test`: 67 of 67.
 - Not run: Stripe's test mode (no keys; STOP-FOR-USER).
+- CI, first run: `infra:test` failed. Its list of provisioned services lacked billing, and billing's roles were found but not expected. It had not been run locally before the push. Billing is now in the list.
 
 **Deferred**
 
