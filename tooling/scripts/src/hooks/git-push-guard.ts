@@ -92,6 +92,10 @@ const GH_REFUSED = 'this gh command changes GitHub, which is left to the user';
 const TARGET_REFUSED =
   'pointing git or gh at another repository, host, account or directory is refused';
 const WILDCARD_REFUSED = 'a wildcard that could stand for git or gh is refused';
+const EXPANSION_REFUSED = 'a $ expansion in a git or gh command, or in a variable name, is refused';
+/** Commands that set a variable whose name a later word gives. */
+const SETS_VARIABLE =
+  /^(export|declare|typeset|readonly|local|printf|set|setx|set-item|new-item|set-variable|sv)$/i;
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
@@ -108,7 +112,7 @@ const SENSITIVE = /push|merge|\bapi\b|\bgh\b|\bgit\b|remote|insteadof/i;
  * `gi[t]`, `alias x=git`, `f(){ git "$@"; }`, `eval`, PowerShell `& ('gi'+'t')` and `iex`.
  */
 const META =
-  /\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
+  /[@!+?*]\(|\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
 
 /** A pull request whose head is a given branch, as `gh pr list --json state,isCrossRepository` gives it. */
 export interface BranchPullRequest {
@@ -184,6 +188,7 @@ function globNamesTool(word: string): boolean {
   const last = word.split(/[\\/]/).at(-1) ?? word;
   const source = last
     .replace(/[.+^${}()|\\]/g, '\\$&')
+    .replace(/\[!/g, '[^')
     .replace(/\?/g, '.')
     .replace(/\*/g, '.*');
   try {
@@ -427,6 +432,14 @@ function classifySegments(
     }
     if (first.includes('$') && words.some((w) => /^(push|pr|api|merge|alias|repo)$/.test(w))) {
       return INDIRECT_REFUSED;
+    }
+    // A `$` expansion anywhere in a git or gh command can spell what the checks look for
+    // (`git pu$X'sh'`, `gh api -$Y'X' PATCH`); and in a command that sets variables, a name.
+    if (
+      (usesGit || gh !== -1 || words.some(endsInGit) || SETS_VARIABLE.test(first)) &&
+      words.some((word) => word.includes('$'))
+    ) {
+      return EXPANSION_REFUSED;
     }
     // Setting one of them at all, since a shell session keeps it (`export GH_REPO=...`,
     // `$env:GH_REPO = ...`, `set GH_REPO=...`).

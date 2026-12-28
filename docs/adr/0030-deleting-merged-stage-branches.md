@@ -66,6 +66,8 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      git counts for the two-git rule however it starts (`-qxgit`); a variable that makes git run
      a command, or points gh elsewhere, named at all (`export NAME`, `printf -v NAME`,
      `Set-Item env:NAME`); an `origin` with more than one push URL.
+   - a `$` expansion anywhere in a git or gh command (`git pu$X'sh'`, `gh api -$Y'X' PATCH`)
+     or in a command that sets variables (`export GIT_EDI$Y'TOR'=…`), and an extglob (`@(git)`).
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`

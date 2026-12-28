@@ -247,6 +247,27 @@ describe('variables that make git run a command', () => {
   });
 });
 
+describe('expansions that spell a word', () => {
+  it.each([
+    "git pu$X'sh' origin +main",
+    "git $'\\x70ush' origin +main",
+    'git pu$1sh origin +main',
+    "gh api -$Y'X' PATCH repos/o/r/git/refs/heads/main -$Y'F' force=true",
+    `export GIT_EDI$Y'TOR'=x`,
+    `printf -v GIT_EDI$Y'TOR' %s x`,
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/\$ expansion/);
+  });
+
+  it('refuses an extglob as the program', () => {
+    expect(classifyGitCommand('/usr/bin/@(git) push origin +main')).toMatch(/indirection/);
+  });
+
+  it('reads [!x] as the shell does', () => {
+    expect(classifyGitCommand('/usr/bin/gi[!x] log')).toBeDefined();
+  });
+});
+
 describe('wildcards', () => {
   it.each([
     '/usr/bin/gi? push origin +main',
