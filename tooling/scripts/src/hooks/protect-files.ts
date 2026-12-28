@@ -1,7 +1,8 @@
 // PreToolUse guard: refuses tool calls that would read or write secret-bearing files, and Bash
 // commands that push or merge outside the working agreement (git-push-guard.ts).
 // Best effort only. It reduces accidents; it is not a security boundary (see .claude/rules/security.md).
-import { classifyGitCommand } from './git-push-guard.ts';
+import { pullRequestsOf } from './branch-pull-requests.ts';
+import { classifyGitCommand, type GuardContext } from './git-push-guard.ts';
 import { getString, isRecord } from './hook-io.ts';
 
 export interface Verdict {
@@ -94,7 +95,11 @@ export function isInside(cwd: string | undefined, projectDir: string | undefined
   return directory === project || directory.startsWith(`${project}/`);
 }
 
-export function evaluate(input: unknown): Verdict {
+/** `pullRequests` reads a branch's pull requests for the guard's deletion form; tests pass their own. */
+export function evaluate(
+  input: unknown,
+  pullRequests: GuardContext['pullRequestsOf'] = pullRequestsOf,
+): Verdict {
   if (!isRecord(input)) return { blocked: false };
   const tool = getString(input, 'tool_name');
   const toolInput = input['tool_input'];
@@ -104,6 +109,7 @@ export function evaluate(input: unknown): Verdict {
     const command = getString(toolInput, 'command') ?? '';
     const gitReason = classifyGitCommand(command, {
       insideProject: isInside(getString(input, 'cwd'), process.env['CLAUDE_PROJECT_DIR']),
+      pullRequestsOf: pullRequests,
     });
     if (gitReason !== undefined) return { blocked: true, reason: gitReason, kind: 'git' };
     for (const token of tokenize(command)) {

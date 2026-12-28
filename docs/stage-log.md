@@ -1061,3 +1061,53 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The deprecated collector names (`otlp`, `otlphttp`, the batch processor).
 - The host-to-container connection flakes in `test:integration` under load.
 - Not verified: that Dependabot's grouped update writes the catalog entry (its next run shows it); which scopes the OpenTelemetry tile gives a token by default.
+
+## Stage 23: deleting merged stage branches, and the checks the user made (2026-12-28)
+
+**What changed**
+
+- The guard (`tooling/scripts/src/hooks/git-push-guard.ts`) accepts one more form: `git push origin --delete stage/<name>`, one branch, when `gh pr list` shows a merged pull request from this repository and no open one. `branch-pull-requests.ts` (new) reads that, only for this form, and fails closed.
+- `.claude/settings.json`:
+  - the broad deny of `git push *--delete*` gives way to narrower denies (`-d`, `--delete` first, two deletes, a Dependabot branch, `refs/…`);
+  - `git push origin --delete stage/*` and `git fetch --prune` are allowed;
+  - PowerShell's `--delete` deny stays.
+- ADR 0030; ADR 0014 and `CLAUDE.md` amended. After each squash-merge: delete the local stage branch and `git fetch --prune`.
+- The user's own checks of 2026-12-28 recorded in ADR 0027, ADR 0028 and running-and-checking. The handbook's log query for Grafana Cloud is now `{service_name="notification"}`: the one with `|= "email dispatch round"` returned no data in that window.
+
+**Cleanup**
+
+- Deleted on GitHub, each after `gh pr list --state all --head …` showed its merged pull request and none open, and its tip was the merged head commit:
+  - `stage/3-service-template` (#4);
+  - `stage/5-tenancy` (#6);
+  - `stage/7-access` (#8).
+- `git fetch --prune` removed 24 stale remote references (22 stage branches, 2 Dependabot branches).
+- No local stage branch was left besides this stage's own. Nothing was kept on GitHub but `main`.
+- Live checks of the guard: `git push origin --delete main` and the deletion of this stage's unmerged branch were refused.
+
+**Checks the user made on 2026-12-28** (recorded as seen, nothing more)
+
+- Sentry: the event `Error: sentry:check test event`, tag `service=sentry-check`, appeared in the project, 2 events.
+- Grafana Cloud, Explore, with a write-only token:
+  - traces of `tenancy` and `web` (Tempo);
+  - `tenancy`'s `http_server_request_duration_seconds_count` and `notification`'s series (Prometheus);
+  - `notification`'s logs (Loki).
+- The token scopes are still taken from Grafana's documentation.
+
+**Decisions**
+
+- The guard reads the pull requests itself, from GitHub, at the time of the command. The alternative, a working agreement only, would leave "only merged" unchecked.
+- `--state all` instead of `--state merged`: the same lookup also shows an open pull request, which must stop the deletion.
+
+**Checks**
+
+- `tooling/scripts/test/branch-deletion-guard.test.ts` (new):
+  - the allowed form;
+  - refused: no pull request, only closed ones, only a fork's, an open one, an unreadable lookup;
+  - 26 refused command forms, each of which never asks the lookup;
+  - `evaluate`, and gh's output parsed.
+- The tests fail when the merged condition is removed (checked).
+- `pnpm verify`.
+
+**Deferred**
+
+- A new branch reusing a merged stage branch's name, before it has a pull request, would count as merged (ADR 0030). Stage names carry a new number, so this is unlikely.

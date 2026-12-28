@@ -1,6 +1,7 @@
 // Part of the PreToolUse guard (docs/adr/0014, CLAUDE.md working agreements): Claude may push only a
-// stage branch, open a pull request from a stage branch into main, and squash-merge it, each in one
-// exact form, from the project directory. Other `gh` commands are allowed only when they read. An
+// stage branch, open a pull request from a stage branch into main, squash-merge it, and delete a
+// stage branch whose pull request was merged (docs/adr/0030), each in one exact form, from the
+// project directory. Other `gh` commands are allowed only when they read. An
 // allowlist, because a denylist of flags and refspecs is easy to get around (combined flags,
 // `git -C . push`, `HEAD:refs/heads/main`, `gh api -f`, ...). Best effort only: a shell can always
 // hide a command better than a pattern can find it. The repository has no GitHub branch protection
@@ -11,6 +12,12 @@
 const ALLOWED_PUSH = /^git push (?:(?:-u|--set-upstream) )?origin stage\/[a-z0-9][a-z0-9._-]*$/;
 
 const STAGE_BRANCH = /^stage\/[a-z0-9][a-z0-9._-]*$/;
+
+/**
+ * The only accepted deletion of a remote branch: `git push origin --delete stage/<name>`, one branch,
+ * by its short name (docs/adr/0030). Whether it may go also depends on its pull requests.
+ */
+const ALLOWED_DELETE = /^git push origin --delete (stage\/[a-z0-9][a-z0-9._-]*)$/;
 
 /** git options before the subcommand that take a separate value (`git -C dir push`). */
 const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
@@ -57,7 +64,12 @@ const OTHER_TARGET =
 const CHANGES_DIRECTORY = /^(cd|pushd|popd|chdir|set-location|sl|push-location)$/i;
 
 const PUSH_REFUSED =
-  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec)';
+  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec), or `git push origin --delete stage/<name>` for one merged stage branch';
+const DELETE_UNKNOWN =
+  'a stage branch is deleted only when its pull requests can be read, and they could not be';
+const DELETE_OPEN = 'a stage branch with an open pull request is not deleted';
+const DELETE_UNMERGED =
+  'a stage branch is deleted only after its pull request from this repository was merged';
 const MERGE_REFUSED =
   'a pull request may be merged only as `gh pr merge stage/<name> --squash --delete-branch`';
 const PR_CREATE_REFUSED =
@@ -83,9 +95,20 @@ const SENSITIVE = /push|merge|\bapi\b|\bgh\b|\bgit\b|remote|insteadof/i;
 const META =
   /\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
 
+/** A pull request whose head is a given branch, as `gh pr list --json state,isCrossRepository` gives it. */
+export interface BranchPullRequest {
+  readonly state: string;
+  readonly isCrossRepository: boolean;
+}
+
 export interface GuardContext {
   /** False when the command runs outside the project directory. */
   readonly insideProject?: boolean;
+  /**
+   * The pull requests whose head is `branch`, or undefined when they cannot be read. Asked only for
+   * the allowed deletion form; without it, every deletion is refused.
+   */
+  readonly pullRequestsOf?: (branch: string) => readonly BranchPullRequest[] | undefined;
 }
 
 /**
@@ -113,7 +136,16 @@ function isGh(word: string): boolean {
   return variants(word).some((variant) => /(^|[\\/])gh(\.exe)?$/i.test(variant));
 }
 
-function classifyGit(words: readonly string[]): string | undefined {
+/** Why deleting `branch` is refused, or undefined when its pull request was merged and none is open. */
+function deletionRefusal(branch: string, context: GuardContext): string | undefined {
+  const pullRequests = context.pullRequestsOf?.(branch);
+  if (pullRequests === undefined) return DELETE_UNKNOWN;
+  if (pullRequests.some((pull) => pull.state === 'OPEN')) return DELETE_OPEN;
+  const merged = pullRequests.some((pull) => pull.state === 'MERGED' && !pull.isCrossRepository);
+  return merged ? undefined : DELETE_UNMERGED;
+}
+
+function classifyGit(words: readonly string[], context: GuardContext): string | undefined {
   const start = words.findIndex(isGit);
   if (start === -1) return undefined;
   let index = start + 1;
@@ -146,7 +178,10 @@ function classifyGit(words: readonly string[]): string | undefined {
   }
   if (subcommand !== 'push') return undefined;
   const normalized = ['git', ...words.slice(index)].join(' ');
-  return globalOptions.length === 0 && ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
+  if (globalOptions.length > 0) return PUSH_REFUSED;
+  const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
+  if (deletion !== undefined) return deletionRefusal(deletion, context);
+  return ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
 }
 
 /**
@@ -274,7 +309,8 @@ function classifySegments(
     ) {
       return TARGET_REFUSED;
     }
-    const reason = classifyGit(words) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
+    const reason =
+      classifyGit(words, context) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
     // Past the checks above, a git segment with `push` is the allowed push, and a gh segment with
     // `create` or `merge` is the allowed pull request command.
