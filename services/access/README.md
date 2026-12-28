@@ -10,16 +10,17 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 - **The last owner stays:** removing the tenant's last tenant-wide `owner` assignment answers 409, also when two owners remove each other at once (the owner rows are locked first).
 - Every operation requires a Bearer access token (docs/adr/0009). The caller is always the token's subject. The service checks its own operations with its own decisions: a caller without the permission gets **403**, whether or not the tenant exists.
 
-| Operation                                                | Needs                       | Answers                                                                    |
-| -------------------------------------------------------- | --------------------------- | -------------------------------------------------------------------------- |
-| `POST /v1/tenants/{tenantId}/decisions`                  | a token                     | `{ allowed }` for the caller                                               |
-| `GET /v1/tenants/{tenantId}/roles`                       | `access.roles.read`         | system roles, the tenant's roles, and every catalog permission             |
-| `POST /v1/tenants/{tenantId}/roles`                      | `access.roles.manage`       | 201, 409 for a taken name, 422 for a rule                                  |
-| `PUT /v1/tenants/{tenantId}/roles/{id}`                  | `access.roles.manage`       | 200, 404, 409 for a taken name or a role changed meanwhile, 422 for a rule |
-| `DELETE /v1/tenants/{tenantId}/roles/{id}`               | `access.roles.manage`       | 204, with the role's assignments                                           |
-| `GET /v1/tenants/{tenantId}/assignments?subject=&limit=` | `access.assignments.read`   | oldest first; `hasMore` when cut short                                     |
-| `POST /v1/tenants/{tenantId}/assignments`                | `access.assignments.manage` | 201, 404 for an unknown role, 409 twice                                    |
-| `DELETE /v1/tenants/{tenantId}/assignments/{id}`         | `access.assignments.manage` | 204                                                                        |
+| Operation                                                | Needs                       | Answers                                                                            |
+| -------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `POST /v1/tenants/{tenantId}/decisions`                  | a token                     | `{ allowed }` for the caller                                                       |
+| `GET /v1/tenants/{tenantId}/roles`                       | `access.roles.read`         | system roles, the tenant's roles, and every catalog permission                     |
+| `POST /v1/tenants/{tenantId}/roles`                      | `access.roles.manage`       | 201, 409 for a taken name, 422 for a rule                                          |
+| `PUT /v1/tenants/{tenantId}/roles/{id}`                  | `access.roles.manage`       | 200, 404, 409 for a taken name or a role changed meanwhile, 422 for a rule         |
+| `DELETE /v1/tenants/{tenantId}/roles/{id}`               | `access.roles.manage`       | 204, with the role's assignments                                                   |
+| `GET /v1/tenants/{tenantId}/assignments?subject=&limit=` | `access.assignments.read`   | oldest first; `hasMore` when cut short                                             |
+| `POST /v1/tenants/{tenantId}/assignments`                | `access.assignments.manage` | 201, 404 for an unknown role, 409 twice or while the subject's removal is reserved |
+| `DELETE /v1/tenants/{tenantId}/assignments/{id}`         | `access.assignments.manage` | 204; 409 for the tenant's last owner                                               |
+| `POST /v1/tenants/{tenantId}/removals`                   | `access.assignments.manage` | 204 a member's removal reserved (docs/adr/0031); 409 while it holds a role         |
 
 ## Events
 

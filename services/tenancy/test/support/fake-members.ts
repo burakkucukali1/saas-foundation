@@ -1,9 +1,10 @@
 import { AccessUnavailableError, type AccessCheck, type AccessClient } from '@workspace/authz';
-import type {
-  AddResult,
-  Member,
-  MemberChecks,
-  MemberStore,
+import {
+  MemberHoldsRolesError,
+  type AddResult,
+  type Member,
+  type MemberChecks,
+  type MemberStore,
 } from '../../src/application/members.ts';
 
 // Stand-ins for the member API's collaborators. The PostgreSQL store is covered in
@@ -57,6 +58,7 @@ export function inMemoryMemberStore(
   }
   const events: RecordedEvent[] = [];
   const inactive = new Set<string>();
+  let version = 0;
   return {
     events,
     inactive,
@@ -74,7 +76,16 @@ export function inMemoryMemberStore(
       events.push({ type: 'added', tenantId, subject: member.subject, correlationId });
       return Promise.resolve('added');
     },
-    remove(tenantId, subject, correlationId) {
+    has(tenantId, subject) {
+      return Promise.resolve(
+        (members.get(tenantId) ?? []).some((each) => each.subject === subject),
+      );
+    },
+    nextVersion() {
+      version += 1;
+      return Promise.resolve(version);
+    },
+    remove(tenantId, subject, _version, correlationId) {
       const current = members.get(tenantId) ?? [];
       if (!current.some((each) => each.subject === subject)) return Promise.resolve(false);
       members.set(
@@ -100,10 +111,11 @@ export function fakeMemberChecks(answers: {
       const { limit = null } = answers;
       return limit instanceof Error ? Promise.reject(limit) : Promise.resolve(limit);
     },
-    holdsRoles(token, tenantId, subject) {
-      asked.push({ token, what: `roles ${tenantId} ${subject}` });
+    beginRemoval(token, tenantId, subject, version) {
+      asked.push({ token, what: `removal ${tenantId} ${subject} ${String(version)}` });
       const { holdsRoles = false } = answers;
-      return holdsRoles instanceof Error ? Promise.reject(holdsRoles) : Promise.resolve(holdsRoles);
+      if (holdsRoles instanceof Error) return Promise.reject(holdsRoles);
+      return holdsRoles ? Promise.reject(new MemberHoldsRolesError()) : Promise.resolve();
     },
   };
 }

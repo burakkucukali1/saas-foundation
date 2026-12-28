@@ -122,6 +122,29 @@ describe('access over HTTP', () => {
     ).toEqual({ allowed: false });
   });
 
+  it('reserves a removal with POST removals: 204, then 409 for a role and for the same version', async () => {
+    const subject = 'user-leaving';
+    const reserve = (version: unknown) =>
+      call(OWNER, 'POST', `/v1/tenants/${TENANT}/removals`, { subject, version });
+    expect((await reserve(41)).status).toBe(204);
+    expect((await reserve(41)).status).toBe(409);
+    const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
+      subject,
+      role: { kind: 'system', key: 'owner' },
+    });
+    expect(given.status).toBe(409);
+    expect(
+      (await call(OWNER, 'POST', `/v1/tenants/${TENANT}/removals`, { subject: OWNER, version: 42 }))
+        .status,
+    ).toBe(409);
+    expect((await reserve(0)).status).toBe(400);
+    const stranger = await call(STRANGER, 'POST', `/v1/tenants/${TENANT}/removals`, {
+      subject,
+      version: 43,
+    });
+    expect(stranger.status).toBe(403);
+  });
+
   it('lists the system roles next to the tenant’s, with permissions the catalog dropped flagged', async () => {
     // Stored directly: the API refuses a permission outside the catalog.
     await store.addRole(TENANT, {

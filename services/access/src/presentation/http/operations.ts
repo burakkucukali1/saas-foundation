@@ -74,6 +74,13 @@ export const tenantParams = z.strictObject({ tenantId: z.uuid() });
 export const roleParams = z.strictObject({ tenantId: z.uuid(), roleId: z.uuid() });
 export const assignmentParams = z.strictObject({ tenantId: z.uuid(), assignmentId: z.uuid() });
 
+/** A member's removal, reserved before the tenancy service deletes the membership. */
+export const createRemovalBody = z.strictObject({
+  subject: subjectSchema,
+  /** The membership version the tenancy service gives the removal's event. */
+  version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
+});
+
 export const listAssignmentsQuery = z.strictObject({
   subject: subjectSchema.optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
@@ -185,5 +192,17 @@ export const accessOperations = [
     responses: { 204: { description: 'Deleted' } },
     authenticated: true,
     problems: [401, 403, 404],
+  },
+  {
+    operationId: 'createRemoval',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/removals',
+    summary:
+      'Reserve a member’s removal, which the tenancy service then completes: refused (409) while the subject holds any role, and from then on no role is given to it until its next membership event (needs access.assignments.manage)',
+    params: tenantParams,
+    body: createRemovalBody,
+    responses: { 204: { description: 'Reserved' } },
+    authenticated: true,
+    problems: [401, 403, 409],
   },
 ] as const satisfies readonly ApiOperation[];

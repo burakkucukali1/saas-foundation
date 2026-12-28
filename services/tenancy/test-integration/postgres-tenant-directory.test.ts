@@ -234,7 +234,7 @@ describe('the HTTP API on the database', () => {
         store: postgresMemberStore(app()),
         checks: {
           memberLimit: () => Promise.reject(new Error('not asked here')),
-          holdsRoles: () => Promise.reject(new Error('not asked here')),
+          beginRemoval: () => Promise.reject(new Error('not asked here')),
         },
         clock: () => new Date(),
       }),

@@ -49,14 +49,18 @@ export async function enqueueMemberAdded(
   return event.id;
 }
 
-/** Writes `tenancy.member.removed.v1` to the outbox of the client's transaction. */
+/**
+ * Writes `tenancy.member.removed.v1` to the outbox of the client's transaction, with `version`
+ * when its removal was reserved at one (docs/adr/0031), else with the next one.
+ */
 export async function enqueueMemberRemoved(
   client: pg.PoolClient,
   context: EventContext,
+  version?: number,
 ): Promise<void> {
   const payload: MemberRemovedPayload = {
     subject: context.subject,
-    version: await nextMembershipVersion(client),
+    version: version ?? (await nextMembershipVersion(client)),
   };
   await enqueueEvent(client, {
     type: TENANCY_EVENTS.memberRemoved,

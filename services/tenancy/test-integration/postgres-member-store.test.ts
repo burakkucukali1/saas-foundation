@@ -116,10 +116,13 @@ describe('postgresMemberStore', () => {
     ]);
   });
 
-  it('removes a member with its event, with a later version than the addition', async () => {
+  it('removes a member with its event, at the version reserved, later than the addition', async () => {
     await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-1');
-    await expect(store().remove(ATLAS.id, BOB, 'req-2', NOW)).resolves.toBe(true);
-    await expect(store().remove(ATLAS.id, BOB, 'req-3', NOW)).resolves.toBe(false);
+    await expect(store().has(ATLAS.id, BOB)).resolves.toBe(true);
+    const reserved = await store().nextVersion(ATLAS.id);
+    await expect(store().remove(ATLAS.id, BOB, reserved, 'req-2', NOW)).resolves.toBe(true);
+    await expect(store().remove(ATLAS.id, BOB, reserved + 1, 'req-3', NOW)).resolves.toBe(false);
+    await expect(store().has(ATLAS.id, BOB)).resolves.toBe(false);
     // Bob is still Boreas's: a removal from one tenant leaves the others alone.
     await expect(store().list(BOREAS.id)).resolves.toEqual([{ subject: BOB, since: NOW }]);
     const events = await outbox();
@@ -127,6 +130,7 @@ describe('postgresMemberStore', () => {
     const version = (event: (typeof events)[number] | undefined) =>
       z.object({ version: z.number() }).parse(event?.payload).version;
     expect(events).toHaveLength(2);
+    expect(version(byType('tenancy.member.removed.v1'))).toBe(reserved);
     expect(version(byType('tenancy.member.removed.v1'))).toBeGreaterThan(
       version(byType('tenancy.member.added.v1')),
     );
@@ -191,6 +195,7 @@ describe('postgresMemberStore', () => {
     await expect(store().add(unknown, { subject: BOB, since: NOW }, null, 'r')).resolves.toBe(
       'inactive',
     );
-    await expect(store().remove(unknown, BOB, 'r', NOW)).resolves.toBe(false);
+    await expect(store().has(unknown, BOB)).resolves.toBe(false);
+    await expect(store().remove(unknown, BOB, 1, 'r', NOW)).resolves.toBe(false);
   });
 });

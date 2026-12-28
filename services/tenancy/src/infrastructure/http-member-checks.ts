@@ -4,6 +4,7 @@
 // are parsed with Zod; anything unexpected is no answer, and the operation fails closed.
 import { z } from 'zod';
 import {
+  MemberHoldsRolesError,
   MembersForbiddenError,
   MembersUnavailableError,
   type MemberChecks,
@@ -20,8 +21,6 @@ const entitlementsAnswer = z.object({
     }),
   ),
 });
-
-const assignmentsAnswer = z.object({ items: z.array(z.unknown()) });
 
 export interface MemberChecksOptions {
   readonly accessUrl: string;
@@ -78,15 +77,33 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
       return answer.meters.find((meter) => meter.meter === MEMBERS_METER)?.limit ?? null;
     },
 
-    async holdsRoles(token, tenantId, subject) {
-      const target = url(
-        options.accessUrl,
-        `/v1/tenants/${encodeURIComponent(tenantId)}/assignments`,
-      );
-      target.searchParams.set('subject', subject);
-      target.searchParams.set('limit', '1');
-      const answer = await ask(target, token, assignmentsAnswer, "read the member's roles");
-      return answer.items.length > 0;
+    async beginRemoval(token, tenantId, subject, version) {
+      const what = "reserve the member's removal";
+      let response: Response;
+      try {
+        response = await send(
+          url(options.accessUrl, `/v1/tenants/${encodeURIComponent(tenantId)}/removals`),
+          {
+            method: 'POST',
+            headers: {
+              authorization: `Bearer ${token}`,
+              accept: 'application/json',
+              'content-type': 'application/json',
+            },
+            body: JSON.stringify({ subject, version }),
+            signal: AbortSignal.timeout(timeoutMs),
+            redirect: 'error',
+          },
+        );
+      } catch (error) {
+        throw new MembersUnavailableError(`${what}: request failed`, error);
+      }
+      await response.body?.cancel();
+      if (response.status === 204) return;
+      // The subject still holds roles (or a later membership change came first): nothing reserved.
+      if (response.status === 409) throw new MemberHoldsRolesError();
+      if (response.status === 403) throw new MembersForbiddenError(what);
+      throw new MembersUnavailableError(`${what}: status ${String(response.status)}`);
     },
   };
 }

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  MemberHoldsRolesError,
   MembersForbiddenError,
   MembersUnavailableError,
   memberUseCases,
@@ -37,7 +38,7 @@ const members = inMemoryMemberStore([{ tenantId: ATLAS.id, subject: ALICE, since
 // The entitlement and access services' answers about members, switched per test.
 let checks: MemberChecks = {
   memberLimit: () => Promise.resolve(2),
-  holdsRoles: () => Promise.resolve(false),
+  beginRemoval: () => Promise.resolve(),
 };
 
 beforeAll(async () => {
@@ -48,7 +49,8 @@ beforeAll(async () => {
       store: members,
       checks: {
         memberLimit: (token, tenantId) => checks.memberLimit(token, tenantId),
-        holdsRoles: (token, tenantId, subject) => checks.holdsRoles(token, tenantId, subject),
+        beginRemoval: (token, tenantId, subject, version) =>
+          checks.beginRemoval(token, tenantId, subject, version),
       },
       clock: () => NOW,
     }),
@@ -165,7 +167,10 @@ describe('members over HTTP', () => {
   });
 
   it('answers 409 at the plan’s limit and for a member who still holds roles', async () => {
-    checks = { memberLimit: () => Promise.resolve(1), holdsRoles: () => Promise.resolve(true) };
+    checks = {
+      memberLimit: () => Promise.resolve(1),
+      beginRemoval: () => Promise.reject(new MemberHoldsRolesError()),
+    };
     try {
       const full = await post(NOBODY);
       expect(full.status).toBe(409);
@@ -174,20 +179,20 @@ describe('members over HTTP', () => {
       expect(holding.status).toBe(409);
       expect(((await holding.json()) as { detail: string }).detail).toMatch(/roles/);
     } finally {
-      checks = { memberLimit: () => Promise.resolve(2), holdsRoles: () => Promise.resolve(false) };
+      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
     }
   });
 
   it('answers 403 when another service refuses the caller, or the tenant is not active', async () => {
     checks = {
       memberLimit: () => Promise.reject(new MembersForbiddenError('the plan')),
-      holdsRoles: () => Promise.reject(new MembersForbiddenError('the roles')),
+      beginRemoval: () => Promise.reject(new MembersForbiddenError('the roles')),
     };
     try {
       expect((await post(NOBODY)).status).toBe(403);
       expect((await remove(ALICE)).status).toBe(403);
     } finally {
-      checks = { memberLimit: () => Promise.resolve(2), holdsRoles: () => Promise.resolve(false) };
+      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
     }
     members.inactive.add(ATLAS.id);
     try {
@@ -201,13 +206,13 @@ describe('members over HTTP', () => {
     expect((await fetch(`${base}${route}`, { headers: bearer('outage') })).status).toBe(503);
     checks = {
       memberLimit: () => Promise.reject(new MembersUnavailableError('down')),
-      holdsRoles: () => Promise.reject(new MembersUnavailableError('down')),
+      beginRemoval: () => Promise.reject(new MembersUnavailableError('down')),
     };
     try {
       expect((await post(NOBODY)).status).toBe(503);
       expect((await remove(ALICE)).status).toBe(503);
     } finally {
-      checks = { memberLimit: () => Promise.resolve(2), holdsRoles: () => Promise.resolve(false) };
+      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
     }
   });
 

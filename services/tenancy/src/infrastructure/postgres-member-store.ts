@@ -4,7 +4,11 @@
 import { withTenantTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { AddResult, Member, MemberStore } from '../application/members.ts';
-import { enqueueMemberAdded, enqueueMemberRemoved } from './membership-events.ts';
+import {
+  enqueueMemberAdded,
+  enqueueMemberRemoved,
+  nextMembershipVersion,
+} from './membership-events.ts';
 
 interface MemberRow {
   readonly subject: string;
@@ -57,14 +61,28 @@ export function postgresMemberStore(pool: pg.Pool): MemberStore {
       });
     },
 
-    async remove(tenantId, subject, correlationId, at) {
+    async has(tenantId, subject) {
+      const { rowCount } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query('SELECT 1 FROM memberships WHERE tenant_id = $1 AND subject = $2', [
+          tenantId,
+          subject,
+        ]),
+      );
+      return rowCount === 1;
+    },
+
+    async nextVersion(tenantId) {
+      return withTenantTransaction(pool, tenantId, (client) => nextMembershipVersion(client));
+    },
+
+    async remove(tenantId, subject, version, correlationId, at) {
       return withTenantTransaction(pool, tenantId, async (client) => {
         const { rowCount } = await client.query(
           'DELETE FROM memberships WHERE tenant_id = $1 AND subject = $2',
           [tenantId, subject],
         );
         if (rowCount !== 1) return false;
-        await enqueueMemberRemoved(client, { tenantId, subject, correlationId, at });
+        await enqueueMemberRemoved(client, { tenantId, subject, correlationId, at }, version);
         return true;
       });
     },

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
+- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed)
 
 ## Context
 
@@ -54,13 +55,13 @@ Questions:
   caller's token is used, adding needs `entitlement.entitlements.read` too; an owner has it.
   Recommended over a copy of the plan in tenancy (a second read model to keep in step) and over
   the gauge (it counts events and lags behind).
-- **A member with roles is not removed.** Tenancy asks access
-  `GET /v1/tenants/{id}/assignments?subject=…&limit=1` with the caller's token and answers 409 while
-  any remain. The BFF first takes every assignment of the member away through access, where the
+- **A member with roles is not removed.** Tenancy asks access, with the caller's token, to reserve
+  the removal (`POST /v1/tenants/{id}/removals`, docs/adr/0031; until then it asked
+  `GET /v1/tenants/{id}/assignments?subject=…&limit=1`) and answers 409 while any remain. The BFF first takes every assignment of the member away through access, where the
   last-owner and escalation rules hold, the owner role last, and removes the membership only after
   that. So the last owner cannot be removed, and `member.removed`, which drops assignments without
-  those rules, normally finds none (see the race below). Removing needs `access.assignments.read`
-  too.
+  those rules, finds none: the reservation keeps any role from being given meanwhile
+  (docs/adr/0031). Removing needs `access.assignments.manage` too (was `access.assignments.read`).
 - **Changing a role** is two calls to access from the BFF: give the new tenant-wide role first,
   then take the member's other tenant-wide assignments away. A refusal stops it; the member then
   holds the new role and possibly the old one, never none. Resource-scoped assignments stay. The
@@ -87,14 +88,11 @@ Questions:
   directly with that subject's token. The BFF's routes give roles to members only, and removing a
   member takes their roles first. Checking memberships in access decisions is deferred: it needs
   access to keep the memberships it already receives as a read model.
-- **Accepted race, last owner included.** Removal checks for roles (access) and then deletes the
-  membership (tenancy) in two steps. A role given to the subject between them is later dropped by
-  `member.removed` without access's rules. If that role was `owner`, and the owner who gave it
-  steps down before the event is handled, the tenant is left without an owner. It needs two
-  privileged users acting on the same subject within milliseconds. No tool gives an owner back
-  yet: the provisioning CLI only makes new tenants. Closing it needs a new version of the removal
-  event that keeps the last owner, or access refusing assignments for non-members; both are
-  deferred.
+- **The last-owner race is closed** (docs/adr/0031). Until then, a role given between the
+  removal's check (access) and the membership's deletion (tenancy) was dropped by `member.removed`
+  without access's rules, and with an owner role and the other owners stepping down meanwhile the
+  tenant was left without one. Access now reserves the removal under the subject's row lock and
+  refuses roles to the subject until the removal event, so the event takes nothing away.
 - A `member.removed` that access handles late can take away a role given after a quick re-add of
   the same subject. Rare (remove and add again within the relay's delay); the user sees a member
   without a role and gives it again.

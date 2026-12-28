@@ -79,7 +79,7 @@ describe('removing a member', () => {
     expect(store.events).toEqual([
       { type: 'removed', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-2' },
     ]);
-    expect(checks.asked.at(-1)).toEqual({ token: TOKEN, what: `roles ${ATLAS.id} ${BOB}` });
+    expect(checks.asked.at(-1)).toEqual({ token: TOKEN, what: `removal ${ATLAS.id} ${BOB} 1` });
   });
 
   it('refuses a member who still holds roles: they go first, under the access service’s rules', async () => {
@@ -91,9 +91,10 @@ describe('removing a member', () => {
     expect(store.events).toEqual([]);
   });
 
-  it('answers not found for someone who is no member', async () => {
-    const { members } = setUp();
+  it('answers not found for someone who is no member, and reserves nothing', async () => {
+    const { checks, members } = setUp();
     await expect(members.remove(TOKEN, ATLAS.id, NOBODY, 'r')).rejects.toThrow(MemberNotFoundError);
+    expect(checks.asked).toEqual([]);
   });
 
   it('removes nobody when the roles cannot be read, or the caller may not read them', async () => {

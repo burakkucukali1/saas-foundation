@@ -587,3 +587,60 @@ describe('assignments', () => {
     expect((await access.listAssignments(ADMIN, TENANT, { subject: MEMBER })).items).toEqual([]);
   });
 });
+
+describe('beginMemberRemoval', () => {
+  it('reserves the removal of a member without roles, after which no role is given to it', async () => {
+    await access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5);
+    await expect(
+      access.createAssignment(
+        OWNER,
+        TENANT,
+        { subject: MEMBER, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+        'r',
+      ),
+    ).rejects.toThrow(AccessConflictError);
+    expect((await access.listAssignments(OWNER, TENANT, { subject: MEMBER })).items).toEqual([]);
+  });
+
+  it('refuses while the member still holds a role, the last owner included', async () => {
+    await expect(access.beginMemberRemoval(OWNER, TENANT, OWNER, 5)).rejects.toThrow(
+      AccessConflictError,
+    );
+    await expect(access.beginMemberRemoval(OWNER, TENANT, ADMIN, 5)).rejects.toThrow(
+      AccessConflictError,
+    );
+    // Nothing was reserved: roles may still be given.
+    await access.createAssignment(
+      OWNER,
+      TENANT,
+      { subject: ADMIN, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+      'r',
+    );
+  });
+
+  it('refuses a version that is not newer than the reserved one', async () => {
+    await access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5);
+    await expect(access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5)).rejects.toThrow(
+      AccessConflictError,
+    );
+  });
+
+  it('needs access.assignments.manage in the tenant', async () => {
+    await expect(access.beginMemberRemoval(STRANGER, TENANT, MEMBER, 5)).rejects.toThrow(
+      AccessDeniedError,
+    );
+    await expect(access.beginMemberRemoval(ADMIN, OTHER_TENANT, MEMBER, 5)).rejects.toThrow(
+      AccessDeniedError,
+    );
+  });
+
+  it('reserves in the tenant of the path only', async () => {
+    await access.beginMemberRemoval(OWNER, OTHER_TENANT, MEMBER, 5);
+    await access.createAssignment(
+      OWNER,
+      TENANT,
+      { subject: MEMBER, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+      'r',
+    );
+  });
+});

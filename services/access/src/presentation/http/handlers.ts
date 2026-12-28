@@ -159,5 +159,16 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
       );
       response.status(204).end();
     },
+    createRemoval: async ({ params, body }, _request, response) => {
+      await mapped(
+        access.beginMemberRemoval(
+          principalOf(response).subject,
+          params.tenantId,
+          body.subject,
+          body.version,
+        ),
+      );
+      response.status(204).end();
+    },
   };
 }

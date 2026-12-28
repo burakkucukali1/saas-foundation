@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { MembersForbiddenError, MembersUnavailableError } from '../src/application/members.ts';
+import {
+  MemberHoldsRolesError,
+  MembersForbiddenError,
+  MembersUnavailableError,
+} from '../src/application/members.ts';
 import { httpMemberChecks, MEMBERS_METER } from '../src/infrastructure/http-member-checks.ts';
 import { ATLAS, BOB } from './support/fixtures.ts';
 
@@ -9,6 +13,8 @@ import { ATLAS, BOB } from './support/fixtures.ts';
 interface Asked {
   readonly url: string;
   readonly headers: Headers;
+  readonly method: string;
+  readonly body: unknown;
 }
 
 function fakeFetch(answer: () => Response | Promise<Response>): {
@@ -18,7 +24,12 @@ function fakeFetch(answer: () => Response | Promise<Response>): {
   const asked: Asked[] = [];
   const fetchFake: typeof fetch = (input, init) => {
     const url = input instanceof Request ? input.url : input instanceof URL ? input.href : input;
-    asked.push({ url, headers: new Headers(init?.headers) });
+    asked.push({
+      url,
+      headers: new Headers(init?.headers),
+      method: init?.method ?? 'GET',
+      body: typeof init?.body === 'string' ? JSON.parse(init.body) : undefined,
+    });
     return Promise.resolve(answer());
   };
   return { fetch: fetchFake, asked };
@@ -71,28 +82,27 @@ describe('the member limit', () => {
   });
 });
 
-describe('whether a member holds roles', () => {
-  it('asks the access service for one assignment of the subject, with the caller’s token', async () => {
-    const { checks, asked } = checksWith(() => json({ items: [{ id: 'x' }], hasMore: true }));
-    await expect(checks.holdsRoles('token-of-alice', ATLAS.id, BOB)).resolves.toBe(true);
-    const url = new URL(asked[0]?.url ?? '');
-    expect(url.origin + url.pathname).toBe(
-      `http://access.example.test:3000/v1/tenants/${ATLAS.id}/assignments`,
-    );
-    expect(Object.fromEntries(url.searchParams)).toEqual({ subject: BOB, limit: '1' });
+describe('reserving a member’s removal', () => {
+  it('posts the subject and version to the access service, with the caller’s token', async () => {
+    const { checks, asked } = checksWith(() => new Response(null, { status: 204 }));
+    await checks.beginRemoval('token-of-alice', ATLAS.id, BOB, 7);
+    expect(asked[0]?.url).toBe(`http://access.example.test:3000/v1/tenants/${ATLAS.id}/removals`);
+    expect(asked[0]?.method).toBe('POST');
+    expect(asked[0]?.body).toEqual({ subject: BOB, version: 7 });
     expect(asked[0]?.headers.get('authorization')).toBe('Bearer token-of-alice');
+    expect(asked[0]?.headers.get('content-type')).toBe('application/json');
   });
 
-  it('is false without assignments', async () => {
-    const { checks } = checksWith(() => json({ items: [], hasMore: false }));
-    await expect(checks.holdsRoles('t', ATLAS.id, BOB)).resolves.toBe(false);
+  it('reads a 409 as roles still held: nothing was reserved', async () => {
+    const { checks } = checksWith(() => json({ detail: 'roles' }, 409));
+    await expect(checks.beginRemoval('t', ATLAS.id, BOB, 7)).rejects.toThrow(MemberHoldsRolesError);
   });
 
-  it('keeps a subject with unusual characters inside its query parameter', async () => {
-    const { checks, asked } = checksWith(() => json({ items: [] }));
-    await checks.holdsRoles('t', ATLAS.id, 'user&limit=500');
-    expect(new URL(asked[0]?.url ?? '').searchParams.get('subject')).toBe('user&limit=500');
-    expect(new URL(asked[0]?.url ?? '').searchParams.getAll('limit')).toEqual(['1']);
+  it('keeps a subject with unusual characters inside the body, not the path', async () => {
+    const { checks, asked } = checksWith(() => new Response(null, { status: 204 }));
+    await checks.beginRemoval('t', ATLAS.id, 'user/../x?y', 7);
+    expect(new URL(asked[0]?.url ?? '').pathname).toBe(`/v1/tenants/${ATLAS.id}/removals`);
+    expect(asked[0]?.body).toEqual({ subject: 'user/../x?y', version: 7 });
   });
 });
 
@@ -111,6 +121,6 @@ describe('an answer that is not one', () => {
   ])('turns %s into an error, so the operation fails closed', async (_case, answer, error) => {
     const { checks } = checksWith(answer);
     await expect(checks.memberLimit('t', ATLAS.id)).rejects.toThrow(error);
-    await expect(checks.holdsRoles('t', ATLAS.id, BOB)).rejects.toThrow(error);
+    await expect(checks.beginRemoval('t', ATLAS.id, BOB, 7)).rejects.toThrow(error);
   });
 });
