@@ -109,7 +109,7 @@ What the documentation says (checked 2026-12-28):
   local test suites, the collector's own counters showed `otlphttp/grafana_cloud` sending as many
   spans, log records and metric points as the local exporters, with no failed sends and no export
   error in its log.
-- Seen in the stack's Explore (by the user, 2026-12-28, with a write-only token):
+- Seen in the stack's Explore (by the user, 2026-12-28, with a token the user created with write rights only; its scopes were not read back):
   - traces of `tenancy` and `web` (Tempo);
   - `http_server_request_duration_seconds_count` series of `tenancy`, and series of
     `notification` (Prometheus);

@@ -86,7 +86,7 @@
           {
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/tooling/scripts/src/hooks/protect-files-cli.ts\"",
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

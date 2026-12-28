@@ -16,25 +16,36 @@ already merged, and nothing else.
 1. **One more allowed form:** `git push origin --delete stage/<name>`. It is accepted only when:
    - the command is exactly that: one branch, by its short name (no `refs/heads/`), no other flag,
      no other remote;
-   - `gh pr list --state all --head stage/<name> --json state,isCrossRepository` shows a merged
-     pull request from this repository and no open one.
+   - `gh pr list --repo <origin's owner/name> --state all --head stage/<name> --json
+state,isCrossRepository` shows a merged pull request from this repository and no open one,
+     not even from a fork.
 
-   The guard (`git-push-guard.ts`) makes that lookup only for this exact form
-   (`branch-pull-requests.ts`, from the project directory, 8 s timeout). It fails closed: when gh
-   fails or prints something unexpected, the deletion is refused.
+   The guard (`git-push-guard.ts`) makes that lookup only for this exact form, and only after
+   every other check of the command line passed (`branch-pull-requests.ts`). The repository comes
+   from `git remote get-url origin`, the remote the push goes to. gh runs from the temporary
+   directory, without `GH_REPO`, `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN` and `GH_CONFIG_DIR`, with
+   a 4 s timeout, so neither a preferred remote (`upstream`), nor a `gh` file in the project, nor
+   the environment changes which repository is read. It fails closed: when git or gh fails or
+   prints something unexpected, the deletion is refused.
 
 2. **Everything else stays refused**, by the guard and, for the main cases, by deny rules in
    `.claude/settings.json`:
    - `main`, and every branch outside `stage/*` (Dependabot's included);
    - a stage branch with an open pull request, with no pull request, with only closed ones, or
      with only a merged one from a fork;
-   - several refs in one command; `-d`; `--delete` before the remote; `--delete=`;
+   - several refs in one command, and two deletions in one command line; `-d`; `--delete`
+     before the remote; `--delete=`; a refspec with a colon; `--prune`;
    - `git push origin :ref` in every spelling;
    - tags (`v…`, `refs/tags/…`, `tag v…`, `--tags`);
    - force (`-f`, `--force`, `+ref`), another remote, `-u`, `git -C`, extra flags such as
      `--no-verify`;
-   - a deletion in a command that changes directory, from outside the project, or through a
-     variable or alias.
+   - a deletion in a command that changes directory, from outside the project, through a
+     variable, or through a git alias set in the command;
+   - a line continued with a backslash or a PowerShell backtick, which the guard now joins as the
+     shell does, so a refspec on the next line counts (this also closes the same gap for the push
+     form);
+   - git's own programs run directly (`git-push`, `git-send-pack`, `git-receive-pack`,
+     `git-http-push`).
 3. **After each squash-merge** Claude also deletes the local stage branch (`git branch -d`, which
    refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
@@ -44,6 +55,14 @@ already merged, and nothing else.
    - the PowerShell deny of `--delete` stays, so deletions run in Bash only, like merges.
 
 ## Consequences
+
+- The hook's timeout is 30 s (was 10 s), so the lookup's two calls (4 s each at most) and Node's
+  start fit well inside it. What Claude Code does when a PreToolUse hook times out was not checked
+  in its documentation (unverified); the wide margin is there so it does not come to that.
+- Not covered: a git alias the user already has in their own configuration (for example
+  `alias.del = push origin --delete`), since the guard sees only the command; and a remote tag
+  with the same name as the stage branch, which `--delete stage/<name>` would also match. Stage
+  branches have no tags of that name.
 
 - Leftover merged stage branches can be cleaned up without the user, and nothing that is still in
   review can be.

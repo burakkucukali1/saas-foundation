@@ -68,6 +68,7 @@ const PUSH_REFUSED =
 const DELETE_UNKNOWN =
   'a stage branch is deleted only when its pull requests can be read, and they could not be';
 const DELETE_OPEN = 'a stage branch with an open pull request is not deleted';
+const DELETE_SEVERAL = 'one stage branch is deleted per command';
 const DELETE_UNMERGED =
   'a stage branch is deleted only after its pull request from this repository was merged';
 const MERGE_REFUSED =
@@ -112,11 +113,14 @@ export interface GuardContext {
 }
 
 /**
- * Splits a command line into simple commands. Quotes and backticks are removed, as the shell would,
- * so `g''h` and PowerShell's ``g`h`` read as `gh`; `sh -c "..."` is split as well.
+ * Splits a command line into simple commands. A line continued with a backslash (Bash) or a
+ * backtick (PowerShell) is joined first, as the shell joins it, so a refspec on the next line is
+ * part of the same push. Quotes and backticks are then removed, as the shell would, so `g''h` and
+ * PowerShell's ``g`h`` read as `gh`; `sh -c "..."` is split as well.
  */
 function segments(command: string): string[][] {
   return command
+    .replace(/[\\`][ \t]*\r?\n/g, ' ')
     .replace(/['"`]/g, '')
     .split(/;|&&|\|\||[|&\n()]|\$\(/)
     .map((segment) => segment.split(/\s+/).filter((word) => word !== ''))
@@ -132,6 +136,13 @@ function isGit(word: string): boolean {
   return variants(word).some((variant) => /(^|[\\/])git(\.exe)?$/i.test(variant));
 }
 
+/** git's own programs that write refs, run directly (`.../libexec/git-core/git-push`). */
+function isGitWriter(word: string): boolean {
+  return variants(word).some((variant) =>
+    /(^|[\\/])git-(push|send-pack|receive-pack|http-push)(\.exe)?$/i.test(variant),
+  );
+}
+
 function isGh(word: string): boolean {
   return variants(word).some((variant) => /(^|[\\/])gh(\.exe)?$/i.test(variant));
 }
@@ -145,7 +156,12 @@ function deletionRefusal(branch: string, context: GuardContext): string | undefi
   return merged ? undefined : DELETE_UNMERGED;
 }
 
-function classifyGit(words: readonly string[], context: GuardContext): string | undefined {
+/**
+ * Classifies one git command. The allowed deletion form passes here and its branch is added to
+ * `deletions`: its pull requests are read only after every other check of the command line passed.
+ */
+function classifyGit(words: readonly string[], deletions: string[]): string | undefined {
+  if (words.some(isGitWriter)) return PUSH_REFUSED;
   const start = words.findIndex(isGit);
   if (start === -1) return undefined;
   let index = start + 1;
@@ -180,7 +196,10 @@ function classifyGit(words: readonly string[], context: GuardContext): string | 
   const normalized = ['git', ...words.slice(index)].join(' ');
   if (globalOptions.length > 0) return PUSH_REFUSED;
   const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
-  if (deletion !== undefined) return deletionRefusal(deletion, context);
+  if (deletion !== undefined) {
+    deletions.push(deletion);
+    return undefined;
+  }
   return ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
 }
 
@@ -275,17 +294,22 @@ export function classifyGitCommand(
   context: GuardContext = {},
 ): string | undefined {
   const all = segments(command);
-  const reason = classifySegments(all, context);
+  const deletions: string[] = [];
+  const reason = classifySegments(all, context, deletions);
   if (reason !== undefined) return reason;
   // Checked after the plain patterns, so their more specific reasons come first.
   const plain = command.replace(/['"`\\]/g, '');
   if (SENSITIVE.test(plain) && META.test(command)) return META_REFUSED;
-  return undefined;
+  // Last, so GitHub is asked only for a command that nothing else refuses.
+  if (deletions.length > 1) return DELETE_SEVERAL;
+  const [deletion] = deletions;
+  return deletion === undefined ? undefined : deletionRefusal(deletion, context);
 }
 
 function classifySegments(
   all: readonly (readonly string[])[],
   context: GuardContext,
+  deletions: string[],
 ): string | undefined {
   let writes = false;
   let changesDirectory = false;
@@ -310,7 +334,7 @@ function classifySegments(
       return TARGET_REFUSED;
     }
     const reason =
-      classifyGit(words, context) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
+      classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
     // Past the checks above, a git segment with `push` is the allowed push, and a gh segment with
     // `create` or `merge` is the allowed pull request command.

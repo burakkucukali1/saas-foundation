@@ -1066,7 +1066,9 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 **What changed**
 
-- The guard (`tooling/scripts/src/hooks/git-push-guard.ts`) accepts one more form: `git push origin --delete stage/<name>`, one branch, when `gh pr list` shows a merged pull request from this repository and no open one. `branch-pull-requests.ts` (new) reads that, only for this form, and fails closed.
+- The guard (`tooling/scripts/src/hooks/git-push-guard.ts`) accepts one more form: `git push origin --delete stage/<name>`, one branch, when `gh pr list` shows a merged pull request from this repository and no open one. `branch-pull-requests.ts` (new) reads that, only for this form and only after every other check passed, and fails closed. It asks for the repository `origin` points to (`--repo`), runs gh from the temporary directory without `GH_*`/`GITHUB_TOKEN` variables, with 4 s per call.
+- The guard also joins lines continued with `\` or a backtick before it checks them, and refuses `git-push`, `git-send-pack`, `git-receive-pack` and `git-http-push` run directly.
+- The PreToolUse hook timeout is 30 s (was 10 s).
 - `.claude/settings.json`:
   - the broad deny of `git push *--delete*` gives way to narrower denies (`-d`, `--delete` first, two deletes, a Dependabot branch, `refs/…`);
   - `git push origin --delete stage/*` and `git fetch --prune` are allowed;
@@ -1087,7 +1089,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Checks the user made on 2026-12-28** (recorded as seen, nothing more)
 
 - Sentry: the event `Error: sentry:check test event`, tag `service=sentry-check`, appeared in the project, 2 events.
-- Grafana Cloud, Explore, with a write-only token:
+- Grafana Cloud, Explore, with a token the user created with write rights only (its scopes not read back):
   - traces of `tenancy` and `web` (Tempo);
   - `tenancy`'s `http_server_request_duration_seconds_count` and `notification`'s series (Prometheus);
   - `notification`'s logs (Loki).
@@ -1103,11 +1105,19 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `tooling/scripts/test/branch-deletion-guard.test.ts` (new):
   - the allowed form;
   - refused: no pull request, only closed ones, only a fork's, an open one, an unreadable lookup;
-  - 26 refused command forms, each of which never asks the lookup;
-  - `evaluate`, and gh's output parsed.
-- The tests fail when the merged condition is removed (checked).
+  - 26 refused command forms, each of which never asks the lookup, plus refspecs with a colon, `--prune`, continued lines, git's own push programs, two deletions on one line, and refused `cd`/outside-project commands that must not ask the lookup;
+  - `evaluate`, gh's output parsed, and the lookup's exact git and gh calls (a fake runner): `--repo`, cwd, environment, and every failure giving "unknown".
+- The tests fail when the merged condition is removed (4 failed) and when the continuation join is removed (2 failed); checked.
 - `pnpm verify`.
+
+**Reviews**
+
+- Database: no findings.
+- Security: one high, fixed: a command continued over two lines (`\` or a backtick, then a newline) could carry a refspec the guard did not see. Mediums fixed: the hook timeout, gh's repository and environment, `git-push` run directly. Lows accepted and recorded in ADR 0030: the user's own git aliases, a tag with a stage branch's name.
+- Architecture: mediums fixed (`CLAUDE.md` said `--state merged`; the hook timeout); lows fixed (lookup last; `--repo` from `origin`).
+- Tests: mediums fixed (the lookup was asked for refused commands; gh's arguments were untested); lows fixed.
 
 **Deferred**
 
+- What Claude Code does when a PreToolUse hook times out is unverified; the 30 s margin is meant to keep it from happening.
 - A new branch reusing a merged stage branch's name, before it has a pull request, would count as merged (ADR 0030). Stage names carry a new number, so this is unlikely.

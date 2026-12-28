@@ -31,7 +31,7 @@ The handbook explains setup, the stack, the architecture and how to extend the f
     - every reviewer ran to completion (one cut off by a limit counts as not run);
     - no critical or high finding is open.
   - After the merge: `git switch main`, `git pull`, delete the local branch (`git branch -d stage/<name>`), `git fetch --prune`, start the next stage.
-  - A leftover remote stage branch may be deleted with `git push origin --delete stage/<name>`, one branch per command, only when `gh pr list --state merged --head stage/<name>` shows its merged pull request and none is open (docs/adr/0030).
+  - A leftover remote stage branch may be deleted with `git push origin --delete stage/<name>`, one branch per command, only when `gh pr list --state all --head stage/<name> --json state,isCrossRepository` shows a merged pull request from this repository and none open (docs/adr/0030).
   - Each stage's pull request appends its summary (what changed, decisions, what is deferred) to `docs/stage-log.md`.
   - CI red: read the failed logs and fix. After two failed attempts, stop and wait for the user.
   - Also stop and wait for a task only the user can do, or for a decision that cannot be undone.
