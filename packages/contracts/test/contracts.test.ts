@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  ACCESS_EVENTS,
+  ACCESS_EVENTS_V2,
   decisionPath,
   decisionRequest,
   ENTITLEMENT_EVENTS,
@@ -16,6 +18,7 @@ import {
   PERMISSION_KEY,
   PERMISSION_KEYS,
   PERMISSIONS,
+  roleChangedV2Payload,
   SYSTEM_ROLES,
   TENANCY_EVENTS,
   tenantProvisionedPayload,
@@ -59,6 +62,75 @@ describe('the invitation events (docs/adr/0035)', () => {
     expect(
       invitationRevokedPayload.safeParse({ invitationId, revokedBy: 'user-a', reason: 'expired' })
         .success,
+    ).toBe(false);
+  });
+});
+
+describe('the role event v2 (docs/adr/0036)', () => {
+  const roleId = '0c0c0c0c-0000-4000-8000-00000000000c';
+  const readers = { name: 'readers', permissions: ['access.roles.read'] };
+  const managers = { name: 'managers', permissions: ['access.roles.manage', 'access.roles.read'] };
+
+  const manyPermissions = (count: number) =>
+    Array.from({ length: count }, (_, i) => `demo.r${String(i)}.read`);
+
+  it('is version 2 of the role event that version 1 names', () => {
+    expect(ACCESS_EVENTS_V2.roleChanged).toBe(ACCESS_EVENTS.roleChanged.replace(/\.v1$/, '.v2'));
+  });
+
+  it('stays out of the catalog that the decision caches bind, which holds version 1 only', () => {
+    expect(Object.values(ACCESS_EVENTS).filter((type) => !type.endsWith('.v1'))).toEqual([]);
+  });
+
+  it('accepts a role with the longest name and the most permissions', () => {
+    const largest = { name: 'x'.repeat(63), permissions: manyPermissions(200) };
+    expect(
+      roleChangedV2Payload.safeParse({ roleId, change: 'created', after: largest }).success,
+    ).toBe(true);
+  });
+
+  it('says what a created, changed or deleted role was before and is after', () => {
+    for (const payload of [
+      { roleId, change: 'created', after: readers },
+      { roleId, change: 'updated', before: readers, after: managers },
+      { roleId, change: 'deleted', before: managers },
+    ]) {
+      expect(roleChangedV2Payload.parse(payload)).toEqual(payload);
+    }
+  });
+
+  it('refuses a state the change does not have, or a state that is no role', () => {
+    for (const invalid of [
+      { roleId, change: 'created', before: readers, after: readers },
+      { roleId, change: 'updated', after: readers },
+      { roleId, change: 'deleted', before: readers, after: readers },
+      { roleId, change: 'renamed', before: readers, after: managers },
+      { roleId, change: 'created', after: { name: 'Readers', permissions: ['access.roles.read'] } },
+      { roleId, change: 'created', after: { name: 'readers', permissions: [] } },
+      { roleId, change: 'created', after: { name: 'readers', permissions: ['read'] } },
+      { roleId: 'not-a-uuid', change: 'created', after: readers },
+      { roleId, change: 'created', after: { ...readers, name: 'x'.repeat(64) } },
+      { roleId, change: 'created', after: { ...readers, permissions: manyPermissions(201) } },
+    ]) {
+      expect(roleChangedV2Payload.safeParse(invalid).success).toBe(false);
+    }
+  });
+
+  it('carries a role’s name and permissions only, never who holds it', () => {
+    expect(
+      roleChangedV2Payload.safeParse({
+        roleId,
+        change: 'created',
+        after: { ...readers, holders: ['user-a'] },
+      }).success,
+    ).toBe(false);
+    expect(
+      roleChangedV2Payload.safeParse({
+        roleId,
+        change: 'deleted',
+        before: readers,
+        actor: 'user-a',
+      }).success,
     ).toBe(false);
   });
 });

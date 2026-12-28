@@ -1481,3 +1481,93 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Polling `pg_stat_activity` instead of the fixed wait in the lock tests; a captured-log check of the notification's 503 path; resetting the tenancy HTTP test's shared stores per test; an accept into an inactive tenant in the integration tests; the `not-sent` payload against PostgreSQL.
 - One shared schema for the tenancy→notification body and the locale lists (three copies today).
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 31: audit role changes (2026-12-28)
+
+**What changed**
+
+- Contracts: `access.role.changed.v2` in a new `access-v2.ts` with its own catalog, `ACCESS_EVENTS_V2`. The payload is a union on `change`:
+  - `created` has `after`;
+  - `updated` has `before` and `after`;
+  - `deleted` has `before`.
+
+  `before` and `after` are the role's `{ name, permissions }`, the permissions sorted. It carries no member and no actor. Version 1 is unchanged.
+
+- Access:
+  - publishes version 2 next to version 1 for an edit and a deletion, in the change's transaction;
+  - publishes version 2 alone for a new role;
+  - deleting a role is now compare-and-set, like editing: 409 when the role changed meanwhile (`openapi.json` lists it);
+  - the store's `addRole` takes its event, `removeRole` and `updateRole` take a list; a deletion answers `removed`, `missing` or `stale`;
+  - the role APIs' descriptions say the audit trail keeps role names for good.
+- Authz: unchanged. It binds only `ACCESS_EVENTS`, so version 1 keeps driving the decision caches.
+- Audit:
+  - records version 2;
+  - checks version 1 and acknowledges it without recording it, so each change is recorded once. The handler stays, because a broker binding stays once declared.
+- Web app:
+  - the activity panel names a role change by the role (`old → new` when it was renamed), and a version 1 record by the role's id. The label is now "Role created, changed or deleted".
+  - The roles panel reloads the roles after a refused deletion too, and says when the role changed meanwhile or may not be deleted.
+- ADR 0036. Amended: ADR 0013, 0017, 0020 (including the body), 0023.
+- Handbook: `architecture.md`, `using-the-foundation.md` (the worked example of a `.v2`; a new catalog joins the audit test's list), the access, audit, authz and contracts READMEs, the ADR index.
+
+**Decisions**
+
+- A new version, recommended over new fields in version 1: version 1 is a strict object, so its consumers would refuse new fields.
+- Version 2 has a catalog of its own, so the decision caches never bind it.
+- Audit acknowledges version 1 rather than recording both versions, so each change is recorded once.
+- Creating a role is now audited.
+- A deletion compares the role, so the recorded "before" is what was deleted.
+- One-step switch here, because the foundation runs nowhere yet. ADR 0036 records the exact loss window of a one-step switch against running services, and the three-step expand-then-contract a product copies instead.
+- **Behaviour change.** Deleting a role that changed after it was read answers 409.
+
+**Reviews** (architecture, security, test, database): no critical or high findings.
+
+- Architecture:
+  - Mediums fixed:
+    - the deploy window, written into ADR 0036 with the three-step rollout;
+    - ADR 0020's body;
+    - the roles panel after a 409 (it reloads and explains).
+  - Lows fixed:
+    - docs in step (contracts README, using-the-foundation, ADR 0017, access README);
+    - the permissions are sorted when the event is built, as the contract says;
+    - the permission-key rule is a named domain constant with an equality test;
+    - contracts export only what is used;
+    - `RemoveRoleResult` instead of 'updated' for a deletion;
+    - a `switch` instead of nested ternaries.
+- Security:
+  - Medium: the same deploy window, recorded in ADR 0036 as above.
+  - Lows fixed:
+    - role names are kept for good, said in ADR 0036, the access README and the API descriptions;
+    - a test that the largest role change fits the 64 KiB payload limit.
+- Test:
+  - Mediums fixed:
+    - the panel's ordering assertion could no longer fail; it is fixed, and a version 2 record is rendered;
+    - HTTP tests of a deletion (204, 404, 409);
+    - an integration test of a deletion and an edit at the same time.
+  - Lows fixed:
+    - a stale deletion after a rename;
+    - a role gone before its deletion;
+    - deleting a role with a permission the catalog dropped;
+    - the contract's limits refused and accepted;
+    - the version 2 catalog in the label test;
+    - the role's id absent in the e2e test;
+    - a test that `ACCESS_EVENTS` holds version 1 only.
+- Database:
+  - Medium fixed: the payload size test.
+  - Lows fixed: the concurrent test; the stale and cross-tenant deletions write both versions' events; the sorted permissions. The deploy gap is recorded.
+
+**Checks**
+
+- `pnpm verify`.
+- `pnpm test:integration`. In the first full run, 12 of 13 tasks passed (3 min 33 s; access 52 tests). Audit's image test still published version 1 role events and waited for their records. It now publishes version 2, and audit's integration tests then passed 30 of 30.
+- `pnpm web:e2e`: 32 of 32, including the activity test with two version 2 records and none of version 1.
+- `pnpm copy:drill`: OK.
+- No realm, infrastructure, Dockerfile or dependency change, so no `infra:up` and no `images:scan`.
+- CI, first run: one e2e failure in `tenants.spec.ts`. After a deletion it looked for the role's name on the whole page, and the activity panel now names it, once the audit record had arrived (later locally than on CI). Same-tenant deletions are now checked in the roles card. The cross-tenant checks stay page-wide, the activity included.
+
+**Deferred**
+
+- An actor (who changed the role) in the role events; events carry no actor yet (ADR 0020).
+- A hint in the role editor that role names are kept in the audit trail for good. The API descriptions and the READMEs say it today.
+- A sorted-and-unique check in the version 2 schemas; the publisher sorts today.
+- A shared expand-then-contract switch (record both versions until a cut-over) for products that run; ADR 0036 describes the three deploy steps instead.
+- `apps/web/AGENTS.md` stays untracked (Stage 28's entry).

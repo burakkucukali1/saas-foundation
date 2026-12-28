@@ -20,7 +20,7 @@ import {
   type RoleRef,
   type Scope,
 } from '../domain/access.ts';
-import { assignmentsChanged, roleChanged, type OutgoingEvent } from './events.ts';
+import { assignmentsChanged, roleChanged, roleChangedV2, type OutgoingEvent } from './events.ts';
 
 /** The permissions of the access service's own operations (also in the catalog, contracts). */
 export const ACCESS_PERMISSIONS = {
@@ -50,11 +50,19 @@ export interface AccessStore {
   findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
   /**
    * Throws AccessConflictError when the tenant already has a role of that name. A new role changes
-   * no decision (nobody holds it yet), so it reports no event.
+   * no decision (nobody holds it yet); its event is for the audit trail only.
    */
-  addRole(tenantId: string, role: Role): Promise<void>;
-  /** Deletes the role and its assignments; false when there was none. */
-  removeRole(tenantId: string, roleId: string, event: OutgoingEvent): Promise<boolean>;
+  addRole(tenantId: string, role: Role, event: OutgoingEvent): Promise<void>;
+  /**
+   * Deletes the role and its assignments, only while it is still `previous` (the caller's checks,
+   * and the events' "before", were made against it): 'stale' when it changed meanwhile, 'missing'
+   * when it is gone.
+   */
+  removeRole(
+    tenantId: string,
+    previous: Role,
+    events: readonly OutgoingEvent[],
+  ): Promise<RemoveRoleResult>;
   /**
    * Replaces the role's name and permissions with `next`, only while it is still `previous` (the
    * caller's checks were made against it): 'stale' when it changed meanwhile, 'missing' when it is
@@ -64,7 +72,7 @@ export interface AccessStore {
     tenantId: string,
     previous: Role,
     next: Role,
-    event: OutgoingEvent,
+    events: readonly OutgoingEvent[],
   ): Promise<UpdateResult>;
   /** Oldest first; only one subject's, and at most `limit`, when given. */
   listAssignments(tenantId: string, filter: AssignmentFilter): Promise<Assignment[]>;
@@ -95,6 +103,8 @@ export type RemoveResult = 'removed' | 'missing' | 'last-owner';
 export type BeginRemovalResult = 'begun' | 'holds-roles' | 'stale';
 
 export type UpdateResult = 'updated' | 'missing' | 'stale';
+
+export type RemoveRoleResult = 'removed' | 'missing' | 'stale';
 
 export interface AssignmentFilter {
   readonly subject?: string;
@@ -164,6 +174,7 @@ export interface AccessUseCases {
     caller: string,
     tenantId: string,
     input: { readonly name: string; readonly permissions: readonly string[] },
+    correlationId: string,
   ): Promise<RoleView>;
   deleteRole(
     caller: string,
@@ -257,7 +268,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       };
     },
 
-    async createRole(caller, tenantId, input) {
+    async createRole(caller, tenantId, input, correlationId) {
       const grants = await requireTenantPermission(
         caller,
         tenantId,
@@ -269,7 +280,11 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
         throw new AccessDeniedError();
       }
-      await store.addRole(tenantId, role);
+      await store.addRole(
+        tenantId,
+        role,
+        roleChangedV2({ change: 'created', after: role }, correlationId, now),
+      );
       return view(role);
     },
 
@@ -284,12 +299,15 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
         throw new AccessDeniedError();
       }
-      const removed = await store.removeRole(
-        tenantId,
-        roleId,
-        roleChanged(roleId, correlationId, dependencies.clock()),
-      );
-      if (!removed) throw new NotFoundError(`Role ${roleId}`);
+      const now = dependencies.clock();
+      const result = await store.removeRole(tenantId, role, [
+        roleChanged(roleId, correlationId, now),
+        roleChangedV2({ change: 'deleted', before: role }, correlationId, now),
+      ]);
+      if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
+      if (result === 'stale') {
+        throw new AccessConflictError('The role was changed meanwhile; load it again.');
+      }
     },
 
     async updateRole(caller, tenantId, roleId, input, correlationId) {
@@ -308,12 +326,11 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
         throw new AccessDeniedError();
       }
       if (sameRole(existing, edited)) return view(existing);
-      const result = await store.updateRole(
-        tenantId,
-        existing,
-        edited,
-        roleChanged(roleId, correlationId, dependencies.clock()),
-      );
+      const now = dependencies.clock();
+      const result = await store.updateRole(tenantId, existing, edited, [
+        roleChanged(roleId, correlationId, now),
+        roleChangedV2({ change: 'updated', before: existing, after: edited }, correlationId, now),
+      ]);
       if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
       if (result === 'stale') {
         throw new AccessConflictError('The role was changed meanwhile; load it again.');

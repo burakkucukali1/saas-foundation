@@ -1,11 +1,11 @@
 import { expect, test } from '@playwright/test';
 import { NORTH, signInAsAlice, SOUTH, unique } from './support.ts';
 
-// The audit trail through the whole stack (docs/adr/0020): a role deleted through the web app makes
-// the access service publish access.role.changed.v1; the audit service consumes it from the broker
-// and records it; the tenant page reads it back from the audit service.
+// The audit trail through the whole stack (docs/adr/0020): a role created and deleted through the
+// web app makes the access service publish access.role.changed.v2 (docs/adr/0036); the audit service
+// consumes it from the broker and records it; the tenant page reads it back from the audit service.
 
-test("deleting a role shows up in the tenant's activity, recorded by the audit service", async ({
+test("creating and deleting a role show up in the tenant's activity, recorded by the audit service", async ({
   page,
   baseURL,
 }) => {
@@ -14,9 +14,10 @@ test("deleting a role shows up in the tenant's activity, recorded by the audit s
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
 
   const headers = { origin: String(baseURL) };
+  const name = unique('audited');
   const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
     headers: { ...headers, 'content-type': 'application/json' },
-    data: JSON.stringify({ name: unique('audited'), permissions: ['access.roles.read'] }),
+    data: JSON.stringify({ name, permissions: ['access.roles.read'] }),
   });
   expect(created.status()).toBe(201);
   const { id: roleId } = (await created.json()) as { id: string };
@@ -27,14 +28,24 @@ test("deleting a role shows up in the tenant's activity, recorded by the audit s
 
   // Eventually consistent: outbox, broker and consumer take a moment. The page is rendered on the
   // server, so each try loads it again.
-  const record = page
+  // Two records by the role's name: its creation and its deletion. The role's id is not shown.
+  const records = page
     .getByTestId('tenant-activity')
-    .locator('li[data-event-type="access.role.changed.v1"]', { hasText: roleId });
+    .locator('li[data-event-type="access.role.changed.v2"]', { hasText: name });
   await expect(async () => {
     await page.reload();
-    await expect(record).toHaveCount(1, { timeout: 1000 });
+    await expect(records).toHaveCount(2, { timeout: 1000 });
   }).toPass({ timeout: 30_000 });
-  await expect(record).toContainText('Role changed or deleted');
+  for (const record of await records.all()) {
+    await expect(record).toContainText('Role created, changed or deleted');
+  }
+  await expect(records.filter({ hasText: roleId })).toHaveCount(0);
+  // Version 1 is acknowledged, not recorded: each change is recorded once.
+  await expect(
+    page.getByTestId('tenant-activity').locator('li[data-event-type="access.role.changed.v1"]', {
+      hasText: roleId,
+    }),
+  ).toHaveCount(0);
 
   // The record is North's: South's activity does not have it.
   await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
@@ -45,5 +56,5 @@ test("deleting a role shows up in the tenant's activity, recorded by the audit s
   await expect(
     page.getByTestId('tenant-activity').or(page.getByText('Nothing recorded yet.')),
   ).toBeVisible();
-  await expect(page.getByText(roleId)).toHaveCount(0);
+  await expect(page.getByText(name)).toHaveCount(0);
 });

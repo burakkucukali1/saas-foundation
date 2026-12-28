@@ -6,7 +6,12 @@ import {
   NotFoundError,
   type AccessUseCases,
 } from '../src/application/access.ts';
-import { ASSIGNMENTS_CHANGED, ROLE_CHANGED, roleChanged } from '../src/application/events.ts';
+import {
+  ASSIGNMENTS_CHANGED,
+  ROLE_CHANGED,
+  ROLE_CHANGED_V2,
+  roleChanged,
+} from '../src/application/events.ts';
 import { AccessRuleError, type Role, type RoleRef, type Scope } from '../src/domain/access.ts';
 import {
   ADMIN,
@@ -70,9 +75,9 @@ function assign(
 beforeEach(async () => {
   store = inMemoryAccessStore();
   access = accessUseCases({ store, catalog: testCatalog, clock: () => NOW, newId: idSequence() });
-  await store.addRole(TENANT, ADMINS);
-  await store.addRole(TENANT, LEGACY);
-  await store.addRole(OTHER_TENANT, OTHER_TENANT_ROLE);
+  await store.addRole(TENANT, ADMINS, seedEvent);
+  await store.addRole(TENANT, LEGACY, seedEvent);
+  await store.addRole(OTHER_TENANT, OTHER_TENANT_ROLE, seedEvent);
   await assign(TENANT, OWNER_ASSIGNMENT, OWNER, OWNER_ROLE_REF);
   await assign(TENANT, ADMIN_ASSIGNMENT, ADMIN, { kind: 'tenant', roleId: ADMINS.id });
   // The owner is the owner of the other tenant too: only the tenant of the path may count.
@@ -129,33 +134,56 @@ describe('roles', () => {
     await expect(access.listRoles(ADMIN, OTHER_TENANT)).rejects.toThrow(AccessDeniedError);
   });
 
-  it('creates a role, and reports nothing: nobody holds it yet, so no decision changed', async () => {
-    const role = await access.createRole(ADMIN, TENANT, { name: 'readers', permissions: [READ] });
+  it('creates a role and reports it for the audit trail only: nobody holds it, so no decision changed', async () => {
+    const role = await access.createRole(
+      ADMIN,
+      TENANT,
+      { name: 'readers', permissions: [READ] },
+      'req-1',
+    );
     expect(role).toMatchObject({ name: 'readers', permissions: [READ], unknownPermissions: [] });
     expect((await access.listRoles(ADMIN, TENANT)).items.map((each) => each.name)).toContain(
       'readers',
     );
-    expect(store.events).toEqual([]);
+    expect(store.events).toEqual([
+      {
+        type: ROLE_CHANGED_V2,
+        tenantId: TENANT,
+        correlationId: 'req-1',
+        occurredAt: NOW,
+        payload: {
+          roleId: role.id,
+          change: 'created',
+          after: { name: 'readers', permissions: [READ] },
+        },
+      },
+    ]);
   });
 
   it('refuses a role with a permission the caller does not hold (no escalation)', async () => {
     await expect(
-      access.createRole(ADMIN, TENANT, { name: 'writers', permissions: [WRITE] }),
+      access.createRole(ADMIN, TENANT, { name: 'writers', permissions: [WRITE] }, 'req-1'),
     ).rejects.toThrow(AccessDeniedError);
     expect(store.events).toEqual([]);
   });
 
   it('refuses a second role of the same name', async () => {
     await expect(
-      access.createRole(OWNER, TENANT, { name: 'admins', permissions: [READ] }),
+      access.createRole(OWNER, TENANT, { name: 'admins', permissions: [READ] }, 'req-1'),
     ).rejects.toThrow(AccessConflictError);
   });
 
   it('refuses to delete a role with more than the caller holds (no escalation)', async () => {
-    const writers = await access.createRole(OWNER, TENANT, {
-      name: 'writers',
-      permissions: [WRITE],
-    });
+    const writers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'writers',
+        permissions: [WRITE],
+      },
+      'req-1',
+    );
+    store.events.length = 0;
     await expect(access.deleteRole(ADMIN, TENANT, writers.id, 'req-2')).rejects.toThrow(
       AccessDeniedError,
     );
@@ -172,24 +200,82 @@ describe('roles', () => {
     expect(await access.decide(ADMIN, TENANT, { permission: READ })).toBe(true);
   });
 
-  it('deletes a role with its assignments and reports it', async () => {
+  it('deletes a role with its assignments, and reports it with what the role was', async () => {
     await access.deleteRole(OWNER, TENANT, ADMINS.id, 'req-2');
     expect(await access.decide(ADMIN, TENANT, { permission: READ })).toBe(false);
     expect(store.events).toEqual([
       expect.objectContaining({ type: ROLE_CHANGED, payload: { roleId: ADMINS.id } }),
+      expect.objectContaining({
+        type: ROLE_CHANGED_V2,
+        correlationId: 'req-2',
+        payload: {
+          roleId: ADMINS.id,
+          change: 'deleted',
+          // Sorted, whatever the order the store holds them in.
+          before: { name: 'admins', permissions: [...ADMINS.permissions].sort() },
+        },
+      }),
     ]);
     await expect(access.deleteRole(OWNER, TENANT, ADMINS.id, 'req-3')).rejects.toThrow(
       NotFoundError,
     );
   });
+
+  it('refuses a deletion when the role changed after the checks were made', async () => {
+    // The use case read an older version: its checks, and the reported "before", would be wrong.
+    const stale = accessUseCases({
+      store: { ...store, findRole: () => Promise.resolve({ ...LEGACY, permissions: [READ] }) },
+      catalog: testCatalog,
+      clock: () => NOW,
+      newId: idSequence(),
+    });
+    await expect(stale.deleteRole(OWNER, TENANT, LEGACY.id, 'req-2')).rejects.toThrow(
+      AccessConflictError,
+    );
+    expect(await store.findRole(TENANT, LEGACY.id)).toEqual(LEGACY);
+    expect(store.events).toEqual([]);
+  });
+
+  it('answers a role deleted by someone else after the checks as not found', async () => {
+    const raced = accessUseCases({
+      store: { ...store, removeRole: () => Promise.resolve('missing' as const) },
+      catalog: testCatalog,
+      clock: () => NOW,
+      newId: idSequence(),
+    });
+    await expect(raced.deleteRole(OWNER, TENANT, LEGACY.id, 'req-2')).rejects.toThrow(
+      NotFoundError,
+    );
+    expect(store.events).toEqual([]);
+  });
+
+  it('deletes a role holding a permission the catalog dropped, and reports it as it was', async () => {
+    await access.deleteRole(OWNER, TENANT, LEGACY.id, 'req-2');
+    expect(store.events).toEqual([
+      expect.objectContaining({ type: ROLE_CHANGED, payload: { roleId: LEGACY.id } }),
+      expect.objectContaining({
+        type: ROLE_CHANGED_V2,
+        payload: {
+          roleId: LEGACY.id,
+          change: 'deleted',
+          before: { name: 'legacy', permissions: [READ, REMOVED] },
+        },
+      }),
+    ]);
+  });
 });
 
 describe('editing a role', () => {
   it('renames it, replaces its permissions, and reports it so cached decisions are forgotten', async () => {
-    const readers = await access.createRole(OWNER, TENANT, {
-      name: 'readers',
-      permissions: [READ],
-    });
+    const readers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'readers',
+        permissions: [READ],
+      },
+      'req-1',
+    );
     await assign(TENANT, 'a0000000-0000-4000-8000-000000000009', MEMBER, {
       kind: 'tenant',
       roleId: readers.id,
@@ -216,14 +302,31 @@ describe('editing a role', () => {
         correlationId: 'req-7',
         payload: { roleId: readers.id },
       }),
+      expect.objectContaining({
+        type: ROLE_CHANGED_V2,
+        tenantId: TENANT,
+        correlationId: 'req-7',
+        payload: {
+          roleId: readers.id,
+          change: 'updated',
+          before: { name: 'readers', permissions: [READ] },
+          after: { name: 'writers', permissions: [READ, WRITE] },
+        },
+      }),
     ]);
   });
 
   it('refuses to add a permission the caller does not hold (no escalation)', async () => {
-    const readers = await access.createRole(ADMIN, TENANT, {
-      name: 'readers',
-      permissions: [READ],
-    });
+    const readers = await access.createRole(
+      ADMIN,
+      TENANT,
+      {
+        name: 'readers',
+        permissions: [READ],
+      },
+      'req-1',
+    );
+    store.events.length = 0;
     await expect(
       access.updateRole(
         ADMIN,
@@ -238,10 +341,16 @@ describe('editing a role', () => {
   });
 
   it('refuses to change a role that grants more than the caller holds, even to narrow it', async () => {
-    const writers = await access.createRole(OWNER, TENANT, {
-      name: 'writers',
-      permissions: [WRITE],
-    });
+    const writers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'writers',
+        permissions: [WRITE],
+      },
+      'req-1',
+    );
+    store.events.length = 0;
     await expect(
       access.updateRole(ADMIN, TENANT, writers.id, { name: 'writers', permissions: [READ] }, 'r'),
     ).rejects.toThrow(AccessDeniedError);
@@ -251,10 +360,15 @@ describe('editing a role', () => {
 
   it('refuses to edit without access.roles.manage', async () => {
     // Reading roles is not enough: MEMBER may read them, and holds READ, but may not manage them.
-    const viewers = await access.createRole(OWNER, TENANT, {
-      name: 'viewers',
-      permissions: [READ, ROLES_READ],
-    });
+    const viewers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'viewers',
+        permissions: [READ, ROLES_READ],
+      },
+      'req-1',
+    );
     await assign(TENANT, 'a0000000-0000-4000-8000-000000000008', MEMBER, {
       kind: 'tenant',
       roleId: viewers.id,
@@ -345,7 +459,18 @@ describe('editing a role', () => {
       'r',
     );
     expect(cleaned).toMatchObject({ permissions: [READ], unknownPermissions: [] });
-    expect(store.events).toEqual([expect.objectContaining({ type: ROLE_CHANGED })]);
+    expect(store.events).toEqual([
+      expect.objectContaining({ type: ROLE_CHANGED }),
+      expect.objectContaining({
+        type: ROLE_CHANGED_V2,
+        payload: {
+          roleId: LEGACY.id,
+          change: 'updated',
+          before: { name: 'legacy', permissions: [READ, REMOVED] },
+          after: { name: 'legacy', permissions: [READ] },
+        },
+      }),
+    ]);
   });
 
   it('checks the new name and permissions as for a new role', async () => {
@@ -412,14 +537,24 @@ describe('assignments', () => {
 
   it('refuses to give a role for a wider scope than the caller holds it', async () => {
     // Manages assignments tenant-wide, but reads only item 7.
-    const managers = await access.createRole(OWNER, TENANT, {
-      name: 'managers',
-      permissions: [ASSIGNMENTS_MANAGE],
-    });
-    const readers = await access.createRole(OWNER, TENANT, {
-      name: 'readers',
-      permissions: [READ],
-    });
+    const managers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'managers',
+        permissions: [ASSIGNMENTS_MANAGE],
+      },
+      'req-1',
+    );
+    const readers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'readers',
+        permissions: [READ],
+      },
+      'req-1',
+    );
     await assign(TENANT, 'a0000000-0000-4000-8000-000000000010', MEMBER, {
       kind: 'tenant',
       roleId: managers.id,
@@ -448,10 +583,15 @@ describe('assignments', () => {
   });
 
   it('refuses to manage assignments with access.assignments.manage for one resource only', async () => {
-    const managers = await access.createRole(OWNER, TENANT, {
-      name: 'managers',
-      permissions: [ASSIGNMENTS_MANAGE, READ],
-    });
+    const managers = await access.createRole(
+      OWNER,
+      TENANT,
+      {
+        name: 'managers',
+        permissions: [ASSIGNMENTS_MANAGE, READ],
+      },
+      'req-1',
+    );
     await assign(
       TENANT,
       'a0000000-0000-4000-8000-000000000012',

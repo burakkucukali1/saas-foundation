@@ -15,6 +15,10 @@ Contracts that several services share. The decisions and their reasons are in [A
 - The events that invalidate cached decisions: `ACCESS_EVENTS` and their payload schemas.
 - `access.membership.applied.v1` `{ subject, requestId }`: the answer to a tenancy membership event, named by its id (docs/adr/0015).
 
+## Access service, version 2 (`src/access-v2.ts`)
+
+- `ACCESS_EVENTS_V2`: `access.role.changed.v2` `{ roleId, change, before?, after? }`, a role's name and permissions before and after it was created, changed or deleted, for the audit trail (docs/adr/0036). A catalog of its own: the decision caches bind every type of `ACCESS_EVENTS`.
+
 ## Tenancy service, version 1 (`src/tenancy-v1.ts`)
 
 - `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, version, systemRole? }`, `tenancy.member.removed.v1` `{ subject, version }` (the version orders one subject's changes) and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.

@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Amended by: docs/adr/0027 (the telemetry preload and the web telemetry also start error reporting to Sentry, off without SENTRY_DSN, and flush it on shutdown; `@workspace/telemetry/web` re-exports `reportError`, the web server's only way to it)
 - Amended by: docs/adr/0028 (the collector also exports to Grafana Cloud when the three `GRAFANA_CLOUD_*` keys are set; the local pipelines are unchanged)
+- Amended by: docs/adr/0036 (creating a role now publishes `access.role.changed.v2`, for the audit trail; the traced deletion still publishes `access.role.changed.v1`)
 - Amended by: docs/adr/0032 (every service and the web app carry `service.namespace=<project name>`, so Prometheus's `job` is `<name>/<service>`; the Grafana folder is the project's display name)
 
 ## Context

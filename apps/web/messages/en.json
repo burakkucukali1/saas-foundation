@@ -77,6 +77,8 @@
       "delete": {
         "submit": "Delete",
         "label": "Delete role {name}",
+        "denied": "You may not delete this role: it grants more than you hold.",
+        "conflict": "The role was changed meanwhile. It is shown as it is now; check it and try again.",
         "failed": "The role could not be deleted."
       },
       "edit": {
@@ -134,7 +136,7 @@
         "tenancy-member-removed": "Member removed",
         "tenancy-tenant-provisioned": "Tenant provisioned",
         "access-assignments-changed": "Assignments changed",
-        "access-role-changed": "Role changed or deleted",
+        "access-role-changed": "Role created, changed or deleted",
         "access-membership-applied": "Member role given",
         "entitlement-plan-changed": "Plan changed",
         "entitlement-limit-reached": "Limit reached",

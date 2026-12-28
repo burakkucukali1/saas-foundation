@@ -54,6 +54,13 @@ function docker(args: readonly string[]): string {
   return output.trim();
 }
 
+/** A role's creation, as version 2 of the role event says it (docs/adr/0036): audit records it. */
+const CREATED_ROLE = {
+  roleId: '0c0c0c0c-0000-4000-8000-00000000000c',
+  change: 'created',
+  after: { name: 'readers', permissions: ['access.roles.read'] },
+};
+
 /** Runs the image's migration step once, as `role`, and returns its exit status and output. */
 function migrateAs(role: string): { status: number | null; output: string } {
   if (network === undefined) throw new Error('no network');
@@ -158,11 +165,11 @@ describe('the service image', () => {
         publisher: 'access',
         envelope: {
           id: '0f000000-0000-4000-8000-000000000002',
-          type: 'access.role.changed.v1',
+          type: 'access.role.changed.v2',
           tenantId: TENANT,
           correlationId: 'req-image-role',
           occurredAt: '2026-12-15T09:00:01.000Z',
-          payload: { roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+          payload: CREATED_ROLE,
         },
       },
     ];
@@ -210,10 +217,10 @@ describe('the service image', () => {
             },
             {
               event_id: '0f000000-0000-4000-8000-000000000002',
-              event_type: 'access.role.changed.v1',
+              event_type: 'access.role.changed.v2',
               subject: null,
               correlation_id: 'req-image-role',
-              payload: { roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+              payload: CREATED_ROLE,
             },
           ]);
           break;
@@ -232,18 +239,18 @@ describe('the service image', () => {
     const tenant = '0d0d0d0d-0000-4000-8000-00000000000d';
     const malformed = {
       id: '0f000000-0000-4000-8000-000000000003',
-      type: 'access.role.changed.v1',
+      type: 'access.role.changed.v2',
       tenantId: tenant,
       correlationId: 'req-image-malformed',
       occurredAt: '2026-12-15T09:00:02.000Z',
-      payload: { roleId: 'not-a-uuid' },
+      payload: { ...CREATED_ROLE, roleId: 'not-a-uuid' },
     };
     // A valid event published after it: the consumer handles both, possibly at the same time.
     const sentinel = {
       ...malformed,
       id: '0f000000-0000-4000-8000-000000000004',
       correlationId: 'req-image-sentinel',
-      payload: { roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+      payload: CREATED_ROLE,
     };
     const access = await connectBroker({ url: rabbitmq.url('access') });
     try {

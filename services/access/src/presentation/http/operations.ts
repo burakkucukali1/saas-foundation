@@ -125,7 +125,7 @@ export const accessOperations = [
     method: 'post',
     path: '/v1/tenants/:tenantId/roles',
     summary:
-      'Create a role of the tenant (needs access.roles.manage and every permission of the role)',
+      'Create a role of the tenant (needs access.roles.manage and every permission of the role). The audit trail keeps role names for good: they must not name a person',
     params: tenantParams,
     body: createRoleBody,
     responses: { 201: { description: 'The created role', schema: roleSchema } },
@@ -137,7 +137,7 @@ export const accessOperations = [
     method: 'put',
     path: '/v1/tenants/:tenantId/roles/:roleId',
     summary:
-      'Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed',
+      'Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed. The audit trail keeps role names for good: they must not name a person',
     params: roleParams,
     body: updateRoleBody,
     responses: { 200: { description: 'The changed role', schema: roleSchema } },
@@ -149,11 +149,11 @@ export const accessOperations = [
     method: 'delete',
     path: '/v1/tenants/:tenantId/roles/:roleId',
     summary:
-      'Delete a role and its assignments (needs access.roles.manage and every permission of the role)',
+      'Delete a role and its assignments (needs access.roles.manage and every permission of the role); 409 when the role changed meanwhile',
     params: roleParams,
     responses: { 204: { description: 'Deleted' } },
     authenticated: true,
-    problems: [401, 403, 404],
+    problems: [401, 403, 404, 409],
   },
   {
     operationId: 'listAssignments',

@@ -13,6 +13,7 @@ function record(type: string, payload: Record<string, unknown>, subject?: string
 }
 
 const ROLE = '0c0c0c0c-0000-4000-8000-00000000000c';
+const READERS = { name: 'readers', permissions: ['access.roles.read'] };
 
 describe('the message key of an event type', () => {
   it.each([
@@ -27,6 +28,33 @@ describe('the message key of an event type', () => {
 describe('the detail of an activity', () => {
   it.each([
     [record('access.role.changed.v1', { roleId: ROLE }), ROLE],
+    [
+      record('access.role.changed.v2', { roleId: ROLE, change: 'created', after: READERS }),
+      'readers',
+    ],
+    [
+      record('access.role.changed.v2', {
+        roleId: ROLE,
+        change: 'updated',
+        before: READERS,
+        after: { name: 'readers', permissions: ['access.roles.manage'] },
+      }),
+      'readers',
+    ],
+    [
+      record('access.role.changed.v2', {
+        roleId: ROLE,
+        change: 'updated',
+        before: READERS,
+        after: { ...READERS, name: 'viewers' },
+      }),
+      'readers → viewers',
+    ],
+    [
+      record('access.role.changed.v2', { roleId: ROLE, change: 'deleted', before: READERS }),
+      'readers',
+    ],
+    [record('access.role.changed.v2', { roleId: ROLE, after: { name: 42 } }), ROLE],
     [
       record('entitlement.plan.changed.v1', { plan: 'standard', previousPlan: 'free' }),
       'free → standard',
@@ -45,6 +73,7 @@ describe('the detail of an activity', () => {
 
   it.each([
     record('access.role.changed.v1', { roleId: 42 }),
+    record('access.role.changed.v2', { before: null, after: 'readers' }),
     record('entitlement.plan.changed.v1', { previousPlan: 'free' }),
     record('entitlement.limit.reached.v1', { meter: '' }),
     record('example.thing.happened.v1', {}),
