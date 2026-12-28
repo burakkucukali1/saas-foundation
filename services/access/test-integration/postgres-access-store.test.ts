@@ -107,6 +107,29 @@ async function outbox(): Promise<{ tenant_id: string; type: string; payload: unk
   });
 }
 
+/**
+ * Waits until two sessions wait on a lock. If one of `pending` fails first (a connection that
+ * could not be opened, say), the wait fails with that error, not with `what` after 10 s.
+ */
+async function untilBothWait(pending: readonly Promise<unknown>[], what: string): Promise<void> {
+  let failure: { error: unknown } | undefined;
+  for (const work of pending) {
+    work.catch((error: unknown) => {
+      failure ??= { error };
+    });
+  }
+  const started = Date.now();
+  for (;;) {
+    if (failure !== undefined) throw failure.error;
+    const { rows } = await migrator().query<{ waiting: number }>(
+      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+    );
+    if ((rows[0]?.waiting ?? 0) >= 2) return;
+    if (Date.now() - started > 10_000) throw new Error(`The ${what} never waited.`);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 describe('postgresAccessStore', () => {
   it('stores roles and assignments and reads them back unchanged', async () => {
     const readers = role(1, 'readers', ['demo.items.read', 'demo.legacy.purge']);
@@ -254,15 +277,7 @@ describe('postgresAccessStore', () => {
     const removals = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
       await blocker.query('SELECT id FROM assignments FOR UPDATE');
       const pending = [remove(first.id), remove(second.id)];
-      const started = Date.now();
-      for (;;) {
-        const { rows } = await migrator().query<{ waiting: number }>(
-          'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
-        );
-        if ((rows[0]?.waiting ?? 0) >= 2) break;
-        if (Date.now() - started > 10_000) throw new Error('The removals never waited.');
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await untilBothWait(pending, 'removals');
       return pending;
     });
     const results = await Promise.all(removals);
@@ -343,15 +358,7 @@ describe('postgresAccessStore', () => {
       const pending = edits.map((next) =>
         store().updateRole(TENANT_A, readers, next, roleChanged(readers.id, 'req', NOW)),
       );
-      const started = Date.now();
-      for (;;) {
-        const { rows } = await migrator().query<{ waiting: number }>(
-          'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
-        );
-        if ((rows[0]?.waiting ?? 0) >= 2) break;
-        if (Date.now() - started > 10_000) throw new Error('The edits never waited.');
-        await new Promise((resolve) => setTimeout(resolve, 20));
-      }
+      await untilBothWait(pending, 'edits');
       return pending;
     });
     const results = await Promise.all(updates);

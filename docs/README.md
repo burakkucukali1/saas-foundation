@@ -49,6 +49,7 @@ Read in this order if you are new to the repository:
 | [0030](adr/0030-deleting-merged-stage-branches.md)                          | Deleting merged stage branches                                                       |
 | [0031](adr/0031-reserve-member-removals-to-keep-the-last-owner.md)          | Reserving a member's removal, so a tenant keeps an owner                             |
 | [0032](adr/0032-complete-project-rename.md)                                 | Renaming every spelling of the project, its display name and its telemetry namespace |
+| [0033](adr/0033-test-load-and-time-limits.md)                               | Bounding the test runs' load, time limits that fit the work, no retries              |
 
 ## History
 

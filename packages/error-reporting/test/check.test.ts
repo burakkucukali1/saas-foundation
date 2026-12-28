@@ -58,6 +58,8 @@ function run(
     const child = spawn(process.execPath, [CLI, ...args], {
       env: { ...rest, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // A hung child is ended before the test's 30 s, so its output still shows.
+      timeout: 20_000,
     });
     let output = '';
     child.stdout.on('data', (chunk: Buffer) => (output += chunk.toString('utf8')));
@@ -83,7 +85,9 @@ function event(bodies: readonly string[]): Record<string, unknown> | undefined {
   return undefined;
 }
 
-describe('pnpm sentry:check', () => {
+// Each test starts a Node process that loads the SDK: about 0.4 s alone, but over Vitest's 5 s
+// default while `pnpm verify` lints, typechecks and tests every package at once (Stage 28).
+describe('pnpm sentry:check', { timeout: 30_000 }, () => {
   it('prints only "sent" when Sentry accepts the test event, which carries the service tag only', async () => {
     const sentry = await fakeSentry(200);
     const result = await run({ SENTRY_DSN: sentry.dsn, SENTRY_ENVIRONMENT: 'local' });

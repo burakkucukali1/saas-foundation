@@ -244,23 +244,11 @@ async function send(exporting: Watched, probe: string): Promise<void> {
 }
 
 /**
- * Posts, trying again when the connection itself fails: under the load of the whole
- * `test:integration` run, Docker's port forwarding reset one (ECONNRESET, 2026-12-28). An answer,
- * whatever its status, is returned as it is.
+ * Posts once. Stage 22 retried a failed connection here; Stage 28 bounded the load of the
+ * `test:integration` run that reset it instead (docs/adr/0033), so a reset fails the test again.
  */
-async function post(url: string, body: string): Promise<Response> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      return await fetch(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body,
-      });
-    } catch (error) {
-      if (attempt === 3) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-  }
+function post(url: string, body: string): Promise<Response> {
+  return fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body });
 }
 
 /** The signals of `send(…, probe)` that an end logged as received. */

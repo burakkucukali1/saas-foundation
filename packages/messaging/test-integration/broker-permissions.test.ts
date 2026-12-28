@@ -187,15 +187,22 @@ describe('broker users', () => {
     expect(byName.get('admin')).toEqual(['administrator']);
   });
 
-  it('provisions idempotently: a second run succeeds and the users still log in', async () => {
-    const again = await rabbitmq.provision();
-    expect(again.exitCode, again.output).toBe(0);
-    expect(
-      await attempt('sample', (channel) =>
-        confirmPublish(channel, EVENTS_EXCHANGE, 'sample.note.created.v1'),
-      ),
-    ).toBe('ok');
-  });
+  // A provisioning run starts `rabbitmqctl`, an Erlang VM, 33 times: 25 to 41 s in a full
+  // `test:integration` run, once over the 60 s default (Stage 28). The same work in beforeAll has
+  // the hook's 180 s; this test gets the same limit.
+  it(
+    'provisions idempotently: a second run succeeds and the users still log in',
+    { timeout: 180_000 },
+    async () => {
+      const again = await rabbitmq.provision();
+      expect(again.exitCode, again.output).toBe(0);
+      expect(
+        await attempt('sample', (channel) =>
+          confirmPublish(channel, EVENTS_EXCHANGE, 'sample.note.created.v1'),
+        ),
+      ).toBe('ok');
+    },
+  );
 });
 
 /** The management API's user list: name and tags (a list since RabbitMQ 3.9). */

@@ -54,6 +54,8 @@ function run(mode: string, env: Record<string, string>): Promise<Run> {
     const child = spawn(process.execPath, [FIXTURE, mode], {
       env: { ...rest, ...env },
       stdio: ['ignore', 'pipe', 'pipe'],
+      // A hung child is ended before the test's 30 s, so its output still shows.
+      timeout: 20_000,
     });
     let stdout = '';
     child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString('utf8')));
@@ -88,7 +90,9 @@ const LEAKS = [
   '192.0.2.1',
 ];
 
-describe('error reporting with the Node SDK', () => {
+// Each test starts a Node process that loads the SDK: about 0.4 s alone, but over Vitest's 5 s
+// default while `pnpm verify` lints, typechecks and tests every package at once (Stage 28).
+describe('error reporting with the Node SDK', { timeout: 30_000 }, () => {
   it('sends nothing and starts nothing without SENTRY_DSN', async () => {
     const result = await run('capture', {});
     expect(result.code).toBe(0);

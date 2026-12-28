@@ -1282,3 +1282,53 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Unit tests (`names.test.ts`): the display name and each spelling are renamed and reported when left behind, longer words are not, a one-word name is renamed once per spelling, the history files are left alone. `local-services.test.ts`: the namespace.
 - `pnpm verify`; `pnpm copy:drill` (the drill renames to "drill-product", display name "Drill Product", and finds no leftover); `pnpm web:e2e` 32/32, the Prometheus test reading `job="saas-foundation/access"`; `pnpm test:integration`; `pnpm infra:test`.
 - After the review fixes: `pnpm verify`; `pnpm web:e2e` 32/32; `pnpm copy:drill` OK on the second run. The first run failed in two `@workspace/error-reporting` tests that spawn a process ("says it is off and sends nothing without SENTRY_DSN", "ends with an error on an unhandled rejection without SENTRY_DSN too"), each at Vitest's 5 s timeout during the drill's uncached full verify. Unchanged code; recorded for Stage 28.
+
+## Stage 28: root causes of the flaky tests (2026-12-28)
+
+**What changed**
+
+- `pnpm test:integration` runs four packages at a time (`--concurrency=4`; it was Turbo's 10). CI's two integration jobs use the same script.
+- `@workspace/error-reporting`'s two process-starting suites get a 30 s limit (Vitest's default was 5 s), and each child they start is ended after 20 s.
+- The export test's retry of a failed POST (Stage 22) is removed.
+- Access's two lock tests ("two owners removing each other", "two edits of the same version") fail with the blocked work's own error when it fails first, instead of "never waited" after 10 s.
+- Messaging's second broker provisioning test gets 180 s, the limit its first run has in `beforeAll`.
+- ADR 0033; the handbook's `test:integration` row; the ADR index.
+
+**What was found** (docs/adr/0033)
+
+- Keep-alive, checked first: no race between `startServer` and undici on the host. undici 8.12.4 (Node 26.13.1) reused an idle socket after gaps up to 2.9 s and opened a new one from 3.1 s, against the server's `Keep-Alive: timeout=5`. 10 000 back-to-back GET-then-POST pairs (50 in parallel) and 420 pairs after idle gaps of 2.9 to 5.1 s: no failure. The probes ran in the scratchpad, against `packages/http/src/server.ts` with Express and the global `fetch`; re-run them after a Node or undici upgrade if a socket error comes back. The container path of Stage 21's case (Docker on a Linux runner) was not probed.
+- The integration and verify cases share load. The integration run took 3 min 01 s at four packages and 3 min 15 s at ten (one run each). The error-reporting children take 0.4 s on an idle machine.
+- The e2e cases: cause unknown. In this stage the `members.spec` tests took 0.5 to 10.5 s.
+- Stage 22's deferred "host-to-container connection flakes in `test:integration` under load" is addressed by the bound. A reset by Docker's port forwarding under other load stays environmental.
+
+**Decisions**
+
+- Bound the load and fit each limit to its work; no retries (docs/adr/0033). Recommended over test retries, larger limits everywhere, one shared set of containers and `--concurrency=1`.
+
+**Reviews** (architecture, security, test, database)
+
+- Test:
+  - Highs fixed: the ADR cited checks not yet run, and wrong stage numbers.
+  - Mediums fixed: e2e "hangs" was unsupported (now "cause unknown"); "no race" was too strong (now host only); the undici mechanism is now measured; "every other test" had its own limit was false; a hung child was left running.
+  - Lows fixed: counts and wording.
+- Architecture (no critical or high): mediums fixed (the stage-log entry, the probe's versions and parameters recorded here, overclaiming phrases); the runner's vCPUs fixed.
+- Database (no critical or high): the ADR's PostgreSQL case is worded as unrecorded (fixed); the misleading "never waited" fixed (low).
+- Security: no critical, high or medium.
+- After the reviews: the messaging provisioning test's 180 s (one limit, under the ADR's rule), and the ADR's account of it.
+
+**Checks**
+
+- `pnpm verify`.
+- `pnpm web:e2e`: three runs in a row, 32 of 32 each (1.1, 1.4 and 1.1 min).
+- `pnpm test:integration`: the first four runs passed, 13 of 13 tasks each (4 min 06 s while the reviewers ran, then 4 min 03 s, 3 min 13 s and 3 min 11 s). The fifth failed: messaging's "provisions idempotently" at its 60 s limit (it took 25 to 41 s in the others). That test now has 180 s, like the same provisioning in `beforeAll` (docs/adr/0033). Then three runs in a row on the final code, 13 of 13 each: 4 min 02 s, 3 min 22 s and 3 min 15 s. The provisioning test took 58.6, 34.0 and 32.9 s in them; the first would have failed again at 60 s.
+- CI: the pull request's run, without a re-run (Stage 29's entry says if one was needed).
+
+**Deferred**
+
+- `spawnSync` tests in `tooling/scripts` (`protect-files`, `service-template`, `provision-script`, `template-link`) have no hang bound: Vitest cannot end a blocking call. Not seen failing.
+- If a PostgreSQL connect timeout comes back at four packages: an optional `connectionTimeoutMillis` in `createPool` for test pools, rather than a retry.
+- Access's owner-row lock (`postgres-access-store.ts`, `removeAssignment`) has no `ORDER BY` before `FOR UPDATE`. Today's plan takes the rows in one order; another plan could deadlock two removals (40P01). Not seen.
+- Access's two lock tests count every ungranted lock in the cluster. They could filter by lock type, as the reservation tests do.
+- Capturing which browser step waited in an e2e timeout, without traces or screenshots (they would record the password).
+- `apps/web/AGENTS.md`, generated by `next dev`, stays untracked. Whether to commit it, ignore it or turn off `experimental.agentUpgrade` is its own decision.
+- Whether four at a time holds on CI's runner: shown by this stage's CI run only.
