@@ -96,6 +96,13 @@ const EXPANSION_REFUSED = 'a $ expansion in a git or gh command, or in a variabl
 /** Commands that set a variable whose name a later word gives. */
 const SETS_VARIABLE =
   /^(export|declare|typeset|readonly|local|printf|set|setx|set-item|new-item|set-variable|sv)$/i;
+/** Characters with which a shell builds a word at run time: `` ` ``, `{}`, `()`, `$`, `@word`. */
+const BUILDS_WORDS = /[`{}()$]|(^|[\s;|&])@/;
+/** Programs that run text as code (`printf … | sh`, `node -e`), by their name or path. */
+const INTERPRETER =
+  /(^|[\\/])(sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|node|deno|bun|python3?|py|perl|ruby|php|osascript|wsl)(\.exe)?$/i;
+const BUILDS_REFUSED =
+  'a command line that pushes, merges or calls git or gh uses plain words only: no backticks, braces, parentheses, $, @ or interpreters';
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
@@ -408,6 +415,14 @@ export function classifyGitCommand(
   // Checked after the plain patterns, so their more specific reasons come first.
   const plain = command.replace(/['"`\\]/g, '');
   if (SENSITIVE.test(plain) && META.test(command)) return META_REFUSED;
+  // Past the specific checks: a line that pushes, merges or calls git or gh uses plain words only.
+  // Whatever lets a shell build a word at run time (Bash backticks, braces, PowerShell
+  // expressions and splatting, `$`) or run text as code (an interpreter) is refused, because the
+  // guard reads the text, not what the shell makes of it.
+  if (SENSITIVE.test(plain)) {
+    if (BUILDS_WORDS.test(command)) return BUILDS_REFUSED;
+    if (all.some((words) => INTERPRETER.test(commandWord(words) ?? ''))) return BUILDS_REFUSED;
+  }
   // Last, so GitHub is asked only for a command that nothing else refuses.
   if (deletions.length > 1) return DELETE_SEVERAL;
   const [deletion] = deletions;

@@ -68,6 +68,12 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      `Set-Item env:NAME`); an `origin` with more than one push URL.
    - a `$` expansion anywhere in a git or gh command (`git pu$X'sh'`, `gh api -$Y'X' PATCH`)
      or in a command that sets variables (`export GIT_EDI$Y'TOR'=…`), and an extglob (`@(git)`).
+   - **plain words only:** on a command line that pushes, merges or calls git or gh, anything
+     with which a shell builds a word at run time is refused: Bash backticks, braces (`{s..s}`),
+     parentheses (PowerShell `('pu'+'sh')`), `$`, a word starting with `@` (splatting), and an
+     interpreter as a command (`sh`, `bash`, `pwsh`, `node`, `python` and the like). Finding each
+     such form one by one did not end (five review rounds), so the rule is structural: the guard
+     reads text, and this keeps the text equal to what runs.
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`
@@ -84,7 +90,9 @@ state,isCrossRepository` shows a merged pull request from this repository and no
   `alias.del = push origin --delete`), since the guard sees only the command; and a remote tag
   with the same name as the stage branch, which `--delete stage/<name>` would also match. Stage
   branches have no tags of that name. A script written to a file and then run stays out of the
-  guard's sight, as before.
+  guard's sight, as before, and so does a command built where no word of the line names git, gh
+  or a push (`echo … | base64 -d | bash`): the real command never appears in the text. The
+  permission prompt and auto mode's check remain for those.
 
 - Leftover merged stage branches can be cleaned up without the user, and nothing that is still in
   review can be.

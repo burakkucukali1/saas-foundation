@@ -268,6 +268,36 @@ describe('expansions that spell a word', () => {
   });
 });
 
+describe('a line that pushes or calls git or gh uses plain words only', () => {
+  it.each([
+    'git `printf push` origin +main',
+    'git pu`true`sh origin +main',
+    'gh api -`echo X` PATCH repos/o/r/git/refs/heads/main -`echo F` force=true',
+    'git pu{s..s}h origin +main',
+    'gh api -{X..X} PATCH repos/o/r/git/refs/heads/main',
+    "git ('pu'+'sh') origin +main",
+    "gh api ('-'+'X') PATCH repos/o/r/git/refs/heads/main",
+    "$a='push','origin','+main'; git @a",
+    'git @a',
+    "printf '\\x67it push origin +main' | sh",
+    'echo eA== | base64 -d | bash && git status',
+    "node -e 'run()' && git status",
+    "/usr/bin/python3 -c 'x' ; gh pr list",
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toBeDefined();
+  });
+
+  it.each([
+    'git push -u origin stage/7-access',
+    "git add -A -- . ':!apps/web/AGENTS.md'",
+    'sleep 20; gh pr checks stage/7-access --watch > checks.txt',
+    'gh pr create --base main --head stage/7-access --title Stage 7: access --body-file body.md',
+    'node scripts/edit.cjs . && pnpm verify',
+  ])('still allows %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
+  });
+});
+
 describe('wildcards', () => {
   it.each([
     '/usr/bin/gi? push origin +main',
