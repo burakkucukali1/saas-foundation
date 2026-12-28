@@ -1,10 +1,10 @@
 // Application layer: a tenant's members (docs/adr/0024). The tenancy service owns memberships; the
-// access service owns roles, and the entitlement service the plan's limits. A member is added
-// without a role (the caller gives one through the access service, under its rules) and removed
-// only once it holds none there, so the access service's protections (the last owner, no
-// escalation) are never bypassed by a membership change. The access service reserves the removal
-// first and gives the subject no role from then on (docs/adr/0031), so that holds under concurrency.
-import { TenantAccessDeniedError } from './tenants.ts';
+// access service owns roles, and the entitlement service the plan's limits. A member joins by
+// accepting an invitation, without a role (application/invitations.ts, docs/adr/0035), and is
+// removed only once it holds none in the access service, so the access service's protections (the
+// last owner, no escalation) are never bypassed by a membership change. The access service
+// reserves the removal first and gives the subject no role from then on (docs/adr/0031), so that
+// holds under concurrency.
 
 /** A member of a tenant: a user's subject (Keycloak's `sub`), and since when. */
 export interface Member {
@@ -12,25 +12,10 @@ export interface Member {
   readonly since: Date;
 }
 
-export type AddResult = 'added' | 'exists' | 'limit' | 'inactive';
-
 /** Port: the tenant's memberships, and the membership events, in one transaction each. */
 export interface MemberStore {
   /** The tenant's members, oldest first. */
   list(tenantId: string): Promise<Member[]>;
-  /**
-   * Adds the member and writes `tenancy.member.added.v1` (without a system role) to the outbox,
-   * unless the tenant has `limit` members or more ('limit'; null means no limit) or the subject is
-   * a member already ('exists'), or the tenant is not active ('inactive': still being provisioned,
-   * or failed). The count and the insert run under the tenant row's lock, so two
-   * additions at once cannot both pass the limit.
-   */
-  add(
-    tenantId: string,
-    member: Member,
-    limit: number | null,
-    correlationId: string,
-  ): Promise<AddResult>;
   /** Whether the subject is a member of the tenant. */
   has(tenantId: string, subject: string): Promise<boolean>;
   /** The next membership event version (one sequence for every membership event). */
@@ -66,15 +51,7 @@ export interface MemberChecks {
   beginRemoval(tenantId: string, subject: string, version: number): Promise<void>;
 }
 
-/** The subject is a member already (409). */
-export class MemberExistsError extends Error {
-  constructor() {
-    super('The user is a member of the tenant already.');
-    this.name = 'MemberExistsError';
-  }
-}
-
-/** The plan's member limit is reached (409). */
+/** The plan's member limit is reached by the members and the open invitations (409). */
 export class MemberLimitError extends Error {
   constructor() {
     super("The tenant's plan allows no more members.");
@@ -117,8 +94,6 @@ export class MembersUnavailableError extends Error {
 /** The declared return type of memberUseCases, not a port: there is one implementation. */
 export interface MemberUseCases {
   list(tenantId: string): Promise<Member[]>;
-  /** `token` is the caller's verified access token, forwarded to the services asked. */
-  add(token: string, tenantId: string, subject: string, correlationId: string): Promise<Member>;
   remove(tenantId: string, subject: string, correlationId: string): Promise<void>;
 }
 
@@ -133,17 +108,6 @@ export function memberUseCases(dependencies: {
   return {
     list(tenantId) {
       return store.list(tenantId);
-    },
-
-    async add(token, tenantId, subject, correlationId) {
-      const limit = await checks.memberLimit(token, tenantId);
-      const member: Member = { subject, since: clock() };
-      const result = await store.add(tenantId, member, limit, correlationId);
-      if (result === 'exists') throw new MemberExistsError();
-      if (result === 'limit') throw new MemberLimitError();
-      // As for a tenant the caller is no member of: the answer does not tell which tenants exist.
-      if (result === 'inactive') throw new TenantAccessDeniedError();
-      return member;
     },
 
     async remove(tenantId, subject, correlationId) {

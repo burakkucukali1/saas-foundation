@@ -57,10 +57,13 @@ describe('the local services', () => {
     expect(env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://127.0.0.1:15318');
     expect(env['OTEL_METRIC_EXPORT_INTERVAL']).toBe('15000');
     expect(env['LOG_LEVEL']).toBe('info');
-    // Adding a member asks the entitlement service for the plan's limit, and the access service
+    // Inviting a member asks the entitlement service for the plan's limit, and the access service
     // decides each member operation (docs/adr/0024).
     expect(env['ENTITLEMENT_URL']).toBe('http://127.0.0.1:15403');
     expect(env['ACCESS_URL']).toBe('http://127.0.0.1:15401');
+    // The notification service sends the invitation, whose link opens the web app (docs/adr/0035).
+    expect(env['NOTIFICATION_URL']).toBe('http://127.0.0.1:15405');
+    expect(env['INVITATION_URL']).toBe('http://localhost:15000/invitations/accept');
     // Tenancy's own identity reserves a member's removal (docs/adr/0034); no other service has one.
     expect(env['SERVICE_CLIENT_SECRET']).toBe('fictional-tenancy-client-secret');
     expect(localServiceEnv(access, context, dotenv)['SERVICE_CLIENT_SECRET']).toBeUndefined();

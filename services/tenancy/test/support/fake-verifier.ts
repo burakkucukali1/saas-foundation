@@ -2,7 +2,8 @@ import { InvalidTokenError, type AccessTokenVerifier } from '@workspace/auth';
 
 /**
  * Accepts the fictional tokens `token-of-<subject>` and refuses everything else as expired; the
- * real verifier is tested in packages/auth against Keycloak.
+ * real verifier is tested in packages/auth against Keycloak. A user's verified address is
+ * `<subject>@example.test`, except for subjects starting with `unverified-`, who have none.
  */
 export const fakeVerifier: AccessTokenVerifier = {
   verify(token) {
@@ -14,6 +15,7 @@ export const fakeVerifier: AccessTokenVerifier = {
       clientId: 'web',
       sessionId: undefined,
       expiresAt: new Date('2026-12-15T12:00:00.000Z'),
+      ...(subject.startsWith('unverified-') ? {} : { email: `${subject}@example.test` }),
     });
   },
 };

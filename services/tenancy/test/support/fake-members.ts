@@ -1,11 +1,22 @@
 import { AccessUnavailableError, type AccessCheck, type AccessClient } from '@workspace/authz';
+import { createHash } from 'node:crypto';
+import type {
+  AcceptResult,
+  CreateResult,
+  InvitationEmail,
+  InvitationMailer,
+  InvitationSecrets,
+  InvitationStore,
+} from '../../src/application/invitations.ts';
 import {
   MemberHoldsRolesError,
-  type AddResult,
+  MembersUnavailableError,
   type Member,
   type MemberChecks,
   type MemberStore,
 } from '../../src/application/members.ts';
+import type { PendingInvitation } from '../../src/domain/invitation.ts';
+import type { Tenant } from '../../src/domain/tenant.ts';
 
 // Stand-ins for the member API's collaborators. The PostgreSQL store is covered in
 // test-integration/, the HTTP checks in test/member-checks.test.ts.
@@ -48,6 +59,9 @@ export type InMemoryMemberStore = MemberStore & {
   readonly events: RecordedEvent[];
   /** Tenants that exist but are not active (still being provisioned). */
   readonly inactive: Set<string>;
+  /** Makes a membership with its event, as accepting an invitation does; false for a member. */
+  join(tenantId: string, member: Member, correlationId: string): boolean;
+  count(tenantId: string): number;
 };
 
 /** The member store in memory, with the same results as the PostgreSQL one. */
@@ -67,16 +81,15 @@ export function inMemoryMemberStore(
     list(tenantId) {
       return Promise.resolve([...(members.get(tenantId) ?? [])]);
     },
-    add(tenantId, member, limit, correlationId): Promise<AddResult> {
-      if (inactive.has(tenantId)) return Promise.resolve('inactive');
+    join(tenantId, member, correlationId) {
       const current = members.get(tenantId) ?? [];
-      if (limit !== null && current.length >= limit) return Promise.resolve('limit');
-      if (current.some((each) => each.subject === member.subject)) {
-        return Promise.resolve('exists');
-      }
+      if (current.some((each) => each.subject === member.subject)) return false;
       members.set(tenantId, [...current, member]);
       events.push({ type: 'added', tenantId, subject: member.subject, correlationId });
-      return Promise.resolve('added');
+      return true;
+    },
+    count(tenantId) {
+      return (members.get(tenantId) ?? []).length;
     },
     has(tenantId, subject) {
       return Promise.resolve(
@@ -98,6 +111,157 @@ export function inMemoryMemberStore(
       return Promise.resolve(true);
     },
   };
+}
+
+export interface RecordedInvitationEvent {
+  readonly type: 'invitation.created' | 'invitation.accepted' | 'invitation.revoked';
+  readonly tenantId: string;
+  readonly invitationId: string;
+  readonly by: string;
+  readonly reason?: string;
+}
+
+interface StoredInvitation extends PendingInvitation {
+  readonly tenantId: string;
+  readonly tokenHash: string;
+  accepted: boolean;
+  revoked: boolean;
+}
+
+export type InMemoryInvitationStore = InvitationStore & {
+  readonly events: RecordedInvitationEvent[];
+  readonly invitations: StoredInvitation[];
+};
+
+/**
+ * The invitation store in memory, with the same results as the PostgreSQL one. Members join the
+ * member store given, and the tenants it knows are those of `tenants`.
+ */
+export function inMemoryInvitationStore(
+  members: InMemoryMemberStore,
+  tenants: readonly Tenant[],
+): InMemoryInvitationStore {
+  const invitations: StoredInvitation[] = [];
+  const events: RecordedInvitationEvent[] = [];
+  let next = 0;
+  const hex = (bytes: Uint8Array) => Buffer.from(bytes).toString('hex');
+  const open = (each: StoredInvitation, now: Date) =>
+    !each.accepted && !each.revoked && each.expiresAt > now;
+  const active = (tenantId: string) =>
+    members.inactive.has(tenantId) ? undefined : tenants.find((each) => each.id === tenantId);
+  return {
+    events,
+    invitations,
+    list(tenantId, now) {
+      return Promise.resolve(
+        invitations
+          .filter((each) => each.tenantId === tenantId && open(each, now))
+          .toReversed()
+          .map(({ id, email, invitedBy, createdAt, expiresAt }) => ({
+            id,
+            email,
+            invitedBy,
+            createdAt,
+            expiresAt,
+          })),
+      );
+    },
+    create(tenantId, invitation, limit): Promise<CreateResult> {
+      const tenant = active(tenantId);
+      if (tenant === undefined) return Promise.resolve({ status: 'inactive' });
+      const pending = invitations.filter(
+        (each) => each.tenantId === tenantId && open(each, invitation.createdAt),
+      );
+      if (pending.some((each) => each.email === invitation.email)) {
+        return Promise.resolve({ status: 'invited' });
+      }
+      if (limit !== null && members.count(tenantId) + pending.length >= limit) {
+        return Promise.resolve({ status: 'limit' });
+      }
+      next += 1;
+      const id = `0e0e0e0e-0000-4000-8000-${String(next).padStart(12, '0')}`;
+      invitations.push({
+        tenantId,
+        id,
+        email: invitation.email,
+        invitedBy: invitation.invitedBy,
+        createdAt: invitation.createdAt,
+        expiresAt: invitation.expiresAt,
+        tokenHash: hex(invitation.tokenHash),
+        accepted: false,
+        revoked: false,
+      });
+      events.push({
+        type: 'invitation.created',
+        tenantId,
+        invitationId: id,
+        by: invitation.invitedBy,
+      });
+      return Promise.resolve({ status: 'created', id, tenantName: tenant.name });
+    },
+    revoke(tenantId, id, by, reason, _correlationId, at) {
+      const found = invitations.find(
+        (each) => each.tenantId === tenantId && each.id === id && open(each, at),
+      );
+      if (found === undefined) return Promise.resolve(false);
+      found.revoked = true;
+      events.push({ type: 'invitation.revoked', tenantId, invitationId: id, by, reason });
+      return Promise.resolve(true);
+    },
+    accept(tenantId, tokenHash, acceptor, correlationId, at): Promise<AcceptResult> {
+      const tenant = active(tenantId);
+      const found = invitations.find(
+        (each) => each.tenantId === tenantId && each.tokenHash === hex(tokenHash) && open(each, at),
+      );
+      if (tenant === undefined || found === undefined)
+        return Promise.resolve({ status: 'invalid' });
+      if (found.email !== acceptor.email) return Promise.resolve({ status: 'other-address' });
+      found.accepted = true;
+      const joined = members.join(
+        tenantId,
+        { subject: acceptor.subject, since: at },
+        correlationId,
+      );
+      events.push({
+        type: 'invitation.accepted',
+        tenantId,
+        invitationId: found.id,
+        by: acceptor.subject,
+      });
+      return Promise.resolve({ status: joined ? 'accepted' : 'member', tenant });
+    },
+  };
+}
+
+/** Predictable secrets: `secret-1`, `secret-2`, … padded to a token's 43 characters. */
+export function countingSecrets(): InvitationSecrets {
+  let next = 0;
+  return {
+    create() {
+      next += 1;
+      return `fictional-secret-${String(next)}`.padEnd(43, 'x');
+    },
+    hash(secret) {
+      return createHash('sha256').update(secret).digest();
+    },
+  };
+}
+
+/** The notification service's mailer: keeps what it was given; `fail` makes the next sends throw. */
+export function recordingMailer(): InvitationMailer & {
+  readonly sent: { tenantId: string; email: InvitationEmail }[];
+  fail: boolean;
+} {
+  const mailer = {
+    sent: [] as { tenantId: string; email: InvitationEmail }[],
+    fail: false,
+    send(tenantId: string, email: InvitationEmail): Promise<void> {
+      if (mailer.fail) return Promise.reject(new MembersUnavailableError('fictional mail outage'));
+      mailer.sent.push({ tenantId, email });
+      return Promise.resolve();
+    },
+  };
+  return mailer;
 }
 
 /**

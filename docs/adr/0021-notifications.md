@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
+- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere)
 
 ## Context
 
@@ -100,7 +101,7 @@ Open questions take the recommended option, recorded here. The local stack alrea
 ## Consequences
 
 - Notifications have no read state and are never removed. A retention job, like the one for the inbox, is deferred. It will also cover `memberships`: version-0 rows of subscribers and removal tombstones are kept until then, like access's `membership_versions`.
-- Only tenant-wide notifications exist. Notifications to one person (an invitation, a role given) wait for events that carry what they need.
+- Only tenant-wide notifications exist. Notifications to one person (an invitation, a role given) wait for events that carry what they need. **Invitations since Stage 30** (docs/adr/0035): not from an event, which would carry the link's secret, but from tenancy's call to `POST /tenants/{id}/invitation-emails`, sent while it waits.
 - Permission is checked when a member subscribes, not when an email is sent: the dispatcher has no caller's token. A member whose role loses the permission keeps getting emails until they unsubscribe or leave the tenant. Deferred: re-checking on `access.role.changed.v1` with a service identity, or subscriptions that expire.
 - The address is the one at subscribe time. A changed address in Keycloak applies once the member subscribes again.
 - A subscription made before the subject's `member.added` arrived has version 0, so any removal ends it. That is safe: the access service let the request through, so the subject was a member.

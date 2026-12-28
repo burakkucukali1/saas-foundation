@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`)
+- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`), docs/adr/0035 (members are invited by email; `POST /tenants/{id}/members`, naming a member by user ID and the BFF's compensation are gone; the limit counts open invitations)
 
 ## Context
 
@@ -36,7 +36,8 @@ Questions:
   stay as they were.
 - **A member is named by their user ID** (the token's `sub`). The account page shows it to the
   user, who passes it on. Inviting by email is deferred: it needs a user directory or an invite
-  flow. Tenancy cannot check that a subject is a real user; it accepts any subject that
+  flow. **Replaced in Stage 30** (docs/adr/0035): members are invited by email and join by
+  accepting the link, without a role, which a member then gives. Tenancy cannot check that a subject is a real user; it accepts any subject that
   `subjectSchema` allows, except `.` and `..`: a URL drops such a path segment, so that member
   could never be removed again. A wrong one holds nothing a person can use and can be removed.
 - **A member is added without a role, and the role is given through access.** The membership event

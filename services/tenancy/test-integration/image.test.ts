@@ -94,7 +94,9 @@ beforeAll(async () => {
       OIDC_ISSUER: 'https://login.example.test/realms/fictional',
       ACCESS_URL: 'http://access.example.test:3000',
       ENTITLEMENT_URL: 'http://entitlement.example.test:3000',
-      // Fictional; no member is removed here, so no token of its own is ever asked for.
+      NOTIFICATION_URL: 'http://notification.example.test:3000',
+      INVITATION_URL: 'https://app.example.test/invitations/accept',
+      // Fictional; no member is removed or invited here, so no token of its own is ever asked for.
       SERVICE_CLIENT_SECRET: 'fictional-tenancy-client-secret',
       ...NO_TELEMETRY_EXPORT,
     })

@@ -13,8 +13,9 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Tenant } from '../src/domain/tenant.ts';
+import { insertMembership } from '../src/infrastructure/memberships.ts';
 import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
-import { ALICE, ATLAS, BOB, BOREAS, NOBODY } from '../test/support/fixtures.ts';
+import { ALICE, ATLAS, BOB, BOREAS } from '../test/support/fixtures.ts';
 
 // The member store against a real database, migrated by the service's own migrations and used
 // through the app role, as in production (docs/adr/0024). Each test starts from Atlas with alice as
@@ -89,25 +90,30 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migrator().query('TRUNCATE tenants, memberships, outbox CASCADE');
+  await migrator().query('TRUNCATE tenants, memberships, invitations, outbox CASCADE');
   await provision(ATLAS, [ALICE]);
   await provision(BOREAS, [BOB]);
 });
 
 const store = () => postgresMemberStore(app());
 
+/** Makes a member of Atlas as accepting an invitation does: the row and its event. */
+async function join(subject: string, correlationId: string): Promise<boolean> {
+  return withTenantTransaction(app(), ATLAS.id, (client) =>
+    insertMembership(client, { tenantId: ATLAS.id, subject, at: NOW, correlationId }),
+  );
+}
+
 describe('postgresMemberStore', () => {
-  it('adds a member without a role, with its event, and lists the tenant’s members only', async () => {
-    await expect(store().add(ATLAS.id, { subject: BOB, since: NOW }, 3, 'req-1')).resolves.toBe(
-      'added',
-    );
+  it('makes a member without a role, with its event, and lists the tenant’s members only', async () => {
+    await expect(join(BOB, 'req-1')).resolves.toBe(true);
+    await expect(join(ALICE, 'req-1')).resolves.toBe(false);
     await expect(store().list(ATLAS.id)).resolves.toEqual([
       { subject: ALICE, since: NOW },
       { subject: BOB, since: NOW },
     ]);
     await expect(store().list(BOREAS.id)).resolves.toEqual([{ subject: BOB, since: NOW }]);
-    const events = await outbox();
-    expect(events).toEqual([
+    expect(await outbox()).toEqual([
       {
         tenant_id: ATLAS.id,
         type: 'tenancy.member.added.v1',
@@ -117,7 +123,7 @@ describe('postgresMemberStore', () => {
   });
 
   it('removes a member with its event, at the version reserved, later than the addition', async () => {
-    await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-1');
+    await join(BOB, 'req-1');
     await expect(store().has(ATLAS.id, BOB)).resolves.toBe(true);
     const reserved = await store().nextVersion(ATLAS.id);
     await expect(store().remove(ATLAS.id, BOB, reserved, 'req-2', NOW)).resolves.toBe(true);
@@ -137,12 +143,12 @@ describe('postgresMemberStore', () => {
   });
 
   it('keeps a member added again after a removal was reserved, and deletes it at a later reservation', async () => {
-    await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-1');
+    await join(BOB, 'req-1');
     const older = await store().nextVersion(ATLAS.id);
-    // Another removal of Bob completes, and Bob is added again, before the older one deletes.
+    // Another removal of Bob completes, and Bob joins again, before the older one deletes.
     const other = await store().nextVersion(ATLAS.id);
     await expect(store().remove(ATLAS.id, BOB, other, 'req-2', NOW)).resolves.toBe(true);
-    await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-3');
+    await join(BOB, 'req-3');
     await expect(store().remove(ATLAS.id, BOB, older, 'req-4', NOW)).resolves.toBe(false);
     await expect(store().has(ATLAS.id, BOB)).resolves.toBe(true);
     const events = await outbox();
@@ -157,65 +163,9 @@ describe('postgresMemberStore', () => {
     await expect(store().has(ATLAS.id, BOB)).resolves.toBe(false);
   });
 
-  it('refuses a member beyond the limit, and an existing one, without an event', async () => {
-    await expect(store().add(ATLAS.id, { subject: BOB, since: NOW }, 1, 'r')).resolves.toBe(
-      'limit',
-    );
-    await expect(store().add(ATLAS.id, { subject: ALICE, since: NOW }, null, 'r')).resolves.toBe(
-      'exists',
-    );
-    await expect(store().list(ATLAS.id)).resolves.toHaveLength(1);
-    expect(await outbox()).toEqual([]);
-  });
-
-  it('lets two additions at the last free place not both pass the limit', async () => {
-    const results = await Promise.all([
-      store().add(ATLAS.id, { subject: BOB, since: NOW }, 2, 'r'),
-      store().add(ATLAS.id, { subject: NOBODY, since: NOW }, 2, 'r'),
-    ]);
-    expect(results.toSorted()).toEqual(['added', 'limit']);
-    await expect(store().list(ATLAS.id)).resolves.toHaveLength(2);
-    expect(await outbox()).toHaveLength(1);
-  });
-
-  it('counts the members only after another addition holding the tenant has committed', async () => {
-    // Deterministic: another transaction holds the tenant row and fills the last place meanwhile.
-    // Without the lock the addition would count one member, and pass.
-    let adding: Promise<string> | undefined;
-    let settled = false;
-    await withTenantTransaction(app(), ATLAS.id, async (client) => {
-      await client.query('SELECT id FROM tenants WHERE id = $1 FOR UPDATE', [ATLAS.id]);
-      adding = store().add(ATLAS.id, { subject: BOB, since: NOW }, 2, 'r');
-      void adding.finally(() => {
-        settled = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(settled).toBe(false);
-      await client.query(
-        'INSERT INTO memberships (tenant_id, subject, created_at) VALUES ($1, $2, $3)',
-        [ATLAS.id, NOBODY, NOW],
-      );
-    });
-    await expect(adding).resolves.toBe('limit');
-    await expect(store().list(ATLAS.id)).resolves.toHaveLength(2);
-  });
-
-  it('adds no member to a tenant that is not active', async () => {
-    await withTenantTransaction(app(), ATLAS.id, (client) =>
-      client.query("UPDATE tenants SET status = 'provisioning' WHERE id = $1", [ATLAS.id]),
-    );
-    await expect(store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'r')).resolves.toBe(
-      'inactive',
-    );
-    expect(await outbox()).toEqual([]);
-  });
-
   it('cannot reach another tenant’s members through a tenant id it does not hold', async () => {
     const unknown = 'c3c3c3c3-0000-4000-8000-0000000000c3';
     await expect(store().list(unknown)).resolves.toEqual([]);
-    await expect(store().add(unknown, { subject: BOB, since: NOW }, null, 'r')).resolves.toBe(
-      'inactive',
-    );
     await expect(store().has(unknown, BOB)).resolves.toBe(false);
     await expect(store().remove(unknown, BOB, 1, 'r', NOW)).resolves.toBe(false);
   });

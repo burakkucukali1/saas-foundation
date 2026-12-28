@@ -1,0 +1,177 @@
+// A tenant's invitations (docs/adr/0035). Every query runs in the tenant's transaction (row-level
+// security, docs/adr/0010), and each change writes its event to the outbox in the same transaction
+// (docs/adr/0012). Creating and accepting first lock the tenant row, so the seats the members and
+// the open invitations take are counted by one transaction at a time. SQL with parameters only.
+import { randomUUID } from 'node:crypto';
+import { TENANCY_EVENTS } from '@workspace/contracts';
+import { withTenantTransaction } from '@workspace/db';
+import type pg from 'pg';
+import type { AcceptResult, CreateResult, InvitationStore } from '../application/invitations.ts';
+import type { PendingInvitation } from '../domain/invitation.ts';
+import type { Placement, Tenant } from '../domain/tenant.ts';
+import { enqueueInvitationEvent } from './invitation-events.ts';
+import { insertMembership } from './memberships.ts';
+
+interface InvitationRow {
+  readonly id: string;
+  readonly email: string;
+  readonly invited_by: string;
+  readonly created_at: Date;
+  readonly expires_at: Date;
+}
+
+interface TenantRow {
+  readonly id: string;
+  readonly slug: string;
+  readonly name: string;
+  readonly placement: Placement;
+  readonly created_at: Date;
+  readonly status: string;
+}
+
+/** The tenant, locked for the rest of the transaction; undefined unless it exists and is active. */
+async function lockActiveTenant(
+  client: pg.PoolClient,
+  tenantId: string,
+): Promise<Tenant | undefined> {
+  const { rows } = await client.query<TenantRow>(
+    'SELECT id, slug, name, placement, created_at, status FROM tenants WHERE id = $1 FOR UPDATE',
+    [tenantId],
+  );
+  const row = rows[0];
+  if (row?.status !== 'active') return undefined;
+  return {
+    id: row.id,
+    slug: row.slug,
+    name: row.name,
+    placement: row.placement,
+    createdAt: row.created_at,
+  };
+}
+
+/** The open invitations of the tenant at `now`: neither accepted nor withdrawn, and not expired. */
+const OPEN = 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2';
+
+export function postgresInvitationStore(pool: pg.Pool): InvitationStore {
+  return {
+    async list(tenantId, now) {
+      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+        client.query<InvitationRow>(
+          `SELECT id, email, invited_by, created_at, expires_at FROM invitations
+            WHERE tenant_id = $1 AND ${OPEN} ORDER BY created_at DESC, id`,
+          [tenantId, now],
+        ),
+      );
+      return rows.map((row): PendingInvitation => ({
+        id: row.id,
+        email: row.email,
+        invitedBy: row.invited_by,
+        createdAt: row.created_at,
+        expiresAt: row.expires_at,
+      }));
+    },
+
+    async create(tenantId, invitation, limit, correlationId): Promise<CreateResult> {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        const tenant = await lockActiveTenant(client, tenantId);
+        if (tenant === undefined) return { status: 'inactive' };
+        const { rows } = await client.query<{ seats: number; invited: boolean }>(
+          `SELECT ((SELECT count(*) FROM memberships WHERE tenant_id = $1)
+                 + (SELECT count(*) FROM invitations WHERE tenant_id = $1 AND ${OPEN}))::int AS seats,
+                  EXISTS (SELECT FROM invitations WHERE tenant_id = $1 AND ${OPEN} AND email = $3)
+                    AS invited`,
+          [tenantId, invitation.createdAt, invitation.email],
+        );
+        const seats = rows[0]?.seats ?? 0;
+        if (rows[0]?.invited === true) return { status: 'invited' };
+        if (limit !== null && seats >= limit) return { status: 'limit' };
+        const id = randomUUID();
+        await client.query(
+          `INSERT INTO invitations (tenant_id, id, email, token_hash, invited_by, created_at, expires_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          [
+            tenantId,
+            id,
+            invitation.email,
+            Buffer.from(invitation.tokenHash),
+            invitation.invitedBy,
+            invitation.createdAt,
+            invitation.expiresAt,
+          ],
+        );
+        await enqueueInvitationEvent(
+          client,
+          { tenantId, correlationId, at: invitation.createdAt },
+          {
+            type: TENANCY_EVENTS.invitationCreated,
+            payload: {
+              invitationId: id,
+              invitedBy: invitation.invitedBy,
+              expiresAt: invitation.expiresAt.toISOString(),
+            },
+          },
+        );
+        return { status: 'created', id, tenantName: tenant.name };
+      });
+    },
+
+    async revoke(tenantId, id, by, reason, correlationId, at) {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        const { rowCount } = await client.query(
+          `UPDATE invitations SET revoked_at = $3, revoked_by = $4
+            WHERE tenant_id = $1 AND id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+              AND expires_at > $3`,
+          [tenantId, id, at, by],
+        );
+        if (rowCount !== 1) return false;
+        await enqueueInvitationEvent(
+          client,
+          { tenantId, correlationId, at },
+          {
+            type: TENANCY_EVENTS.invitationRevoked,
+            payload: { invitationId: id, revokedBy: by, reason },
+          },
+        );
+        return true;
+      });
+    },
+
+    async accept(tenantId, tokenHash, acceptor, correlationId, at): Promise<AcceptResult> {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        const tenant = await lockActiveTenant(client, tenantId);
+        if (tenant === undefined) return { status: 'invalid' };
+        const { rows } = await client.query<{ id: string; email: string }>(
+          `SELECT id, email FROM invitations
+            WHERE tenant_id = $1 AND ${OPEN} AND token_hash = $3 FOR UPDATE`,
+          [tenantId, at, Buffer.from(tokenHash)],
+        );
+        const invitation = rows[0];
+        if (invitation === undefined) return { status: 'invalid' };
+        // Left open: the user it went to can still accept it.
+        if (invitation.email !== acceptor.email) return { status: 'other-address' };
+        // Guarded as well as locked: an invitation is used once even if the locks above change.
+        const used = await client.query(
+          `UPDATE invitations SET accepted_at = $3, accepted_by = $4
+            WHERE tenant_id = $1 AND id = $2 AND accepted_at IS NULL AND revoked_at IS NULL`,
+          [tenantId, invitation.id, at, acceptor.subject],
+        );
+        if (used.rowCount !== 1) return { status: 'invalid' };
+        const joined = await insertMembership(client, {
+          tenantId,
+          subject: acceptor.subject,
+          at,
+          correlationId,
+        });
+        await enqueueInvitationEvent(
+          client,
+          { tenantId, correlationId, at },
+          {
+            type: TENANCY_EVENTS.invitationAccepted,
+            payload: { invitationId: invitation.id, subject: acceptor.subject },
+          },
+        );
+        return { status: joined ? 'accepted' : 'member', tenant };
+      });
+    },
+  };
+}

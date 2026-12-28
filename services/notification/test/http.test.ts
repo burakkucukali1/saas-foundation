@@ -4,11 +4,12 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { invitationEmails } from '../src/application/invitation-emails.ts';
 import { notificationUseCases } from '../src/application/notifications.ts';
 import type { Notification } from '../src/domain/notification.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
-import { bearer, fakeAccessClient, fakeVerifier } from './support/fake-access.ts';
-import { inMemoryNotifications } from './support/in-memory-notifications.ts';
+import { bearer, fakeAccessClient, fakeVerifier, serviceBearer } from './support/fake-access.ts';
+import { inMemoryNotifications, recordingSender } from './support/in-memory-notifications.ts';
 
 // The HTTP layer with the in-memory ports, a fake token verifier and a fake access service; the
 // PostgreSQL adapters are covered in test-integration/.
@@ -16,6 +17,7 @@ import { inMemoryNotifications } from './support/in-memory-notifications.ts';
 let server: Server;
 let base: string;
 let memory = inMemoryNotifications();
+const sender = recordingSender();
 const NOW = new Date('2026-12-19T10:00:00.000Z');
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
@@ -47,6 +49,7 @@ beforeAll(async () => {
       },
       clock: () => NOW,
     }),
+    invitationEmails: invitationEmails({ sender }),
     verifier: fakeVerifier,
     access,
     readiness: { database: () => Promise.resolve() },
@@ -208,6 +211,68 @@ describe('email subscriptions over HTTP', () => {
       const response = await call(method, 'notifications', MEMBER, {});
       expect(response.status, method).toBe(404);
     }
+  });
+});
+
+describe('invitation emails over HTTP (docs/adr/0035)', () => {
+  const invitation = {
+    to: 'invitee@example.test',
+    locale: 'en',
+    tenantName: 'North',
+    acceptUrl: 'http://localhost:3000/invitations/accept?token=fictional-secret',
+    expiresAt: '2027-01-04T10:00:00.000Z',
+  };
+  const send = (headers: Record<string, string>, body: unknown = invitation) =>
+    fetch(`${base}/tenants/${TENANT}/invitation-emails`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it("sends the email at once for the tenancy service's own token, and stores nothing", async () => {
+    const before = sender.sent.length;
+    const checks = access.checks.length;
+    const response = await send(serviceBearer('tenancy'));
+    expect(response.status).toBe(204);
+    expect(sender.sent.slice(before)).toEqual([
+      expect.objectContaining({
+        to: 'invitee@example.test',
+        subject: 'You are invited to North',
+        text: expect.stringContaining(invitation.acceptUrl) as unknown,
+      }),
+    ]);
+    // A service-only operation: the access service is not asked.
+    expect(access.checks.length).toBe(checks);
+    expect(memory.deliveries).toEqual([]);
+  });
+
+  it("refuses every other caller with 403: a member, a stranger, another service's token", async () => {
+    const before = sender.sent.length;
+    for (const headers of [bearer(MEMBER), bearer(STRANGER), serviceBearer('access')]) {
+      expect((await send(headers)).status).toBe(403);
+    }
+    expect((await send({})).status).toBe(401);
+    expect(sender.sent.length).toBe(before);
+  });
+
+  it('answers 503 when the mail server does not take the email', async () => {
+    sender.fail = new Error('fictional outage');
+    try {
+      expect((await send(serviceBearer('tenancy'))).status).toBe(503);
+    } finally {
+      sender.fail = undefined;
+    }
+  });
+
+  it.each([
+    ['an address that is none', { ...invitation, to: 'not-an-address' }],
+    ['a link that is not http', { ...invitation, acceptUrl: 'javascript:alert(1)' }],
+    ['a link with a line break', { ...invitation, acceptUrl: 'http://localhost/a\nBcc: x' }],
+    ['a name with a line break', { ...invitation, tenantName: 'North\nBcc: x@example.test' }],
+    ['an unknown language', { ...invitation, locale: 'fr' }],
+    ['a field too many', { ...invitation, cc: 'other@example.test' }],
+  ])('answers 400 for %s', async (_case, body) => {
+    expect((await send(serviceBearer('tenancy'), body)).status).toBe(400);
   });
 });
 

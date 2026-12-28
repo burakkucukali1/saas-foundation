@@ -12,7 +12,12 @@ import type { Logger } from '@workspace/logger';
 import type { Request } from 'express';
 import type { z } from 'zod';
 import {
-  MemberExistsError,
+  InvitationForAnotherAddressError,
+  InvitationInvalidError,
+  InvitationNotFoundError,
+  InvitedAlreadyError,
+} from '../../application/invitations.ts';
+import {
   MemberHoldsRolesError,
   MemberLimitError,
   MemberNotFoundError,
@@ -31,11 +36,17 @@ function memberJson(member: Member): z.input<typeof memberSchema> {
 /** Maps errors of the inner layers to problem responses; anything else stays a 500. */
 function toHttpProblem(error: unknown, logger: Logger): unknown {
   if (error instanceof TenantAccessDeniedError) return new HttpProblem(403);
-  if (error instanceof MembersForbiddenError)
+  if (error instanceof MembersForbiddenError || error instanceof InvitationForAnotherAddressError) {
     return new HttpProblem(403, { detail: error.message });
-  if (error instanceof MemberNotFoundError) return new HttpProblem(404);
+  }
+  if (error instanceof MemberNotFoundError || error instanceof InvitationNotFoundError) {
+    return new HttpProblem(404);
+  }
+  if (error instanceof InvitationInvalidError) {
+    return new HttpProblem(404, { detail: error.message });
+  }
   if (
-    error instanceof MemberExistsError ||
+    error instanceof InvitedAlreadyError ||
     error instanceof MemberLimitError ||
     error instanceof MemberHoldsRolesError
   ) {
@@ -48,7 +59,8 @@ function toHttpProblem(error: unknown, logger: Logger): unknown {
   return error;
 }
 
-async function mapped<T>(work: Promise<T>, logger: Logger): Promise<T> {
+/** Runs the work and maps the inner layers' errors to problem responses. */
+export async function mapped<T>(work: Promise<T>, logger: Logger): Promise<T> {
   try {
     return await work;
   } catch (error) {
@@ -57,12 +69,12 @@ async function mapped<T>(work: Promise<T>, logger: Logger): Promise<T> {
 }
 
 /** The request id (x-request-id) correlates the request with the events it causes. */
-function correlationId(): string {
+export function correlationId(): string {
   return getRequestContext()?.requestId ?? randomUUID();
 }
 
 /** The caller's token, already verified (requireAuthentication); forwarded to the services asked. */
-function tokenOf(request: Request): string {
+export function tokenOf(request: Request): string {
   const token = bearerToken(request.get('authorization'));
   if (token === undefined) throw new Error('Member route without a bearer token.');
   return token;
@@ -78,15 +90,7 @@ export function memberHandlers(
       const items = await members.list(params.tenantId);
       response.json({ items: items.map(memberJson) });
     },
-    addMember: async ({ params, body }, request, response) => {
-      bindRequestTenant(params.tenantId);
-      const member = await mapped(
-        members.add(tokenOf(request), params.tenantId, body.subject, correlationId()),
-        logger,
-      );
-      response.status(201).json(memberJson(member));
-    },
-    removeMember: async ({ params }, request, response) => {
+    removeMember: async ({ params }, _request, response) => {
       bindRequestTenant(params.tenantId);
       await mapped(members.remove(params.tenantId, params.subject, correlationId()), logger);
       response.status(204).end();

@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { invitationUseCases } from '../src/application/invitations.ts';
 import {
   MemberHoldsRolesError,
   MembersForbiddenError,
@@ -13,14 +14,20 @@ import {
 } from '../src/application/members.ts';
 import { tenantUseCases } from '../src/application/tenants.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
-import { fakeAccessClient, inMemoryMemberStore } from './support/fake-members.ts';
+import {
+  countingSecrets,
+  fakeAccessClient,
+  inMemoryInvitationStore,
+  inMemoryMemberStore,
+  recordingMailer,
+} from './support/fake-members.ts';
 import { bearer, fakeVerifier } from './support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS, MEMBERSHIPS, NOBODY } from './support/fixtures.ts';
-
-const NOW = new Date('2026-12-27T10:00:00.000Z');
 import { inMemoryTenantDirectory } from './support/in-memory-tenant-directory.ts';
 
-// The HTTP layer with the in-memory directory and a fake token verifier; the PostgreSQL adapter is
+const NOW = new Date('2026-12-27T10:00:00.000Z');
+
+// The HTTP layer with the in-memory stores and a fake token verifier; the PostgreSQL adapters are
 // covered in test-integration/.
 
 let server: Server;
@@ -35,23 +42,39 @@ const access = fakeAccessClient((check) => {
   return check.subject === BOB && check.permission === 'tenancy.members.read';
 });
 const members = inMemoryMemberStore([{ tenantId: ATLAS.id, subject: ALICE, since: NOW }]);
+const invitationStore = inMemoryInvitationStore(members, [ATLAS, BOREAS]);
+const mailer = recordingMailer();
 // The entitlement and access services' answers about members, switched per test.
-let checks: MemberChecks = {
-  memberLimit: () => Promise.resolve(2),
+const DEFAULT_CHECKS: MemberChecks = {
+  memberLimit: () => Promise.resolve(10),
   beginRemoval: () => Promise.resolve(),
 };
+let checks: MemberChecks = DEFAULT_CHECKS;
+const proxiedChecks: MemberChecks = {
+  memberLimit: (token, tenantId) => checks.memberLimit(token, tenantId),
+  beginRemoval: (tenantId, subject, version) => checks.beginRemoval(tenantId, subject, version),
+};
+
+async function withChecks(replacement: MemberChecks, work: () => Promise<void>): Promise<void> {
+  checks = replacement;
+  try {
+    await work();
+  } finally {
+    checks = DEFAULT_CHECKS;
+  }
+}
 
 beforeAll(async () => {
   const app = createServiceApp({
     logger: createLogger({ name: 'tenancy-test', level: 'silent' }),
     tenants: tenantUseCases({ tenants: inMemoryTenantDirectory([ATLAS, BOREAS], MEMBERSHIPS) }),
-    members: memberUseCases({
-      store: members,
-      checks: {
-        memberLimit: (token, tenantId) => checks.memberLimit(token, tenantId),
-        beginRemoval: (tenantId, subject, version) =>
-          checks.beginRemoval(tenantId, subject, version),
-      },
+    members: memberUseCases({ store: members, checks: proxiedChecks, clock: () => NOW }),
+    invitations: invitationUseCases({
+      store: invitationStore,
+      checks: proxiedChecks,
+      secrets: countingSecrets(),
+      mailer,
+      acceptUrl: (token) => `http://localhost:3000/invitations/accept?token=${token}`,
       clock: () => NOW,
     }),
     access,
@@ -114,43 +137,77 @@ describe('tenants over HTTP', () => {
   });
 });
 
-describe('members over HTTP', () => {
-  const route = `/tenants/${ATLAS.id}/members`;
-  const post = (subject: string, caller = ALICE) =>
-    fetch(`${base}${route}`, {
-      method: 'POST',
-      headers: { ...bearer(caller), 'content-type': 'application/json' },
-      body: JSON.stringify({ subject }),
-    });
-  const remove = (subject: string, caller = ALICE) =>
-    fetch(`${base}${route}/${encodeURIComponent(subject)}`, {
-      method: 'DELETE',
-      headers: bearer(caller),
-    });
+const membersRoute = `/tenants/${ATLAS.id}/members`;
+const invitationsRoute = `/tenants/${ATLAS.id}/invitations`;
 
-  it('lists, adds and removes members, each under its own permission', async () => {
+const remove = (subject: string, caller = ALICE) =>
+  fetch(`${base}${membersRoute}/${encodeURIComponent(subject)}`, {
+    method: 'DELETE',
+    headers: bearer(caller),
+  });
+
+const invite = (email: string, caller = ALICE, body: unknown = { email, locale: 'en' }) =>
+  fetch(`${base}${invitationsRoute}`, {
+    method: 'POST',
+    headers: { ...bearer(caller), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+const accept = (token: string, caller: string, body: unknown = { token }) =>
+  fetch(`${base}/invitations/accept`, {
+    method: 'POST',
+    headers: { ...bearer(caller), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+/** The token of the link in the last email sent. */
+function lastToken(): string {
+  const url = mailer.sent.at(-1)?.email.acceptUrl ?? 'http://none';
+  return new URL(url).searchParams.get('token') ?? '';
+}
+
+/** Withdraws every open invitation of Atlas, as alice, so each test starts with free seats. */
+async function withdrawAll(): Promise<void> {
+  for (const invitation of await invitationStore.list(ATLAS.id, NOW)) {
+    await fetch(`${base}${invitationsRoute}/${invitation.id}`, {
+      method: 'DELETE',
+      headers: bearer(ALICE),
+    });
+  }
+}
+
+describe('members over HTTP', () => {
+  it('lists and removes members, each under its own permission', async () => {
+    members.join(ATLAS.id, { subject: BOB, since: NOW }, 'r');
     const before = access.checks.length;
     const recorded = members.events.length;
-    const listed = await fetch(`${base}${route}`, { headers: bearer(BOB) });
+    const listed = await fetch(`${base}${membersRoute}`, { headers: bearer(BOB) });
     expect(listed.status).toBe(200);
-    expect(await listed.json()).toEqual({ items: [{ subject: ALICE, since: NOW.toISOString() }] });
+    expect(await listed.json()).toEqual({
+      items: [
+        { subject: ALICE, since: NOW.toISOString() },
+        { subject: BOB, since: NOW.toISOString() },
+      ],
+    });
     expect(access.checks[before]).toMatchObject({
       subject: BOB,
       tenantId: ATLAS.id,
       permission: 'tenancy.members.read',
       token: `token-of-${BOB}`,
     });
-
-    const added = await post(BOB);
-    expect(added.status).toBe(201);
-    expect(await added.json()).toEqual({ subject: BOB, since: NOW.toISOString() });
-    expect(access.checks.at(-1)?.permission).toBe('tenancy.members.manage');
-    expect((await post(BOB)).status).toBe(409);
-
     expect((await remove(BOB)).status).toBe(204);
     expect(access.checks.at(-1)?.permission).toBe('tenancy.members.manage');
     expect((await remove(BOB)).status).toBe(404);
-    expect(members.events.slice(recorded).map((event) => event.type)).toEqual(['added', 'removed']);
+    expect(members.events.slice(recorded).map((event) => event.type)).toEqual(['removed']);
+  });
+
+  it('has no operation that adds a user by id: members join by invitation', async () => {
+    const response = await fetch(`${base}${membersRoute}`, {
+      method: 'POST',
+      headers: { ...bearer(ALICE), 'content-type': 'application/json' },
+      body: JSON.stringify({ subject: BOB }),
+    });
+    expect(response.status).toBe(404);
   });
 
   it('answers 403 without the permission, before anything changes', async () => {
@@ -158,97 +215,240 @@ describe('members over HTTP', () => {
     // The reservation goes out with tenancy's own token (docs/adr/0034), so access no longer
     // checks the user: a caller without tenancy.members.manage must never reach it.
     const reserved: string[] = [];
-    checks = {
-      memberLimit: () => Promise.resolve(2),
-      beginRemoval: (_tenantId, subject) => {
-        reserved.push(subject);
-        return Promise.resolve();
+    await withChecks(
+      {
+        memberLimit: () => Promise.resolve(10),
+        beginRemoval: (_tenantId, subject) => {
+          reserved.push(subject);
+          return Promise.resolve();
+        },
       },
-    };
-    try {
-      expect((await post(NOBODY, BOB)).status).toBe(403);
-      expect((await remove(ALICE, BOB)).status).toBe(403);
-      expect((await remove(ALICE, NOBODY)).status).toBe(403);
-      expect((await fetch(`${base}${route}`, { headers: bearer(NOBODY) })).status).toBe(403);
-      // A tenant the caller has no permission in is the same as one that does not exist.
-      const elsewhere = await fetch(`${base}/tenants/${BOREAS.id}/members`, {
-        headers: bearer(ALICE),
-      });
-      expect(elsewhere.status).toBe(403);
-    } finally {
-      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
-    }
+      async () => {
+        expect((await remove(ALICE, BOB)).status).toBe(403);
+        expect((await remove(ALICE, NOBODY)).status).toBe(403);
+        expect((await fetch(`${base}${membersRoute}`, { headers: bearer(NOBODY) })).status).toBe(
+          403,
+        );
+        // A tenant the caller has no permission in is the same as one that does not exist.
+        const elsewhere = await fetch(`${base}/tenants/${BOREAS.id}/members`, {
+          headers: bearer(ALICE),
+        });
+        expect(elsewhere.status).toBe(403);
+      },
+    );
     expect(reserved).toEqual([]);
     expect(members.events.length).toBe(events);
   });
 
-  it('answers 409 at the plan’s limit and for a member who still holds roles', async () => {
-    checks = {
-      memberLimit: () => Promise.resolve(1),
-      beginRemoval: () => Promise.reject(new MemberHoldsRolesError()),
-    };
-    try {
-      const full = await post(NOBODY);
-      expect(full.status).toBe(409);
-      expect(((await full.json()) as { detail: string }).detail).toMatch(/no more members/);
-      const holding = await remove(ALICE);
-      expect(holding.status).toBe(409);
-      expect(((await holding.json()) as { detail: string }).detail).toMatch(/roles/);
-    } finally {
-      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
-    }
+  it('answers 409 for a member who still holds roles, and 503 without an answer', async () => {
+    await withChecks(
+      { ...DEFAULT_CHECKS, beginRemoval: () => Promise.reject(new MemberHoldsRolesError()) },
+      async () => {
+        const holding = await remove(ALICE);
+        expect(holding.status).toBe(409);
+        expect(((await holding.json()) as { detail: string }).detail).toMatch(/roles/);
+      },
+    );
+    await withChecks(
+      {
+        ...DEFAULT_CHECKS,
+        beginRemoval: () => Promise.reject(new MembersUnavailableError('down')),
+      },
+      async () => {
+        expect((await remove(ALICE)).status).toBe(503);
+      },
+    );
+    expect((await fetch(`${base}${membersRoute}`, { headers: bearer('outage') })).status).toBe(503);
   });
 
-  it('answers 403 when entitlement refuses the caller, or the tenant is not active', async () => {
-    // Only the member limit goes out with the caller's token; a refused reservation is
-    // tenancy's own failure, reported as 503 (member-checks.test.ts).
-    checks = {
-      memberLimit: () => Promise.reject(new MembersForbiddenError('the plan')),
-      beginRemoval: () => Promise.resolve(),
-    };
-    try {
-      expect((await post(NOBODY)).status).toBe(403);
-    } finally {
-      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
-    }
-    members.inactive.add(ATLAS.id);
-    try {
-      expect((await post(NOBODY)).status).toBe(403);
-    } finally {
-      members.inactive.delete(ATLAS.id);
-    }
-  });
-
-  it('fails closed with 503 when a service gives no answer', async () => {
-    expect((await fetch(`${base}${route}`, { headers: bearer('outage') })).status).toBe(503);
-    checks = {
-      memberLimit: () => Promise.reject(new MembersUnavailableError('down')),
-      beginRemoval: () => Promise.reject(new MembersUnavailableError('down')),
-    };
-    try {
-      expect((await post(NOBODY)).status).toBe(503);
-      expect((await remove(ALICE)).status).toBe(503);
-    } finally {
-      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
-    }
-  });
-
-  it('answers 400 for a malformed tenant, subject or body, and 401 without a token', async () => {
+  it('answers 400 for a malformed tenant or subject, and 401 without a token', async () => {
     expect(
       (await fetch(`${base}/tenants/not-a-uuid/members`, { headers: bearer(ALICE) })).status,
     ).toBe(400);
-    expect((await post('')).status).toBe(400);
-    // Dot segments: a URL drops them, so such a member could never be removed again.
-    expect((await post('.')).status).toBe(400);
-    expect((await post('..')).status).toBe(400);
     expect((await remove('with space')).status).toBe(400);
-    const extra = await fetch(`${base}${route}`, {
-      method: 'POST',
-      headers: { ...bearer(ALICE), 'content-type': 'application/json' },
-      body: JSON.stringify({ subject: BOB, systemRole: 'owner' }),
+    expect((await fetch(`${base}${membersRoute}`)).status).toBe(401);
+  });
+});
+
+describe('invitations over HTTP (docs/adr/0035)', () => {
+  it('invites an address, lists it, and lets the invited user accept with the emailed link', async () => {
+    await withdrawAll();
+    const before = access.checks.length;
+    const created = await invite(`${BOB}@example.test`);
+    expect(created.status).toBe(201);
+    const invitation = (await created.json()) as { id: string };
+    expect(invitation).toEqual({
+      id: expect.any(String) as unknown,
+      email: `${BOB}@example.test`,
+      invitedBy: ALICE,
+      createdAt: NOW.toISOString(),
+      expiresAt: '2027-01-03T10:00:00.000Z',
     });
-    expect(extra.status).toBe(400);
-    expect((await fetch(`${base}${route}`)).status).toBe(401);
+    expect(access.checks.slice(before).map((check) => check.permission)).toEqual([
+      'tenancy.members.manage',
+    ]);
+    expect(mailer.sent.at(-1)).toMatchObject({
+      tenantId: ATLAS.id,
+      email: { to: `${BOB}@example.test`, locale: 'en', tenantName: ATLAS.name },
+    });
+    // Bob may read the invitations, as he may read the members.
+    const listed = await fetch(`${base}${invitationsRoute}`, { headers: bearer(BOB) });
+    expect(listed.status).toBe(200);
+    expect(((await listed.json()) as { items: unknown[] }).items).toEqual([invitation]);
+
+    // Accepting asks the access service nothing: bob is no member of Atlas yet.
+    const checked = access.checks.length;
+    const accepted = await accept(lastToken(), BOB);
+    expect(accepted.status).toBe(200);
+    expect(await accepted.json()).toEqual({ id: ATLAS.id, slug: ATLAS.slug, name: ATLAS.name });
+    expect(access.checks.length).toBe(checked);
+    expect(await members.has(ATLAS.id, BOB)).toBe(true);
+    // Single use.
+    expect((await accept(lastToken(), BOB)).status).toBe(404);
+    await members.remove(ATLAS.id, BOB, 1000, 'r', NOW);
+  });
+
+  it('refuses a second open invitation of an address, and frees it when withdrawn', async () => {
+    await withdrawAll();
+    expect((await invite('twice@example.test')).status).toBe(201);
+    const again = await invite('TWICE@example.test');
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { detail: string }).detail).toMatch(/open invitation/);
+    const [open] = await invitationStore.list(ATLAS.id, NOW);
+    const withdrawn = await fetch(`${base}${invitationsRoute}/${open?.id ?? ''}`, {
+      method: 'DELETE',
+      headers: bearer(ALICE),
+    });
+    expect(withdrawn.status).toBe(204);
+    expect((await invite('twice@example.test')).status).toBe(201);
+    const unknown = await fetch(`${base}${invitationsRoute}/${ATLAS.id}`, {
+      method: 'DELETE',
+      headers: bearer(ALICE),
+    });
+    expect(unknown.status).toBe(404);
+  });
+
+  it('answers 409 when the members and open invitations fill the plan', async () => {
+    await withdrawAll();
+    // Alice is the only member: one more seat.
+    await withChecks({ ...DEFAULT_CHECKS, memberLimit: () => Promise.resolve(2) }, async () => {
+      expect((await invite('first@example.test')).status).toBe(201);
+      const full = await invite('second@example.test');
+      expect(full.status).toBe(409);
+      expect(((await full.json()) as { detail: string }).detail).toMatch(/no more members/);
+    });
+  });
+
+  it('answers 403 without tenancy.members.manage, when entitlement refuses, or the tenant is not active', async () => {
+    await withdrawAll();
+    const sent = mailer.sent.length;
+    expect((await invite('someone@example.test', BOB)).status).toBe(403);
+    expect((await invite('someone@example.test', NOBODY)).status).toBe(403);
+    const mine = await invite('mine@example.test');
+    const { id } = (await mine.json()) as { id: string };
+    const byBob = await fetch(`${base}${invitationsRoute}/${id}`, {
+      method: 'DELETE',
+      headers: bearer(BOB),
+    });
+    expect(byBob.status).toBe(403);
+    await withChecks(
+      {
+        ...DEFAULT_CHECKS,
+        memberLimit: () => Promise.reject(new MembersForbiddenError('the plan')),
+      },
+      async () => {
+        expect((await invite('someone@example.test')).status).toBe(403);
+      },
+    );
+    members.inactive.add(ATLAS.id);
+    try {
+      expect((await invite('someone@example.test')).status).toBe(403);
+    } finally {
+      members.inactive.delete(ATLAS.id);
+    }
+    expect(mailer.sent.length).toBe(sent + 1);
+  });
+
+  it('reaches no invitation through another tenant’s path', async () => {
+    await withdrawAll();
+    const { id } = (await (await invite('atlas-only@example.test')).json()) as { id: string };
+    // Alice is a member of Boreas without its members permissions: the path's tenant decides.
+    const elsewhere = await fetch(`${base}/tenants/${BOREAS.id}/invitations/${id}`, {
+      method: 'DELETE',
+      headers: bearer(ALICE),
+    });
+    expect(elsewhere.status).toBe(403);
+    expect(
+      (await fetch(`${base}/tenants/${BOREAS.id}/invitations`, { headers: bearer(ALICE) })).status,
+    ).toBe(403);
+    const atlas = (await (
+      await fetch(`${base}${invitationsRoute}`, { headers: bearer(ALICE) })
+    ).json()) as { items: { id: string }[] };
+    expect(atlas.items.map((each) => each.id)).toContain(id);
+    // A stranger to Atlas reads none of them.
+    expect((await fetch(`${base}${invitationsRoute}`, { headers: bearer(NOBODY) })).status).toBe(
+      403,
+    );
+  });
+
+  it('answers 503 when the plan cannot be read or the email is not sent, and keeps no invitation', async () => {
+    await withdrawAll();
+    await withChecks(
+      {
+        ...DEFAULT_CHECKS,
+        memberLimit: () => Promise.reject(new MembersUnavailableError('down')),
+      },
+      async () => {
+        expect((await invite('someone@example.test')).status).toBe(503);
+      },
+    );
+    mailer.fail = true;
+    try {
+      expect((await invite('someone@example.test')).status).toBe(503);
+    } finally {
+      mailer.fail = false;
+    }
+    await expect(invitationStore.list(ATLAS.id, NOW)).resolves.toEqual([]);
+  });
+
+  it('refuses an invitation to a user with another address, or none verified, and keeps it open', async () => {
+    await withdrawAll();
+    await invite(`${NOBODY}@example.test`);
+    const token = lastToken();
+    const other = await accept(token, BOB);
+    expect(other.status).toBe(403);
+    expect(((await other.json()) as { detail: string }).detail).toMatch(/another email address/);
+    expect((await accept(token, 'unverified-user')).status).toBe(403);
+    await expect(invitationStore.list(ATLAS.id, NOW)).resolves.toHaveLength(1);
+  });
+
+  it('answers 404 alike for a forged, unknown or malformed token, and 401 without one', async () => {
+    for (const token of ['not-a-token', `${ATLAS.id}.${'x'.repeat(43)}`]) {
+      const response = await accept(token, BOB);
+      expect(response.status).toBe(404);
+    }
+    const anonymous = await fetch(`${base}/invitations/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token: 'not-a-token' }),
+    });
+    expect(anonymous.status).toBe(401);
+  });
+
+  it.each([
+    ['an address that is none', { email: 'not-an-address', locale: 'en' }],
+    ['an unknown language', { email: 'someone@example.test', locale: 'fr' }],
+    [
+      'a role, which an invitation does not carry',
+      { email: 'a@example.test', locale: 'en', role: 'owner' },
+    ],
+  ])('answers 400 for an invitation with %s', async (_case, body) => {
+    expect((await invite('', ALICE, body)).status).toBe(400);
+  });
+
+  it('answers 400 for an accept without a token, or with more', async () => {
+    expect((await accept('', BOB, {})).status).toBe(400);
+    expect((await accept('', BOB, { token: 'x', tenantId: ATLAS.id })).status).toBe(400);
   });
 });
 

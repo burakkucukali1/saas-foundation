@@ -48,7 +48,7 @@ export const TEMPLATES: Templates = {
  * do invisible format characters (\p{Cf}: bidirectional controls and marks, zero-width spaces), which
  * could make a subject read as something else.
  */
-function oneLine(value: string): string {
+export function oneLine(value: string): string {
   return value.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\p{Cf}/gu, '');
 }
 

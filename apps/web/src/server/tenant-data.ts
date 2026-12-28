@@ -7,6 +7,7 @@ import {
   auditRecordsSchema,
   emailSubscriptionSchema,
   entitlementsSchema,
+  invitationsSchema,
   notificationsSchema,
   roleSchema,
   rolesSchema,
@@ -14,8 +15,9 @@ import {
   tenantSchema,
   type Assignment,
   type AuditRecords,
+  type Invitations,
   type Members,
-  type NewMember,
+  type NewInvitation,
   type RoleRef,
   type EmailSubscription,
   type EmailSubscriptionRequest,
@@ -307,24 +309,45 @@ async function takeAssignment(tenant: Tenant, assignmentId: string): Promise<voi
 }
 
 /**
- * Adds an existing user as a member (tenancy service, within the plan's member limit) and gives
- * them a role (access service, under its rules: no escalation). When the role cannot be given, the
- * membership is taken back, so no member is left without the role the user asked for.
+ * The tenant's open invitations (tenancy service; needs tenancy.members.read). Each holds a seat of
+ * the plan's member limit until it is accepted, withdrawn or expires (docs/adr/0035).
  */
-export async function addMember(tenant: Tenant, member: NewMember): Promise<void> {
+export async function invitationsOf(tenant: Tenant): Promise<Invitations> {
   const tenancy = await client('tenancy');
-  await tenancy.request('POST', apiPath`/tenants/${tenant.id}/members`, {
-    body: { subject: member.subject },
-    schema: z.object({ subject: z.string() }),
+  return tenancy.get(apiPath`/tenants/${tenant.id}/invitations`, invitationsSchema);
+}
+
+/**
+ * Invites an address (tenancy service, within the plan's member limit; needs
+ * tenancy.members.manage). The tenancy service has the notification service email the link before
+ * it answers; the invited user joins without a role, which a member then gives in the panel.
+ */
+export async function invite(tenant: Tenant, invitation: NewInvitation): Promise<void> {
+  const tenancy = await client('tenancy');
+  await tenancy.request('POST', apiPath`/tenants/${tenant.id}/invitations`, {
+    body: { email: invitation.email, locale: invitation.locale },
+    schema: z.object({ id: z.uuid() }),
   });
-  try {
-    await giveRole(tenant, member.subject, member.role);
-  } catch (error) {
-    await tenancy
-      .request('DELETE', apiPath`/tenants/${tenant.id}/members/${member.subject}`)
-      .catch((undo: unknown) => reportFailure('member without role left behind', undo));
-    throw error;
-  }
+}
+
+/** Withdraws an open invitation: its link stops working, and its seat is free again. */
+export async function withdrawInvitation(tenant: Tenant, invitationId: string): Promise<void> {
+  const tenancy = await client('tenancy');
+  await tenancy.request('DELETE', apiPath`/tenants/${tenant.id}/invitations/${invitationId}`);
+}
+
+/**
+ * Accepts an invitation with its link's token. The tenancy service checks that the signed-in
+ * user's verified address is the one it went to; the answer is the tenant they now belong to.
+ */
+export async function acceptInvitation(token: string): Promise<Tenant> {
+  const tenancy = await client('tenancy');
+  const tenant = await tenancy.request('POST', '/invitations/accept', {
+    body: { token },
+    schema: tenantSchema,
+  });
+  if (tenant === undefined) throw new ApiError(502);
+  return tenant;
 }
 
 /**

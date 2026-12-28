@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { roleChoices, roleFromValue, roleLabel, roleValue } from '../src/lib/member-form.ts';
-import { memberRoleSchema, newMemberSchema } from '../src/lib/tenant-schemas.ts';
+import { invitationRefusal } from '../src/lib/invitation.ts';
+import {
+  acceptInvitationSchema,
+  memberRoleSchema,
+  newInvitationSchema,
+} from '../src/lib/tenant-schemas.ts';
 
-// The rules of the members panel: roles as select values, the roles offered, and what the browser
-// may send.
+// The rules of the members panel and the invitation page: roles as select values, the roles
+// offered, what the browser may send, and how a refusal is explained.
 
 const EDITORS = '0c000000-0000-4000-8000-000000000001';
 const roles = {
@@ -42,21 +47,41 @@ describe('the members panel', () => {
     expect(roleLabel({ kind: 'tenant', roleId: gone }, roles)).toBe(gone);
   });
 
-  it('sends a user id and one role, and nothing else', () => {
-    const role = { kind: 'tenant', roleId: EDITORS };
-    expect(newMemberSchema.safeParse({ subject: 'b0b-0001', role }).success).toBe(true);
+  it('invites with an address and a language of the app, and nothing else', () => {
+    expect(newInvitationSchema.safeParse({ email: 'bob@example.test', locale: 'de' }).success).toBe(
+      true,
+    );
     for (const body of [
-      { subject: '', role },
-      { subject: 'with space', role },
-      { subject: 'x'.repeat(256), role },
-      { subject: 'b0b-0001', role: { kind: 'tenant', roleId: 'not-a-uuid' } },
-      { subject: 'b0b-0001', role, systemRole: 'owner' },
-      // Dot segments: a URL drops them, so such a member could never be removed again.
-      { subject: '.', role },
-      { subject: '..', role },
+      { email: '', locale: 'en' },
+      { email: 'not an address', locale: 'en' },
+      { email: `${'x'.repeat(250)}@example.test`, locale: 'en' },
+      { email: 'bob@example.test', locale: 'fr' },
+      { email: 'bob@example.test' },
+      // The role is given after the user joined; the tenant's name comes from the tenancy service.
+      { email: 'bob@example.test', locale: 'en', role: { kind: 'system', key: 'owner' } },
+      { email: 'bob@example.test', locale: 'en', tenantName: 'Elsewhere' },
     ]) {
-      expect(newMemberSchema.safeParse(body).success).toBe(false);
+      expect(newInvitationSchema.safeParse(body).success).toBe(false);
     }
+  });
+
+  it('accepts with a token only', () => {
+    expect(acceptInvitationSchema.safeParse({ token: 'fictional-token' }).success).toBe(true);
+    for (const body of [
+      {},
+      { token: '' },
+      { token: 'x'.repeat(201) },
+      { token: 't', tenant: 'x' },
+    ]) {
+      expect(acceptInvitationSchema.safeParse(body).success).toBe(false);
+    }
+  });
+
+  it('explains a refused acceptance by its status', () => {
+    expect(invitationRefusal(404)).toBe('invalid');
+    expect(invitationRefusal(403)).toBe('otherAddress');
+    expect(invitationRefusal(502)).toBe('failed');
+    expect(invitationRefusal(undefined)).toBe('failed');
   });
 
   it('accepts a role change with a role only', () => {

@@ -7,6 +7,9 @@ import {
   ACCESS_EVENTS,
   assignmentsChangedPayload,
   ENTITLEMENT_EVENTS,
+  invitationAcceptedPayload,
+  invitationCreatedPayload,
+  invitationRevokedPayload,
   limitReachedPayload,
   memberAddedPayload,
   memberRemovedPayload,
@@ -66,6 +69,19 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
   [TENANCY_EVENTS.memberAdded]: audited(memberAddedPayload, (payload) => payload.subject),
   [TENANCY_EVENTS.memberRemoved]: audited(memberRemovedPayload, (payload) => payload.subject),
   [TENANCY_EVENTS.tenantProvisioned]: audited(tenantProvisionedPayload),
+  // The member who acted: the invitation events name no address (docs/adr/0035).
+  [TENANCY_EVENTS.invitationCreated]: audited(
+    invitationCreatedPayload,
+    (payload) => payload.invitedBy,
+  ),
+  [TENANCY_EVENTS.invitationAccepted]: audited(
+    invitationAcceptedPayload,
+    (payload) => payload.subject,
+  ),
+  [TENANCY_EVENTS.invitationRevoked]: audited(
+    invitationRevokedPayload,
+    (payload) => payload.revokedBy,
+  ),
   [ACCESS_EVENTS.assignmentsChanged]: audited(
     assignmentsChangedPayload,
     (payload) => payload.subject,

@@ -39,7 +39,14 @@ The notification service tells a tenant's members what concerns the whole tenant
 - `PUT` takes `{ locale: 'en' | 'de', tenantName }` and answers the subscription. It answers 422 for a caller without a verified address.
 - `DELETE` answers 204, also when there was no subscription, and drops the emails not sent yet.
 - There is no operation that writes a notification.
-- Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on the permission in the tenant of the path.
+- Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on the permission in the tenant of the path, except the service operation below.
+
+| Service operation                            | Caller                                 |
+| -------------------------------------------- | -------------------------------------- |
+| `POST /tenants/{tenantId}/invitation-emails` | the tenancy service's own token (0034) |
+
+- It sends one invitation email (docs/adr/0035) while the caller waits: `{ to, locale, tenantName, acceptUrl, expiresAt }`. It answers 204 once the mail server took it, 503 when it did not, and 403 for any other token, a user's included.
+- Nothing of it is stored or queued: the link holds the invitation's secret, which stays only in the email. Logs carry the tenant and the error kind only.
 
 ## Tenant data
 

@@ -11,6 +11,7 @@ import {
   retryDelayMs,
   type Notification,
 } from '../src/domain/notification.ts';
+import { renderInvitationEmail } from '../src/domain/invitation-email.ts';
 import { renderEmail, TEMPLATES } from '../src/domain/templates.ts';
 
 const NOW = new Date('2026-12-19T10:00:00.000Z');
@@ -121,6 +122,33 @@ describe('email templates', () => {
     const { subject, text } = renderEmail(planChanged, 'en', name);
     expect(subject).toBe('Northgpj.exe: plan changed to standard');
     expect(text).toContain('The plan of Northgpj.exe changed');
+  });
+});
+
+describe('the invitation email (docs/adr/0035)', () => {
+  const invitation = {
+    tenantName: 'North',
+    acceptUrl: 'http://localhost:3000/invitations/accept?token=fictional-secret',
+    expiresAt: new Date('2027-01-04T10:00:59.000Z'),
+  };
+
+  it('carries the link and when it expires, in each language', () => {
+    const en = renderInvitationEmail(invitation, 'en');
+    expect(en.subject).toBe('You are invited to North');
+    expect(en.text).toContain(invitation.acceptUrl);
+    expect(en.text).toContain('until 2027-01-04 10:00 (UTC)');
+    const de = renderInvitationEmail(invitation, 'de');
+    expect(de.subject).toBe('Einladung zu North');
+    expect(de.text).toContain(invitation.acceptUrl);
+    expect(de.text).toContain('bis 2027-01-04 10:00 (UTC)');
+  });
+
+  it('keeps the subject on one line, without invisible format characters', () => {
+    const { subject } = renderInvitationEmail(
+      { ...invitation, tenantName: `North\r\nBcc: x@example.test${String.fromCharCode(0x202e)}` },
+      'en',
+    );
+    expect(subject).toBe('You are invited to North Bcc: x@example.test');
   });
 });
 

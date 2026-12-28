@@ -71,8 +71,8 @@ export function membershipUseCases(dependencies: {
     // A stale event, or one that repeats the subject's state (a later version of the same state).
     if (!applied || wasMember === member) return;
     const members = await writer.addMembers(member ? 1 : -1);
-    // The tenancy service asks for the limit before it adds a member (docs/adr/0024), but the gauge
-    // can still go past it (a plan changed to a smaller one, the provisioned owner): it reports, and
+    // The tenancy service asks for the limit before it invites a member (docs/adr/0024, 0035), but the
+    // gauge can still go past it (a plan changed to a smaller one, the provisioned owner): it reports, and
     // consumers of the event decide what that means.
     const limit = planOf(before.planKey).limits.members;
     if (limit !== null && gaugeReachedLimit(before.members, members, limit)) {

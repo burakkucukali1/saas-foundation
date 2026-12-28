@@ -4,6 +4,9 @@ import {
   decisionRequest,
   ENTITLEMENT_EVENTS,
   ENTITLEMENT_KEY,
+  invitationAcceptedPayload,
+  invitationCreatedPayload,
+  invitationRevokedPayload,
   limitReachedPayload,
   planChangedPayload,
   isPermission,
@@ -17,6 +20,48 @@ import {
   TENANCY_EVENTS,
   tenantProvisionedPayload,
 } from '../src/index.ts';
+
+describe('the invitation events (docs/adr/0035)', () => {
+  const invitationId = 'e0000000-0000-4000-8000-000000000001';
+  const expiresAt = '2027-01-03T10:00:00.000Z';
+  const email = 'bob@example.test';
+
+  it('carry the invitation and the users involved', () => {
+    expect(
+      invitationCreatedPayload.safeParse({ invitationId, invitedBy: 'user-a', expiresAt }).success,
+    ).toBe(true);
+    expect(invitationAcceptedPayload.safeParse({ invitationId, subject: 'user-b' }).success).toBe(
+      true,
+    );
+    for (const reason of ['withdrawn', 'not-sent']) {
+      expect(
+        invitationRevokedPayload.safeParse({ invitationId, revokedBy: 'user-a', reason }).success,
+      ).toBe(true);
+    }
+  });
+
+  it('carry no address, which append-only audit records could never erase', () => {
+    expect(
+      invitationCreatedPayload.safeParse({ invitationId, invitedBy: 'user-a', expiresAt, email })
+        .success,
+    ).toBe(false);
+    expect(
+      invitationAcceptedPayload.safeParse({ invitationId, subject: 'user-b', email }).success,
+    ).toBe(false);
+    expect(
+      invitationRevokedPayload.safeParse({
+        invitationId,
+        revokedBy: 'user-a',
+        reason: 'withdrawn',
+        email,
+      }).success,
+    ).toBe(false);
+    expect(
+      invitationRevokedPayload.safeParse({ invitationId, revokedBy: 'user-a', reason: 'expired' })
+        .success,
+    ).toBe(false);
+  });
+});
 
 describe('permission catalog', () => {
   it('names every permission <service>.<resource>.<action> and describes it', () => {
