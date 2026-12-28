@@ -21,6 +21,9 @@ import {
   type Scope,
 } from '../domain/access.ts';
 
+/** Thrown inside beginRemoval's transaction to roll it back. */
+class HoldsRoles extends Error {}
+
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
 /** Named in the migration; any other violation (a reused id, an outbox row) stays an error. */
@@ -236,6 +239,17 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       const { role, scope } = assignment;
       try {
         await withTenantTransaction(pool, tenantId, async (client) => {
+          // Locks the subject's row (creating it at version 0 when no membership event came yet),
+          // as beginRemoval does: one of the two waits, then sees the other's result.
+          const { rows } = await client.query<{ removing: boolean }>(
+            `INSERT INTO membership_versions (tenant_id, subject, version) VALUES ($1, $2, 0)
+             ON CONFLICT (tenant_id, subject) DO UPDATE SET removing = membership_versions.removing
+             RETURNING removing`,
+            [tenantId, assignment.subject],
+          );
+          if (rows[0]?.removing !== false) {
+            throw new AccessConflictError('The subject is being removed from the tenant.');
+          }
           await client.query(
             `INSERT INTO assignments
                (tenant_id, id, subject, system_role, role_id, scope_type, scope_id, created_at)
@@ -261,6 +275,33 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
         if (violates(error, FOREIGN_KEY_VIOLATION) && role.kind === 'tenant') {
           throw new NotFoundError(`Role ${role.roleId}`);
         }
+        throw error;
+      }
+    },
+
+    async beginRemoval(tenantId, subject, version) {
+      try {
+        return await withTenantTransaction(pool, tenantId, async (client) => {
+          const { rowCount } = await client.query(
+            `INSERT INTO membership_versions (tenant_id, subject, version, removing)
+             VALUES ($1, $2, $3, true)
+             ON CONFLICT (tenant_id, subject) DO UPDATE SET version = EXCLUDED.version, removing = true
+             WHERE membership_versions.version < EXCLUDED.version`,
+            [tenantId, subject, version],
+          );
+          if (rowCount !== 1) return 'stale';
+          // Under the row lock: an assignment given before it is committed and seen here; one given
+          // after it waits for this transaction and then finds the reservation.
+          const { rowCount: held } = await client.query(
+            'SELECT 1 FROM assignments WHERE tenant_id = $1 AND subject = $2 LIMIT 1',
+            [tenantId, subject],
+          );
+          // Rolls the reservation back.
+          if (held !== 0) throw new HoldsRoles();
+          return 'begun';
+        });
+      } catch (error) {
+        if (error instanceof HoldsRoles) return 'holds-roles';
         throw error;
       }
     },

@@ -22,6 +22,8 @@ export interface InMemoryAccessStore extends AccessStore {
 interface TenantData {
   readonly roles: Map<string, Role>;
   readonly assignments: Map<string, Assignment>;
+  /** Per subject: the membership version and whether a removal is reserved. */
+  readonly memberships: Map<string, { version: number; removing: boolean }>;
 }
 
 function sameRole(a: RoleRef, b: RoleRef): boolean {
@@ -42,7 +44,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
   function data(tenantId: string): TenantData {
     let found = tenants.get(tenantId);
     if (found === undefined) {
-      found = { roles: new Map(), assignments: new Map() };
+      found = { roles: new Map(), assignments: new Map(), memberships: new Map() };
       tenants.set(tenantId, found);
     }
     return found;
@@ -120,8 +122,11 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       return Promise.resolve(data(tenantId).assignments.get(id));
     },
     addAssignment(tenantId, assignment, event) {
-      const { roles, assignments } = data(tenantId);
+      const { roles, assignments, memberships } = data(tenantId);
       const { role } = assignment;
+      if (memberships.get(assignment.subject)?.removing === true) {
+        return Promise.reject(new AccessConflictError('being removed'));
+      }
       if (role.kind === 'tenant' && !roles.has(role.roleId)) {
         return Promise.reject(new NotFoundError(`Role ${role.roleId}`));
       }
@@ -135,6 +140,15 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       assignments.set(assignment.id, assignment);
       events.push({ ...event, tenantId });
       return Promise.resolve();
+    },
+    beginRemoval(tenantId, subject, version) {
+      const { assignments, memberships } = data(tenantId);
+      if ((memberships.get(subject)?.version ?? 0) >= version) return Promise.resolve('stale');
+      if ([...assignments.values()].some((assignment) => assignment.subject === subject)) {
+        return Promise.resolve('holds-roles');
+      }
+      memberships.set(subject, { version, removing: true });
+      return Promise.resolve('begun');
     },
     removeAssignment(tenantId, id, event) {
       const { assignments } = data(tenantId);

@@ -47,6 +47,7 @@ Read in this order if you are new to the repository:
 | [0028](adr/0028-optional-export-to-grafana-cloud.md)                        | Optional export to Grafana Cloud                         |
 | [0029](adr/0029-template-versions-in-a-pnpm-catalog-and-delivery-checks.md) | Template versions in a pnpm catalog, and delivery checks |
 | [0030](adr/0030-deleting-merged-stage-branches.md)                          | Deleting merged stage branches                           |
+| [0031](adr/0031-reserve-member-removals-to-keep-the-last-owner.md)          | Reserving a member's removal, so a tenant keeps an owner |
 
 ## History
 

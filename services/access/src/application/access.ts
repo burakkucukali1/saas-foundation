@@ -68,10 +68,19 @@ export interface AccessStore {
   listAssignments(tenantId: string, filter: AssignmentFilter): Promise<Assignment[]>;
   findAssignment(tenantId: string, id: string): Promise<Assignment | undefined>;
   /**
-   * Throws AccessConflictError for an assignment that exists already, and NotFoundError when its
-   * tenant role does not exist (any more) in this tenant.
+   * Throws AccessConflictError for an assignment that exists already, or while the subject's
+   * removal is reserved (beginRemoval), and NotFoundError when its tenant role does not exist (any
+   * more) in this tenant. The reservation and the assignment lock the subject's row, so one of the
+   * two waits for the other and sees its result.
    */
   addAssignment(tenantId: string, assignment: Assignment, event: OutgoingEvent): Promise<void>;
+  /**
+   * Reserves the subject's removal from the tenant at membership `version` (docs/adr/0031): until
+   * a membership event with this version or a later one, no assignment is given to it. 'holds-roles'
+   * when it still holds an assignment (nothing is reserved), 'stale' when a membership change with
+   * this version or a later one was applied already.
+   */
+  beginRemoval(tenantId: string, subject: string, version: number): Promise<BeginRemovalResult>;
   /**
    * Deletes the assignment, unless it is the tenant's last tenant-wide owner: the check and the
    * delete are one transaction, so two owners removing each other cannot both succeed.
@@ -80,6 +89,8 @@ export interface AccessStore {
 }
 
 export type RemoveResult = 'removed' | 'missing' | 'last-owner';
+
+export type BeginRemovalResult = 'begun' | 'holds-roles' | 'stale';
 
 export type UpdateResult = 'updated' | 'missing' | 'stale';
 
@@ -181,6 +192,17 @@ export interface AccessUseCases {
     tenantId: string,
     assignmentId: string,
     correlationId: string,
+  ): Promise<void>;
+  /**
+   * Reserves a member's removal before the tenancy service deletes the membership (docs/adr/0031):
+   * refused (409) while the subject holds any role, and from then on no role is given to it.
+   * Needs access.assignments.manage, as taking roles away does.
+   */
+  beginMemberRemoval(
+    caller: string,
+    tenantId: string,
+    subject: string,
+    version: number,
   ): Promise<void>;
 }
 
@@ -355,6 +377,17 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
         throw new AccessConflictError('The tenant’s last owner cannot be removed.');
       }
       if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
+    },
+
+    async beginMemberRemoval(caller, tenantId, subject, version) {
+      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.assignmentsManage);
+      const result = await store.beginRemoval(tenantId, subject, version);
+      if (result === 'holds-roles') {
+        throw new AccessConflictError('The member still holds roles in the tenant.');
+      }
+      if (result === 'stale') {
+        throw new AccessConflictError('A later membership change of the member was applied.');
+      }
     },
   };
 }

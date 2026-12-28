@@ -2,7 +2,8 @@
 // access service owns roles, and the entitlement service the plan's limits. A member is added
 // without a role (the caller gives one through the access service, under its rules) and removed
 // only once it holds none there, so the access service's protections (the last owner, no
-// escalation) are never bypassed by a membership change.
+// escalation) are never bypassed by a membership change. The access service reserves the removal
+// first and gives the subject no role from then on (docs/adr/0031), so that holds under concurrency.
 import { TenantAccessDeniedError } from './tenants.ts';
 
 /** A member of a tenant: a user's subject (Keycloak's `sub`), and since when. */
@@ -30,8 +31,21 @@ export interface MemberStore {
     limit: number | null,
     correlationId: string,
   ): Promise<AddResult>;
-  /** Removes the member and writes `tenancy.member.removed.v1`; false when it was none. */
-  remove(tenantId: string, subject: string, correlationId: string, at: Date): Promise<boolean>;
+  /** Whether the subject is a member of the tenant. */
+  has(tenantId: string, subject: string): Promise<boolean>;
+  /** The next membership event version (one sequence for every membership event). */
+  nextVersion(tenantId: string): Promise<number>;
+  /**
+   * Removes the member and writes `tenancy.member.removed.v1` with `version`, the one its
+   * removal was reserved at; false when it was none.
+   */
+  remove(
+    tenantId: string,
+    subject: string,
+    version: number,
+    correlationId: string,
+    at: Date,
+  ): Promise<boolean>;
 }
 
 /**
@@ -42,8 +56,12 @@ export interface MemberStore {
 export interface MemberChecks {
   /** The plan's limit of the `members` meter; null when the plan sets none. */
   memberLimit(token: string, tenantId: string): Promise<number | null>;
-  /** Whether the subject holds any role in the tenant. */
-  holdsRoles(token: string, tenantId: string, subject: string): Promise<boolean>;
+  /**
+   * Reserves the subject's removal in the access service at membership `version`
+   * (docs/adr/0031): from then on it gives the subject no role. Throws MemberHoldsRolesError while
+   * the subject holds any role there.
+   */
+  beginRemoval(token: string, tenantId: string, subject: string, version: number): Promise<void>;
 }
 
 /** The subject is a member already (409). */
@@ -127,10 +145,12 @@ export function memberUseCases(dependencies: {
     },
 
     async remove(token, tenantId, subject, correlationId) {
-      if (await checks.holdsRoles(token, tenantId, subject)) {
-        throw new MemberHoldsRolesError();
-      }
-      if (!(await store.remove(tenantId, subject, correlationId, clock()))) {
+      if (!(await store.has(tenantId, subject))) throw new MemberNotFoundError();
+      // Reserved in the access service at the version of the removal's event, which then ends the
+      // reservation: a role given meanwhile is refused there, so the event takes nothing away.
+      const version = await store.nextVersion(tenantId);
+      await checks.beginRemoval(token, tenantId, subject, version);
+      if (!(await store.remove(tenantId, subject, version, correlationId, clock()))) {
         throw new MemberNotFoundError();
       }
     },

@@ -16,9 +16,11 @@ function fakeWriter(existing: Assignment[] = []) {
   const assignments = [...existing];
   const published: OutgoingEvent[] = [];
   const versions = new Map<string, number>();
+  const changes: string[] = [];
   const writer: MembershipWriter = {
-    advanceMembership(subject, version) {
+    advanceMembership(subject, version, change) {
       const last = versions.get(subject) ?? 0;
+      changes.push(change);
       if (last >= version) return Promise.resolve(false);
       versions.set(subject, version);
       return Promise.resolve(true);
@@ -45,7 +47,7 @@ function fakeWriter(existing: Assignment[] = []) {
       return Promise.resolve();
     },
   };
-  return { writer, assignments, published };
+  return { writer, assignments, published, changes };
 }
 
 const memberships = membershipUseCases({ clock: () => NOW, newId: () => 'a-new-id' });
@@ -147,5 +149,12 @@ describe('memberRemoved', () => {
     );
     await memberships.memberRemoved(writer, { subject: 'user-ada', version: 2 }, EVENT);
     expect(assignments).toHaveLength(1);
+  });
+
+  it('tells the writer which change it applies, so a reserved removal can end', async () => {
+    const { writer, changes } = fakeWriter();
+    await memberships.memberAdded(writer, { subject: 'user-ada', version: 1 }, EVENT);
+    await memberships.memberRemoved(writer, { subject: 'user-ada', version: 2 }, EVENT);
+    expect(changes).toEqual(['added', 'removed']);
   });
 });

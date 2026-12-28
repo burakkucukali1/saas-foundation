@@ -28,15 +28,19 @@ interface EventContext {
   readonly at: Date;
 }
 
-/** Writes `tenancy.member.added.v1` to the outbox of the client's transaction; returns its id. */
+/**
+ * Writes `tenancy.member.added.v1` to the outbox of the client's transaction; returns its id. The
+ * event carries `version` when the membership row stores it (docs/adr/0031), else the next one.
+ */
 export async function enqueueMemberAdded(
   client: pg.PoolClient,
   context: EventContext,
   systemRole?: MemberAddedPayload['systemRole'],
+  version?: number,
 ): Promise<string> {
   const payload: MemberAddedPayload = {
     subject: context.subject,
-    version: await nextMembershipVersion(client),
+    version: version ?? (await nextMembershipVersion(client)),
     ...(systemRole === undefined ? {} : { systemRole }),
   };
   const event = await enqueueEvent(client, {
@@ -49,14 +53,18 @@ export async function enqueueMemberAdded(
   return event.id;
 }
 
-/** Writes `tenancy.member.removed.v1` to the outbox of the client's transaction. */
+/**
+ * Writes `tenancy.member.removed.v1` to the outbox of the client's transaction, with `version`
+ * when its removal was reserved at one (docs/adr/0031), else with the next one.
+ */
 export async function enqueueMemberRemoved(
   client: pg.PoolClient,
   context: EventContext,
+  version?: number,
 ): Promise<void> {
   const payload: MemberRemovedPayload = {
     subject: context.subject,
-    version: await nextMembershipVersion(client),
+    version: version ?? (await nextMembershipVersion(client)),
   };
   await enqueueEvent(client, {
     type: TENANCY_EVENTS.memberRemoved,

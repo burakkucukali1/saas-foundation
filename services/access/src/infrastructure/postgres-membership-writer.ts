@@ -9,12 +9,17 @@ export function postgresMembershipWriter(
   tenantId: string,
 ): MembershipWriter {
   return {
-    async advanceMembership(subject, version) {
+    async advanceMembership(subject, version, change) {
       // The row lock serializes concurrent events of one subject; the WHERE keeps the highest version.
+      // A removal also applies at the version its reservation recorded (docs/adr/0031).
+      const sameRemoval =
+        change === 'removed'
+          ? ' OR (membership_versions.version = EXCLUDED.version AND membership_versions.removing)'
+          : '';
       const { rowCount } = await client.query(
         `INSERT INTO membership_versions (tenant_id, subject, version) VALUES ($1, $2, $3)
-         ON CONFLICT (tenant_id, subject) DO UPDATE SET version = EXCLUDED.version
-         WHERE membership_versions.version < EXCLUDED.version`,
+         ON CONFLICT (tenant_id, subject) DO UPDATE SET version = EXCLUDED.version, removing = false
+         WHERE membership_versions.version < EXCLUDED.version${sameRemoval}`,
         [tenantId, subject, version],
       );
       return rowCount === 1;

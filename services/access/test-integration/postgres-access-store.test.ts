@@ -15,7 +15,9 @@ import { AccessConflictError, NotFoundError } from '../src/application/access.ts
 import { assignmentsChanged, roleChanged } from '../src/application/events.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Assignment, Role } from '../src/domain/access.ts';
+import { membershipUseCases } from '../src/application/memberships.ts';
 import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
+import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 
 // The PostgreSQL adapter against a real database, migrated by the service's own migrations and used
 // through the app role, as in production. Each test starts from empty tables.
@@ -63,7 +65,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migrator().query('TRUNCATE assignments, roles, outbox');
+  await migrator().query('TRUNCATE assignments, roles, outbox, membership_versions');
 });
 
 // Fictional tenants and users.
@@ -482,5 +484,226 @@ describe('the roles and assignments tables', () => {
     await expect(insert('owner', readers.id, null)).rejects.toThrow(/check constraint/);
     await expect(insert(null, null, null)).rejects.toThrow(/check constraint/);
     await expect(insert('owner', null, 'item')).rejects.toThrow(/check constraint/);
+  });
+});
+
+// The last owner under concurrency (docs/adr/0031). A member's removal is reserved in this service
+// before the tenancy service deletes the membership; the reservation and an assignment lock the
+// subject's row, so of the two, the one that comes second sees the first.
+describe('reserved removals and the last owner', () => {
+  const OWNER_ROLE = { kind: 'system', key: 'owner' } as const;
+  const BOB = 'user-bob';
+  const CAROL = 'user-carol';
+  const memberships = membershipUseCases({
+    clock: () => NOW,
+    newId: () => '0f000000-0000-4000-8000-0000000000f1',
+  });
+
+  function ownerOf(n: number, subject: string): Assignment {
+    return { ...assignment(n, { role: OWNER_ROLE, scope: { kind: 'tenant' } }), subject };
+  }
+
+  async function owners(): Promise<string[]> {
+    const all = await store().listAssignments(TENANT_A, {});
+    return all
+      .filter(
+        (each) =>
+          each.role.kind === 'system' && each.role.key === 'owner' && each.scope.kind === 'tenant',
+      )
+      .map((each) => each.subject)
+      .toSorted();
+  }
+
+  /** Applies tenancy's member.removed as the consumer does, in a tenant transaction. */
+  function memberRemoved(subject: string, version: number): Promise<void> {
+    return withTenantTransaction(app(), TENANT_A, (client) =>
+      memberships.memberRemoved(
+        postgresMembershipWriter(client, TENANT_A),
+        { subject, version },
+        {
+          id: '0f000000-0000-4000-8000-0000000000e1',
+          correlationId: 'req-test',
+        },
+      ),
+    );
+  }
+
+  function memberAdded(subject: string, version: number): Promise<void> {
+    return withTenantTransaction(app(), TENANT_A, (client) =>
+      memberships.memberAdded(
+        postgresMembershipWriter(client, TENANT_A),
+        { subject, version },
+        {
+          id: '0f000000-0000-4000-8000-0000000000e2',
+          correlationId: 'req-test',
+        },
+      ),
+    );
+  }
+
+  /** Waits until `count` sessions wait for a row or unique-key lock (another's transaction). */
+  async function untilWaiting(count: number): Promise<void> {
+    const started = Date.now();
+    for (;;) {
+      const { rows } = await migrator().query<{ waiting: number }>(
+        `SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks
+         WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`,
+      );
+      if ((rows[0]?.waiting ?? 0) >= count) return;
+      if (Date.now() - started > 10_000) throw new Error('The transactions never waited.');
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  }
+
+  /** Settles a promise as 'ok' or the name of the error it rejected with. */
+  function outcome(work: Promise<unknown>): Promise<string> {
+    return work.then(
+      (value) => (typeof value === 'string' ? value : 'ok'),
+      (error: unknown) => (error instanceof Error ? error.name : 'error'),
+    );
+  }
+
+  /**
+   * Holds Carol's row in a third transaction, starts `first` and waits until it queues on the
+   * row, then starts `second` and waits until it queues too, so both truly overlap in that order.
+   */
+  async function inOrder(
+    first: () => Promise<unknown>,
+    second: () => Promise<unknown>,
+  ): Promise<[string, string]> {
+    const pending = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
+      await blocker.query('SELECT 1 FROM membership_versions WHERE subject = $1 FOR UPDATE', [
+        CAROL,
+      ]);
+      const one = outcome(first());
+      await untilWaiting(1);
+      const two = outcome(second());
+      await untilWaiting(2);
+      return [one, two] as const;
+    });
+    return Promise.all(pending);
+  }
+
+  const giveCarolOwner = () => addAssignment(TENANT_A, ownerOf(2, CAROL));
+  const reserveCarol = () => store().beginRemoval(TENANT_A, CAROL, 4);
+
+  it('gives the owner role first and then refuses the reservation, when the subject has a row', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await memberAdded(CAROL, 3);
+    await expect(inOrder(giveCarolOwner, reserveCarol)).resolves.toEqual(['ok', 'holds-roles']);
+    expect(await owners()).toEqual([ALICE, CAROL]);
+    // Nothing was reserved: Carol may still be given roles.
+    await addAssignment(TENANT_A, {
+      ...ownerOf(3, CAROL),
+      scope: { kind: 'resource', type: 'item', id: 'i' },
+    });
+  });
+
+  it('reserves first and then refuses the owner role, when the subject has a row', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await memberAdded(CAROL, 3);
+    await expect(inOrder(reserveCarol, giveCarolOwner)).resolves.toEqual([
+      'begun',
+      'AccessConflictError',
+    ]);
+    expect(await owners()).toEqual([ALICE]);
+  });
+
+  it('gives an owner role or reserves the removal, never both, before any membership event', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    // The blocker inserts Carol's row and rolls it back once both wait on its unique key.
+    const pending: Promise<string>[] = [];
+    await expect(
+      withTenantTransaction(app(), TENANT_A, async (blocker) => {
+        await blocker.query(
+          'INSERT INTO membership_versions (tenant_id, subject, version) VALUES ($1, $2, 0)',
+          [TENANT_A, CAROL],
+        );
+        pending.push(
+          outcome(addAssignment(TENANT_A, ownerOf(2, CAROL))),
+          outcome(store().beginRemoval(TENANT_A, CAROL, 4)),
+        );
+        await untilWaiting(2);
+        throw new Error('roll back');
+      }),
+    ).rejects.toThrow('roll back');
+    const [given, reserved] = await Promise.all(pending);
+    expect([given, reserved].toSorted()).toEqual(
+      given === 'ok' ? ['holds-roles', 'ok'] : ['AccessConflictError', 'begun'],
+    );
+  });
+
+  it('keeps an owner in the race ADR 0024 accepted: a role given during a removal, then the giver steps down', async () => {
+    // Alice and Bob own the tenant; Carol is a member without roles, being removed.
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await addAssignment(TENANT_A, ownerOf(2, BOB));
+    await memberAdded(CAROL, 3);
+    // Tenancy reserves Carol's removal at the version its member.removed event will carry.
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    // Bob gives Carol the owner role in between: refused now (it used to succeed).
+    await expect(addAssignment(TENANT_A, ownerOf(3, CAROL))).rejects.toThrow(AccessConflictError);
+    // Both other owners step down: the second is refused, as Carol counts for nothing. (That
+    // two step-downs that truly overlap cannot both pass is the removeAssignment test above.)
+    const remove = (n: number) =>
+      store().removeAssignment(TENANT_A, ownerOf(n, '').id, assignmentsChanged(ALICE, 'req', NOW));
+    await expect(remove(1)).resolves.toBe('removed');
+    await expect(remove(2)).resolves.toBe('last-owner');
+    // The removal event takes away what Carol holds: nothing. Bob still owns the tenant.
+    await memberRemoved(CAROL, 4);
+    expect(await owners()).toEqual([BOB]);
+  });
+
+  it('ends the reservation with the removal event, so a member added again can be given roles', async () => {
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await memberRemoved(CAROL, 4);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    expect(await owners()).toEqual([CAROL]);
+  });
+
+  it('changes nothing when the same removal event arrives again after the reservation ended', async () => {
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await memberRemoved(CAROL, 4);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    await memberRemoved(CAROL, 4);
+    expect(await owners()).toEqual([CAROL]);
+  });
+
+  it('keeps a reservation two removals left behind until a newer event, then gives roles again', async () => {
+    // Two removals of Carol reserve at 4 and 5; the one at 4 deletes, and its event is stale.
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await expect(store().beginRemoval(TENANT_A, CAROL, 5)).resolves.toBe('begun');
+    await memberRemoved(CAROL, 4);
+    await expect(addAssignment(TENANT_A, ownerOf(1, CAROL))).rejects.toThrow(AccessConflictError);
+    // Carol added again: the newer event ends the reservation.
+    await memberAdded(CAROL, 6);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    expect(await owners()).toEqual([CAROL]);
+  });
+
+  it('keeps the reservation when an older member.added arrives late', async () => {
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await memberAdded(CAROL, 3);
+    await expect(addAssignment(TENANT_A, ownerOf(1, CAROL))).rejects.toThrow(AccessConflictError);
+    // A newer addition (the member added again) ends it.
+    await memberAdded(CAROL, 5);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+  });
+
+  it('refuses to reserve while the subject holds a role, and for a version already applied', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await expect(store().beginRemoval(TENANT_A, ALICE, 4)).resolves.toBe('holds-roles');
+    // Nothing was reserved: Alice may still be given roles.
+    await addAssignment(TENANT_A, {
+      ...ownerOf(2, ALICE),
+      scope: { kind: 'resource', type: 'item', id: 'i' },
+    });
+    await memberAdded(CAROL, 7);
+    await expect(store().beginRemoval(TENANT_A, CAROL, 6)).resolves.toBe('stale');
+  });
+
+  it('reserves within one tenant only', async () => {
+    await expect(store().beginRemoval(TENANT_B, CAROL, 4)).resolves.toBe('begun');
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    await expect(addAssignment(TENANT_B, ownerOf(2, CAROL))).rejects.toThrow(AccessConflictError);
   });
 });

@@ -674,7 +674,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Members are named by user ID. Invites by email are deferred: there is no user directory. Any valid subject is accepted, except `.` and `..`, which could never be removed again.
 - The member limit is asked of entitlement at add time; no copy of the plan in tenancy.
 - Membership and roles are kept consistent by the BFF's order of calls, with a compensation on add, not by a saga: each step is a request the user waits for.
-- Accepted race: a role given between removal's check and its delete is dropped by `member.removed` without access's rules, in the worst case the last owner. Closing it (a new removal event version, or memberships checked in access) is deferred.
+- Accepted race: a role given between removal's check and its delete is dropped by `member.removed` without access's rules, in the worst case the last owner. Closing it (a new removal event version, or memberships checked in access) is deferred. Closed in Stage 24 (docs/adr/0031).
 
 **Checks**
 
@@ -1131,3 +1131,69 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - What Claude Code does when a PreToolUse hook times out is unverified; the 30 s margin is meant to keep it from happening.
 - A new branch reusing a merged stage branch's name, before it has a pull request, would count as merged (ADR 0030). Stage names carry a new number, so this is unlikely.
+
+## Stage 24: closing the last-owner race (2026-12-28)
+
+**What changed**
+
+- Every path that removes or demotes an owner was checked (docs/adr/0031):
+  - taking an owner assignment away, which also covers changing a role and stepping down: access already locks the tenant's owners, safe;
+  - deleting or editing a tenant role: never touches the owner system role;
+  - `member.removed`: drops a subject's roles without the last-owner rule, which was the race;
+  - a failed provisioning's compensation: drops the would-be owner of a tenant that never became active, intended.
+- Access: a member's removal is reserved before tenancy deletes the membership.
+  - New operation `POST /v1/tenants/{id}/removals`, needing `access.assignments.manage`. It is refused (409) while the subject holds a role.
+  - Migration `1766700000000_membership-removals.sql`: `membership_versions.removing`, and version 0 allowed for a row made before any membership event.
+  - `addAssignment` locks the subject's row and refuses (409) during a reservation, so a role and a reservation never both succeed.
+  - The removal event, or a newer `member.added`, ends the reservation. An older, late `member.added` does not.
+- Tenancy's removal, in order:
+  1. check the membership exists (404 otherwise);
+  2. take the next membership version;
+  3. reserve the removal in access at it;
+  4. delete the membership, with the event at that same version; only a membership made before the reservation (migration `1766700000000_membership-version.sql`: each membership stores its `member.added` version), so one removed and added again meanwhile stays.
+
+  The old `GET assignments?subject=…&limit=1` check is gone.
+
+- ADR 0031; ADR 0024 amended: the race is closed, removing needs `access.assignments.manage`, a quick re-add no longer loses a role, and a removal no longer pages assignments. Both services' READMEs and the handbook's deferred list are updated.
+
+**Decisions**
+
+- Recommended: a reservation in access under one row lock. The invariant spans two services, but the only write that could break it, giving a role during a removal, happens in access. So access's own lock serializes it, with no cross-service lock.
+- Rejected:
+  - access refusing roles to non-members: it learns memberships from events, which lag;
+  - a removal event that keeps the last owner: it leaves an owner who is no member;
+  - a saga;
+  - keeping the flag after the removal event (a tombstone): every member added back would be refused a role until its event.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Fixed:
+  - an older removal could delete a membership made again after it was reserved, while access ignored its stale event (database and security medium): memberships keep their version;
+  - the tests now force both lock orders, count only row-lock waiters, assert which owner remains, and cover a repeated removal event and a reservation two removals leave behind (test mediums and lows);
+  - ADR 0024's stale lines on the re-add and on paging (architecture medium); the access README.
+- Accepted, recorded in ADR 0031:
+  - the version comes from the caller: anyone with `access.assignments.manage` can reserve far ahead and freeze a role-less subject until a database fix (security and architecture medium). Only tenancy may reserve once services have their own identity;
+  - after the removal event, access may again give the former member a role, for a BFF whose membership check came just before the removal (architecture medium);
+  - two removals at once can leave a reservation until the member is added back; tenancy reports a stale reservation as "still holds roles";
+  - a timeout after access reserved leaves the member without roles until removed again.
+
+**Checks**
+
+- `services/access/test-integration/postgres-access-store.test.ts` (real PostgreSQL):
+  - a role given and a removal reserved at the same time: exactly one succeeds, with the subject's row present and before any membership event;
+  - the ADR 0024 race: the role given during a removal is refused, of two owners stepping down at once only one succeeds, and an owner remains after the removal event;
+  - in each order (forced): the role first, then the reservation is refused; the reservation first, then the role is refused;
+  - the event ends the reservation, the same event again changes nothing, and a late older `member.added` does not;
+  - two reservations, the older applied: the reservation stays until a newer `member.added`;
+  - refusal while roles are held, a stale version, tenant isolation.
+- The existing test of two owners removing each other at once covers the assignment path.
+- The tests fail when `addAssignment` ignores the reservation (4 failed; checked).
+- Unit tests in both services. Tenancy's member store test checks the removal event carries the reserved version, and that a member added again after a reservation is not deleted by it (fails without the version condition; checked).
+- `pnpm verify`, `pnpm test:integration`, `pnpm web:e2e`.
+  - In the full integration run, one messaging broker test failed with `ECONNRESET`; messaging is unchanged, and alone it passed.
+  - The first `pnpm web:e2e` run timed out in `members.spec.ts` while signing in, before any member request; the run after passed 32 of 32.
+
+**Deferred**
+
+- While a removal is reserved (until its event is handled, normally under a second), the subject can be given no role. A member added back within that time gets its role refused, and the BFF takes the membership back; trying again works.
+- If tenancy fails after reserving, the member stays without roles until it is removed again.
