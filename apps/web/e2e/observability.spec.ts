@@ -297,12 +297,13 @@ test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per
       async () =>
         (
           await prometheus(
-            'sum by (job) (http_server_request_duration_seconds_count{job="access"})',
+            'sum by (job) (http_server_request_duration_seconds_count{job="saas-foundation/access"})',
           )
         ).map((series) => series.metric['job']),
       { timeout: 90_000, intervals: [2000, 5000] },
     )
-    .toEqual(['access']);
+    // The project's name is every service's namespace (docs/adr/0032), so the job is <name>/<service>.
+    .toEqual(['saas-foundation/access']);
 
   const rule = await grafanaGet('/api/v1/provisioning/alert-rules/server-errors-high');
   const query =
@@ -318,7 +319,7 @@ test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per
       timeout: 90_000,
       intervals: [2000, 5000],
     })
-    .toContain('access');
+    .toContain('saas-foundation/access');
 
   // The labels the 5xx rule and the latency panel select on exist. The 401 of this test reaches
   // Prometheus with the next export (every 15 s locally): earlier tests may have made the access
@@ -328,14 +329,15 @@ test('Prometheus has the HTTP metrics the dashboard and the 5xx alert query, per
       async () =>
         (
           await prometheus(
-            'count by (http_response_status_code) (http_server_request_duration_seconds_count{job="access"})',
+            'count by (http_response_status_code) (http_server_request_duration_seconds_count{job="saas-foundation/access"})',
           )
         ).map((series) => series.metric['http_response_status_code']),
       { timeout: 90_000, intervals: [2000, 5000] },
     )
     .toContain('401');
   expect(
-    (await prometheus('http_server_request_duration_seconds_bucket{job="access"}')).length,
+    (await prometheus('http_server_request_duration_seconds_bucket{job="saas-foundation/access"}'))
+      .length,
   ).toBeGreaterThan(0);
 });
 

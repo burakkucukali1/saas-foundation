@@ -3,7 +3,12 @@ import { infraPorts } from '../src/infra/ports.ts';
 import { e2eEnv, errorReportingEnv, sentryCheckEnv, webEnv } from '../src/web/web-env.ts';
 
 const context = {
-  config: { name: 'example-product', scope: '@example', portBase: 20000 },
+  config: {
+    name: 'example-product',
+    scope: '@example',
+    displayName: 'Example Product',
+    portBase: 20000,
+  },
   ports: infraPorts(20000),
 };
 const dotenv = {

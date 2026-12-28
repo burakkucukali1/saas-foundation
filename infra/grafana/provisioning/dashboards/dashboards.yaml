@@ -4,7 +4,8 @@ apiVersion: 1
 providers:
   - name: platform
     orgId: 1
-    folder: Platform
+    # The project's display name (project.config.json; `pnpm project:init` renames it).
+    folder: 'SaaS Foundation'
     type: file
     disableDeletion: true
     allowUiUpdates: false

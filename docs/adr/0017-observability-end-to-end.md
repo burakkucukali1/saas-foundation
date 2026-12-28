@@ -4,6 +4,7 @@
 - Date: 2026-12-16
 - Amended by: docs/adr/0027 (the telemetry preload and the web telemetry also start error reporting to Sentry, off without SENTRY_DSN, and flush it on shutdown; `@workspace/telemetry/web` re-exports `reportError`, the web server's only way to it)
 - Amended by: docs/adr/0028 (the collector also exports to Grafana Cloud when the three `GRAFANA_CLOUD_*` keys are set; the local pipelines are unchanged)
+- Amended by: docs/adr/0032 (every service and the web app carry `service.namespace=<project name>`, so Prometheus's `job` is `<name>/<service>`; the Grafana folder is the project's display name)
 
 ## Context
 
@@ -112,7 +113,7 @@ Before this stage:
       - The request lines of tenancy and access are in Loki under that `tenantId` and trace id;
     - a fake JWT sent as `x-request-id`, as a bearer token and in the query is `[REDACTED]` in Loki and absent from Loki and from the trace;
     - a fictional OAuth `code`, `state` and token sent in query strings to the web app are absent from its spans;
-    - Prometheus has `http_server_request_duration_seconds` for the access service under `job="access"`, and the 5xx rule's query returns a series for it;
+    - Prometheus has `http_server_request_duration_seconds` for the access service under `job="access"` (since docs/adr/0032 `job="<project name>/access"`), and the 5xx rule's query returns a series for it;
     - Prometheus has the depth of the access service's dead-letter queue.
     - `tenants.spec.ts`: a role of North cannot be deleted through South's URL, and a role id that is not a UUID is not found.
 

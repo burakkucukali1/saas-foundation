@@ -1248,3 +1248,37 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Nothing new.
+
+## Stage 27: a complete project rename (2026-12-28)
+
+**What changed**
+
+- `docs/plans/next-stages.md` (new): the plan of Stages 27 to 34.
+- `project.config.json` has `displayName` ("SaaS Foundation"). `pnpm project:init` takes `--display-name`; without it a new name gives one ("acme-crm": "Acme Crm").
+- The rename and `copy:drill`'s leftover scan cover the display name and the name in kebab, snake, SCREAMING, camel and Pascal case, each as a whole word, besides the scope (`tooling/scripts/src/project/names.ts`).
+- The web app's title and the Grafana folder of the dashboard and the alert rules are the display name (the folder was "Platform").
+- Every local service and the web app get `OTEL_RESOURCE_ATTRIBUTES=service.namespace=<name>` (`tooling/scripts/src/web/local-services.ts`). Prometheus's `job` label is now `<name>/<service>`; the e2e metrics test, the alert's description and the handbook's Grafana Cloud query follow.
+- ADR 0032; ADRs 0003 and 0017 amended. README: the rename statement says what is renamed and where an old name may stay. Handbook: running-and-checking (the folder, the job, the command), using-the-foundation (the rename), the ADR index.
+
+**Decisions**
+
+- `service.namespace` for the product, not a product prefix in every service name: OpenTelemetry defines the attribute for it, and log and trace queries by service stay unchanged.
+- The leftover scan reads every file of the copy, not a list of known places; the allowed places stay those of ADR 0003 (`docs/adr/`, `CHANGELOG.md`, `FOUNDATION_BASE`).
+- Keycloak's client ids (`web`, `local-dev-cli`) are fixed; the database and role names and the service names are per service. They stay.
+- Database migrations and `infra/postgres/` are never rewritten, and names that a later rename would rewrite in database or code words are refused (`RESERVED_NAMES`, service, package and app folders).
+- The display name is matched exactly and replaced first; a one-word display name gets a warning.
+
+**Reviews** (architecture, security, test, database)
+
+- Database, high, fixed: a later rename from a name like `tenant-id` or `tenancy` would have rewritten applied migrations, role names and settings. Now migrations and `infra/postgres/` are excluded and such names refused.
+- Tests, high, fixed: a display name holding a one-word name was renamed in pieces (the display-name rule now runs first); `project:init` without `--display-name` replaced the display name even when the name stayed (`targetConfig`, tested).
+- Mediums fixed: the Grafana folder quoted in YAML; a one-word display name warned about; `.` `+` `&` in a display name tested; the Pascal spelling at the end of an identifier and the bare scope renamed.
+- Lows fixed: no rename onto an existing file; a hint to pass `--display-name` when the made one is too long; the web app's namespace tested; ADR 0017's verification line; the README on Keycloak's client ids; ADR 0032 on shared stacks and deployments.
+- Re-checks (tests, database): both highs closed, no critical or high left. Fixed after them: a one-word name's Pascal spelling no longer renames longer identifiers (`SessionStore`); a display name equal to the PascalCase name is refused (a one-word name needs `--display-name`); every file name is checked before anything is written; names whose spelling is a word of the schema (read from the migrations and `infra/postgres/`) or a service's role are refused, and a current name that fails gets a warning. Not taken: checking the scope (it carries its `@`).
+- Not taken: asserting in e2e that no series is left under the bare `job="access"` (Prometheus keeps an earlier run's series for five minutes, so it would flake); skipping `.env` in the rename walk (it was walked before; `.env` holds no product name today).
+
+**Checks**
+
+- Unit tests (`names.test.ts`): the display name and each spelling are renamed and reported when left behind, longer words are not, a one-word name is renamed once per spelling, the history files are left alone. `local-services.test.ts`: the namespace.
+- `pnpm verify`; `pnpm copy:drill` (the drill renames to "drill-product", display name "Drill Product", and finds no leftover); `pnpm web:e2e` 32/32, the Prometheus test reading `job="saas-foundation/access"`; `pnpm test:integration`; `pnpm infra:test`.
+- After the review fixes: `pnpm verify`; `pnpm web:e2e` 32/32; `pnpm copy:drill` OK on the second run. The first run failed in two `@workspace/error-reporting` tests that spawn a process ("says it is off and sends nothing without SENTRY_DSN", "ends with an error on an unhandled rejection without SENTRY_DSN too"), each at Vitest's 5 s timeout during the drill's uncached full verify. Unchanged code; recorded for Stage 28.

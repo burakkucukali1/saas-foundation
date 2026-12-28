@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-15
 - Amended by: docs/adr/0018 (the foundation's own versions and service images, released from tags; still no package registry)
+- Amended by: docs/adr/0032 (`project:init` also renames the display name and the other spellings of the name; telemetry carries the name as `service.namespace`)
 
 ## Context
 
