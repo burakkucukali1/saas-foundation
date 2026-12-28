@@ -950,8 +950,8 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm copy:drill` passed.
 - On this machine, with fictional values and an unresolvable `.test` endpoint in the shell:
   - `pnpm infra:up` printed "on", and the collector logged retries for the cloud exporter;
-  - `pnpm infra:test` passed 62 of 63, its observability tests among them. The one failure is the CONNECT-grant check, which also lists the silo database of a tenant left from earlier manual tests on this machine; CI starts empty.
-  - `pnpm web:e2e` passed 31 of 32, all observability tests among them (traces in Tempo, logs in Loki, metrics in Prometheus). The failure is "alice picks a tenant…", caused by the same leftover local tenants.
+  - `pnpm infra:test` passed 62 of 63, its observability tests among them. The one failure is the CONNECT-grant check, which also lists the silo database of a tenant left from earlier manual tests on this machine; CI starts empty. Fixed in Stage 22: the check accepts a service's roles on that service's own silo databases (65 of 65 on a clean database after `infra:reset`; not run again with leftover silo tenants; it does not check that `<service>_migrator` owns the silo database).
+  - `pnpm web:e2e` passed 31 of 32, all observability tests among them (traces in Tempo, logs in Loki, metrics in Prometheus). The failure is "alice picks a tenant…", caused by the same leftover local tenants. Fixed in Stage 22: the test checks for North and South and the absence of West, not the exact list (32 of 32 on a clean database).
 - Then `pnpm infra:up` without the values printed "off".
 
 **Reviews** (no critical or high finding)
@@ -977,7 +977,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - Lows fixed: the CI wording (with the keys set, `infra:up` refuses to start in CI); a redundant pattern; the new mount's source; the overlay may not redefine a local component; the start check as a tested function (`assertGrafanaCloudStartable`); no quote of the resolved config when its parse fails; cleanup that survives a failed stop.
   - Kept: `grafanaCloud` stays optional in `ComposeContext`, since the existing test contexts omit it.
   - Documented in ADR 0028 and the handbook: SQL text, database and role names (silo names carry the tenant id) and error messages also leave; `tenant.id` is the requested tenant; the collector forwards what it receives.
-  - Not taken: making `infra:test`'s CONNECT check accept silo databases. It is outside this stage; recorded below.
+  - Not taken: making `infra:test`'s CONNECT check accept silo databases. It is outside this stage; recorded below. Done in Stage 22.
 
 **Stage 20, after the fact**
 
@@ -993,9 +993,11 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Exporting from CI (needs ADR 0018's secret rule changed).
 - Making the sample image test's requests independent of keep-alive.
-- `infra:test`'s CONNECT check accepting the grants of silo databases (`<service>_(app|migrator)` on `<service>_<32 hex>`), so a machine with silo tenants passes.
+- `infra:test`'s CONNECT check accepting the grants of silo databases (`<service>_(app|migrator)` on `<service>_<32 hex>`), so a machine with silo tenants passes. Done in Stage 22 (tested on a clean database only; see the checks above).
 - A collector pipeline with its own redaction for the cloud export.
-- Not verified: the token's access policy scopes, and an export to a real Grafana Cloud stack.
+- Not verified in Stage 21: the token's access policy scopes, and an export to a real Grafana Cloud stack. Later:
+  - The scopes: Stage 22 took them from Grafana's access policy documentation (ADR 0028, amended by ADR 0029). Which scopes the OpenTelemetry tile gives a token by default is still not verified.
+  - The real export: Stage 22 checked it by the collector's counters (the cloud exporter sent as many spans, log records and metric points as the local ones, none failed), and Stage 23 records what the user saw in the stack's Explore: traces of `tenancy` and `web`, `tenancy`'s request-count series and `notification`'s series, and `notification`'s logs, as seen, with the token's scopes not read back.
 
 ## Stage 22: dependency updates, template versions in a catalog, delivery checks (2026-12-28)
 
@@ -1220,3 +1222,29 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Whatever the rest of the cut-off request asked for.
 - A test that every `package.json` script has a row in the handbook's command table (test review, low).
+
+## Stage 26: docs follow-ups (2026-12-28)
+
+**What changed**
+
+- Stage 21's entry points to Stage 22 where it closed Stage 21's items: the CONNECT-grant check (in the checks and the deferred list; tested on a clean database only), the e2e tenant switcher test, and, under "Not verified", the token scopes (from Grafana's documentation; the tile's default still not verified) and the real export (the collector's counters, then the user's look in Explore, recorded in Stage 23).
+- `docs/architecture.md`, the working-process row: after a squash-merge the stage branch is deleted and `git fetch --prune` runs; a leftover remote stage branch may be deleted one per command, only when its pull request from this repository was merged and none is open (ADR 0030).
+- `README.md`: the status line through Stage 26.
+- An empty changeset: no package changes.
+
+**Decisions**
+
+- Checked first, already current, left alone: the ADR index (0030, 0031), ADR 0014 and `CLAUDE.md` (the deletion rule), ADR 0024 and both services' READMEs (the race fix), the handbook's deferred table, the root README (Stage 25). Earlier stages' log entries that name the race keep their history; Stage 17's already says it was closed in Stage 24.
+
+**Checks**
+
+- `pnpm verify`. The pointers were checked by hand against the Stage 22 and 23 entries and ADRs 0028 and 0029.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Medium, fixed: the CONNECT pointer said more than Stage 22 showed; it now says the check ran on a clean database only.
+- Lows fixed: pointers for the e2e tenant switcher test and the Stage 21 review item; what the user saw in Explore, item by item; the deletion command in the working-process row; the README's status line through Stage 26.
+
+**Deferred**
+
+- Nothing new.
