@@ -1562,6 +1562,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm web:e2e`: 32 of 32, including the activity test with two version 2 records and none of version 1.
 - `pnpm copy:drill`: OK.
 - No realm, infrastructure, Dockerfile or dependency change, so no `infra:up` and no `images:scan`.
+- CI, first run: one e2e failure in `tenants.spec.ts`. After a deletion it looked for the role's name on the whole page, and the activity panel now names it, once the audit record had arrived (later locally than on CI). Same-tenant deletions are now checked in the roles card. The cross-tenant checks stay page-wide, the activity included.
 
 **Deferred**
 

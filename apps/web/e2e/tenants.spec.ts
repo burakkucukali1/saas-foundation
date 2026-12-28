@@ -68,13 +68,15 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
   await expect(page.getByText(southRole)).toHaveCount(0);
 
-  // Deleting removes each role from its own tenant (and leaves no test roles behind).
+  // Deleting removes each role from its own tenant (and leaves no test roles behind). The roles
+  // card only: the tenant's activity names its own roles' changes (docs/adr/0036).
+  const roles = page.locator('#roles');
   await page.getByRole('button', { name: `Delete role ${northRole}` }).click();
-  await expect(page.getByText(northRole)).toHaveCount(0);
+  await expect(roles.getByText(northRole)).toHaveCount(0);
   await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await page.getByRole('button', { name: `Delete role ${southRole}` }).click();
-  await expect(page.getByText(southRole)).toHaveCount(0);
+  await expect(roles.getByText(southRole)).toHaveCount(0);
 
   expect(violations).toEqual([]);
 });
@@ -161,7 +163,8 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
 
     for (const role of [renamed, other]) {
       await page.getByRole('button', { name: `Delete role ${role}` }).click();
-      await expect(page.getByText(role)).toHaveCount(0);
+      // In the roles list: the activity names the tenant's own role changes (docs/adr/0036).
+      await expect(roles.getByText(role)).toHaveCount(0);
     }
   } finally {
     await removeRoles(page, baseURL, NORTH.slug, [name, renamed, other]);
