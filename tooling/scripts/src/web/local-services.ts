@@ -70,14 +70,17 @@ function required(dotenv: Readonly<Record<string, string>>, keys: readonly strin
 /**
  * OpenTelemetry settings for a local process: traces, metrics and logs go over OTLP/HTTP to the
  * collector of the local infrastructure, which forwards them to Tempo, Prometheus and Loki
- * (docs/adr/0017). The web app gets the same, under its own service name.
+ * (docs/adr/0017). The web app gets the same, under its own service name. The project's name is
+ * the `service.namespace` of all of them, so two products sending to one backend (Grafana Cloud,
+ * docs/adr/0028) stay apart; Prometheus's `job` label becomes `<name>/<service>` (docs/adr/0032).
  */
 export function localTelemetryEnv(
   serviceName: string,
-  context: Pick<ComposeContext, 'ports'>,
+  context: Pick<ComposeContext, 'config' | 'ports'>,
 ): Readonly<Record<string, string>> {
   return {
     OTEL_SERVICE_NAME: serviceName,
+    OTEL_RESOURCE_ATTRIBUTES: `service.namespace=${context.config.name}`,
     OTEL_EXPORTER_OTLP_ENDPOINT: `http://127.0.0.1:${String(context.ports.OTEL_HTTP_PORT)}`,
     OTEL_EXPORTER_OTLP_PROTOCOL: 'http/protobuf',
     // As often as Prometheus scrapes (infra/prometheus), not the SDK's default of a minute.

@@ -37,7 +37,7 @@ flowchart LR
   F --> G["pnpm verify,<br/>first commit, private repo"]
 ```
 
-- `project:init` renames the project and the package scope everywhere except `docs/adr/` and `CHANGELOG.md`, and writes `project.config.json`. A different `--port-base` lets the copy run next to the foundation on one machine.
+- `project:init` renames the project name (in each spelling), the display name and the package scope everywhere except `docs/adr/`, `CHANGELOG.md` and `FOUNDATION_BASE`, and writes `project.config.json`. `pnpm copy:drill` fails on any old name left ([ADR 0032](adr/0032-complete-project-rename.md)). A different `--port-base` lets the copy run next to the foundation on one machine.
 - Keep the foundation's ADRs and number your own after them.
 - Never copy `node_modules`, `.turbo`, `.env` or Docker volumes. Create a fresh `.env` with `pnpm env:init`.
 

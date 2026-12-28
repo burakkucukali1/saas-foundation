@@ -42,7 +42,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)                                    |
 | `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                                                              |
 | `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                                                         |
-| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope] [--port-base <n>]`)                                         |
+| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope] [--display-name "<Name>"] [--port-base <n>]`)               |
 | `pnpm check:names`           | Check package names against `project.config.json`                                                                         |
 | `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                                                     |
 | `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names                                             |
@@ -92,15 +92,15 @@ project.config.json   names that change per product
    git init -b main
    ```
 
-2. **Rename** (updates `project.config.json` and every occurrence of the old name and scope, except `docs/adr/` and `CHANGELOG.md`):
+2. **Rename** (updates `project.config.json` and every occurrence of the old names, except `docs/adr/`, `CHANGELOG.md` and `FOUNDATION_BASE`):
 
    ```sh
-   pnpm project:init --name my-product --port-base 16000
+   pnpm project:init --name my-product --display-name "My Product" --port-base 16000
    pnpm install
    pnpm format   # new names change line widths
    ```
 
-   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. The session cookie (`__Host-<name>-session`) and the web app's Redis keys follow the name at run time; the Keycloak redirect URIs follow the port base (`WEB_PORT`).
+   This renames the product name everywhere, in each spelling (`my-product`, `my_product`, `MY_PRODUCT`, `myProduct`, `MyProduct`): the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. The display name (`--display-name`, else made from the name) replaces the web app's title and the Grafana folder of the dashboard and the alert rules. It also renames the workspace scope and sets the port base. Database and role names and the OpenTelemetry service names are per service, and Keycloak's client ids (`web`, `local-dev-cli`) are fixed, so they don't change; database migrations and `infra/postgres/` are never rewritten, and names that would rewrite database or code words (`tenant-id`, `postgres`, a service's name) are refused. The session cookie (`__Host-<name>-session`), the web app's Redis keys and the OpenTelemetry `service.namespace` of every local service and the web app follow the name at run time (so Prometheus's `job` label is `<name>/<service>`); the Keycloak redirect URIs follow the port base (`WEB_PORT`). `pnpm copy:drill` fails if any old name is left outside those three places ([ADR 0032](docs/adr/0032-complete-project-rename.md)).
 
 3. **Remove the samples** if you do not want them: `pnpm project:remove-sample`, then `pnpm install` (`check:template` then skips; the copy drill still proves the template by generating a service).
 4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.

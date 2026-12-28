@@ -6,11 +6,12 @@ import {
   localMigrationEnv,
   localServiceEnv,
   localServiceUrls,
+  localTelemetryEnv,
   SERVICE_ARGS,
 } from '../src/web/local-services.ts';
 
 const context = {
-  config: { name: 'example-product', scope: '@x', portBase: 15000 },
+  config: { name: 'example-product', scope: '@x', displayName: 'Example Product', portBase: 15000 },
   ports: infraPorts(15000),
 };
 const dotenv = {
@@ -35,6 +36,12 @@ describe('the local services', () => {
     expect(env['RABBITMQ_URL']).toBe('amqp://tenancy:fictional-broker@127.0.0.1:15672');
     expect(env['OIDC_ISSUER']).toBe('http://localhost:15080/realms/example-product');
     expect(env['OTEL_SERVICE_NAME']).toBe('tenancy');
+    // The project's name is the namespace of every service (docs/adr/0032), and of the web app.
+    expect(env['OTEL_RESOURCE_ATTRIBUTES']).toBe('service.namespace=example-product');
+    expect(localTelemetryEnv('web', context)).toMatchObject({
+      OTEL_SERVICE_NAME: 'web',
+      OTEL_RESOURCE_ATTRIBUTES: 'service.namespace=example-product',
+    });
     expect(env['OTEL_EXPORTER_OTLP_ENDPOINT']).toBe('http://127.0.0.1:15318');
     expect(env['OTEL_METRIC_EXPORT_INTERVAL']).toBe('15000');
     expect(env['LOG_LEVEL']).toBe('info');

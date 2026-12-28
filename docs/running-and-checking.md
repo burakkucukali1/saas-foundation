@@ -126,7 +126,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 - **Turn it off:** empty all three, then `pnpm infra:up` (prints `off`). With only some of them set, a value with spaces around it, or an endpoint that is not `https`, `pnpm infra:up` stops with a message naming the keys. `infra:down`, `reset` and `logs` still work then. In CI (`CI=true`), `infra:up` refuses to start when the keys are set.
 - **What leaves your machine:** spans with routes and requested tenant ids, SQL text without parameter values, database names (silo databases carry the tenant id), the services' redacted log lines with tenant and request ids, error messages, and metrics every 15 s. Test runs (`web:e2e`, `infra:test`) go out too. Any local process can send to the collector, and that goes out under your token. Decide all this before turning it on, and give the token only write rights and an expiry ([ADR 0028](adr/0028-optional-export-to-grafana-cloud.md)).
 - **Healthy:** in the local Grafana → Explore → Prometheus, `otelcol_exporter_sent_spans{exporter="otlphttp/grafana_cloud"}` (and `…_sent_log_records`, `…_sent_metric_points`) grows like the local exporters' counters, and `otelcol_exporter_send_failed_spans{exporter="otlphttp/grafana_cloud"}` has no data. `pnpm infra:logs otel-collector` shows `Exporting failed` for `otlphttp/grafana_cloud` when the endpoint or the token is wrong (401 for a wrong instance ID or token, 403 for a missing scope; unverified which code Grafana sends for which case). The local exporters keep working meanwhile.
-- **In your stack:** Explore, within a minute. Traces data source: TraceQL `{resource.service.name="tenancy"}`; a trace has spans such as `GET /…` with `http.*` and `db.*` attributes. Logs data source: `{service_name="notification"}` shows the notification service's log lines. Prometheus data source: `http_server_request_duration_seconds_count{job="tenancy"}`. Data source names differ per stack; pick the stack's traces, logs and Prometheus ones. All three showed data on 2026-12-28 (ADR 0028).
+- **In your stack:** Explore, within a minute. Traces data source: TraceQL `{resource.service.name="tenancy"}`; a trace has spans such as `GET /…` with `http.*` and `db.*` attributes. Logs data source: `{service_name="notification"}` shows the notification service's log lines. Prometheus data source: `http_server_request_duration_seconds_count{job="saas-foundation/tenancy"}` (the job is `<project name>/<service>`, [ADR 0032](adr/0032-complete-project-rename.md)). Data source names differ per stack; pick the stack's traces, logs and Prometheus ones. All three showed data on 2026-12-28 (ADR 0028).
 - **Not in CI:** the workflows use no secret but `GITHUB_TOKEN` ([ADR 0018](adr/0018-releases-images-and-secret-sources.md)), so a GitHub secret would not be read.
 
 ## Service health endpoints
@@ -176,7 +176,7 @@ The web app ignores an incoming `traceparent` header unless `WEB_TRUST_INCOMING_
 
 ## Dashboard and alerts
 
-**Dashboard** "Services overview" (folder Platform, <http://localhost:15300/d/services-overview>; it asks you to sign in first):
+**Dashboard** "Services overview" (folder SaaS Foundation, the project's display name; <http://localhost:15300/d/services-overview>; it asks you to sign in first):
 
 - Requests per second, per service
 - Server errors (5xx share)
@@ -185,7 +185,7 @@ The web app ignores an incoming `traceparent` header unless `WEB_TRUST_INCOMING_
 - Dead letters, per queue
 - Logs, filtered by the tenant id typed at the top
 
-**Alert rules** (folder Platform, Alerting → Alert rules):
+**Alert rules** (folder SaaS Foundation, Alerting → Alert rules):
 
 | Rule                    | Fires when                                                           |
 | ----------------------- | -------------------------------------------------------------------- |
@@ -229,14 +229,14 @@ Run them from the repository root. Docker means Docker Desktop must be running; 
 
 ### Copy, rename, generate
 
-| Command                                                               | When                                                                                                                                      |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm project:init --name <kebab> [--scope @kebab] [--port-base <n>]` | Rename a fresh copy                                                                                                                       |
-| `pnpm project:remove-sample`                                          | Delete `examples/sample` from a copy; then `pnpm install`                                                                                 |
-| `pnpm service:new <name> [--example]`                                 | New service from the template                                                                                                             |
-| `pnpm copy:drill`                                                     | Prove the whole copy workflow in a temporary directory (CI runs it)                                                                       |
-| `pnpm template:link`                                                  | Once after install: let the editor resolve `tooling/service-template` ([ADR 0022](adr/0022-editor-resolution-of-the-service-template.md)) |
-| `pnpm keycloak:theme`                                                 | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                                     |
+| Command                                                                                         | When                                                                                                                                      |
+| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm project:init --name <kebab> [--scope @kebab] [--display-name "<Name>"] [--port-base <n>]` | Rename a fresh copy                                                                                                                       |
+| `pnpm project:remove-sample`                                                                    | Delete `examples/sample` from a copy; then `pnpm install`                                                                                 |
+| `pnpm service:new <name> [--example]`                                                           | New service from the template                                                                                                             |
+| `pnpm copy:drill`                                                                               | Prove the whole copy workflow in a temporary directory (CI runs it)                                                                       |
+| `pnpm template:link`                                                                            | Once after install: let the editor resolve `tooling/service-template` ([ADR 0022](adr/0022-editor-resolution-of-the-service-template.md)) |
+| `pnpm keycloak:theme`                                                                           | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                                     |
 
 ### Checks that `verify` already runs
 

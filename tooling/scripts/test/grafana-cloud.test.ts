@@ -143,7 +143,7 @@ describe('assertGrafanaCloudStartable', () => {
 describe('composeArgs with the Grafana Cloud export', () => {
   const context = {
     root: ROOT,
-    config: { name: 'demo-product', scope: '@demo', portBase: 20000 },
+    config: { name: 'demo-product', scope: '@demo', displayName: 'Demo Product', portBase: 20000 },
     ports: infraPorts(20000),
   };
 
