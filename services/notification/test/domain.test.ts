@@ -12,6 +12,7 @@ import {
   type Notification,
 } from '../src/domain/notification.ts';
 import { renderInvitationEmail } from '../src/domain/invitation-email.ts';
+import { renderWelcomeEmail } from '../src/domain/welcome-email.ts';
 import { renderEmail, TEMPLATES } from '../src/domain/templates.ts';
 
 const NOW = new Date('2026-12-19T10:00:00.000Z');
@@ -149,6 +150,26 @@ describe('the invitation email (docs/adr/0035)', () => {
       'en',
     );
     expect(subject).toBe('You are invited to North Bcc: x@example.test');
+  });
+});
+
+describe('the welcome email (docs/adr/0039)', () => {
+  it('names the tenant and its owner, in each language, without a link', () => {
+    const en = renderWelcomeEmail('North', 'en');
+    expect(en.subject).toBe('Welcome to North');
+    expect(en.text).toContain('North is ready, and you are its owner.');
+    const de = renderWelcomeEmail('North', 'de');
+    expect(de.subject).toBe('Willkommen bei North');
+    expect(de.text).toContain('North ist bereit');
+    expect(`${en.text}${de.text}`).not.toMatch(/https?:/);
+  });
+
+  it('keeps the subject on one line, without invisible format characters', () => {
+    const { subject } = renderWelcomeEmail(
+      `North\r\nBcc: x@example.test${String.fromCharCode(0x202e)}`,
+      'en',
+    );
+    expect(subject).toBe('Welcome to North Bcc: x@example.test');
   });
 });
 

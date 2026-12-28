@@ -11,6 +11,7 @@ import { SlugTakenError, type ProvisioningStore } from '../application/provision
 import {
   PROVISIONING_STEPS,
   SAGA_STATES,
+  TENANT_ORIGINS,
   TENANT_STATUSES,
   type ProvisioningSaga,
 } from '../domain/provisioning.ts';
@@ -33,6 +34,7 @@ interface SagaRow {
   readonly completed_steps: string[];
   readonly state: string;
   readonly attempts: number;
+  readonly origin: string;
 }
 
 function oneOf<T extends string>(values: readonly T[], value: string, what: string): T {
@@ -50,6 +52,7 @@ function toSaga(row: SagaRow): ProvisioningSaga {
       name: row.name,
       owner: row.owner_subject,
       placement: oneOf(PLACEMENTS, row.placement, 'placement'),
+      origin: oneOf(TENANT_ORIGINS, row.origin, 'tenant origin'),
     },
     status: oneOf(TENANT_STATUSES, row.status, 'tenant status'),
     state: oneOf(SAGA_STATES, row.state, 'saga state'),
@@ -71,7 +74,46 @@ function isSlugTaken(error: unknown): boolean {
   );
 }
 
-export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
+/**
+ * Takes the advisory session lock of `key` on a connection of its own, held until released; it ends
+ * with the session if the process dies. Undefined when another session holds it.
+ */
+export async function sessionLock(
+  pool: pg.Pool,
+  key: string,
+): Promise<(() => Promise<void>) | undefined> {
+  const client = await pool.connect();
+  try {
+    const { rows } = await client.query<{ locked: boolean }>(
+      'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
+      [key],
+    );
+    if (rows[0]?.locked !== true) {
+      client.release();
+      return undefined;
+    }
+  } catch (error) {
+    client.release(true);
+    throw error;
+  }
+  return async () => {
+    try {
+      await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [key]);
+      client.release();
+    } catch (error) {
+      // Dropping the connection ends the session, and with it the lock.
+      client.release(true);
+      throw error;
+    }
+  };
+}
+
+/**
+ * `locks` holds the session locks, a connection each for a whole run: the service gives them a
+ * small pool of their own, so runs never take the connections its transactions need
+ * (docs/adr/0039). The CLI uses the one pool.
+ */
+export function postgresProvisioningStore(pool: pg.Pool, locks: pg.Pool = pool): ProvisioningStore {
   async function updateSaga(tenantId: string, sql: string, values: unknown[]): Promise<void> {
     await withTenantTransaction(pool, tenantId, (client) =>
       client.query(sql, [tenantId, ...values]),
@@ -79,36 +121,8 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
   }
 
   return {
-    async lock(slug) {
-      // A session lock on a connection of its own, held for the whole run; it ends with the session
-      // if the process dies.
-      const client = await pool.connect();
-      try {
-        const { rows } = await client.query<{ locked: boolean }>(
-          'SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked',
-          [`${LOCK_PREFIX}${slug}`],
-        );
-        if (rows[0]?.locked !== true) {
-          client.release();
-          return undefined;
-        }
-      } catch (error) {
-        client.release(true);
-        throw error;
-      }
-      return async () => {
-        try {
-          await client.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [
-            `${LOCK_PREFIX}${slug}`,
-          ]);
-          client.release();
-        } catch (error) {
-          // Dropping the connection ends the session, and with it the lock.
-          client.release(true);
-          throw error;
-        }
-      };
-    },
+    // Held for the whole run.
+    lock: (slug) => sessionLock(locks, `${LOCK_PREFIX}${slug}`),
 
     async findBySlug(slug) {
       const { rows: found } = await withSettingsTransaction(
@@ -121,7 +135,7 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         client.query<SagaRow>(
           `SELECT s.tenant_id, t.slug, t.name, t.placement, t.status, s.owner_subject,
-                  s.completed_steps, s.state, s.attempts
+                  s.completed_steps, s.state, s.attempts, s.origin
              FROM provisioning_sagas s JOIN tenants t ON t.id = s.tenant_id
             WHERE s.tenant_id = $1`,
           [tenantId],
@@ -141,9 +155,9 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
           );
           await client.query(
             `INSERT INTO provisioning_sagas
-               (tenant_id, owner_subject, completed_steps, state, started_at, updated_at)
-             VALUES ($1, $2, ARRAY['register'], 'running', $3, $3)`,
-            [tenantId, request.owner, at],
+               (tenant_id, owner_subject, completed_steps, state, started_at, updated_at, origin)
+             VALUES ($1, $2, ARRAY['register'], 'running', $3, $3, $4)`,
+            [tenantId, request.owner, at, request.origin ?? 'operator'],
           );
         });
       } catch (error) {
@@ -233,12 +247,13 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
         if (status !== 'provisioning') throw new Error('The tenant is not being provisioned.');
         // A statement of its own, after the lock: under READ COMMITTED it sees what a
         // beginCompensation that held the lock committed (a join would keep the old saga row).
-        const saga = await client.query<{ state: string }>(
-          'SELECT state FROM provisioning_sagas WHERE tenant_id = $1 FOR UPDATE',
+        const saga = await client.query<{ state: string; origin: string }>(
+          'SELECT state, origin FROM provisioning_sagas WHERE tenant_id = $1 FOR UPDATE',
           [tenantId],
         );
         // A compensating saga is being undone: never activate it, even from a second run.
-        if (saga.rows[0]?.state !== 'running') {
+        const row = saga.rows[0];
+        if (row?.state !== 'running') {
           throw new Error('The provisioning saga is not running.');
         }
         await client.query(`UPDATE tenants SET status = 'active' WHERE id = $1`, [tenantId]);
@@ -249,7 +264,11 @@ export function postgresProvisioningStore(pool: pg.Pool): ProvisioningStore {
             WHERE tenant_id = $1 AND NOT ('activate' = ANY (completed_steps))`,
           [tenantId, at],
         );
-        const payload: TenantProvisionedPayload = { placement };
+        // The origin the saga was registered with, whichever run finishes it (docs/adr/0039).
+        const payload: TenantProvisionedPayload = {
+          placement,
+          origin: oneOf(TENANT_ORIGINS, row.origin, 'tenant origin'),
+        };
         await enqueueEvent(client, {
           type: TENANCY_EVENTS.tenantProvisioned,
           tenantId,

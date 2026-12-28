@@ -44,9 +44,11 @@ The notification service tells a tenant's members what concerns the whole tenant
 | Service operation                            | Caller                                 |
 | -------------------------------------------- | -------------------------------------- |
 | `POST /tenants/{tenantId}/invitation-emails` | the tenancy service's own token (0034) |
+| `POST /tenants/{tenantId}/welcome-emails`    | the tenancy service's own token (0034) |
 
 - It sends one invitation email (docs/adr/0035) while the caller waits: `{ to, locale, tenantName, acceptUrl, expiresAt }`. It answers 204 once the mail server took it, 503 when it did not, and 403 for any other token, a user's included.
 - Nothing of it is stored or queued: the link holds the invitation's secret, which stays only in the email. Logs carry the tenant and the error kind only.
+- The welcome email (docs/adr/0039) works the same way: `{ to, locale, tenantName }`, plain text without a link, sent to the owner of a tenant they made for themselves.
 
 ## Tenant data
 

@@ -3,6 +3,7 @@ import { accessUrl } from '@workspace/authz';
 import { port } from '@workspace/config';
 import { LOG_LEVELS } from '@workspace/logger';
 import { z } from 'zod';
+import { INVITATIONS_PER_DAY } from './domain/invitation.ts';
 
 /** Service name: database `<name>`, roles `<name>_migrator` and `<name>_app`, telemetry service name. */
 export const SERVICE_NAME = 'tenancy';
@@ -33,6 +34,17 @@ export const serviceConfig = z.object({
    * without the broker; the events wait in the outbox until it is back.
    */
   RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
+  /**
+   * How long a self-service request waits for the access service to confirm its owner
+   * (docs/adr/0039); the provisioning saga is undone after that. The web app waits 45 s for the whole
+   * request, and the welcome email may take 10 s after it, so at most 20 s.
+   */
+  OWNER_CONFIRMATION_TIMEOUT_MS: z.coerce.number().int().min(1000).max(20_000).default(15_000),
+  /**
+   * How many invitations a tenant may make in 24 hours, withdrawn ones included (docs/adr/0039).
+   * Local runs raise it: their database keeps the e2e tenants and their invitations between runs.
+   */
+  INVITATIONS_PER_DAY: z.coerce.number().int().min(1).max(10_000).default(INVITATIONS_PER_DAY),
   /**
    * The access service, such as `http://access:3000`: the member operations run only when it allows
    * the caller, and removing a member is reserved there first (docs/adr/0013, 0031). The caller's

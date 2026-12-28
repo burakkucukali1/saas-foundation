@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
+- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred)
 
 ## Context
 
@@ -87,7 +88,9 @@ revokedBy, reason: 'withdrawn' | 'not-sent' }`, each in the outbox with the chan
 - Sending is not rate-limited: a member with `tenancy.members.manage` can invite and withdraw in a
   loop and have the product's sender email any address, with the tenant's name in the subject.
   Limits per tenant and per address are deferred; they are a prerequisite of self-service sign-up
-  (Stage 34), when anyone can make a tenant.
+  (Stage 34), when anyone can make a tenant. (Amended by ADR 0039: a self-service tenant starts on
+  `solo`, whose one seat its owner holds, so it can invite nobody until it buys a plan; the limits
+  stay deferred until self-service tenants get a plan with more members.)
 - The tenant's name goes into the email without control and invisible format characters, cut to
   the 200 characters the notification service accepts (`emailTenantName`).
 - An invitation outlives its inviter's role: a member who is removed or loses

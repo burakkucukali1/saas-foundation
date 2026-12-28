@@ -26,6 +26,7 @@ vi.mock('../src/server/runtime.ts', () => ({
 const {
   acceptInvitation,
   changeMemberRole,
+  createTenant,
   invitationsOf,
   invite,
   membersOf,
@@ -47,11 +48,16 @@ interface Sent {
 }
 
 /** Answers each request with `route(method, url)`, and records what was sent. */
+/** The authorization header of each call, in order. */
+const authorizations: (string | null)[] = [];
+
 function serve(route: (method: string, url: string) => { status: number; body?: unknown }): Sent[] {
   const sent: Sent[] = [];
+  authorizations.length = 0;
   vi.stubGlobal('fetch', (input: string | URL, init?: RequestInit) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
+    authorizations.push(new Headers(init?.headers).get('authorization'));
     sent.push({
       method,
       url,
@@ -201,6 +207,24 @@ describe('invitations', () => {
     await expect(acceptInvitation('fictional-token-of-a-link')).rejects.toMatchObject({
       status: 403,
     });
+  });
+});
+
+describe('createTenant (docs/adr/0039)', () => {
+  const request = { slug: 'north', name: 'North', locale: 'de' } as const;
+
+  it('asks the tenancy service with the user’s token, and answers the tenant made', async () => {
+    const sent = serve(() => ({ status: 201, body: tenant }));
+    await expect(createTenant(request)).resolves.toEqual(tenant);
+    expect(sent).toEqual([
+      { method: 'POST', url: 'http://tenancy.example.test/tenants', body: request },
+    ]);
+    expect(authorizations).toEqual(['Bearer fictional-token']);
+  });
+
+  it('passes a refusal on (a tenant already: 409)', async () => {
+    serve(() => ({ status: 409, body: { status: 409 } }));
+    await expect(createTenant(request)).rejects.toMatchObject({ status: 409 });
   });
 });
 

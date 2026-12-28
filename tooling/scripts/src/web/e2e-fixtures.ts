@@ -5,6 +5,7 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { ComposeContext } from '../infra/compose.ts';
+import { kcadmScript, runKcadm } from '../infra/keycloak-realm.ts';
 import { provisioningEnv } from '../tenancy/provisioning-env.ts';
 
 export interface E2eTenant {
@@ -85,6 +86,51 @@ export function provisionedTenantId(stdout: string): string {
     if (typeof tenantId === 'string' && UUID.test(tenantId)) return tenantId.toLowerCase();
   }
   throw new Error('The provisioning CLI printed no tenant id.');
+}
+
+/** Makes a user of the realm from the JSON on stdin ($1 is the realm). */
+export const CREATE_USER_SCRIPT = kcadmScript(
+  '/opt/keycloak/bin/kcadm.sh create users -r "$1" --config "$cfg" -f - >/dev/null',
+);
+
+/**
+ * A fictional user's representation for Keycloak: a verified address, the local test password, and
+ * a name, so Keycloak asks nothing before the first sign-in. For stdin only: it holds the password.
+ */
+export function signupUserInput(username: string, password: string): string {
+  return JSON.stringify({
+    username,
+    email: `${username}@example.test`,
+    firstName: 'Signup',
+    lastName: 'Example',
+    enabled: true,
+    emailVerified: true,
+    credentials: [{ type: 'password', value: password, temporary: false }],
+  });
+}
+
+/**
+ * Makes a new fictional user in the local realm for this run, with a verified address and no
+ * tenant: the self-service test makes a tenant of its own with it (apps/web/e2e/self-service.spec.ts,
+ * docs/adr/0039), which a user can do once. Returns the username, which is also the slug the test
+ * uses; the users stay in the local realm, like the tests' other local data.
+ */
+export function createSignupUser(
+  context: ComposeContext,
+  dotenv: Readonly<Record<string, string>>,
+  now: Date = new Date(),
+): string {
+  const password = dotenv['LOCAL_TEST_USER_PASSWORD'] ?? '';
+  if (password === '')
+    throw new Error('.env lacks LOCAL_TEST_USER_PASSWORD. Run `pnpm env:init` first.');
+  const username = `e2e-signup-${now.getTime().toString(36)}`;
+  const result = runKcadm(context, CREATE_USER_SCRIPT, context.config.name, {
+    input: signupUserInput(username, password),
+  });
+  if (result.status !== 0) {
+    throw new Error(`Keycloak did not make the e2e user (exit ${String(result.status)}).`);
+  }
+  return username;
 }
 
 /**

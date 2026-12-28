@@ -19,6 +19,7 @@ import {
   inMemoryMemberStore,
   recordingMailer,
 } from './support/fake-members.ts';
+import { unusedSelfService } from './support/fake-self-service.ts';
 import { bearer, fakeVerifier, serviceBearer } from './support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS } from './support/fixtures.ts';
 import { inMemoryOperatorDirectory } from './support/in-memory-operator-directory.ts';
@@ -73,6 +74,7 @@ async function world() {
       clock: () => NOW,
     }),
     operator: operatorUseCases({ directory, clock: () => NOW }),
+    selfService: unusedSelfService,
     access,
     verifier: fakeVerifier,
     readiness: {},

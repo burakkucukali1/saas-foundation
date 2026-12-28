@@ -222,6 +222,16 @@ describe('tenancy events v1', () => {
     expect(tenantProvisionedPayload.safeParse({ placement: 'cloud' }).success).toBe(false);
   });
 
+  it('names how a tenant came to be, and still reads an event from before it was named', () => {
+    for (const origin of ['operator', 'self-service']) {
+      expect(tenantProvisionedPayload.safeParse({ placement: 'pool', origin }).success).toBe(true);
+    }
+    expect(tenantProvisionedPayload.safeParse({ placement: 'pool' }).success).toBe(true);
+    expect(
+      tenantProvisionedPayload.safeParse({ placement: 'pool', origin: 'signup' }).success,
+    ).toBe(false);
+  });
+
   it('answers a membership with the id of the tenancy event', () => {
     expect(
       membershipAppliedPayload.safeParse({

@@ -146,6 +146,22 @@ export const newInvitationSchema = z.strictObject({
   locale: z.enum(EMAIL_LOCALES),
 });
 
+/**
+ * What the browser may send to make a tenant for the signed-in user (docs/adr/0039): its slug and
+ * name, and the language of the welcome email (the user's own). The owner is the user of the
+ * session, never a value from the browser; the tenancy service checks everything again.
+ */
+export const newTenantSchema = z.strictObject({
+  slug: z.string().regex(TENANT_SLUG),
+  name: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^\P{Cc}*$/u)
+    .refine((value) => value.trim() !== ''),
+  locale: z.enum(EMAIL_LOCALES),
+});
+
 /** What the browser may send to accept an invitation: the token of its link. */
 export const acceptInvitationSchema = z.strictObject({ token: z.string().min(1).max(200) });
 
@@ -211,6 +227,7 @@ export type Member = Members['items'][number];
 export type Invitations = z.infer<typeof invitationsSchema>;
 export type Invitation = Invitations['items'][number];
 export type NewInvitation = z.infer<typeof newInvitationSchema>;
+export type NewTenant = z.infer<typeof newTenantSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;
 export type NewRole = z.infer<typeof newRoleSchema>;

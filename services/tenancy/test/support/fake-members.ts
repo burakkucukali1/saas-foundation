@@ -15,7 +15,11 @@ import {
   type MemberChecks,
   type MemberStore,
 } from '../../src/application/members.ts';
-import type { PendingInvitation } from '../../src/domain/invitation.ts';
+import {
+  INVITATION_BUDGET_WINDOW_MS,
+  INVITATIONS_PER_DAY,
+  type PendingInvitation,
+} from '../../src/domain/invitation.ts';
 import type { Tenant } from '../../src/domain/tenant.ts';
 
 // Stand-ins for the member API's collaborators. The PostgreSQL store is covered in
@@ -178,6 +182,11 @@ export function inMemoryInvitationStore(
       if (limit !== null && members.count(tenantId) + pending.length >= limit) {
         return Promise.resolve({ status: 'limit' });
       }
+      const since = invitation.createdAt.getTime() - INVITATION_BUDGET_WINDOW_MS;
+      const made = invitations.filter(
+        (each) => each.tenantId === tenantId && each.createdAt.getTime() > since,
+      );
+      if (made.length >= INVITATIONS_PER_DAY) return Promise.resolve({ status: 'budget' });
       next += 1;
       const id = `0e0e0e0e-0000-4000-8000-${String(next).padStart(12, '0')}`;
       invitations.push({

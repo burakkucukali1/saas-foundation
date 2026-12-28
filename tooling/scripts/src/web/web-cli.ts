@@ -6,7 +6,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { composeContext, ENV_FILE } from '../infra/compose.ts';
 import { readEnvFile } from '../infra/env-file.ts';
-import { provisionE2eTenants } from './e2e-fixtures.ts';
+import { createSignupUser, provisionE2eTenants } from './e2e-fixtures.ts';
 import { startFakeSentry } from './fake-sentry.ts';
 import { localServiceUrls, localTelemetryEnv, startLocalServices } from './local-services.ts';
 import { e2eEnv, errorReportingEnv, webEnv } from './web-env.ts';
@@ -54,6 +54,8 @@ try {
     // The tests learn the tenants' ids (not secret) to act as an operator would.
     if (command === 'e2e') {
       env['E2E_TENANT_IDS'] = JSON.stringify(await provisionE2eTenants(context, dotenv));
+      // A new user without a tenant, for the self-service test (docs/adr/0039).
+      env['E2E_SIGNUP_USER'] = createSignupUser(context, dotenv);
     }
     console.log(`Web app: http://localhost:${String(context.ports.WEB_PORT)}`);
     // Fixed command lines (no user input), run through the shell so pnpm resolves on Windows too.

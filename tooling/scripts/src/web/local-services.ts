@@ -35,6 +35,8 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
       ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
       NOTIFICATION_URL: `http://127.0.0.1:${String(ports.NOTIFICATION_PORT)}`,
       INVITATION_URL: `http://localhost:${String(ports.WEB_PORT)}/invitations/accept`,
+      // The local database keeps the e2e tenants, and their invitations, from run to run.
+      INVITATIONS_PER_DAY: '10000',
       SERVICE_CLIENT_SECRET: dotenv['TENANCY_CLIENT_SECRET'] ?? '',
     }),
   },

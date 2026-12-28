@@ -27,6 +27,7 @@ import { postgresMemberStore } from '../src/infrastructure/postgres-member-store
 import { postgresOperatorDirectory } from '../src/infrastructure/postgres-operator-directory.ts';
 import { createServiceApp } from '../src/presentation/http/app.ts';
 import { fakeAccessClient } from '../test/support/fake-members.ts';
+import { unusedSelfService } from '../test/support/fake-self-service.ts';
 import { bearer, fakeVerifier } from '../test/support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS, MEMBERSHIPS, NOBODY } from '../test/support/fixtures.ts';
 
@@ -258,6 +259,8 @@ describe('the HTTP API on the database', () => {
         directory: postgresOperatorDirectory(app()),
         clock: () => new Date(),
       }),
+      // Covered by postgres-self-service.test.ts.
+      selfService: unusedSelfService,
       access: fakeAccessClient(() => false),
       verifier: fakeVerifier,
       readiness: {},

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { infraPorts } from '../src/infra/ports.ts';
-import { E2E_TENANTS, jwtSubject, provisionedTenantId } from '../src/web/e2e-fixtures.ts';
+import {
+  CREATE_USER_SCRIPT,
+  E2E_TENANTS,
+  jwtSubject,
+  provisionedTenantId,
+  signupUserInput,
+} from '../src/web/e2e-fixtures.ts';
 import {
   LOCAL_SERVICES,
   localMigrationEnv,
@@ -64,6 +70,8 @@ describe('the local services', () => {
     // The notification service sends the invitation, whose link opens the web app (docs/adr/0035).
     expect(env['NOTIFICATION_URL']).toBe('http://127.0.0.1:15405');
     expect(env['INVITATION_URL']).toBe('http://localhost:15000/invitations/accept');
+    // Local runs keep their tenants, so a day's invitations add up over many runs (docs/adr/0039).
+    expect(env['INVITATIONS_PER_DAY']).toBe('10000');
     // Tenancy's own identity reserves a member's removal (docs/adr/0034); no other service has one.
     expect(env['SERVICE_CLIENT_SECRET']).toBe('fictional-tenancy-client-secret');
     expect(localServiceEnv(access, context, dotenv)['SERVICE_CLIENT_SECRET']).toBeUndefined();
@@ -218,5 +226,25 @@ describe('provisionedTenantId', () => {
     '{"id":"0a0a0a0a-0000-4000-8000-00000000000a"}',
   ])('refuses %j', (stdout) => {
     expect(() => provisionedTenantId(stdout)).toThrow('no tenant id');
+  });
+});
+
+describe('the self-service e2e user (docs/adr/0039)', () => {
+  it('has a verified address, the test password and a name, so Keycloak asks nothing first', () => {
+    const user: unknown = JSON.parse(signupUserInput('e2e-signup-abc', 'fictional-password'));
+    expect(user).toEqual({
+      username: 'e2e-signup-abc',
+      email: 'e2e-signup-abc@example.test',
+      firstName: 'Signup',
+      lastName: 'Example',
+      enabled: true,
+      emailVerified: true,
+      credentials: [{ type: 'password', value: 'fictional-password', temporary: false }],
+    });
+  });
+
+  it('makes the user from stdin, so the password is never an argument', () => {
+    expect(CREATE_USER_SCRIPT).toContain('kcadm.sh create users -r "$1" --config "$cfg" -f -');
+    expect(CREATE_USER_SCRIPT).not.toContain('password=');
   });
 });

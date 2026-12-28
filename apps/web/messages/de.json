@@ -25,6 +25,18 @@
     "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "tenants": "Ihre Mandanten",
     "noTenants": "Sie sind noch Mitglied keines Mandanten.",
+    "create": {
+      "title": "Eigenen Mandanten anlegen",
+      "name": "Name",
+      "slug": "Adressname",
+      "slugHint": "3 bis 63 Kleinbuchstaben, Ziffern und Bindestriche; er ist Teil der Adresse des Mandanten.",
+      "submit": "Mandanten anlegen",
+      "submitting": "Der Mandant wird angelegt…",
+      "unverified": "Nur ein Konto mit bestätigter E-Mail-Adresse kann einen Mandanten anlegen.",
+      "conflict": "Dieser Adressname ist vergeben, oder Sie sind bereits Mitglied eines Mandanten.",
+      "invalid": "Der Name oder der Adressname wird nicht angenommen.",
+      "failed": "Der Mandant konnte nicht angelegt werden. Bitte versuchen Sie es später erneut."
+    },
     "welcome": "Willkommen",
     "intro": "Ein Ausgangspunkt für ein Produkt: Melden Sie sich an, um Ihre Mandanten zu sehen.",
     "placeholder": "Platzhalter",

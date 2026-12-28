@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { invitationEmails } from '../src/application/invitation-emails.ts';
+import { welcomeEmails } from '../src/application/welcome-emails.ts';
 import { notificationUseCases } from '../src/application/notifications.ts';
 import type { Notification } from '../src/domain/notification.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
@@ -50,6 +51,7 @@ beforeAll(async () => {
       clock: () => NOW,
     }),
     invitationEmails: invitationEmails({ sender }),
+    welcomeEmails: welcomeEmails({ sender }),
     verifier: fakeVerifier,
     access,
     readiness: { database: () => Promise.resolve() },
@@ -271,6 +273,54 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
     ['a name with a line break', { ...invitation, tenantName: 'North\nBcc: x@example.test' }],
     ['an unknown language', { ...invitation, locale: 'fr' }],
     ['a field too many', { ...invitation, cc: 'other@example.test' }],
+  ])('answers 400 for %s', async (_case, body) => {
+    expect((await send(serviceBearer('tenancy'), body)).status).toBe(400);
+  });
+});
+
+describe('welcome emails over HTTP (docs/adr/0039)', () => {
+  const welcome = { to: 'owner@example.test', locale: 'de', tenantName: 'North' };
+  const send = (headers: Record<string, string>, body: unknown = welcome) =>
+    fetch(`${base}/tenants/${TENANT}/welcome-emails`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it("sends the email at once for the tenancy service's own token, and stores nothing", async () => {
+    const before = sender.sent.length;
+    const checks = access.checks.length;
+    expect((await send(serviceBearer('tenancy'))).status).toBe(204);
+    expect(sender.sent.slice(before)).toEqual([
+      expect.objectContaining({ to: 'owner@example.test', subject: 'Willkommen bei North' }),
+    ]);
+    expect(access.checks.length).toBe(checks);
+    expect(memory.deliveries).toEqual([]);
+  });
+
+  it('refuses every other caller: 403 with a token, 401 without', async () => {
+    const before = sender.sent.length;
+    for (const headers of [bearer(MEMBER), bearer(STRANGER), serviceBearer('access')]) {
+      expect((await send(headers)).status).toBe(403);
+    }
+    expect((await send({})).status).toBe(401);
+    expect(sender.sent.length).toBe(before);
+  });
+
+  it('answers 503 when the mail server does not take the email', async () => {
+    sender.fail = new Error('fictional outage');
+    try {
+      expect((await send(serviceBearer('tenancy'))).status).toBe(503);
+    } finally {
+      sender.fail = undefined;
+    }
+  });
+
+  it.each([
+    ['an address that is none', { ...welcome, to: 'not-an-address' }],
+    ['a name with a line break', { ...welcome, tenantName: 'North\nBcc: x@example.test' }],
+    ['an unknown language', { ...welcome, locale: 'fr' }],
+    ['a field too many', { ...welcome, acceptUrl: 'http://localhost/' }],
   ])('answers 400 for %s', async (_case, body) => {
     expect((await send(serviceBearer('tenancy'), body)).status).toBe(400);
   });

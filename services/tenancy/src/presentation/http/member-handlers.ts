@@ -12,6 +12,7 @@ import type { Logger } from '@workspace/logger';
 import type { Request } from 'express';
 import type { z } from 'zod';
 import {
+  InvitationBudgetError,
   InvitationForAnotherAddressError,
   InvitationInvalidError,
   InvitationNotFoundError,
@@ -47,6 +48,7 @@ function toHttpProblem(error: unknown, logger: Logger): unknown {
   }
   if (
     error instanceof InvitedAlreadyError ||
+    error instanceof InvitationBudgetError ||
     error instanceof MemberLimitError ||
     error instanceof MemberHoldsRolesError
   ) {
