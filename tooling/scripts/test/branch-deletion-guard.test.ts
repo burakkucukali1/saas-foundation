@@ -305,6 +305,8 @@ describe('a line that pushes or calls git or gh uses plain words only', () => {
     'gh api "--jq=.|." graphql -f query=x',
     'git push -u origin "stage/x>y"',
     'git push -u origin "stage/7-access',
+    'git push -u "" origin stage/7-access',
+    "git push -u origin '' stage/7-access",
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toBeDefined();
   });

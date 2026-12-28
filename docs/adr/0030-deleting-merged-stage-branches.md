@@ -86,6 +86,8 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      such a line too: the guard splits a line into commands before it reads quotes, so a quoted
      separator (`"stage/x;x" HEAD:refs/heads/main`) would end a command for the guard and not for
      the shell.
+     Empty quotes (`""`, `''`) are refused as well: the shell passes an empty argument that the
+     guard would not see.
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`

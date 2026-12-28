@@ -106,19 +106,26 @@ const SETS_VARIABLE =
 const BUILDS_WORDS = /[^A-Za-z0-9 \t\r\n_.,:/=%#!'"<>|&;~^+-]|(^|[\s;|&])@/;
 
 /**
- * Whether quoted text holds a command separator or redirection (`"stage/x;x"`), or a quote is
- * left open. The guard splits a line before it reads quotes, so such a separator would end a
+ * Whether quoted text holds a command separator or redirection (`"stage/x;x"`), is empty (`""`,
+ * an argument the shell passes and the guard would drop), or a quote is left open. The guard splits a line before it reads quotes, so such a separator would end a
  * command for the guard and not for the shell.
  */
 function quotesHideSeparator(command: string): boolean {
   let quote: string | undefined;
+  let empty = false;
   for (const character of command) {
     if (quote === undefined) {
-      if (character === "'" || character === '"') quote = character;
+      if (character === "'" || character === '"') {
+        quote = character;
+        empty = true;
+      }
     } else if (character === quote) {
+      if (empty) return true;
       quote = undefined;
     } else if (/[;|&<>\r\n]/.test(character)) {
       return true;
+    } else {
+      empty = false;
     }
   }
   return quote !== undefined;
@@ -144,7 +151,7 @@ const INTERPRETER =
 const BUILDS_REFUSED =
   'a command line that pushes, merges or calls git or gh uses plain words only: letters, digits and _ . , : / = % # ! \' " < > | & ; ~ ^ + - (no backslash, $, backticks, brackets, braces, parentheses, wildcards, @ or interpreters)';
 const QUOTED_SEPARATOR_REFUSED =
-  'a ; | & < > or line break inside quotes, or an unclosed quote, is refused on a line that pushes or calls git or gh';
+  'a ; | & < > or line break inside quotes, empty quotes, or an unclosed quote, is refused on a line that pushes or calls git or gh';
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
