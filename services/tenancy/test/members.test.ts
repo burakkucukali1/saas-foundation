@@ -77,8 +77,9 @@ describe('removing a member', () => {
     await members.remove(TOKEN, ATLAS.id, BOB, 'req-2');
     expect((await members.list(ATLAS.id)).map((member) => member.subject)).toEqual([ALICE]);
     expect(store.events).toEqual([
-      { type: 'removed', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-2' },
+      { type: 'removed', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-2', version: 1 },
     ]);
+    // The event carries the version the removal was reserved at.
     expect(checks.asked.at(-1)).toEqual({ token: TOKEN, what: `removal ${ATLAS.id} ${BOB} 1` });
   });
 

@@ -136,6 +136,27 @@ describe('postgresMemberStore', () => {
     );
   });
 
+  it('keeps a member added again after a removal was reserved, and deletes it at a later reservation', async () => {
+    await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-1');
+    const older = await store().nextVersion(ATLAS.id);
+    // Another removal of Bob completes, and Bob is added again, before the older one deletes.
+    const other = await store().nextVersion(ATLAS.id);
+    await expect(store().remove(ATLAS.id, BOB, other, 'req-2', NOW)).resolves.toBe(true);
+    await store().add(ATLAS.id, { subject: BOB, since: NOW }, null, 'req-3');
+    await expect(store().remove(ATLAS.id, BOB, older, 'req-4', NOW)).resolves.toBe(false);
+    await expect(store().has(ATLAS.id, BOB)).resolves.toBe(true);
+    const events = await outbox();
+    // The older removal wrote no event.
+    expect(events.map((event) => event.type).sort()).toEqual([
+      'tenancy.member.added.v1',
+      'tenancy.member.added.v1',
+      'tenancy.member.removed.v1',
+    ]);
+    const later = await store().nextVersion(ATLAS.id);
+    await expect(store().remove(ATLAS.id, BOB, later, 'req-5', NOW)).resolves.toBe(true);
+    await expect(store().has(ATLAS.id, BOB)).resolves.toBe(false);
+  });
+
   it('refuses a member beyond the limit, and an existing one, without an event', async () => {
     await expect(store().add(ATLAS.id, { subject: BOB, since: NOW }, 1, 'r')).resolves.toBe(
       'limit',

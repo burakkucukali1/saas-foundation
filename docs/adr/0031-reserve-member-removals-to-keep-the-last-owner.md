@@ -52,7 +52,11 @@ true` and `version`, unless a change with that version or a later one was applie
   1. checks the membership exists (404 otherwise);
   2. takes the next membership version from its sequence;
   3. reserves the removal in access at that version;
-  4. deletes the membership and writes `member.removed` with that same version.
+  4. deletes the membership and writes `member.removed` with that same version. Each membership
+     stores the version of its `member.added` (0 for those made before, and the owner's made by
+     provisioning), and the deletion takes only a membership older than the reservation. If the
+     member was removed by another request and added again meanwhile, the newer membership stays,
+     and this removal answers 404 without an event.
 - The removal event ends the reservation. The writer applies a removal at a newer version, or at
   the same version while `removing` is set, and clears the flag. A later `member.added` clears it
   too. An older, late `member.added` is stale and leaves the reservation in place, so it cannot
@@ -69,6 +73,10 @@ Recommended over:
 - **A removal event that keeps the last owner.** That would leave a tenant whose only owner is not
   a member, so the BFF's membership check would lock everyone out.
 - **A saga with compensation.** That is more moving parts for a request the user waits on.
+- **Keeping the flag after the removal event (a tombstone)**, so that a former member can be
+  given no role until a newer `member.added`. It would refuse a role to every member added back
+  until that event is handled, and the BFF would take each such membership back. The window it
+  closes is the one in the Consequences below, which needs a stale membership check in the BFF.
 
 ## Consequences
 
@@ -90,18 +98,37 @@ Recommended over:
     trying again a moment later works.
 - An assignment given to a subject before any membership event creates its row at version 0.
   Every event supersedes it.
+- Two removals of one member at once both reserve. The one at the older version may delete the
+  membership; its event is then stale in access, and the reservation of the newer one stays,
+  although the subject is no longer a member. A later `member.added` (the member added back)
+  ends it. The other removal answers 404. Tenancy reports every 409 from access as "still holds
+  roles", also the stale case.
+- The reservation covers the removal only until its event is handled. Access does not check
+  memberships (docs/adr/0024), so a BFF that read the membership just before the removal could
+  still give the former member a role afterwards, and if the other owners then stepped down, the
+  only owner would not be a member. The window is a membership check, a removal and its event,
+  all before the role is given; accepted.
+- The version comes from the caller. Tenancy takes it from its sequence, but anyone holding
+  `access.assignments.manage` can call `POST /removals` directly, with any version. A version
+  far ahead of tenancy's sequence makes every later membership event of that subject stale: a
+  subject without roles, member or not, can then be given no role, and tenancy cannot remove it
+  (409), until the row is fixed in the database. Accepted until services call each other with
+  their own identity (deferred in docs/using-the-foundation.md); then only tenancy may reserve.
 - Verified by:
   - integration tests in `services/access/test-integration/postgres-access-store.test.ts`
     against real PostgreSQL. A role given while a removal is being reserved: exactly one of the
-    two succeeds, both with the subject's row present and before any membership event, with
-    the two truly overlapping (a third transaction holds the lock until both wait). The ADR 0024
-    race: the role given during a removal is refused, of two owners stepping down at once only
-    one succeeds, and after the removal event an owner remains. Also: the event ends the
-    reservation, a late older `member.added` does not, refusal while roles are held, a stale
-    version, tenant isolation. The existing test of two owners removing each other at once covers
+    two succeeds, in each order with the subject's row present (a third transaction holds the
+    row; the first queues on it, then the second) and before any membership event (both queue
+    on the unique key). The ADR 0024 race: the role given during a removal is refused, the
+    second owner stepping down is refused, and after the removal event Bob still owns the
+    tenant. Also: the event ends the reservation, the same event again changes nothing, a late
+    older `member.added` does not end it, two reservations of which the older is applied keep
+    it until a newer `member.added`, refusal while roles are held, a stale version, tenant
+    isolation. The existing test of two owners removing each other at once covers
     path 1. The tests fail when `addAssignment` ignores the reservation (checked);
   - unit tests in `services/access/test` (the use case, the HTTP operation, the writer told which
     change it applies) and `services/tenancy/test` (the order of the steps, the request to access,
     409/403/503);
   - `services/tenancy/test-integration/postgres-member-store.test.ts`: the removal event
-    carries the reserved version.
+    carries the reserved version, and a member removed and added again after a reservation is
+    not deleted by it (the test fails without the version condition; checked).

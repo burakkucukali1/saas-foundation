@@ -33,7 +33,7 @@ It consumes the tenancy service's membership events (consumer `tenancy-members`,
 
 - Both carry a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
 - `tenancy.member.added.v1` `{ subject, version, systemRole? }`: gives the named system role across the tenant, once, and answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
-- `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too.
+- `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too, and ends a removal reserved at that version (`POST /removals`, docs/adr/0031). While a removal is reserved, `POST /assignments` refuses the subject (409), so the event takes nothing given meanwhile.
 
 ## Tenant data
 

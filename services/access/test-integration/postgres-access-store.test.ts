@@ -541,12 +541,13 @@ describe('reserved removals and the last owner', () => {
     );
   }
 
-  /** Waits until `count` other sessions wait for a lock. */
+  /** Waits until `count` sessions wait for a row or unique-key lock (another's transaction). */
   async function untilWaiting(count: number): Promise<void> {
     const started = Date.now();
     for (;;) {
       const { rows } = await migrator().query<{ waiting: number }>(
-        'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+        `SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks
+         WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`,
       );
       if ((rows[0]?.waiting ?? 0) >= count) return;
       if (Date.now() - started > 10_000) throw new Error('The transactions never waited.');
@@ -562,26 +563,50 @@ describe('reserved removals and the last owner', () => {
     );
   }
 
-  it('gives an owner role or reserves the removal, never both, when the subject has a row', async () => {
-    await addAssignment(TENANT_A, ownerOf(1, ALICE));
-    await memberAdded(CAROL, 3);
-    // A third transaction holds Carol's row until both wait on it, so they truly overlap.
+  /**
+   * Holds Carol's row in a third transaction, starts `first` and waits until it queues on the
+   * row, then starts `second` and waits until it queues too, so both truly overlap in that order.
+   */
+  async function inOrder(
+    first: () => Promise<unknown>,
+    second: () => Promise<unknown>,
+  ): Promise<[string, string]> {
     const pending = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
       await blocker.query('SELECT 1 FROM membership_versions WHERE subject = $1 FOR UPDATE', [
         CAROL,
       ]);
-      const both = [
-        outcome(addAssignment(TENANT_A, ownerOf(2, CAROL))),
-        outcome(store().beginRemoval(TENANT_A, CAROL, 4)),
-      ];
+      const one = outcome(first());
+      await untilWaiting(1);
+      const two = outcome(second());
       await untilWaiting(2);
-      return both;
+      return [one, two] as const;
     });
-    const [given, reserved] = await Promise.all(pending);
-    // Whichever came first, exactly one succeeded.
-    expect([given, reserved].toSorted()).toEqual(
-      given === 'ok' ? ['holds-roles', 'ok'] : ['AccessConflictError', 'begun'],
-    );
+    return Promise.all(pending);
+  }
+
+  const giveCarolOwner = () => addAssignment(TENANT_A, ownerOf(2, CAROL));
+  const reserveCarol = () => store().beginRemoval(TENANT_A, CAROL, 4);
+
+  it('gives the owner role first and then refuses the reservation, when the subject has a row', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await memberAdded(CAROL, 3);
+    await expect(inOrder(giveCarolOwner, reserveCarol)).resolves.toEqual(['ok', 'holds-roles']);
+    expect(await owners()).toEqual([ALICE, CAROL]);
+    // Nothing was reserved: Carol may still be given roles.
+    await addAssignment(TENANT_A, {
+      ...ownerOf(3, CAROL),
+      scope: { kind: 'resource', type: 'item', id: 'i' },
+    });
+  });
+
+  it('reserves first and then refuses the owner role, when the subject has a row', async () => {
+    await addAssignment(TENANT_A, ownerOf(1, ALICE));
+    await memberAdded(CAROL, 3);
+    await expect(inOrder(reserveCarol, giveCarolOwner)).resolves.toEqual([
+      'begun',
+      'AccessConflictError',
+    ]);
+    expect(await owners()).toEqual([ALICE]);
   });
 
   it('gives an owner role or reserves the removal, never both, before any membership event', async () => {
@@ -617,19 +642,40 @@ describe('reserved removals and the last owner', () => {
     await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
     // Bob gives Carol the owner role in between: refused now (it used to succeed).
     await expect(addAssignment(TENANT_A, ownerOf(3, CAROL))).rejects.toThrow(AccessConflictError);
-    // Both other owners step down at the same time: only one may.
+    // Both other owners step down: the second is refused, as Carol counts for nothing. (That
+    // two step-downs that truly overlap cannot both pass is the removeAssignment test above.)
     const remove = (n: number) =>
       store().removeAssignment(TENANT_A, ownerOf(n, '').id, assignmentsChanged(ALICE, 'req', NOW));
-    const results = await Promise.all([remove(1), remove(2)]);
-    expect(results.toSorted()).toEqual(['last-owner', 'removed']);
-    // The removal event takes away what Carol holds: nothing. An owner remains.
+    await expect(remove(1)).resolves.toBe('removed');
+    await expect(remove(2)).resolves.toBe('last-owner');
+    // The removal event takes away what Carol holds: nothing. Bob still owns the tenant.
     await memberRemoved(CAROL, 4);
-    expect(await owners()).toHaveLength(1);
+    expect(await owners()).toEqual([BOB]);
   });
 
   it('ends the reservation with the removal event, so a member added again can be given roles', async () => {
     await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
     await memberRemoved(CAROL, 4);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    expect(await owners()).toEqual([CAROL]);
+  });
+
+  it('changes nothing when the same removal event arrives again after the reservation ended', async () => {
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await memberRemoved(CAROL, 4);
+    await addAssignment(TENANT_A, ownerOf(1, CAROL));
+    await memberRemoved(CAROL, 4);
+    expect(await owners()).toEqual([CAROL]);
+  });
+
+  it('keeps a reservation two removals left behind until a newer event, then gives roles again', async () => {
+    // Two removals of Carol reserve at 4 and 5; the one at 4 deletes, and its event is stale.
+    await expect(store().beginRemoval(TENANT_A, CAROL, 4)).resolves.toBe('begun');
+    await expect(store().beginRemoval(TENANT_A, CAROL, 5)).resolves.toBe('begun');
+    await memberRemoved(CAROL, 4);
+    await expect(addAssignment(TENANT_A, ownerOf(1, CAROL))).rejects.toThrow(AccessConflictError);
+    // Carol added again: the newer event ends the reservation.
+    await memberAdded(CAROL, 6);
     await addAssignment(TENANT_A, ownerOf(1, CAROL));
     expect(await owners()).toEqual([CAROL]);
   });

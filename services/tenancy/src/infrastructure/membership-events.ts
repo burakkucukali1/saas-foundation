@@ -28,15 +28,19 @@ interface EventContext {
   readonly at: Date;
 }
 
-/** Writes `tenancy.member.added.v1` to the outbox of the client's transaction; returns its id. */
+/**
+ * Writes `tenancy.member.added.v1` to the outbox of the client's transaction; returns its id. The
+ * event carries `version` when the membership row stores it (docs/adr/0031), else the next one.
+ */
 export async function enqueueMemberAdded(
   client: pg.PoolClient,
   context: EventContext,
   systemRole?: MemberAddedPayload['systemRole'],
+  version?: number,
 ): Promise<string> {
   const payload: MemberAddedPayload = {
     subject: context.subject,
-    version: await nextMembershipVersion(client),
+    version: version ?? (await nextMembershipVersion(client)),
     ...(systemRole === undefined ? {} : { systemRole }),
   };
   const event = await enqueueEvent(client, {

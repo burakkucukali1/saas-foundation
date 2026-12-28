@@ -44,19 +44,22 @@ export function postgresMemberStore(pool: pg.Pool): MemberStore {
           );
           if ((rows[0]?.members ?? 0) >= limit) return 'limit';
         }
+        // The membership keeps the version of its `member.added`, so that a removal reserved
+        // before it was made cannot delete it (docs/adr/0031).
+        const version = await nextMembershipVersion(client);
         const inserted = await client.query(
-          `INSERT INTO memberships (tenant_id, subject, created_at) VALUES ($1, $2, $3)
+          `INSERT INTO memberships (tenant_id, subject, created_at, version) VALUES ($1, $2, $3, $4)
            ON CONFLICT (tenant_id, subject) DO NOTHING`,
-          [tenantId, member.subject, member.since],
+          [tenantId, member.subject, member.since, version],
         );
         if (inserted.rowCount !== 1) return 'exists';
         // No system role: the caller gives one through the access service, under its rules.
-        await enqueueMemberAdded(client, {
-          tenantId,
-          subject: member.subject,
-          correlationId,
-          at: member.since,
-        });
+        await enqueueMemberAdded(
+          client,
+          { tenantId, subject: member.subject, correlationId, at: member.since },
+          undefined,
+          version,
+        );
         return 'added';
       });
     },
@@ -77,9 +80,11 @@ export function postgresMemberStore(pool: pg.Pool): MemberStore {
 
     async remove(tenantId, subject, version, correlationId, at) {
       return withTenantTransaction(pool, tenantId, async (client) => {
+        // Only a membership made before the removal was reserved: one added again meanwhile
+        // stays (docs/adr/0031).
         const { rowCount } = await client.query(
-          'DELETE FROM memberships WHERE tenant_id = $1 AND subject = $2',
-          [tenantId, subject],
+          'DELETE FROM memberships WHERE tenant_id = $1 AND subject = $2 AND version < $3',
+          [tenantId, subject, version],
         );
         if (rowCount !== 1) return false;
         await enqueueMemberRemoved(client, { tenantId, subject, correlationId, at }, version);

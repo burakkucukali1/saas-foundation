@@ -40,6 +40,8 @@ export interface RecordedEvent {
   readonly tenantId: string;
   readonly subject: string;
   readonly correlationId: string;
+  /** The version a removal event carries: the one its removal was reserved at. */
+  readonly version?: number;
 }
 
 export type InMemoryMemberStore = MemberStore & {
@@ -85,14 +87,14 @@ export function inMemoryMemberStore(
       version += 1;
       return Promise.resolve(version);
     },
-    remove(tenantId, subject, _version, correlationId) {
+    remove(tenantId, subject, reserved, correlationId) {
       const current = members.get(tenantId) ?? [];
       if (!current.some((each) => each.subject === subject)) return Promise.resolve(false);
       members.set(
         tenantId,
         current.filter((each) => each.subject !== subject),
       );
-      events.push({ type: 'removed', tenantId, subject, correlationId });
+      events.push({ type: 'removed', tenantId, subject, correlationId, version: reserved });
       return Promise.resolve(true);
     },
   };

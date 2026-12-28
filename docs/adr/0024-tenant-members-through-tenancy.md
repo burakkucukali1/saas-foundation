@@ -93,16 +93,16 @@ Questions:
   without access's rules, and with an owner role and the other owners stepping down meanwhile the
   tenant was left without one. Access now reserves the removal under the subject's row lock and
   refuses roles to the subject until the removal event, so the event takes nothing away.
-- A `member.removed` that access handles late can take away a role given after a quick re-add of
-  the same subject. Rare (remove and add again within the relay's delay); the user sees a member
-  without a role and gives it again.
+- A member added back before access handles its removal event can be given no role until then
+  (docs/adr/0031): the BFF takes the membership back and reports it, and trying again works. A
+  late `member.removed` therefore takes no role given after the re-add.
 - Removing a member is not atomic: a refusal partway through (the last owner, 409; escalation, 403)
   leaves the member with the roles not yet taken. The owner role goes last, so a refused last owner
   keeps all their roles. A tenancy failure after the roles are gone leaves a member without a role,
   who can be removed again.
-- Both the members panel and a removal read at most 500 assignments (the access service's page).
-  Past that, the panel may show a member without a role, and tenancy refuses the removal (409)
-  while roles remain. Following `hasMore` is deferred until a tenant gets near that size.
+- The members panel reads at most 500 assignments (the access service's page). Past that, it may
+  show a member without a role. Following `hasMore` is deferred until a tenant gets near that
+  size. A removal does not page: access checks for any assignment under the reservation's lock.
 - A plan downgrade below the current number of members removes nobody; only new adds are refused.
 - Verified by:
   - unit tests in `services/tenancy/test`: the use cases (limit, exists, inactive, roles held),
