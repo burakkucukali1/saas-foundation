@@ -4,7 +4,7 @@ A reusable foundation for SaaS products: authentication, tenant handling, author
 
 Status: Phase 1, through Stage 32 (tenancy, access, entitlement, audit, notification and billing services; web app with roles, members, page frame and themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md).
 
-**New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary.
+**New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary. What to do later, when a product needs it, is in [future work](docs/future-work.md).
 
 ## Prerequisites
 

@@ -1,0 +1,35 @@
+# Future work
+
+Do later, when the product needs it. Each item was deferred on purpose; the linked ADR or stage-log entry says why.
+
+## A. Public self-registration in Keycloak
+
+- **Today:** the realm has `registrationAllowed: false`, so a person without an account sees no "Register" link.
+  Only users who can already sign in (created by an admin) can make a tenant through `POST /tenants`.
+- **Needed when:** the product opens sign-up to the public.
+- **Fix:** turn on `registrationAllowed` and `verifyEmail`, give Keycloak an SMTP server (Mailpit locally), apply the realm settings to an existing realm in `infra:up`, and add an e2e test that follows the verification email. Do it together with C, a per-email invitation limit (one address invited by many tenants), bot protection and a rate limit on registration, password reset, and a higher self-service concurrency bound (ADR 0039). Check that changing an email clears its verification. Medium; the Keycloak settings are unverified here.
+- **See:** [ADR 0039](adr/0039-self-service-tenants.md), [Stage 34](stage-log.md#stage-34-self-service-onboarding-2026-12-28).
+
+## B. Reserved slugs
+
+- **Today:** a slug only has to match the format (3 to 63 lowercase letters, digits and inner hyphens).
+  Names like `admin`, `api`, `support` or `security` can be taken as a tenant slug.
+- **Needed when:** before the product is public: such a slug makes an official-looking URL, and would clash with real hosts if a copy moves to subdomains. (The tenant's name is free text; reserved slugs do not cover it.)
+- **Fix:** a `RESERVED_SLUGS` list in tenancy's domain, refused by the provisioning rules (422 over HTTP, exit 2 in the CLI), so it applies to self-service and the operator CLI alike; a copied product extends the list. Also refuse `--` as the third and fourth characters (`xn--` lookalikes). Existing tenants keep their slugs. Amends ADR 0015. Small.
+- **See:** [ADR 0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md), [Stage 34](stage-log.md#stage-34-self-service-onboarding-2026-12-28).
+
+## C. Failed sign-up attempts keep slugs
+
+- **Today:** a failed provisioning saga is undone, but its tenant stays `failed` and keeps the slug.
+  Self-service only counts a user's `running` or `compensating` saga, so after each failure the user can try a new slug and hold one more.
+- **Needed when:** together with A, since public sign-up makes it reachable by anyone.
+- **Fix:** refuse a new slug while the user has an unfinished failed tenant, with a 409 that names it and says to retry with the same slug and name, which still finishes it. A user stuck on it needs a way out: an operator retry, or an operator action that releases a failed tenant (or cap failed attempts instead of refusing). Narrow `unfinishedSlug` at the same time. Amends ADR 0039. Small.
+- **See:** [ADR 0039](adr/0039-self-service-tenants.md), [Stage 34](stage-log.md#stage-34-self-service-onboarding-2026-12-28).
+
+## D. Operators named individually in the audit trail
+
+- **Today:** every operator uses `pnpm cli` through the one Keycloak client `operator-service` and its shared secret.
+  The audit trail records each action, but its subject is always `operator-service`, never the person. Rotate the secret whenever the people who hold it change.
+- **Needed when:** more than one operator exists.
+- **Fix:** a token exchange from the operator's own sign-in (no shared secret), or one client per operator (keeps the service-client boundary). A spike and an ADR choose; the guards, the realm check and the clients' token-exchange setting match `operator-service` exactly today. The exchange brings back the leaked-session risk ADR 0038 rejected, so it would need: only an operator role may exchange, only to `operator-service`; MFA and a short session; a short-lived token that keeps the person's subject. Medium; token exchange in Keycloak is unverified here.
+- **See:** [ADR 0038](adr/0038-operator-actions-as-a-service-client.md), [Stage 33](stage-log.md#stage-33-operator-actions-in-pnpm-cli-2026-12-28).

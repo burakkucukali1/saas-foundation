@@ -1843,3 +1843,42 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - `tenants.test.ts` in entitlement records its writer calls more strictly;
   - same slug with another name gives 409.
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 35: future work (2026-12-29)
+
+**What changed**
+
+- `docs/future-work.md`: a short "do later, when the product needs it" list. For each item it says what happens today, when the work becomes necessary, the recommended fix with a rough size, and the related ADR and log entry. Four items, from the deferred lists of Stages 33 and 34:
+  - A. public self-registration in Keycloak, together with C and a per-email invitation limit;
+  - B. reserved slugs;
+  - C. failed sign-up attempts keep slugs;
+  - D. operators named individually in the audit trail.
+- The page is linked from the root `README.md` and the handbook index (`docs/README.md`).
+- An empty changeset: no package changes.
+
+**Decisions**
+
+- These four items are tracked in `docs/future-work.md` from now on. The deferred lists of Stages 33 and 34 keep their history.
+- No code changed.
+
+**Checks**
+
+- `pnpm verify`: OK. Links and anchors checked by the architecture reviewer.
+
+**Reviews** (architecture, security: no critical or high)
+
+- Mediums fixed:
+  - D's token exchange brings back the leaked-session risk ADR 0038 rejected. Its prerequisites are listed now.
+  - B's reason was wrong: the slug never appears in an email. It now names the URL and the subdomain clash, and says the free-text name is not covered.
+  - A was missing the concurrency bound ADR 0039 asks for.
+  - C could leave a user stuck. It now says "same slug and name" and names a way out.
+- Lows fixed:
+  - A adds bot protection, rate limits, password reset and the email-change check.
+  - B adds `xn--`, exit 2 in the CLI, existing slugs kept, and amending ADR 0015.
+  - C adds narrowing `unfinishedSlug` and amending ADR 0039.
+  - D names the exact-match checks and rotating the shared secret.
+
+**Deferred**
+
+- The root README's status line still says "through Stage 32".
+- `docs/using-the-foundation.md`'s deferred table could link the new page.
