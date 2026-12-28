@@ -1,4 +1,6 @@
-import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import os from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   lookupEnvironment,
   parsePullRequests,
@@ -110,6 +112,15 @@ describe('deleting a remote stage branch', () => {
     '/mingw64/libexec/git-core/git-push origin --delete main',
     'git-push origin +main',
     'C:\\Program Files\\Git\\mingw64\\libexec\\git-core\\git-send-pack.exe origin main',
+    '/mingw64/libexec/git-core/git-subtree push --prefix x origin main',
+    'git-remote-https origin https://example.test/o/r.git',
+    // A git that another git runs: checked too, and it may not push at all.
+    'git rebase -x "git push origin +main" HEAD~1',
+    'git rebase --exec "git push origin --delete main" HEAD~1',
+    'git submodule foreach "git push origin +main"',
+    'git submodule foreach git push origin --delete stage/7-access',
+    'git rebase -x "git push -u origin stage/7-access" HEAD~1',
+    'git log --oneline -1 git push origin --delete stage/7-access',
   ])('refuses %s, whatever its pull requests', (command) => {
     const pullRequestsOf = lookup(MERGED);
     expect(classifyGitCommand(command, { pullRequestsOf })).toMatch(/git push is allowed only as/);
@@ -206,6 +217,23 @@ describe('parsePullRequests', () => {
   );
 });
 
+describe('git configuration that runs a command', () => {
+  it.each([
+    'git config core.pager "git push origin +main"',
+    'git config --global core.editor vim',
+    'git config sequence.editor true',
+    'git -c core.sshCommand=ssh fetch',
+    'git config pager.log cat',
+    'git config diff.external x',
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/push, remote or alias configuration/);
+  });
+
+  it('still allows reading it', () => {
+    expect(classifyGitCommand('git config --get core.pager')).toBeUndefined();
+  });
+});
+
 describe('pullRequestsOf', () => {
   interface Call {
     command: string;
@@ -237,7 +265,7 @@ describe('pullRequestsOf', () => {
     const { calls, runCommand } = runner({ git: ORIGIN, gh: { status: 0, stdout: '[]' } });
     expect(readPullRequests('stage/7-access', '/fictional/project', runCommand)).toEqual([]);
     expect(calls.map(({ command, args }) => [command, ...args])).toEqual([
-      ['git', '-C', '/fictional/project', 'remote', 'get-url', 'origin'],
+      ['git', '-C', '/fictional/project', 'remote', 'get-url', '--push', 'origin'],
       [
         'gh',
         'pr',
@@ -250,9 +278,28 @@ describe('pullRequestsOf', () => {
         'stage/7-access',
         '--json',
         'state,isCrossRepository',
+        '--limit',
+        '100',
       ],
     ]);
-    expect(calls.every((call) => call.cwd !== '/fictional/project')).toBe(true);
+    // A new empty directory under the temporary one, removed afterwards.
+    const [cwd] = new Set(calls.map((call) => call.cwd));
+    expect(cwd?.startsWith(os.tmpdir()) === true && cwd !== os.tmpdir()).toBe(true);
+    expect(new Set(calls.map((call) => call.cwd)).size).toBe(1);
+    expect(fs.existsSync(cwd ?? os.tmpdir())).toBe(false);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('hands git and gh an environment without the variables that point gh elsewhere', () => {
+    vi.stubEnv('GH_REPO', 'other/repo');
+    vi.stubEnv('GH_TOKEN', 'fictional');
+    const { calls, runCommand } = runner({ git: ORIGIN, gh: { status: 0, stdout: '[]' } });
+    readPullRequests('stage/7-access', '/fictional/project', runCommand);
+    expect(calls).toHaveLength(2);
+    expect(calls.every((call) => !('GH_REPO' in call.env) && !('GH_TOKEN' in call.env))).toBe(true);
   });
 
   it.each([
@@ -260,10 +307,26 @@ describe('pullRequestsOf', () => {
     ['gh is missing or times out', { git: ORIGIN, gh: { status: null, stdout: '' } }],
     ['gh prints something else', { git: ORIGIN, gh: { status: 0, stdout: 'garbage' } }],
     ['origin cannot be read', { git: { status: 2, stdout: '' } }],
+    ['git is missing or times out', { git: { status: null, stdout: '' } }],
+    [
+      'gh gives a full page',
+      {
+        git: ORIGIN,
+        gh: {
+          status: 0,
+          stdout: JSON.stringify(
+            Array.from({ length: 100 }, () => ({ state: 'MERGED', isCrossRepository: false })),
+          ),
+        },
+      },
+    ],
+    ['origin is on another host', { git: { status: 0, stdout: 'https://example.test/o/r.git\n' } }],
     ['origin is not a repository URL', { git: { status: 0, stdout: 'nothing\n' } }],
   ])('gives undefined when %s', (_label, answers) => {
-    const { runCommand } = runner(answers);
+    const { calls, runCommand } = runner(answers);
     expect(readPullRequests('stage/7-access', '/fictional/project', runCommand)).toBeUndefined();
+    // gh is asked only once origin was read.
+    if (!('gh' in answers)) expect(calls.map((call) => call.command)).toEqual(['git']);
   });
 
   it('gives undefined without a project directory, and asks nothing', () => {
@@ -289,6 +352,9 @@ describe('pullRequestsOf', () => {
         GH_TOKEN: 'fictional',
         GITHUB_TOKEN: 'fictional',
         GH_CONFIG_DIR: '/fictional/gh',
+        gh_repo: 'other/repo',
+        GH_ENTERPRISE_TOKEN: 'fictional',
+        GH_ENTERPRISE_HOST: 'example.test',
       }),
     ).toEqual({ PATH: '/fictional/bin' });
   });

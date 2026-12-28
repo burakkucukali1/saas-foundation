@@ -22,8 +22,9 @@ state,isCrossRepository` shows a merged pull request from this repository and no
 
    The guard (`git-push-guard.ts`) makes that lookup only for this exact form, and only after
    every other check of the command line passed (`branch-pull-requests.ts`). The repository comes
-   from `git remote get-url origin`, the remote the push goes to. gh runs from the temporary
-   directory, without `GH_REPO`, `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN` and `GH_CONFIG_DIR`, with
+   from `git remote get-url --push origin`, where the push goes (a host other than github.com is
+   refused). git and gh run from a new empty directory, gh lists at most 100 (a full page is
+   refused), without `GH_REPO`, `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN` and `GH_CONFIG_DIR`, with
    a 4 s timeout, so neither a preferred remote (`upstream`), nor a `gh` file in the project, nor
    the environment changes which repository is read. It fails closed: when git or gh fails or
    prints something unexpected, the deletion is refused.
@@ -45,7 +46,11 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      shell does, so a refspec on the next line counts (this also closes the same gap for the push
      form);
    - git's own programs run directly (`git-push`, `git-send-pack`, `git-receive-pack`,
-     `git-http-push`).
+     `git-http-push`, `git-subtree`, `git-remote-*`);
+   - a git that another git runs (`git rebase -x "git push …"`, `git submodule foreach`): every
+     git of a command is checked, and one after the first may not push at all. Setting a pager,
+     an editor, `core.sshCommand`, `core.fsmonitor` or `diff.external` is refused too, as git
+     runs those. This was a gap from before this ADR (the guard read only the first git).
 3. **After each squash-merge** Claude also deletes the local stage branch (`git branch -d`, which
    refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
@@ -62,7 +67,8 @@ state,isCrossRepository` shows a merged pull request from this repository and no
 - Not covered: a git alias the user already has in their own configuration (for example
   `alias.del = push origin --delete`), since the guard sees only the command; and a remote tag
   with the same name as the stage branch, which `--delete stage/<name>` would also match. Stage
-  branches have no tags of that name.
+  branches have no tags of that name. A script written to a file and then run stays out of the
+  guard's sight, as before.
 
 - Leftover merged stage branches can be cleaned up without the user, and nothing that is still in
   review can be.

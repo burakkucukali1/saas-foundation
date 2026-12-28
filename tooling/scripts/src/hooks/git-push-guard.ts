@@ -32,10 +32,11 @@ const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
 
 /**
  * Configuration that changes where or how the allowed push goes: push refspecs, push URLs, the
- * remote's URL and mirroring, aliases (a hidden `push -f`), push URL rewriting and push defaults.
+ * remote's URL and mirroring, aliases (a hidden `push -f`), push URL rewriting and push defaults;
+ * and the settings that make git run a command of their own (pager, editors, ssh, diff, fsmonitor).
  */
 const PUSH_CONFIG =
-  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.hookspath|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
+  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.(hookspath|pager|editor|sshcommand|fsmonitor)|sequence\.editor|pager\.|diff\.external|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
 
 /** `git config` options that only read. */
 const CONFIG_READ = /^(--get|--get-all|--get-regexp|--list|-l)$/;
@@ -139,7 +140,9 @@ function isGit(word: string): boolean {
 /** git's own programs that write refs, run directly (`.../libexec/git-core/git-push`). */
 function isGitWriter(word: string): boolean {
   return variants(word).some((variant) =>
-    /(^|[\\/])git-(push|send-pack|receive-pack|http-push)(\.exe)?$/i.test(variant),
+    /(^|[\\/])git-(push|send-pack|receive-pack|http-push|subtree|remote-[a-z0-9]+)(\.exe)?$/i.test(
+      variant,
+    ),
   );
 }
 
@@ -157,13 +160,27 @@ function deletionRefusal(branch: string, context: GuardContext): string | undefi
 }
 
 /**
- * Classifies one git command. The allowed deletion form passes here and its branch is added to
- * `deletions`: its pull requests are read only after every other check of the command line passed.
+ * Classifies every git in one simple command. A git after the first is a command that another one
+ * runs (`git rebase -x "git push …"`, `git submodule foreach`, a pager set to git): it is checked
+ * like the first, and may not push at all, not even the allowed forms.
  */
 function classifyGit(words: readonly string[], deletions: string[]): string | undefined {
   if (words.some(isGitWriter)) return PUSH_REFUSED;
-  const start = words.findIndex(isGit);
-  if (start === -1) return undefined;
+  let first = true;
+  for (const [start, word] of words.entries()) {
+    if (!isGit(word)) continue;
+    const found: string[] = [];
+    const reason = classifyGitAt(words, start, found);
+    if (reason !== undefined) return reason;
+    if (!first && (found.length > 0 || pushesAt(words, start))) return PUSH_REFUSED;
+    deletions.push(...found);
+    first = false;
+  }
+  return undefined;
+}
+
+/** The index of the subcommand of the git at `start`, past its global options. */
+function subcommandIndex(words: readonly string[], start: number): number {
   let index = start + 1;
   while (index < words.length) {
     const word = words[index] ?? '';
@@ -171,8 +188,28 @@ function classifyGit(words: readonly string[], deletions: string[]): string | un
     else if (word.startsWith('-')) index += 1;
     else break;
   }
+  return index;
+}
+
+function pushesAt(words: readonly string[], start: number): boolean {
+  return words[subcommandIndex(words, start)] === 'push';
+}
+
+/**
+ * Classifies the git command at `start`. The allowed deletion form passes here and its branch is
+ * added to `deletions`: its pull requests are read only after every other check passed.
+ */
+function classifyGitAt(
+  words: readonly string[],
+  start: number,
+  deletions: string[],
+): string | undefined {
+  const index = subcommandIndex(words, start);
   const subcommand = words[index];
   const globalOptions = words.slice(start + 1, index);
+  // The words of this git only: a later git is checked on its own.
+  const next = words.findIndex((word, i) => i > start && isGit(word));
+  const own = next === -1 ? words.slice(start) : words.slice(start, next);
 
   if (words.some((word) => /^GIT_CONFIG_/i.test(word))) {
     return 'git configuration through GIT_CONFIG_* variables is refused';
@@ -193,7 +230,7 @@ function classifyGit(words: readonly string[], deletions: string[]): string | un
     return PUSH_REFUSED;
   }
   if (subcommand !== 'push') return undefined;
-  const normalized = ['git', ...words.slice(index)].join(' ');
+  const normalized = ['git', ...own.slice(index - start)].join(' ');
   if (globalOptions.length > 0) return PUSH_REFUSED;
   const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
   if (deletion !== undefined) {
