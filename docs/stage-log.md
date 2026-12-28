@@ -1197,3 +1197,26 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - While a removal is reserved (until its event is handled, normally under a second), the subject can be given no role. A member added back within that time gets its role refused, and the BFF takes the membership back; trying again works.
 - If tenancy fails after reserving, the member stays without roles until it is removed again.
+
+## Stage 25: the root README (2026-12-28)
+
+**What changed**
+
+- `README.md`: the status line says "through Stage 25" and adds what the earlier status line left out (the optional export to Grafana Cloud, delivery checks, guarded pushes, merges and stage-branch cleanup, a tenant always keeping an owner).
+- `README.md`: the command table lists `pnpm sentry:check`, `pnpm check:workflows`, `pnpm ui:test` and `pnpm keycloak:theme` as the handbook does (docs/running-and-checking.md), and `project:init`'s `--port-base`.
+- `README.md`: the layout names the `error-reporting` package, and the copy steps no longer say Stage 10 will extend `project:init` to OpenTelemetry and Grafana (the command never did).
+- An empty changeset: no package changes.
+
+**Decisions**
+
+- The request for this stage was cut off after "the status line (it says". Done: the status line, the missing command row, and the other places the architecture review found where the README lagged the handbook. Nothing else was guessed.
+
+**Checks**
+
+- `pnpm verify` (formatting of the Markdown and the changeset). No check compares the README's commands with `package.json`; the new rows were checked by hand against docs/running-and-checking.md and `package.json`.
+- Reviews (architecture, security, test, database): no critical or high. The architecture medium (the README still lagged the handbook) is fixed above. `apps/web/AGENTS.md`, written by `next dev`, stays untracked and out of the commit.
+
+**Deferred**
+
+- Whatever the rest of the cut-off request asked for.
+- A test that every `package.json` script has a row in the handbook's command table (test review, low).

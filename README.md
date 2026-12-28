@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 20 (tenancy, access, entitlement, audit and notification services; web app with roles, members, page frame and themed login; observability and error reporting; CI and releases). See the [stage log](docs/stage-log.md).
+Status: Phase 1, through Stage 25 (tenancy, access, entitlement, audit and notification services; web app with roles, members, page frame and themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary.
 
@@ -28,37 +28,41 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 ## Commands
 
-| Command                      | What it does                                                                             |
-| ---------------------------- | ---------------------------------------------------------------------------------------- |
-| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks   |
-| `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)            |
-| `pnpm format`                | Format everything with Prettier                                                          |
-| `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                                  |
-| `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                          |
-| `pnpm check:secret-sources`  | No secret outside the generated `.env` and `GITHUB_TOKEN` (in `pnpm verify`)             |
-| `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)   |
-| `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                             |
-| `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                        |
-| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope]`)                          |
-| `pnpm check:names`           | Check package names against `project.config.json`                                        |
-| `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                    |
-| `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names            |
-| `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)            |
-| `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`                   |
-| `pnpm template:link`         | Once after install: let the editor resolve `tooling/service-template` (ADR 0022)         |
-| `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser        |
-| `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys           |
-| `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints                  |
-| `pnpm infra:check`           | Check that every container is running and healthy                                        |
-| `pnpm infra:test`            | Integration tests against the running infrastructure                                     |
-| `pnpm infra:provision`       | Re-run database and broker provisioning (idempotent; after adding a service or password) |
-| `pnpm infra:logs`            | Last 200 log lines of every container; `--full [service ...]` for every line of some     |
-| `pnpm infra:down`            | Stop the infrastructure (data is kept)                                                   |
-| `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                                    |
-| `pnpm web:dev`               | Web app in development mode against the local infrastructure                             |
-| `pnpm web:start`             | Build the web app and start it in production mode                                        |
-| `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                  |
-| `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)            |
+| Command                      | What it does                                                                                                              |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks                                    |
+| `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)                                             |
+| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules (in `pnpm verify`)                                                    |
+| `pnpm ui:test`               | After changes to `packages/ui` or `packages/design-tokens`: component tests in a browser, theme swap, accessibility (axe) |
+| `pnpm keycloak:theme`        | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                     |
+| `pnpm format`                | Format everything with Prettier                                                                                           |
+| `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                                                                   |
+| `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                                                           |
+| `pnpm check:secret-sources`  | No secret outside the generated `.env` and `GITHUB_TOKEN` (in `pnpm verify`)                                              |
+| `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)                                    |
+| `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                                                              |
+| `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                                                         |
+| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope] [--port-base <n>]`)                                         |
+| `pnpm check:names`           | Check package names against `project.config.json`                                                                         |
+| `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                                                     |
+| `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names                                             |
+| `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)                                             |
+| `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`                                                    |
+| `pnpm template:link`         | Once after install: let the editor resolve `tooling/service-template` (ADR 0022)                                          |
+| `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser                                         |
+| `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys                                            |
+| `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints                                                   |
+| `pnpm infra:check`           | Check that every container is running and healthy                                                                         |
+| `pnpm infra:test`            | Integration tests against the running infrastructure                                                                      |
+| `pnpm infra:provision`       | Re-run database and broker provisioning (idempotent; after adding a service or password)                                  |
+| `pnpm infra:logs`            | Last 200 log lines of every container; `--full [service ...]` for every line of some                                      |
+| `pnpm infra:down`            | Stop the infrastructure (data is kept)                                                                                    |
+| `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                                                                     |
+| `pnpm web:dev`               | Web app in development mode against the local infrastructure                                                              |
+| `pnpm web:start`             | Build the web app and start it in production mode                                                                         |
+| `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                                                   |
+| `pnpm sentry:check`          | Send one test error to the Sentry project of `.env`'s `SENTRY_DSN`; prints `sent` or why not, never the DSN               |
+| `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)                                             |
 
 ## Repository layout
 
@@ -68,7 +72,7 @@ services/    platform services, generated with pnpm service:new: tenancy (tenant
              access (roles, assignments, decisions), entitlement (plans, limits, usage),
              audit (append-only records), notification (notifications, email)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, contracts,
-             authz, tenancy, testing, design-tokens, ui, web-core
+             authz, tenancy, testing, design-tokens, ui, web-core, error-reporting
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres and RabbitMQ provisioning, Keycloak realm, observability
 tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks
@@ -96,7 +100,7 @@ project.config.json   names that change per product
    pnpm format   # new names change line widths
    ```
 
-   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. The session cookie (`__Host-<name>-session`) and the web app's Redis keys follow the name at run time; the Keycloak redirect URIs follow the port base (`WEB_PORT`). Stage 10 extends the command to the OpenTelemetry namespace and Grafana folder.
+   This renames the product name everywhere: the Compose project, so containers and volumes stay separate, the Keycloak realm and its file, and the Redis key prefixes. It also renames the workspace scope and sets the port base. Database and role names are per service, not per product, so they don't change. The session cookie (`__Host-<name>-session`) and the web app's Redis keys follow the name at run time; the Keycloak redirect URIs follow the port base (`WEB_PORT`).
 
 3. **Remove the samples** if you do not want them: `pnpm project:remove-sample`, then `pnpm install` (`check:template` then skips; the copy drill still proves the template by generating a service).
 4. **Create fresh local configuration:** `pnpm env:init`. Never reuse another project's `.env`.
