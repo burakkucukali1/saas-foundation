@@ -1,0 +1,277 @@
+import { describe, expect, it } from 'vitest';
+import {
+  InvitationForAnotherAddressError,
+  InvitationInvalidError,
+  InvitationNotFoundError,
+  invitationUseCases,
+  InvitedAlreadyError,
+} from '../src/application/invitations.ts';
+import {
+  MemberLimitError,
+  MembersForbiddenError,
+  MembersUnavailableError,
+} from '../src/application/members.ts';
+import { TenantAccessDeniedError } from '../src/application/tenants.ts';
+import { INVITATION_LIFETIME_MS } from '../src/domain/invitation.ts';
+import {
+  countingSecrets,
+  fakeMemberChecks,
+  inMemoryInvitationStore,
+  inMemoryMemberStore,
+  recordingMailer,
+} from './support/fake-members.ts';
+import { ALICE, ATLAS, BOB, BOREAS, NOBODY } from './support/fixtures.ts';
+
+// The invitation use cases (docs/adr/0035) with the in-memory stores and fake answers of the other
+// services. The inviter's permission is checked before them (test/http.test.ts).
+
+const NOW = new Date('2026-12-28T10:00:00.000Z');
+const TOKEN = 'token-of-alice';
+const BOBS_ADDRESS = 'bob@example.test';
+const ACCEPT_PAGE = 'http://localhost:3000/invitations/accept';
+
+function setUp(
+  answers: Parameters<typeof fakeMemberChecks>[0] = { limit: 3 },
+  tenants: Parameters<typeof inMemoryInvitationStore>[1] = [ATLAS, BOREAS],
+) {
+  let now = NOW;
+  const members = inMemoryMemberStore([{ tenantId: ATLAS.id, subject: ALICE, since: NOW }]);
+  const store = inMemoryInvitationStore(members, tenants);
+  const checks = fakeMemberChecks(answers);
+  const mailer = recordingMailer();
+  const invitations = invitationUseCases({
+    store,
+    checks,
+    secrets: countingSecrets(),
+    mailer,
+    acceptUrl: (token) => `${ACCEPT_PAGE}?token=${encodeURIComponent(token)}`,
+    clock: () => now,
+  });
+  /** The token of the link in the n-th email sent. */
+  const tokenOf = (index = 0) =>
+    new URL(mailer.sent[index]?.email.acceptUrl ?? 'http://none').searchParams.get('token') ?? '';
+  const later = (ms: number) => {
+    now = new Date(now.getTime() + ms);
+  };
+  return { members, store, checks, mailer, invitations, tokenOf, later };
+}
+
+const invite = (
+  invitations: ReturnType<typeof setUp>['invitations'],
+  email = BOBS_ADDRESS,
+): ReturnType<ReturnType<typeof setUp>['invitations']['invite']> =>
+  invitations.invite(TOKEN, ATLAS.id, ALICE, { email, locale: 'de' }, 'req-1');
+
+describe('inviting someone', () => {
+  it('stores the invitation, emails a single-use link, and asks the plan with the caller’s token', async () => {
+    const { store, checks, mailer, invitations, tokenOf } = setUp();
+    const invitation = await invite(invitations, ' Bob@Example.TEST ');
+    expect(invitation).toMatchObject({
+      email: BOBS_ADDRESS,
+      invitedBy: ALICE,
+      createdAt: NOW,
+      expiresAt: new Date(NOW.getTime() + INVITATION_LIFETIME_MS),
+    });
+    expect(checks.asked).toEqual([{ token: TOKEN, what: `limit ${ATLAS.id}` }]);
+    expect(mailer.sent).toEqual([
+      {
+        tenantId: ATLAS.id,
+        email: {
+          to: BOBS_ADDRESS,
+          locale: 'de',
+          tenantName: ATLAS.name,
+          acceptUrl: expect.stringMatching(
+            /^http:\/\/localhost:3000\/invitations\/accept\?token=/,
+          ) as unknown,
+          expiresAt: invitation.expiresAt,
+        },
+      },
+    ]);
+    // The token names the tenant and the secret; only the secret's hash is stored.
+    expect(tokenOf()).toMatch(new RegExp(`^${ATLAS.id}\\.[A-Za-z0-9_-]{43}$`));
+    expect(JSON.stringify(store.invitations)).not.toContain(tokenOf().split('.')[1]);
+    expect(store.events).toEqual([
+      { type: 'invitation.created', tenantId: ATLAS.id, invitationId: invitation.id, by: ALICE },
+    ]);
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([invitation]);
+  });
+
+  it('counts the open invitations toward the plan’s member limit', async () => {
+    // Alice is the only member; two seats are left.
+    const { invitations } = setUp({ limit: 3 });
+    await invite(invitations, 'one@example.test');
+    await invite(invitations, 'two@example.test');
+    await expect(invite(invitations, 'three@example.test')).rejects.toThrow(MemberLimitError);
+    const unlimited = setUp({ limit: null });
+    for (const email of ['one@example.test', 'two@example.test', 'three@example.test']) {
+      await invite(unlimited.invitations, email);
+    }
+    await expect(unlimited.invitations.list(ATLAS.id)).resolves.toHaveLength(3);
+  });
+
+  it('frees the seats of withdrawn and expired invitations', async () => {
+    const { invitations, later } = setUp({ limit: 2 });
+    const first = await invite(invitations, 'one@example.test');
+    await expect(invite(invitations, 'two@example.test')).rejects.toThrow(MemberLimitError);
+    await invitations.revoke(ATLAS.id, first.id, ALICE, 'r');
+    await invite(invitations, 'two@example.test');
+    later(INVITATION_LIFETIME_MS);
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([]);
+    await expect(invite(invitations, 'three@example.test')).resolves.toBeDefined();
+  });
+
+  it('refuses a second open invitation of the same address', async () => {
+    const { mailer, invitations } = setUp();
+    await invite(invitations);
+    await expect(invite(invitations, 'BOB@example.test')).rejects.toThrow(InvitedAlreadyError);
+    expect(mailer.sent).toHaveLength(1);
+  });
+
+  it('refuses a tenant that is not active, as one the caller cannot see', async () => {
+    const { members, mailer, invitations } = setUp();
+    members.inactive.add(ATLAS.id);
+    await expect(invite(invitations)).rejects.toThrow(TenantAccessDeniedError);
+    expect(mailer.sent).toEqual([]);
+  });
+
+  it('invites nobody when the plan cannot be read, or the caller may not read it', async () => {
+    for (const limit of [new MembersUnavailableError('down'), new MembersForbiddenError('plan')]) {
+      const { store, mailer, invitations } = setUp({ limit });
+      await expect(invite(invitations)).rejects.toBe(limit);
+      expect(store.invitations).toEqual([]);
+      expect(mailer.sent).toEqual([]);
+    }
+  });
+
+  it('withdraws the invitation when its email is not sent, so it holds no seat', async () => {
+    const { store, mailer, invitations } = setUp({ limit: 2 });
+    mailer.fail = true;
+    await expect(invite(invitations)).rejects.toThrow(MembersUnavailableError);
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([]);
+    expect(store.events.map((event) => [event.type, event.reason])).toEqual([
+      ['invitation.created', undefined],
+      ['invitation.revoked', 'not-sent'],
+    ]);
+    mailer.fail = false;
+    await expect(invite(invitations)).resolves.toBeDefined();
+  });
+
+  it('reports the email that was not sent even when withdrawing the invitation fails too', async () => {
+    const { store, mailer, invitations } = setUp();
+    mailer.fail = true;
+    store.revoke = () => Promise.reject(new Error('database gone'));
+    await expect(invite(invitations)).rejects.toThrow(MembersUnavailableError);
+  });
+
+  it('names the tenant in the email without control or invisible format characters', async () => {
+    const { mailer, invitations } = setUp({ limit: 3 }, [
+      { ...ATLAS, name: 'Atlas\u0007 Works\u202e' },
+    ]);
+    await invite(invitations);
+    expect(mailer.sent[0]?.email.tenantName).toBe('Atlas  Works');
+  });
+});
+
+describe('withdrawing an invitation', () => {
+  it('stops its link from working', async () => {
+    const { store, invitations, tokenOf } = setUp();
+    const invitation = await invite(invitations);
+    await invitations.revoke(ATLAS.id, invitation.id, ALICE, 'req-2');
+    expect(store.events.at(-1)).toEqual({
+      type: 'invitation.revoked',
+      tenantId: ATLAS.id,
+      invitationId: invitation.id,
+      by: ALICE,
+      reason: 'withdrawn',
+    });
+    await expect(
+      invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r'),
+    ).rejects.toThrow(InvitationInvalidError);
+  });
+
+  it('answers not found for an unknown, withdrawn or accepted invitation, or another tenant’s', async () => {
+    const { invitations, tokenOf } = setUp();
+    const invitation = await invite(invitations);
+    await expect(invitations.revoke(BOREAS.id, invitation.id, ALICE, 'r')).rejects.toThrow(
+      InvitationNotFoundError,
+    );
+    await invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r');
+    await expect(invitations.revoke(ATLAS.id, invitation.id, ALICE, 'r')).rejects.toThrow(
+      InvitationNotFoundError,
+    );
+  });
+});
+
+describe('accepting an invitation', () => {
+  it('makes the user with the invited address a member, without a role, once', async () => {
+    const { members, store, invitations, tokenOf } = setUp();
+    const invitation = await invite(invitations);
+    await expect(
+      invitations.accept({ subject: BOB, email: 'Bob@Example.test' }, tokenOf(), 'req-3'),
+    ).resolves.toEqual(ATLAS);
+    expect((await members.list(ATLAS.id)).map((member) => member.subject)).toEqual([ALICE, BOB]);
+    expect(members.events).toEqual([
+      { type: 'added', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-3' },
+    ]);
+    expect(store.events.at(-1)).toEqual({
+      type: 'invitation.accepted',
+      tenantId: ATLAS.id,
+      invitationId: invitation.id,
+      by: BOB,
+    });
+    // Single use, and no longer open.
+    await expect(
+      invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r'),
+    ).rejects.toThrow(InvitationInvalidError);
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([]);
+  });
+
+  it('refuses a user with another address, or none verified, and leaves the invitation open', async () => {
+    const { members, invitations, tokenOf } = setUp();
+    await invite(invitations);
+    for (const acceptor of [{ subject: NOBODY, email: 'nobody@example.test' }, { subject: BOB }]) {
+      await expect(invitations.accept(acceptor, tokenOf(), 'r')).rejects.toThrow(
+        InvitationForAnotherAddressError,
+      );
+    }
+    expect(members.count(ATLAS.id)).toBe(1);
+    await expect(
+      invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r'),
+    ).resolves.toEqual(ATLAS);
+  });
+
+  it('refuses an expired link, a forged one and another tenant’s, all alike', async () => {
+    const { invitations, tokenOf, later } = setUp();
+    await invite(invitations);
+    const bob = { subject: BOB, email: BOBS_ADDRESS };
+    const [, secret = ''] = tokenOf().split('.');
+    for (const token of [
+      'not-a-token',
+      `${ATLAS.id}.${'x'.repeat(43)}`,
+      `${BOREAS.id}.${secret}`,
+      `${ATLAS.id.toUpperCase()}.${secret}`,
+    ]) {
+      await expect(invitations.accept(bob, token, 'r')).rejects.toThrow(InvitationInvalidError);
+    }
+    later(INVITATION_LIFETIME_MS);
+    await expect(invitations.accept(bob, tokenOf(), 'r')).rejects.toThrow(InvitationInvalidError);
+  });
+
+  it('uses up the invitation of someone who is a member already, adding nobody', async () => {
+    const { members, invitations, tokenOf } = setUp();
+    await invite(invitations, `${ALICE}@example.test`);
+    await expect(
+      invitations.accept({ subject: ALICE, email: `${ALICE}@example.test` }, tokenOf(), 'r'),
+    ).resolves.toEqual(ATLAS);
+    expect(members.events).toEqual([]);
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([]);
+  });
+
+  it('does not ask the plan again: the seat was taken when the invitation was made', async () => {
+    const { checks, invitations, tokenOf } = setUp({ limit: 2 });
+    await invite(invitations);
+    checks.asked.length = 0;
+    await invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r');
+    expect(checks.asked).toEqual([]);
+  });
+});

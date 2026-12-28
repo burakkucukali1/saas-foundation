@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Amends: docs/adr/0031 (who may reserve a member's removal), docs/adr/0024 (removing a member needs only `tenancy.members.manage`), docs/adr/0013 (a second kind of caller, checked in presentation)
+- Amended by: docs/adr/0035 (tenancy's token also reaches the notification service)
 
 ## Context
 
@@ -81,8 +82,10 @@ Recommended over:
   service that received it could replay it to access, but `callingService` still names tenancy, so
   it gains nothing beyond what tenancy may do. That is still a reservation in any tenant at any
   version (the frozen subject of docs/adr/0031), so a leaked tenancy token or secret reopens that
-  risk until the token expires or the secret is rotated. Today tenancy sends the token only to
-  access. Per-service audiences stay deferred.
+  risk until the token expires or the secret is rotated. Tenancy sent the token only to access
+  until Stage 30; since docs/adr/0035 it also sends it to the notification service (invitation
+  emails), so a compromised notification service could replay it to access too. Per-service
+  audiences stay deferred.
 - A service token names no tenant. A service-only endpoint takes the tenant from its path, and it
   trusts the calling service with it.
 - New service clients are added in the realm file and in the service's entry in

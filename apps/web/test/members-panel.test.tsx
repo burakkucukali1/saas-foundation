@@ -7,8 +7,10 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { MembersPanel } from '../src/app/t/[tenantSlug]/members-panel.tsx';
 import {
+  invitationsQueryKey,
   membersQueryKey,
   rolesQueryKey,
+  type Invitations,
   type Members,
   type Roles,
 } from '../src/lib/tenant-schemas.ts';
@@ -54,9 +56,21 @@ const members: Members = {
   ],
 };
 
-function render(): string {
+const invitations: Invitations = {
+  items: [
+    {
+      id: 'e0000000-0000-4000-8000-000000000001',
+      email: 'dave@example.test',
+      createdAt: '2026-12-27T10:00:00.000Z',
+      expiresAt: '2027-01-03T10:00:00.000Z',
+    },
+  ],
+};
+
+function render(open: Invitations = invitations): string {
   const queryClient = new QueryClient();
   queryClient.setQueryData(membersQueryKey('north'), members);
+  queryClient.setQueryData(invitationsQueryKey('north'), open);
   queryClient.setQueryData(rolesQueryKey('north'), roles);
   return renderToStaticMarkup(
     <NextIntlClientProvider
@@ -93,16 +107,40 @@ describe('the members panel', () => {
     expect(html).toContain(`aria-label="Change role of ${BOB}"`);
   });
 
-  it('offers the system roles and the tenant’s roles when adding a member', () => {
+  it('offers the system roles and the tenant’s roles to give a member', () => {
     const html = render();
     expect(html).toContain('value="system:owner"');
     expect(html).toContain(`value="tenant:${READERS}"`);
-    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Add member/);
+  });
+
+  it('invites by email, with nothing to send until an address is typed', () => {
+    const html = render();
+    expect(html).toContain('Invite a member');
+    expect(html).toMatch(/<input[^>]*type="email"[^>]*name="email"/);
+    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Send invitation/);
+    // No user id and no role: the invited user joins without one, and a member gives it here.
+    expect(html).not.toContain('name="subject"');
+  });
+
+  it('lists the open invitations with their expiry, each with a way to withdraw it', () => {
+    const html = render();
+    expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(1);
+    expect(html).toContain('dave@example.test');
+    expect(html).toContain('until Jan 3, 2027');
+    expect(html).toContain('aria-label="Withdraw the invitation to dave@example.test"');
+    expect(render({ items: [] })).toContain('No open invitations.');
+  });
+
+  it('has every message the invitation page can show', () => {
+    const keys = messageKeys(messages);
+    for (const key of ['missing', 'invalid', 'otherAddress', 'failed', 'submit', 'title']) {
+      expect(keys).toContain(`invitation.${key}`);
+    }
   });
 
   it('has every message a refusal can show', () => {
     const keys = messageKeys(messages);
-    for (const form of ['add', 'change', 'remove']) {
+    for (const form of ['invite', 'invitations.withdraw', 'change', 'remove']) {
       for (const key of ['denied', 'conflict', 'failed']) {
         expect(keys).toContain(`tenant.members.${form}.${key}`);
       }

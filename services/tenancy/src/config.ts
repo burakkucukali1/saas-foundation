@@ -22,8 +22,9 @@ export const serviceConfig = z.object({
   TOKEN_AUDIENCE: z.string().min(1).default('api'),
   /**
    * The secret of this service's own Keycloak client, `tenancy-service` (client credentials only,
-   * docs/adr/0034), for what only it may ask: the access service takes a member's removal from it
-   * alone. The client id is fixed, because access recognizes tenancy by it. Never log it.
+   * docs/adr/0034), for what only it may ask: the access service takes a member's removal, and the
+   * notification service an invitation's email, from it alone. The client id is fixed, because the
+   * other services recognize tenancy by it. Never log it.
    */
   SERVICE_CLIENT_SECRET: z.string().min(16),
   /**
@@ -39,11 +40,38 @@ export const serviceConfig = z.object({
    */
   ACCESS_URL: accessUrl,
   /**
-   * The entitlement service, such as `http://entitlement:3000`: adding a member asks it for the
-   * plan's member limit, with the caller's token (docs/adr/0024). Outside one private network use
-   * https.
+   * The entitlement service, such as `http://entitlement:3000`: inviting a member asks it for the
+   * plan's member limit, with the caller's token (docs/adr/0024, 0035). Outside one private network
+   * use https.
    */
   ENTITLEMENT_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * The notification service, such as `http://notification:3000`: it sends the invitation emails,
+   * asked with this service's own token (docs/adr/0035). Outside one private network use https.
+   */
+  NOTIFICATION_URL: z.url({ protocol: /^https?$/ }),
+  /**
+   * The web app's page that accepts an invitation, such as `https://app.example.test/invitations/accept`.
+   * The emails link to it with the token as the `token` query parameter. https, except on localhost:
+   * the link holds the invitation's secret.
+   */
+  INVITATION_URL: z
+    .url({ protocol: /^https?$/ })
+    .refine((value) => {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' || url.hostname === 'localhost' || url.hostname === '127.0.0.1'
+      );
+    }, 'must be https, except on localhost')
+    .refine(
+      (value) => new URL(value).search === '' && new URL(value).hash === '',
+      'must have no query or fragment',
+    )
+    // Every email would carry the credentials.
+    .refine((value) => {
+      const url = new URL(value);
+      return url.username === '' && url.password === '';
+    }, 'must have no user name or password'),
 });
 
 /** Environment of the migration step, which runs before the service starts (src/migrate.ts). */

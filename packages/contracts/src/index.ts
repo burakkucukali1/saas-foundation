@@ -28,6 +28,9 @@ export {
 } from './permissions.ts';
 export type { Permission, SystemRole } from './permissions.ts';
 export {
+  invitationAcceptedPayload,
+  invitationCreatedPayload,
+  invitationRevokedPayload,
   memberAddedPayload,
   memberRemovedPayload,
   PLACEMENTS,
@@ -35,6 +38,9 @@ export {
   tenantProvisionedPayload,
 } from './tenancy-v1.ts';
 export type {
+  InvitationAcceptedPayload,
+  InvitationCreatedPayload,
+  InvitationRevokedPayload,
   MemberAddedPayload,
   MemberRemovedPayload,
   Placement,

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member)
+- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats)
 
 ## Context
 

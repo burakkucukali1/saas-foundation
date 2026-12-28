@@ -48,7 +48,7 @@
     "title": "Your account",
     "signedInAs": "Signed in as",
     "userId": "Your user ID",
-    "userIdHint": "Give it to a tenant’s owner to be added as a member."
+    "userIdHint": "Members of a tenant see you by this ID in its members and activity."
   },
   "tenant": {
     "switcher": "Tenant",
@@ -137,7 +137,10 @@
         "access-role-changed": "Role changed or deleted",
         "access-membership-applied": "Member role given",
         "entitlement-plan-changed": "Plan changed",
-        "entitlement-limit-reached": "Limit reached"
+        "entitlement-limit-reached": "Limit reached",
+        "tenancy-invitation-created": "Invitation sent",
+        "tenancy-invitation-accepted": "Invitation accepted",
+        "tenancy-invitation-revoked": "Invitation withdrawn"
       }
     },
     "members": {
@@ -163,17 +166,29 @@
         "conflict": "The tenant’s last owner cannot be removed.",
         "failed": "The member could not be removed."
       },
-      "add": {
-        "title": "Add a member",
-        "subject": "User ID",
-        "subjectHint": "The user finds their ID on their account page.",
-        "role": "Role",
-        "submit": "Add member",
-        "submitting": "Adding…",
-        "added": "Member added.",
-        "denied": "You may not add members, or not with this role.",
-        "conflict": "This user is a member already, or the plan allows no more members.",
-        "failed": "The member could not be added."
+      "invite": {
+        "title": "Invite a member",
+        "email": "Email address",
+        "emailHint": "They get a link that works once, for 7 days, after they sign in with this address. They join without a role.",
+        "submit": "Send invitation",
+        "submitting": "Sending…",
+        "sent": "Invitation sent.",
+        "denied": "You may not invite members.",
+        "conflict": "This address has an open invitation already, or the plan allows no more members.",
+        "failed": "The invitation could not be sent."
+      },
+      "invitations": {
+        "title": "Open invitations",
+        "empty": "No open invitations.",
+        "loadFailed": "The invitations could not be loaded.",
+        "until": "until {date}",
+        "withdraw": {
+          "submit": "Withdraw",
+          "label": "Withdraw the invitation to {email}",
+          "denied": "You may not withdraw invitations.",
+          "conflict": "The invitation could not be withdrawn.",
+          "failed": "The invitation could not be withdrawn."
+        }
       },
       "hidden": "You cannot see the members of this tenant: your role does not allow it."
     }
@@ -184,5 +199,15 @@
     "notFoundTitle": "Not found",
     "notFoundBody": "This page does not exist, or you are not a member of its tenant.",
     "backHome": "Back to the start page"
+  },
+  "invitation": {
+    "title": "Accept the invitation",
+    "description": "You are invited to join a tenant. Accept with the account of the address the invitation went to.",
+    "submit": "Accept invitation",
+    "submitting": "Accepting…",
+    "missing": "This link holds no invitation. Open the link from the email again.",
+    "invalid": "This invitation is no longer valid: it was used, withdrawn or has expired.",
+    "otherAddress": "This invitation went to another address. Sign in with the account of that address, which must be verified.",
+    "failed": "The invitation could not be accepted. Please try again."
   }
 }

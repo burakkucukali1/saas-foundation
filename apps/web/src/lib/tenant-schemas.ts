@@ -125,15 +125,29 @@ export const membersSchema = z.object({
   ),
 });
 
-/** What the browser may send to add a member: the user's id and the role to give. */
-export const newMemberSchema = z.strictObject({
-  // '.' and '..' are path segments a URL drops, so such a member could not be removed again.
-  subject: z
-    .string()
-    .regex(SUBJECT)
-    .refine((subject) => subject !== '.' && subject !== '..', 'not a path segment'),
-  role: roleRefSchema,
+/** A tenant's open invitations, newest first, as the tenancy service lists them (docs/adr/0035). */
+export const invitationsSchema = z.object({
+  items: z.array(
+    z.object({
+      id: z.uuid(),
+      email: z.string(),
+      createdAt: z.iso.datetime(),
+      expiresAt: z.iso.datetime(),
+    }),
+  ),
 });
+
+/**
+ * What the browser may send to invite: the address, and the language of the email (the inviter's
+ * own). The tenant's name in the email comes from the tenancy service, never from the browser.
+ */
+export const newInvitationSchema = z.strictObject({
+  email: z.email().max(254),
+  locale: z.enum(EMAIL_LOCALES),
+});
+
+/** What the browser may send to accept an invitation: the token of its link. */
+export const acceptInvitationSchema = z.strictObject({ token: z.string().min(1).max(200) });
 
 /** What the browser may send to change a member's role. */
 export const memberRoleSchema = z.strictObject({ role: roleRefSchema });
@@ -143,7 +157,9 @@ export type RoleRef = z.infer<typeof roleRefSchema>;
 export type Assignment = z.infer<typeof assignmentSchema>;
 export type Members = z.infer<typeof membersSchema>;
 export type Member = Members['items'][number];
-export type NewMember = z.infer<typeof newMemberSchema>;
+export type Invitations = z.infer<typeof invitationsSchema>;
+export type Invitation = Invitations['items'][number];
+export type NewInvitation = z.infer<typeof newInvitationSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;
 export type NewRole = z.infer<typeof newRoleSchema>;
@@ -158,6 +174,13 @@ export type EmailSubscriptionRequest = z.infer<typeof emailSubscriptionRequestSc
 /** The query key of a tenant's members, the same on the server (prefetch) and in the browser. */
 export function membersQueryKey(tenantSlug: string): readonly ['tenant', string, 'members'] {
   return ['tenant', tenantSlug, 'members'];
+}
+
+/** The query key of a tenant's open invitations. */
+export function invitationsQueryKey(
+  tenantSlug: string,
+): readonly ['tenant', string, 'invitations'] {
+  return ['tenant', tenantSlug, 'invitations'];
 }
 
 /** The query key of a tenant's roles, the same on the server (prefetch) and in the browser. */

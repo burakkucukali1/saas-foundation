@@ -3,6 +3,8 @@
 // Keycloak; docs/adr/0009) and names the permission it needs. The access service decides whether the
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
 // security, docs/adr/0010). Notifications are written from events, never over HTTP (docs/adr/0021).
+// The one exception, `serviceOperations`, names no permission: only the tenancy service's own token
+// may send an invitation email, which is stored nowhere (docs/adr/0034, 0035).
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { LOCALES, PAGE_SIZE } from '../../domain/notification.ts';
@@ -102,5 +104,39 @@ export const notificationOperations = [
     params: tenantParams,
     responses: { 204: { description: 'Unsubscribed (also when there was no subscription)' } },
     permission: PERMISSION,
+  },
+] as const satisfies readonly ApiOperation[];
+
+/**
+ * An email that invites someone to the tenant (docs/adr/0035). The link holds the invitation's
+ * secret; it is an http(s) URL without spaces or line breaks.
+ */
+export const invitationEmailBody = z.strictObject({
+  to: z.email().max(254),
+  locale: z.enum(LOCALES),
+  tenantName,
+  acceptUrl: z
+    .url({ protocol: /^https?$/ })
+    .max(2000)
+    .regex(/^\S+$/, 'must not contain spaces'),
+  expiresAt: z.iso.datetime(),
+});
+
+/**
+ * Operations only another service may call, with its own identity (docs/adr/0034): each handler
+ * checks the calling service, and every other caller gets 403, users included. They name no
+ * permission, so the access service is not asked.
+ */
+export const serviceOperations = [
+  {
+    operationId: 'sendInvitationEmail',
+    method: 'post',
+    path: '/tenants/:tenantId/invitation-emails',
+    summary:
+      "Send an invitation's email now, without storing it (the tenancy service's own token only)",
+    params: tenantParams,
+    body: invitationEmailBody,
+    responses: { 204: { description: 'The mail server took the email' } },
+    problems: [403, 503],
   },
 ] as const satisfies readonly ApiOperation[];

@@ -48,7 +48,7 @@
     "title": "Ihr Konto",
     "signedInAs": "Angemeldet als",
     "userId": "Ihre Benutzer-ID",
-    "userIdHint": "Geben Sie sie dem Eigentümer eines Mandanten, um als Mitglied hinzugefügt zu werden."
+    "userIdHint": "Mitglieder eines Mandanten sehen Sie unter dieser ID in seinen Mitgliedern und Aktivitäten."
   },
   "tenant": {
     "switcher": "Mandant",
@@ -137,7 +137,10 @@
         "access-role-changed": "Rolle geändert oder gelöscht",
         "access-membership-applied": "Mitgliedsrolle vergeben",
         "entitlement-plan-changed": "Tarif geändert",
-        "entitlement-limit-reached": "Limit erreicht"
+        "entitlement-limit-reached": "Limit erreicht",
+        "tenancy-invitation-created": "Einladung gesendet",
+        "tenancy-invitation-accepted": "Einladung angenommen",
+        "tenancy-invitation-revoked": "Einladung zurückgezogen"
       }
     },
     "members": {
@@ -163,17 +166,29 @@
         "conflict": "Der letzte Eigentümer des Mandanten kann nicht entfernt werden.",
         "failed": "Das Mitglied konnte nicht entfernt werden."
       },
-      "add": {
-        "title": "Mitglied hinzufügen",
-        "subject": "Benutzer-ID",
-        "subjectHint": "Die Person findet ihre ID auf ihrer Kontoseite.",
-        "role": "Rolle",
-        "submit": "Mitglied hinzufügen",
-        "submitting": "Wird hinzugefügt …",
-        "added": "Mitglied hinzugefügt.",
-        "denied": "Sie dürfen keine Mitglieder hinzufügen, oder nicht mit dieser Rolle.",
-        "conflict": "Diese Person ist schon Mitglied, oder der Tarif erlaubt keine weiteren Mitglieder.",
-        "failed": "Das Mitglied konnte nicht hinzugefügt werden."
+      "invite": {
+        "title": "Mitglied einladen",
+        "email": "E-Mail-Adresse",
+        "emailHint": "Die Person erhält einen Link, der einmal und 7 Tage lang gilt, nachdem sie sich mit dieser Adresse anmeldet. Sie tritt ohne Rolle bei.",
+        "submit": "Einladung senden",
+        "submitting": "Wird gesendet …",
+        "sent": "Einladung gesendet.",
+        "denied": "Sie dürfen keine Mitglieder einladen.",
+        "conflict": "Für diese Adresse gibt es schon eine offene Einladung, oder der Tarif erlaubt keine weiteren Mitglieder.",
+        "failed": "Die Einladung konnte nicht gesendet werden."
+      },
+      "invitations": {
+        "title": "Offene Einladungen",
+        "empty": "Keine offenen Einladungen.",
+        "loadFailed": "Die Einladungen konnten nicht geladen werden.",
+        "until": "bis {date}",
+        "withdraw": {
+          "submit": "Zurückziehen",
+          "label": "Einladung an {email} zurückziehen",
+          "denied": "Sie dürfen keine Einladungen zurückziehen.",
+          "conflict": "Die Einladung konnte nicht zurückgezogen werden.",
+          "failed": "Die Einladung konnte nicht zurückgezogen werden."
+        }
       },
       "hidden": "Sie können die Mitglieder dieses Mandanten nicht sehen: Ihre Rolle erlaubt es nicht."
     }
@@ -184,5 +199,15 @@
     "notFoundTitle": "Nicht gefunden",
     "notFoundBody": "Diese Seite gibt es nicht, oder Sie sind nicht Mitglied ihres Mandanten.",
     "backHome": "Zur Startseite"
+  },
+  "invitation": {
+    "title": "Einladung annehmen",
+    "description": "Sie sind eingeladen, einem Mandanten beizutreten. Nehmen Sie mit dem Konto der Adresse an, an die die Einladung ging.",
+    "submit": "Einladung annehmen",
+    "submitting": "Wird angenommen …",
+    "missing": "Dieser Link enthält keine Einladung. Öffnen Sie den Link aus der E-Mail erneut.",
+    "invalid": "Diese Einladung gilt nicht mehr: Sie wurde verwendet, zurückgezogen oder ist abgelaufen.",
+    "otherAddress": "Diese Einladung ging an eine andere Adresse. Melden Sie sich mit dem Konto dieser Adresse an, die bestätigt sein muss.",
+    "failed": "Die Einladung konnte nicht angenommen werden. Bitte versuchen Sie es erneut."
   }
 }

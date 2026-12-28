@@ -23,8 +23,15 @@ vi.mock('../src/server/runtime.ts', () => ({
     }),
 }));
 
-const { addMember, changeMemberRole, membersOf, removeMember } =
-  await import('../src/server/tenant-data.ts');
+const {
+  acceptInvitation,
+  changeMemberRole,
+  invitationsOf,
+  invite,
+  membersOf,
+  removeMember,
+  withdrawInvitation,
+} = await import('../src/server/tenant-data.ts');
 
 const tenant = { id: '0a0a0a0a-0000-4000-8000-00000000000a', slug: 'north', name: 'North' };
 const TENANCY = `http://tenancy.example.test/tenants/${tenant.id}`;
@@ -134,51 +141,66 @@ describe('membersOf', () => {
   });
 });
 
-describe('addMember', () => {
-  const role = { kind: 'tenant', roleId: READERS } as const;
+describe('invitations', () => {
+  const INVITATION = 'e0000000-0000-4000-8000-000000000001';
+  const pending = {
+    id: INVITATION,
+    email: 'bob@example.test',
+    invitedBy: 'a11ce000-0000-4000-8000-000000000001',
+    createdAt: '2026-12-27T10:00:00.000Z',
+    expiresAt: '2027-01-03T10:00:00.000Z',
+  };
 
-  it('adds the membership, then gives the role', async () => {
-    const sent = serve((method) => ({
-      status: method === 'POST' ? 201 : 200,
-      body: {
-        ...(assignment(A1, role) as object),
-        subject: BOB,
-        since: '2026-12-27T10:00:00.000Z',
-      },
-    }));
-    await addMember(tenant, { subject: BOB, role });
+  it('invites through the tenancy service only, with the address and the language', async () => {
+    const sent = serve(() => ({ status: 201, body: pending }));
+    await invite(tenant, { email: 'bob@example.test', locale: 'de' });
     expect(sent.map(({ method, url, body }) => ({ method, url, body }))).toEqual([
-      { method: 'POST', url: `${TENANCY}/members`, body: { subject: BOB } },
-      { method: 'POST', url: `${ACCESS}/assignments`, body: { subject: BOB, role } },
+      {
+        method: 'POST',
+        url: `${TENANCY}/invitations`,
+        body: { email: 'bob@example.test', locale: 'de' },
+      },
     ]);
   });
 
-  it('takes the membership back when the role cannot be given, and passes the refusal on', async () => {
-    const sent = serve((method, url) => {
-      if (url.startsWith(ACCESS)) return { status: 403, body: { status: 403 } };
-      return method === 'DELETE'
-        ? { status: 204 }
-        : { status: 201, body: { subject: BOB, since: '2026-12-27T10:00:00.000Z' } };
-    });
-    await expect(addMember(tenant, { subject: BOB, role })).rejects.toMatchObject({ status: 403 });
-    expect(sent.at(-1)).toMatchObject({ method: 'DELETE', url: `${TENANCY}/members/${BOB}` });
+  it('passes a refusal on (an open invitation already, or the plan’s limit: 409)', async () => {
+    serve(() => ({ status: 409, body: { status: 409 } }));
+    await expect(invite(tenant, { email: 'bob@example.test', locale: 'en' })).rejects.toMatchObject(
+      { status: 409 },
+    );
   });
 
-  it('passes the refusal on when taking the membership back fails as well', async () => {
-    const sent = serve((method, url) => {
-      if (url.startsWith(ACCESS)) return { status: 403, body: { status: 403 } };
-      return method === 'DELETE'
-        ? { status: 503, body: { status: 503 } }
-        : { status: 201, body: { subject: BOB, since: '2026-12-27T10:00:00.000Z' } };
-    });
-    await expect(addMember(tenant, { subject: BOB, role })).rejects.toMatchObject({ status: 403 });
-    expect(sent.map(({ method }) => method)).toEqual(['POST', 'POST', 'DELETE']);
+  it('lists and withdraws the tenant’s open invitations', async () => {
+    const sent = serve((method) =>
+      method === 'GET' ? { status: 200, body: { items: [pending] } } : { status: 204 },
+    );
+    expect((await invitationsOf(tenant)).items.map((each) => each.email)).toEqual([
+      'bob@example.test',
+    ]);
+    await withdrawInvitation(tenant, INVITATION);
+    expect(calls(sent)).toEqual([
+      `GET ${TENANCY}/invitations`,
+      `DELETE ${TENANCY}/invitations/${INVITATION}`,
+    ]);
   });
 
-  it('gives no role when the membership is refused (the plan’s limit: 409)', async () => {
-    const sent = serve(() => ({ status: 409, body: { status: 409 } }));
-    await expect(addMember(tenant, { subject: BOB, role })).rejects.toMatchObject({ status: 409 });
-    expect(sent).toHaveLength(1);
+  it('accepts with the token and answers the tenant joined', async () => {
+    const sent = serve(() => ({ status: 200, body: tenant }));
+    await expect(acceptInvitation('fictional-token-of-a-link')).resolves.toEqual(tenant);
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: 'http://tenancy.example.test/invitations/accept',
+        body: { token: 'fictional-token-of-a-link' },
+      },
+    ]);
+  });
+
+  it('passes a refused acceptance on (another address: 403)', async () => {
+    serve(() => ({ status: 403, body: { status: 403 } }));
+    await expect(acceptInvitation('fictional-token-of-a-link')).rejects.toMatchObject({
+      status: 403,
+    });
   });
 });
 

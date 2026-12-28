@@ -23,8 +23,9 @@ export interface LocalService {
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
-  // Adding a member asks the entitlement service for the plan's member limit (docs/adr/0024);
-  // removing one is reserved in the access service with tenancy's own identity (docs/adr/0034).
+  // Inviting a member asks the entitlement service for the plan's member limit (docs/adr/0024) and
+  // has the notification service send the email, with tenancy's own identity, as removing a member
+  // is reserved in the access service (docs/adr/0034, 0035). The link goes to the web app's page.
   {
     name: 'tenancy',
     dir: 'services/tenancy',
@@ -32,6 +33,8 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
     requires: ['TENANCY_CLIENT_SECRET'],
     env: ({ ports }, dotenv) => ({
       ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
+      NOTIFICATION_URL: `http://127.0.0.1:${String(ports.NOTIFICATION_PORT)}`,
+      INVITATION_URL: `http://localhost:${String(ports.WEB_PORT)}/invitations/accept`,
       SERVICE_CLIENT_SECRET: dotenv['TENANCY_CLIENT_SECRET'] ?? '',
     }),
   },

@@ -76,7 +76,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 
 ### Mailpit — email
 
-- **For:** catching every email the notification service sends. Nothing leaves your machine.
+- **For:** catching every email the notification service sends, invitations included: open one to follow its link to the web app's accept page. Nothing leaves your machine.
 - **In this project:** SMTP on `127.0.0.1:15025` without TLS (the local services set `SMTP_REQUIRE_TLS=false`), sender `notifications@example.test`.
 - **URL:** <http://localhost:15026>. No login.
 - **Healthy:** <http://localhost:15026/readyz> answers 200.

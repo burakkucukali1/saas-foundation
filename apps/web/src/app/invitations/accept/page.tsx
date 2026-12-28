@@ -1,0 +1,46 @@
+import type { Metadata } from 'next';
+import { Alert } from '@workspace/ui';
+import { redirect } from 'next/navigation';
+import { getTranslations } from 'next-intl/server';
+import type { ReactNode } from 'react';
+import { acceptInvitationSchema } from '../../../lib/tenant-schemas.ts';
+import { currentUser } from '../../../server/session.ts';
+import { AcceptInvitation } from './accept-invitation.tsx';
+
+// The page an invitation's link opens: /invitations/accept?token=... (docs/adr/0035). It needs a
+// session; without one it sends the user to login and back here, token and all (the proxy would drop
+// the query, so this page is not among its protected paths). Accepting is a button, not the visit:
+// a mail scanner that opens the link uses nothing up.
+
+// The link's token must not leave in a Referer header.
+export const metadata: Metadata = { referrer: 'no-referrer' };
+
+export default async function AcceptInvitationPage({
+  searchParams,
+}: {
+  readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
+}): Promise<ReactNode> {
+  const { token } = await searchParams;
+  const valid = acceptInvitationSchema.safeParse({ token });
+  const t = await getTranslations('invitation');
+  if (!valid.success) {
+    return (
+      <main className="flex flex-col gap-4">
+        <h1 className="text-xl font-semibold">{t('title')}</h1>
+        <Alert variant="danger">{t('missing')}</Alert>
+      </main>
+    );
+  }
+  const user = await currentUser();
+  if (user === undefined) {
+    const back = `/invitations/accept?token=${encodeURIComponent(valid.data.token)}`;
+    redirect(`/auth/login?returnTo=${encodeURIComponent(back)}`);
+  }
+  return (
+    <main className="flex flex-col gap-4">
+      <h1 className="text-xl font-semibold">{t('title')}</h1>
+      <p>{t('description')}</p>
+      <AcceptInvitation token={valid.data.token} />
+    </main>
+  );
+}

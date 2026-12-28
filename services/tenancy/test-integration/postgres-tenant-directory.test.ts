@@ -11,7 +11,8 @@ import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { memberUseCases } from '../src/application/members.ts';
+import { invitationUseCases } from '../src/application/invitations.ts';
+import { memberUseCases, type MemberChecks } from '../src/application/members.ts';
 import { tenantUseCases } from '../src/application/tenants.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Tenant } from '../src/domain/tenant.ts';
@@ -19,6 +20,8 @@ import {
   postgresTenantDirectory,
   withSubjectTransaction,
 } from '../src/infrastructure/postgres-tenant-directory.ts';
+import { invitationSecrets } from '../src/infrastructure/invitation-secrets.ts';
+import { postgresInvitationStore } from '../src/infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
 import { createServiceApp } from '../src/presentation/http/app.ts';
 import { fakeAccessClient } from '../test/support/fake-members.ts';
@@ -220,6 +223,11 @@ describe('row-level security on tenants and memberships', () => {
   });
 });
 
+const notAsked: MemberChecks = {
+  memberLimit: () => Promise.reject(new Error('not asked here')),
+  beginRemoval: () => Promise.reject(new Error('not asked here')),
+};
+
 describe('the HTTP API on the database', () => {
   let server: Server;
   let base: string;
@@ -228,14 +236,19 @@ describe('the HTTP API on the database', () => {
     const service = createServiceApp({
       logger,
       tenants: tenantUseCases({ tenants: postgresTenantDirectory(app()) }),
-      // Only the tenant operations are asked here: the member operations are covered by
-      // test/http.test.ts and postgres-member-store.test.ts.
+      // Only the tenant operations are asked here: the member and invitation operations are covered
+      // by test/http.test.ts, postgres-member-store.test.ts and postgres-invitation-store.test.ts.
       members: memberUseCases({
         store: postgresMemberStore(app()),
-        checks: {
-          memberLimit: () => Promise.reject(new Error('not asked here')),
-          beginRemoval: () => Promise.reject(new Error('not asked here')),
-        },
+        checks: notAsked,
+        clock: () => new Date(),
+      }),
+      invitations: invitationUseCases({
+        store: postgresInvitationStore(app()),
+        checks: notAsked,
+        secrets: invitationSecrets,
+        mailer: { send: () => Promise.reject(new Error('not asked here')) },
+        acceptUrl: () => 'http://localhost/not-asked-here',
         clock: () => new Date(),
       }),
       access: fakeAccessClient(() => false),

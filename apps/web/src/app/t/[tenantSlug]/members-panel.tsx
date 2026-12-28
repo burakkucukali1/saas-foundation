@@ -15,7 +15,7 @@ import {
   Select,
 } from '@workspace/ui';
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
-import { useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
 import {
   roleChoices,
@@ -24,21 +24,26 @@ import {
   roleValue,
   type RoleChoice,
 } from '../../../lib/member-form.ts';
+import { emailLocaleOf } from '../../../lib/notification.ts';
 import { refusal } from '../../../lib/role-form.ts';
 import {
+  invitationsQueryKey,
+  invitationsSchema,
   membersQueryKey,
   membersSchema,
+  newInvitationSchema,
   rolesQueryKey,
   rolesSchema,
-  SUBJECT,
+  type Invitation,
   type Member,
   type Roles,
 } from '../../../lib/tenant-schemas.ts';
 
-// The members of one tenant, read, added, given another role and removed through the
+// The members of one tenant, read, invited, given another role and removed through the
 // backend-for-frontend (/api/tenants/...), which adds the user's token on the server. The tenancy
-// service keeps the memberships, the access service the roles (docs/adr/0024): each decides what
-// the user may do, and the access service keeps its rules (no escalation, the last owner stays).
+// service keeps the memberships and the invitations (docs/adr/0024, 0035), the access service the
+// roles: each decides what the user may do, and the access service keeps its rules (no escalation,
+// the last owner stays). An invited user joins without a role; a member gives one here.
 
 function bff(): ReturnType<typeof createApiClient> {
   return createApiClient({ baseUrl: window.location.origin });
@@ -148,38 +153,110 @@ function MemberRow({
   );
 }
 
-function AddMember({
+function InvitationRow({
   tenantSlug,
-  choices,
+  invitation,
 }: {
   readonly tenantSlug: string;
-  readonly choices: readonly RoleChoice[];
+  readonly invitation: Invitation;
 }): ReactNode {
-  const t = useTranslations('tenant.members.add');
+  const t = useTranslations('tenant.members.invitations');
+  const format = useFormatter();
   const queryClient = useQueryClient();
-  const titleId = useId();
-  const subjectId = useId();
-  const hintId = useId();
-  const roleId = useId();
-  const [subject, setSubject] = useState('');
-  const [role, setRole] = useState('');
-  const chosen = role === '' ? (choices[0]?.value ?? '') : role;
-
-  const add = useMutation({
+  const withdraw = useMutation({
     mutationFn: () =>
-      bff().request('POST', apiPath`/api/tenants/${tenantSlug}/members`, {
-        body: { subject: subject.trim(), role: roleFromValue(chosen) },
-      }),
+      bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/invitations/${invitation.id}`),
     onSuccess: async () => {
-      setSubject('');
-      await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenantSlug) });
+      await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
     },
   });
-  const ready = SUBJECT.test(subject.trim()) && roleFromValue(chosen) !== undefined;
+  return (
+    <li className="flex flex-col gap-2" data-testid="tenant-invitation">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="flex flex-wrap items-center gap-2">
+          <span className="text-sm">{invitation.email}</span>
+          <span className="text-sm text-muted-foreground">
+            {t('until', {
+              date: format.dateTime(new Date(invitation.expiresAt), {
+                year: 'numeric',
+                month: 'short',
+                day: 'numeric',
+              }),
+            })}
+          </span>
+        </span>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={withdraw.isPending}
+          aria-label={t('withdraw.label', { email: invitation.email })}
+          onClick={() => {
+            withdraw.mutate();
+          }}
+        >
+          {t('withdraw.submit')}
+        </Button>
+      </div>
+      {withdraw.isError && (
+        <Alert variant="danger">{t(`withdraw.${refusal(statusOf(withdraw.error))}`)}</Alert>
+      )}
+    </li>
+  );
+}
+
+/** The open invitations: each holds a seat of the plan's member limit until it is used. */
+function Invitations({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
+  const t = useTranslations('tenant.members.invitations');
+  const titleId = useId();
+  const invitations = useQuery({
+    queryKey: invitationsQueryKey(tenantSlug),
+    queryFn: () => bff().get(apiPath`/api/tenants/${tenantSlug}/invitations`, invitationsSchema),
+  });
+  return (
+    <section className="flex flex-col gap-3" aria-labelledby={titleId}>
+      <h3 id={titleId} className="text-sm font-medium">
+        {t('title')}
+      </h3>
+      {invitations.isError && <Alert variant="danger">{t('loadFailed')}</Alert>}
+      {invitations.data?.items.length === 0 && (
+        <p className="text-sm text-muted-foreground">{t('empty')}</p>
+      )}
+      {invitations.data !== undefined && invitations.data.items.length > 0 && (
+        <ul className="flex flex-col gap-3" data-testid="tenant-invitations">
+          {invitations.data.items.map((invitation) => (
+            <InvitationRow key={invitation.id} tenantSlug={tenantSlug} invitation={invitation} />
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
+  const t = useTranslations('tenant.members.invite');
+  const queryClient = useQueryClient();
+  // The email is in the inviter's language: the one they use the app in.
+  const locale = emailLocaleOf(useLocale());
+  const titleId = useId();
+  const emailId = useId();
+  const hintId = useId();
+  const [email, setEmail] = useState('');
+
+  const invite = useMutation({
+    mutationFn: () =>
+      bff().request('POST', apiPath`/api/tenants/${tenantSlug}/invitations`, {
+        body: { email: email.trim(), locale },
+      }),
+    onSuccess: async () => {
+      setEmail('');
+      await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
+    },
+  });
+  const ready = newInvitationSchema.safeParse({ email: email.trim(), locale }).success;
 
   function submit(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
-    if (ready) add.mutate();
+    if (ready) invite.mutate();
   }
 
   return (
@@ -188,47 +265,32 @@ function AddMember({
         {t('title')}
       </h3>
       <div className="flex flex-col gap-1">
-        <Label htmlFor={subjectId}>{t('subject')}</Label>
+        <Label htmlFor={emailId}>{t('email')}</Label>
         <Input
-          id={subjectId}
-          name="subject"
-          value={subject}
+          id={emailId}
+          name="email"
+          type="email"
+          value={email}
           required
-          maxLength={255}
+          maxLength={254}
           autoComplete="off"
           spellCheck={false}
           aria-describedby={hintId}
           onChange={(event) => {
-            setSubject(event.target.value);
+            setEmail(event.target.value);
           }}
         />
         <p id={hintId} className="text-sm text-muted-foreground">
-          {t('subjectHint')}
+          {t('emailHint')}
         </p>
       </div>
-      <div className="flex flex-col gap-1">
-        <Label htmlFor={roleId}>{t('role')}</Label>
-        <Select
-          id={roleId}
-          value={chosen}
-          onChange={(event) => {
-            setRole(event.target.value);
-          }}
-        >
-          {choices.map((choice) => (
-            <option key={choice.value} value={choice.value}>
-              {choice.label}
-            </option>
-          ))}
-        </Select>
-      </div>
       <div>
-        <Button type="submit" disabled={add.isPending || !ready}>
-          {add.isPending ? t('submitting') : t('submit')}
+        <Button type="submit" disabled={invite.isPending || !ready}>
+          {invite.isPending ? t('submitting') : t('submit')}
         </Button>
       </div>
-      {add.isSuccess && <Alert>{t('added')}</Alert>}
-      {add.isError && <Alert variant="danger">{t(refusal(statusOf(add.error)))}</Alert>}
+      {invite.isSuccess && <Alert>{t('sent')}</Alert>}
+      {invite.isError && <Alert variant="danger">{t(refusal(statusOf(invite.error)))}</Alert>}
     </form>
   );
 }
@@ -276,7 +338,8 @@ export function MembersPanel({
             ))}
           </ul>
         )}
-        <AddMember tenantSlug={tenantSlug} choices={choices} />
+        <Invitations tenantSlug={tenantSlug} />
+        <InviteMember tenantSlug={tenantSlug} />
       </CardContent>
     </Card>
   );

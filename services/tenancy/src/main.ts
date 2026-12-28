@@ -18,10 +18,14 @@ import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
 import { startOutboxRelay } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
+import { invitationUseCases } from './application/invitations.ts';
 import { memberUseCases } from './application/members.ts';
 import { tenantUseCases } from './application/tenants.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
+import { httpInvitationMailer } from './infrastructure/http-invitation-mailer.ts';
 import { httpMemberChecks } from './infrastructure/http-member-checks.ts';
+import { invitationSecrets } from './infrastructure/invitation-secrets.ts';
+import { postgresInvitationStore } from './infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from './infrastructure/postgres-member-store.ts';
 import { postgresTenantDirectory } from './infrastructure/postgres-tenant-directory.ts';
 import { createServiceApp } from './presentation/http/app.ts';
@@ -60,22 +64,35 @@ const invalidation = startDecisionCacheInvalidation({
   logger,
 });
 
+// This service's own identity, for what only it may ask (docs/adr/0034).
+const serviceTokens = clientCredentialsTokens({
+  issuer: config.OIDC_ISSUER,
+  clientId: serviceClientId(SERVICE_NAME),
+  clientSecret: config.SERVICE_CLIENT_SECRET,
+});
+const checks = httpMemberChecks({
+  accessUrl: config.ACCESS_URL,
+  entitlementUrl: config.ENTITLEMENT_URL,
+  serviceTokens,
+});
+const clock = (): Date => new Date();
+
 const app = createServiceApp({
   logger,
   tenants: tenantUseCases({ tenants: postgresTenantDirectory(pool) }),
-  members: memberUseCases({
-    store: postgresMemberStore(pool),
-    checks: httpMemberChecks({
-      accessUrl: config.ACCESS_URL,
-      entitlementUrl: config.ENTITLEMENT_URL,
-      // This service's own identity, for what only it may ask (docs/adr/0034).
-      serviceTokens: clientCredentialsTokens({
-        issuer: config.OIDC_ISSUER,
-        clientId: serviceClientId(SERVICE_NAME),
-        clientSecret: config.SERVICE_CLIENT_SECRET,
-      }),
-    }),
-    clock: () => new Date(),
+  members: memberUseCases({ store: postgresMemberStore(pool), checks, clock }),
+  // Members join by invitation; the notification service sends its email (docs/adr/0035).
+  invitations: invitationUseCases({
+    store: postgresInvitationStore(pool),
+    checks,
+    secrets: invitationSecrets,
+    mailer: httpInvitationMailer({ notificationUrl: config.NOTIFICATION_URL, serviceTokens }),
+    acceptUrl: (token) => {
+      const url = new URL(config.INVITATION_URL);
+      url.searchParams.set('token', token);
+      return url.toString();
+    },
+    clock,
   }),
   access,
   verifier: createAccessTokenVerifier({

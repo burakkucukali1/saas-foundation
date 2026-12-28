@@ -60,6 +60,17 @@ describe('the audited events', () => {
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a', version: 1, systemRole: 'owner' }, 'user-a'],
     [TENANCY_EVENTS.memberRemoved, { subject: 'user-a', version: 2 }, 'user-a'],
     [TENANCY_EVENTS.tenantProvisioned, { placement: 'pool' }, undefined],
+    [
+      TENANCY_EVENTS.invitationCreated,
+      { invitationId: REQUEST, invitedBy: 'user-a', expiresAt: '2027-01-04T10:00:00.000Z' },
+      'user-a',
+    ],
+    [TENANCY_EVENTS.invitationAccepted, { invitationId: REQUEST, subject: 'user-d' }, 'user-d'],
+    [
+      TENANCY_EVENTS.invitationRevoked,
+      { invitationId: REQUEST, revokedBy: 'user-a', reason: 'withdrawn' },
+      'user-a',
+    ],
     [ACCESS_EVENTS.assignmentsChanged, { subject: 'user-b' }, 'user-b'],
     [ACCESS_EVENTS.roleChanged, { roleId: ROLE }, undefined],
     [ACCESS_EVENTS.membershipApplied, { subject: 'user-c', requestId: REQUEST }, 'user-c'],

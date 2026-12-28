@@ -1406,3 +1406,78 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The service-only check before body parsing (a route middleware), so that a malformed body from a user also gets 403.
 - Whether `kcadm update` changes an existing client's protocol mappers (unverified; noted in `keycloak-realm.ts`).
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 30: invite members by email (2026-12-28)
+
+**What changed**
+
+- Tenancy:
+  - an `invitations` table under row-level security (`ENABLE` and `FORCE`, tenant policy). The app role may only insert and mark an invitation accepted or withdrawn; a trigger refuses any change once it is used.
+  - `GET`, `POST /tenants/{id}/invitations` and `DELETE …/invitations/{id}` (members permissions), and `POST /invitations/accept` (no permission: the link and the invited, verified address).
+  - The token is `<tenantId>.<32 random bytes, base64url>`; only the SHA-256 hash of the secret is stored. 7 days, single use.
+  - Open invitations hold seats: members plus open, unexpired invitations stay within the plan's `members` limit, under the tenant row's lock. Accepting does not ask again.
+  - The email is sent through the notification service with tenancy's own token, while tenancy waits; an email not sent withdraws the invitation (`not-sent`) and answers 503.
+  - New settings `NOTIFICATION_URL` and `INVITATION_URL` (https except on localhost; no query, fragment or credentials).
+  - Removed: `POST /tenants/{id}/members`, its use case and store method.
+- Notification: `POST /tenants/{id}/invitation-emails`, for tenancy's service token only; it sends at once and stores nothing.
+- Contracts and audit: `tenancy.invitation.created.v1`, `.accepted.v1`, `.revoked.v1`, without addresses, audited.
+- Web app:
+  - the members panel invites by email and lists the open invitations, each with a Withdraw button; the "Add a member" form is gone;
+  - BFF routes `/api/tenants/{slug}/invitations`, `…/invitations/{id}` and `/api/invitations/accept`;
+  - the page `/invitations/accept?token=…`, which sends a user to login and back with the token, accepts on a button press and sends no `Referer`;
+  - messages in en and de; activity labels for the three events; the account page's hint no longer says to pass the ID on.
+- `web:dev` and `web:e2e` give tenancy the two new settings.
+- ADR 0035. Amended: ADR 0024 (no adding by ID), ADR 0021 (the service operation), ADR 0034 (the token also reaches notification), ADR 0019 (the limit is asked at invite).
+- Handbook: `architecture.md`, `using-the-foundation.md` (deferred rows), `running-and-checking.md` (Mailpit), the tenancy, notification and audit READMEs, and the ADR index.
+
+**Decisions**
+
+- Synchronous delivery through a service operation, recommended over an event the notification service queues: the raw token would sit in the outbox, the broker, a queue and append-only audit records.
+- The seat is taken at invite, not at accept; a second open invitation to an address is refused.
+- The member joins without a role, as an add did; a member then gives one.
+- **Behaviour change.** Members can no longer be added by user ID.
+- Downgrade rule recorded: a plan downgrade cancels no pending invitation, as it removes no member.
+
+**Reviews** (architecture, security, test, database)
+
+- Architecture:
+  - High fixed: ADR 0034 still said tenancy's token reaches only access. It is amended, and ADR 0035 records the wider replay risk.
+  - Mediums fixed:
+    - the tenant name is now cleaned of control and format characters and cut to 200 before the email, so such a tenant can invite;
+    - a failed withdrawal no longer hides the email's failure;
+    - the ADR now records what a crash or a lost answer leaves behind.
+  - Lows fixed:
+    - withdrawing an expired invitation is refused;
+    - the notification operations header;
+    - ADR 0019 and the entitlement comment;
+    - the config message.
+- Security (no critical or high):
+  - Medium recorded, not fixed: sending is not rate-limited. It is deferred, and ADR 0035 marks it a prerequisite of Stage 34.
+  - Lows fixed: the tenant name; the failed withdrawal; `INVITATION_URL` refuses credentials.
+  - Lows recorded in ADR 0035: invitations outlive their inviter's role; the `email_verified` assumptions.
+- Database (no critical or high):
+  - Mediums fixed:
+    - column-level grants for the app role, and a trigger, so a used invitation can be neither reopened nor rewritten nor deleted, with an integration test;
+    - the accept update is guarded too, and a test runs two accepts at once.
+  - Lows fixed: the expired withdrawal; a comment on why the open-invitation index is not unique.
+- Test (no critical or high):
+  - Mediums fixed: concurrent accepts; the app role's privileges; contract tests that the events refuse an address; invitation routes through another tenant's path.
+  - Lows fixed: a known SHA-256 vector; the accept page's messages, `no-referrer` and malformed bodies; clean-up in the e2e routes test.
+- Stage 29's CI passed without a re-run.
+
+**Checks**
+
+- `pnpm verify`.
+- Before the review fixes: `pnpm test:integration` passed; `pnpm web:e2e` 32 of 32.
+- On the final code: `pnpm test:integration` 13 of 13 tasks (3 min 09 s; tenancy 56 tests), `pnpm web:e2e` 32 of 32 (an invitation through Mailpit, accepted by bob), `pnpm copy:drill` OK. No realm, infrastructure or dependency change, so no `infra:up` or `images:scan`.
+
+**Deferred**
+
+- Rate limits on invitation emails, per tenant and per address (a prerequisite of Stage 34).
+- Choosing a role at invite time; resending an invitation; retention of old invitations.
+- Withdrawing a member's open invitations when they are removed or lose `tenancy.members.manage`.
+- `NOTIFICATION_URL` over https outside localhost, and an allowed origin for `acceptUrl` in the notification service.
+- `FOR NO KEY UPDATE` instead of `FOR UPDATE` on the tenant row (the members' lock uses the latter too).
+- Polling `pg_stat_activity` instead of the fixed wait in the lock tests; a captured-log check of the notification's 503 path; resetting the tenancy HTTP test's shared stores per test; an accept into an inactive tenant in the integration tests; the `not-sent` payload against PostgreSQL.
+- One shared schema for the tenancy→notification body and the locale lists (three copies today).
+- `apps/web/AGENTS.md` stays untracked (Stage 28's entry).

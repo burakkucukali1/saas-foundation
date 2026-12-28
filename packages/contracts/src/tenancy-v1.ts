@@ -16,6 +16,12 @@ export const TENANCY_EVENTS = {
   memberRemoved: 'tenancy.member.removed.v1',
   /** The tenant is provisioned and active; services learn where its data lives. */
   tenantProvisioned: 'tenancy.tenant.provisioned.v1',
+  /** A member invited someone to the tenant by email (docs/adr/0035). */
+  invitationCreated: 'tenancy.invitation.created.v1',
+  /** An invitation was accepted: its subject became a member (with its own `member.added`). */
+  invitationAccepted: 'tenancy.invitation.accepted.v1',
+  /** An invitation was withdrawn before it was accepted, or its email could not be sent. */
+  invitationRevoked: 'tenancy.invitation.revoked.v1',
 } as const;
 
 /**
@@ -44,6 +50,32 @@ export const memberRemovedPayload = z.strictObject({
 
 export const tenantProvisionedPayload = z.strictObject({ placement: z.enum(PLACEMENTS) });
 
+// The invitation events (docs/adr/0035) name the invitation and the users involved, never the
+// address it went to: audit records are append-only and could not forget it.
+export const invitationCreatedPayload = z.strictObject({
+  invitationId: z.uuid(),
+  /** The member who invited. */
+  invitedBy: subjectSchema,
+  expiresAt: z.iso.datetime(),
+});
+
+export const invitationAcceptedPayload = z.strictObject({
+  invitationId: z.uuid(),
+  /** The user who accepted it, now a member. */
+  subject: subjectSchema,
+});
+
+export const invitationRevokedPayload = z.strictObject({
+  invitationId: z.uuid(),
+  /** The member who withdrew it. */
+  revokedBy: subjectSchema,
+  /** `withdrawn` by a member, or `not-sent`: the mail server did not take its email. */
+  reason: z.enum(['withdrawn', 'not-sent']),
+});
+
 export type MemberAddedPayload = z.infer<typeof memberAddedPayload>;
+export type InvitationCreatedPayload = z.infer<typeof invitationCreatedPayload>;
+export type InvitationAcceptedPayload = z.infer<typeof invitationAcceptedPayload>;
+export type InvitationRevokedPayload = z.infer<typeof invitationRevokedPayload>;
 export type MemberRemovedPayload = z.infer<typeof memberRemovedPayload>;
 export type TenantProvisionedPayload = z.infer<typeof tenantProvisionedPayload>;
