@@ -87,10 +87,14 @@ function lookUp(
 ): readonly BranchPullRequest[] | undefined {
   const remote = runCommand(
     'git',
-    ['-C', projectDir, 'remote', 'get-url', '--push', 'origin'],
+    ['-C', projectDir, 'remote', 'get-url', '--push', '--all', 'origin'],
     options,
   );
-  const repository = remote.status === 0 ? repositoryOf(remote.stdout) : undefined;
+  // Every push URL: git pushes (and deletes) on each, so exactly one is accepted.
+  const urls = remote.stdout.split(/\r?\n/).filter((line) => line.trim() !== '');
+  const [url] = urls;
+  const repository =
+    remote.status === 0 && urls.length === 1 && url !== undefined ? repositoryOf(url) : undefined;
   if (repository === undefined) return undefined;
   const listed = runCommand(
     'gh',

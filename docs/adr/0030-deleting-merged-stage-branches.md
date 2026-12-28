@@ -61,6 +61,11 @@ state,isCrossRepository` shows a merged pull request from this repository and no
    - an `origin` that is not one of GitHub's URL forms (`https://github.com/`,
      `ssh://git@github.com/`, `git@github.com:`, an SSH alias): another host, a user or password
      in the URL, a local path.
+   - a wildcard that could stand for git, gh or a push program (`gi?`, `/usr/bin/g*`), as the
+     program or anywhere in a command line that pushes or calls git or gh; a word that ends in
+     git counts for the two-git rule however it starts (`-qxgit`); a variable that makes git run
+     a command, or points gh elsewhere, named at all (`export NAME`, `printf -v NAME`,
+     `Set-Item env:NAME`); an `origin` with more than one push URL.
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`

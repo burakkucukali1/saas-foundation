@@ -91,6 +91,7 @@ const GH_API_REFUSED = 'changing GitHub settings or data through gh api is left 
 const GH_REFUSED = 'this gh command changes GitHub, which is left to the user';
 const TARGET_REFUSED =
   'pointing git or gh at another repository, host, account or directory is refused';
+const WILDCARD_REFUSED = 'a wildcard that could stand for git or gh is refused';
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
@@ -158,6 +159,46 @@ function isGitWriter(word: string): boolean {
   );
 }
 
+/** Program names a wildcard must not stand for. */
+const TOOL_NAMES = [
+  'git',
+  'git.exe',
+  'gh',
+  'gh.exe',
+  'git-push',
+  'git-send-pack',
+  'git-receive-pack',
+  'git-http-push',
+  'git-subtree',
+  'git-remote-http',
+  'git-remote-https',
+  'git-remote-ssh',
+];
+
+/**
+ * Whether a word with a wildcard (`gi?`, `/usr/bin/g*`, `g[h]`) could expand to git, gh or one of
+ * git's push programs. A pattern that cannot be read counts as one that could.
+ */
+function globNamesTool(word: string): boolean {
+  if (!/[?*[]/.test(word)) return false;
+  const last = word.split(/[\\/]/).at(-1) ?? word;
+  const source = last
+    .replace(/[.+^${}()|\\]/g, '\\$&')
+    .replace(/\?/g, '.')
+    .replace(/\*/g, '.*');
+  try {
+    const pattern = new RegExp(`^${source}$`, 'i');
+    return TOOL_NAMES.some((name) => pattern.test(name));
+  } catch {
+    return true;
+  }
+}
+
+/** Loosely, a word that ends in git: `--exec=git`, `-qxgit`, `x=git`. Only counts gits. */
+function endsInGit(word: string): boolean {
+  return variants(word).some((variant) => /git(\.exe)?$/i.test(variant));
+}
+
 function isGh(word: string): boolean {
   return variants(word).some((variant) => /(^|[\\/])gh(\.exe)?$/i.test(variant));
 }
@@ -185,7 +226,7 @@ function classifyGit(words: readonly string[], deletions: string[]): string | un
   // A single git keeps its free text (`git commit -m "push later"`, `git log --grep push`).
   const pushAt = subcommandIndex(words, firstGit);
   if (
-    words.filter(isGit).length > 1 &&
+    words.filter(endsInGit).length > 1 &&
     words.some(
       (word, i) => i !== pushAt && variants(word).some((variant) => PUSH_WORD.test(variant)),
     )
@@ -375,6 +416,7 @@ function classifySegments(
 ): string | undefined {
   let writes = false;
   let changesDirectory = false;
+  const sensitive = all.some((words) => SENSITIVE.test(words.join(' ')));
   for (const words of all) {
     const first = commandWord(words) ?? '';
     if (CHANGES_DIRECTORY.test(first)) changesDirectory = true;
@@ -395,13 +437,12 @@ function classifySegments(
     ) {
       return TARGET_REFUSED;
     }
-    if (
-      words.some((word, i) => {
-        const name = word.split('=')[0] ?? '';
-        return RUNS_COMMAND.test(name) && (word.includes('=') || words[i + 1] === '=');
-      })
-    ) {
-      return RUNS_REFUSED;
+    // Named at all, with or without `=`: `export NAME`, `printf -v NAME`, `Set-Item env:NAME`.
+    if (words.some((word) => RUNS_COMMAND.test(word.split('=')[0] ?? ''))) return RUNS_REFUSED;
+    if (words.some((word) => OTHER_TARGET.test(word.split('=')[0] ?? ''))) return TARGET_REFUSED;
+    // A wildcard as the program, or anywhere in a command line that pushes or calls git or gh.
+    if (words.some((word) => (word === first || sensitive) && globNamesTool(word))) {
+      return WILDCARD_REFUSED;
     }
     const reason =
       classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));

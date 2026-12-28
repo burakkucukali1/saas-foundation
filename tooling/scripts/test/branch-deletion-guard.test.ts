@@ -128,6 +128,8 @@ describe('deleting a remote stage branch', () => {
     'git rebase --exec="git push origin +main" HEAD~1',
     'git rebase -x"git push origin +main" HEAD~1',
     'git rebase --exec="/usr/bin/git send-pack origin main" HEAD~1',
+    'git rebase -qx"git push origin +main" HEAD~1',
+    'git rebase -kfx"/usr/bin/git push origin +main" HEAD~1',
   ])('refuses %s, whatever its pull requests', (command) => {
     const pullRequestsOf = lookup(MERGED);
     expect(classifyGitCommand(command, { pullRequestsOf })).toMatch(/git push is allowed only as/);
@@ -231,8 +233,34 @@ describe('variables that make git run a command', () => {
     'export GIT_SSH_COMMAND=ssh',
     'EDITOR=vi git commit',
     '$env:GIT_PAGER = "less"; git log',
+    'printf -v GIT_EDITOR %s%s gi "t push origin +main #"; export GIT_EDITOR; git commit',
+    "Set-Item env:GIT_EDITOR 'vi'; git commit",
+    'New-Item Env:GIT_SEQUENCE_EDITOR -Value x',
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toMatch(/makes git run a command/);
+  });
+
+  it('refuses naming a variable that points gh elsewhere, also without =', () => {
+    expect(classifyGitCommand("Set-Item env:GH_REPO 'o/r'; gh pr list")).toMatch(
+      /another repository/,
+    );
+  });
+});
+
+describe('wildcards', () => {
+  it.each([
+    '/usr/bin/gi? push origin +main',
+    '/mingw64/bin/gi?.exe push origin +main',
+    'g* push origin +main',
+    'git rebase -x "/usr/bin/gi? push origin +main" HEAD~1',
+    '/usr/bin/g[h] pr merge 5 --admin',
+    '/usr/lib/git-core/git-p*sh origin main',
+  ])('refuses %s', (command) => {
+    expect(classifyGitCommand(command)).toMatch(/wildcard/);
+  });
+
+  it.each(['ls src/*.ts', 'git add docs/*.md', 'rm -f dist/*'])('allows %s', (command) => {
+    expect(classifyGitCommand(command)).toBeUndefined();
   });
 });
 
@@ -286,7 +314,7 @@ describe('pullRequestsOf', () => {
     const { calls, runCommand } = runner({ git: ORIGIN, gh: { status: 0, stdout: '[]' } });
     expect(readPullRequests('stage/7-access', '/fictional/project', runCommand)).toEqual([]);
     expect(calls.map(({ command, args }) => [command, ...args])).toEqual([
-      ['git', '-C', '/fictional/project', 'remote', 'get-url', '--push', 'origin'],
+      ['git', '-C', '/fictional/project', 'remote', 'get-url', '--push', '--all', 'origin'],
       [
         'gh',
         'pr',
@@ -348,6 +376,15 @@ describe('pullRequestsOf', () => {
     ],
     ['origin is a local path', { git: { status: 0, stdout: 'file:///srv/o/r\n' } }],
     ['origin is a Windows path', { git: { status: 0, stdout: 'C:/repos/o/r\n' } }],
+    [
+      'origin has two push URLs',
+      {
+        git: {
+          status: 0,
+          stdout: 'git@github.com:fictional-owner/a.git\ngit@github.com:fictional-owner/b.git\n',
+        },
+      },
+    ],
     ['origin is not a repository URL', { git: { status: 0, stdout: 'nothing\n' } }],
   ])('gives undefined when %s', (_label, answers) => {
     const { calls, runCommand } = runner(answers);
