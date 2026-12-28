@@ -9,6 +9,7 @@ Read in this order if you are new to the repository:
 3. [Architecture](architecture.md): layout, packages and services, layers and their rules, request and event flow, tenant isolation, authentication, authorization, observability, and the strategies behind them.
 4. [Using the foundation](using-the-foundation.md): starting a product from a copy, adding a service, permission, event, migration, page, locale or theme change, keeping a copy in step, and what is deferred.
 5. [Glossary](glossary.md): the terms used everywhere else.
+6. [Future work](future-work.md): what to do later, when the product needs it.
 
 ## Decisions
 
