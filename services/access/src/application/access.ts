@@ -2,7 +2,9 @@
 // infrastructure implements; never on Express, pg or other adapters.
 //
 // The access service guards its own operations with its own decisions: every use case but `decide`
-// first checks that the caller holds the permission it needs in the tenant, deny by default.
+// and `beginMemberRemoval` first checks that the caller holds the permission it needs in the
+// tenant, deny by default. `beginMemberRemoval` is tenancy's alone; its HTTP handler checks the
+// calling service (docs/adr/0034).
 import {
   createRole,
   decide,
@@ -196,14 +198,10 @@ export interface AccessUseCases {
   /**
    * Reserves a member's removal before the tenancy service deletes the membership (docs/adr/0031):
    * refused (409) while the subject holds any role, and from then on no role is given to it.
-   * Needs access.assignments.manage, as taking roles away does.
+   * Only the tenancy service calls it, with its own identity (docs/adr/0034): the presentation
+   * refuses every other caller, a user's token included, so no user picks the version.
    */
-  beginMemberRemoval(
-    caller: string,
-    tenantId: string,
-    subject: string,
-    version: number,
-  ): Promise<void>;
+  beginMemberRemoval(tenantId: string, subject: string, version: number): Promise<void>;
 }
 
 export function accessUseCases(dependencies: AccessDependencies): AccessUseCases {
@@ -379,8 +377,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
     },
 
-    async beginMemberRemoval(caller, tenantId, subject, version) {
-      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.assignmentsManage);
+    async beginMemberRemoval(tenantId, subject, version) {
       const result = await store.beginRemoval(tenantId, subject, version);
       if (result === 'holds-roles') {
         throw new AccessConflictError('The member still holds roles in the tenant.');

@@ -590,7 +590,7 @@ describe('assignments', () => {
 
 describe('beginMemberRemoval', () => {
   it('reserves the removal of a member without roles, after which no role is given to it', async () => {
-    await access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5);
+    await access.beginMemberRemoval(TENANT, MEMBER, 5);
     await expect(
       access.createAssignment(
         OWNER,
@@ -603,12 +603,8 @@ describe('beginMemberRemoval', () => {
   });
 
   it('refuses while the member still holds a role, the last owner included', async () => {
-    await expect(access.beginMemberRemoval(OWNER, TENANT, OWNER, 5)).rejects.toThrow(
-      AccessConflictError,
-    );
-    await expect(access.beginMemberRemoval(OWNER, TENANT, ADMIN, 5)).rejects.toThrow(
-      AccessConflictError,
-    );
+    await expect(access.beginMemberRemoval(TENANT, OWNER, 5)).rejects.toThrow(AccessConflictError);
+    await expect(access.beginMemberRemoval(TENANT, ADMIN, 5)).rejects.toThrow(AccessConflictError);
     // Nothing was reserved: roles may still be given.
     await access.createAssignment(
       OWNER,
@@ -619,23 +615,12 @@ describe('beginMemberRemoval', () => {
   });
 
   it('refuses a version that is not newer than the reserved one', async () => {
-    await access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5);
-    await expect(access.beginMemberRemoval(ADMIN, TENANT, MEMBER, 5)).rejects.toThrow(
-      AccessConflictError,
-    );
-  });
-
-  it('needs access.assignments.manage in the tenant', async () => {
-    await expect(access.beginMemberRemoval(STRANGER, TENANT, MEMBER, 5)).rejects.toThrow(
-      AccessDeniedError,
-    );
-    await expect(access.beginMemberRemoval(ADMIN, OTHER_TENANT, MEMBER, 5)).rejects.toThrow(
-      AccessDeniedError,
-    );
+    await access.beginMemberRemoval(TENANT, MEMBER, 5);
+    await expect(access.beginMemberRemoval(TENANT, MEMBER, 5)).rejects.toThrow(AccessConflictError);
   });
 
   it('reserves in the tenant of the path only', async () => {
-    await access.beginMemberRemoval(OWNER, OTHER_TENANT, MEMBER, 5);
+    await access.beginMemberRemoval(OTHER_TENANT, MEMBER, 5);
     await access.createAssignment(
       OWNER,
       TENANT,

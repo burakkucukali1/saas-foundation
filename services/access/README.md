@@ -20,7 +20,7 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 | `GET /v1/tenants/{tenantId}/assignments?subject=&limit=` | `access.assignments.read`   | oldest first; `hasMore` when cut short                                             |
 | `POST /v1/tenants/{tenantId}/assignments`                | `access.assignments.manage` | 201, 404 for an unknown role, 409 twice or while the subject's removal is reserved |
 | `DELETE /v1/tenants/{tenantId}/assignments/{id}`         | `access.assignments.manage` | 204; 409 for the tenant's last owner                                               |
-| `POST /v1/tenants/{tenantId}/removals`                   | `access.assignments.manage` | 204 a member's removal reserved (docs/adr/0031); 409 while it holds a role         |
+| `POST /v1/tenants/{tenantId}/removals`                   | tenancy's service token     | 204 a member's removal reserved (docs/adr/0031); 409 while it holds a role         |
 
 ## Events
 

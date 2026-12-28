@@ -28,8 +28,15 @@ export interface TestKeycloak {
   readonly realm: string;
   /** Issuer of the realm's tokens: `<baseUrl>/realms/<realm>`. */
   issuer(realm?: string): string;
-  /** Password of the fictional users alice and bob, and the web client's secret. */
-  readonly secrets: { readonly testUserPassword: string; readonly webClientSecret: string };
+  /**
+   * Password of the fictional users alice and bob, the web client's secret, and the secret of the
+   * tenancy service's own client (`tenancy-service`, docs/adr/0034).
+   */
+  readonly secrets: {
+    readonly testUserPassword: string;
+    readonly webClientSecret: string;
+    readonly tenancyClientSecret: string;
+  };
   /**
    * Logs a user in through the authorization code flow with PKCE, as a browser would (login form,
    * redirect), and exchanges the code: real tokens of a confidential client without a browser.
@@ -155,6 +162,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
   const secrets = {
     testUserPassword: randomBytes(18).toString('base64url'),
     webClientSecret: randomBytes(24).toString('base64url'),
+    tenancyClientSecret: randomBytes(24).toString('base64url'),
   };
   const container = await new GenericContainer(service.image)
     .withCommand(['start-dev', '--import-realm'])
@@ -164,6 +172,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
       KC_HEALTH_ENABLED: 'true',
       LOCAL_TEST_USER_PASSWORD: secrets.testUserPassword,
       WEB_CLIENT_SECRET: secrets.webClientSecret,
+      TENANCY_CLIENT_SECRET: secrets.tenancyClientSecret,
       WEB_PORT: String(options.webPort ?? 3000),
     })
     .withCopyFilesToContainer([

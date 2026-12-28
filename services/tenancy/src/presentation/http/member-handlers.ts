@@ -88,10 +88,7 @@ export function memberHandlers(
     },
     removeMember: async ({ params }, request, response) => {
       bindRequestTenant(params.tenantId);
-      await mapped(
-        members.remove(tokenOf(request), params.tenantId, params.subject, correlationId()),
-        logger,
-      );
+      await mapped(members.remove(params.tenantId, params.subject, correlationId()), logger);
       response.status(204).end();
     },
   };

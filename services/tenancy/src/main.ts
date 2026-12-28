@@ -1,7 +1,11 @@
 // Composition root: the only place that knows every layer. It reads the configuration, builds the
 // adapters, hands them to the use cases and starts the server. Start it with the telemetry preload:
 //   node --import @workspace/telemetry/register src/main.ts
-import { createAccessTokenVerifier } from '@workspace/auth';
+import {
+  clientCredentialsTokens,
+  createAccessTokenVerifier,
+  serviceClientId,
+} from '@workspace/auth';
 import { createAccessClient, startDecisionCacheInvalidation } from '@workspace/authz';
 import { loadConfigOrExit } from '@workspace/config';
 import {
@@ -64,6 +68,12 @@ const app = createServiceApp({
     checks: httpMemberChecks({
       accessUrl: config.ACCESS_URL,
       entitlementUrl: config.ENTITLEMENT_URL,
+      // This service's own identity, for what only it may ask (docs/adr/0034).
+      serviceTokens: clientCredentialsTokens({
+        issuer: config.OIDC_ISSUER,
+        clientId: serviceClientId(SERVICE_NAME),
+        clientSecret: config.SERVICE_CLIENT_SECRET,
+      }),
     }),
     clock: () => new Date(),
   }),

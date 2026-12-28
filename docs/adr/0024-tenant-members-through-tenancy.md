@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed)
+- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`)
 
 ## Context
 
@@ -62,6 +62,8 @@ Questions:
   that. So the last owner cannot be removed, and `member.removed`, which drops assignments without
   those rules, finds none: the reservation keeps any role from being given meanwhile
   (docs/adr/0031). Removing needs `access.assignments.manage` too (was `access.assignments.read`).
+  Since docs/adr/0034 tenancy reserves with its own service token, not the caller's, and access
+  checks no permission for it.
 - **Changing a role** is two calls to access from the BFF: give the new tenant-wide role first,
   then take the member's other tenant-wide assignments away. A refusal stops it; the member then
   holds the new role and possibly the old one, never none. Resource-scoped assignments stay. The

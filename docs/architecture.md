@@ -185,6 +185,7 @@ sequenceDiagram
 - Access tokens are refreshed under a per-session lock; refresh tokens rotate and cannot be reused.
 - Logout deletes the session first, revokes the refresh token and ends the Keycloak session.
 - Services verify the token themselves with `@workspace/auth` (signature, issuer, audience `api`, expiry).
+- A service acting on its own behalf uses its own token, from its Keycloak client `<service>-service` (client credentials). An endpoint only one service may call checks it with `requireCallingService` and refuses every user's token; calls made for a user keep the user's token ([ADR 0034](adr/0034-service-identities-with-client-credentials.md)).
 - State-changing BFF routes require the app's own `Origin` instead of CSRF tokens: JSON routes also require `application/json`; the two plain-form routes (`/auth/logout`, `/preferences/locale`) rely on the exact `Origin` match, and the language route also requires form encoding and a small `Content-Length`; the proxy sets a nonce-based Content-Security-Policy ([ADR 0016](adr/0016-frontend-foundation.md)).
 
 ## Authorization (RBAC)

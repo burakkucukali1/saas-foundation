@@ -1,7 +1,13 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { APPLY_REALM_LOOK_SCRIPT, readRealmLook } from '../src/infra/keycloak-realm.ts';
+import {
+  APPLY_REALM_LOOK_SCRIPT,
+  APPLY_SERVICE_CLIENT_SCRIPT,
+  readRealmLook,
+  readServiceClients,
+  serviceClientInput,
+} from '../src/infra/keycloak-realm.ts';
 
 const look = {
   loginTheme: 'app',
@@ -45,5 +51,102 @@ describe('pnpm infra:up', () => {
     expect(started).toBeGreaterThan(-1);
     expect(applied).toBeGreaterThan(started);
     expect(up.slice(applied)).toMatch(/^[^}]*process\.exit\(1\)/);
+  });
+
+  it("applies the services' clients after the look, and fails when it fails", () => {
+    const cli = readFileSync(
+      path.join(import.meta.dirname, '..', 'src', 'infra', 'infra-cli.ts'),
+      'utf8',
+    );
+    const up = cli.slice(cli.indexOf("case 'up':"), cli.indexOf("case 'check':"));
+    const look = up.indexOf('if (applyRealmLook(context) !== 0) {');
+    const clients = up.indexOf('if (applyServiceClients(context, readEnvFile(');
+    expect(clients).toBeGreaterThan(look);
+    expect(up.slice(clients)).toMatch(/^[^}]*process\.exit\(1\)/);
+  });
+});
+
+const tenancyClient = {
+  clientId: 'tenancy-service',
+  enabled: true,
+  publicClient: false,
+  serviceAccountsEnabled: true,
+  standardFlowEnabled: false,
+  implicitFlowEnabled: false,
+  directAccessGrantsEnabled: false,
+  attributes: {
+    'oauth2.device.authorization.grant.enabled': 'false',
+    'oidc.ciba.grant.enabled': 'false',
+  },
+  secret: '${TENANCY_CLIENT_SECRET}',
+};
+
+describe("the services' own clients that infra:up applies (docs/adr/0034)", () => {
+  it("are the realm file's clients with a service account, with the .env key of their secret", () => {
+    const realm = JSON.parse(
+      readFileSync(
+        path.join(
+          import.meta.dirname,
+          '..',
+          '..',
+          '..',
+          'infra',
+          'keycloak',
+          'realms',
+          'saas-foundation-realm.json',
+        ),
+        'utf8',
+      ),
+    ) as unknown;
+    const clients = readServiceClients(realm);
+    expect(clients.map((client) => [client.clientId, client.secretKey])).toEqual([
+      ['tenancy-service', 'TENANCY_CLIENT_SECRET'],
+    ]);
+  });
+
+  it('refuses a service client that allows a user to sign in, or holds a literal secret', () => {
+    for (const change of [
+      { standardFlowEnabled: true },
+      { directAccessGrantsEnabled: true },
+      { implicitFlowEnabled: true },
+      { publicClient: true },
+      { attributes: {} },
+      {
+        attributes: {
+          ...tenancyClient.attributes,
+          'oauth2.device.authorization.grant.enabled': 'true',
+        },
+      },
+      { attributes: { ...tenancyClient.attributes, 'oidc.ciba.grant.enabled': 'true' } },
+      { attributes: { ...tenancyClient.attributes, 'standard.token.exchange.enabled': 'true' } },
+      { secret: 'fictional-literal-secret' },
+      { clientId: 'tenancy' },
+    ]) {
+      expect(() => readServiceClients({ clients: [{ ...tenancyClient, ...change }] })).toThrow();
+    }
+    // A client without a service account is not one of them.
+    expect(
+      readServiceClients({ clients: [{ clientId: 'web', serviceAccountsEnabled: false }] }),
+    ).toEqual([]);
+  });
+
+  it('puts the secret from .env into the input on stdin only, and names a missing key', () => {
+    const [client] = readServiceClients({ clients: [tenancyClient] });
+    if (client === undefined) throw new Error('one client');
+    const input = serviceClientInput(client, { TENANCY_CLIENT_SECRET: 'fictional-secret-value' });
+    expect(JSON.parse(input)).toMatchObject({
+      clientId: 'tenancy-service',
+      secret: 'fictional-secret-value',
+    });
+    expect(() => serviceClientInput(client, {})).toThrow(
+      '.env lacks TENANCY_CLIENT_SECRET. Run `pnpm env:init` first.',
+    );
+    // The script takes the client id as $2 and the representation from stdin, never the secret.
+    expect(APPLY_SERVICE_CLIENT_SCRIPT).toContain('-q clientId="$2"');
+    expect(APPLY_SERVICE_CLIENT_SCRIPT).toContain('create clients -r "$1" --config "$cfg" -f -');
+    expect(APPLY_SERVICE_CLIENT_SCRIPT).toContain(
+      'update "clients/$id" -r "$1" --config "$cfg" -f -',
+    );
+    expect(APPLY_SERVICE_CLIENT_SCRIPT).not.toContain('secret');
   });
 });

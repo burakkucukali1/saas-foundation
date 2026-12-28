@@ -1,4 +1,11 @@
+export {
+  clientCredentialsTokens,
+  ServiceTokenUnavailableError,
+  type ClientCredentialsOptions,
+  type ServiceTokens,
+} from './client-credentials.ts';
 export { issuerUrl } from './issuer.ts';
+export { callingService, requireCallingService, serviceClientId } from './service-identity.ts';
 export { bearerToken, principalOf, requireAuthentication } from './middleware.ts';
 export {
   ACCEPTED_ALGORITHMS,

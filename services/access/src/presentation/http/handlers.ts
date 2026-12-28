@@ -2,7 +2,7 @@
 // params, query and body with the schemas in operations.ts, the same ones openapi.json publishes.
 // The caller is the verified access token's subject (requireAuthentication), never a request value.
 import { randomUUID } from 'node:crypto';
-import { principalOf } from '@workspace/auth';
+import { principalOf, requireCallingService } from '@workspace/auth';
 import { SYSTEM_ROLE_KEYS, SYSTEM_ROLES } from '@workspace/contracts';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
@@ -160,14 +160,9 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
       response.status(204).end();
     },
     createRemoval: async ({ params, body }, _request, response) => {
-      await mapped(
-        access.beginMemberRemoval(
-          principalOf(response).subject,
-          params.tenantId,
-          body.subject,
-          body.version,
-        ),
-      );
+      // The tenancy service's own token only (docs/adr/0034): it picks the version.
+      requireCallingService(response, 'tenancy');
+      await mapped(access.beginMemberRemoval(params.tenantId, body.subject, body.version));
       response.status(204).end();
     },
   };

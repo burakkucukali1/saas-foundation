@@ -14,17 +14,25 @@ export interface LocalService {
   readonly dir: string;
   readonly port: PortName;
   /** Settings of its own, besides those every service gets (localServiceEnv). */
-  readonly env?: (context: Pick<ComposeContext, 'ports'>) => Readonly<Record<string, string>>;
+  readonly env?: (
+    context: Pick<ComposeContext, 'ports'>,
+    dotenv: Readonly<Record<string, string>>,
+  ) => Readonly<Record<string, string>>;
+  /** Keys of .env its own settings read; missing ones stop the start with a hint. */
+  readonly requires?: readonly string[];
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
-  // Adding a member asks the entitlement service for the plan's member limit (docs/adr/0024).
+  // Adding a member asks the entitlement service for the plan's member limit (docs/adr/0024);
+  // removing one is reserved in the access service with tenancy's own identity (docs/adr/0034).
   {
     name: 'tenancy',
     dir: 'services/tenancy',
     port: 'TENANCY_PORT',
-    env: ({ ports }) => ({
+    requires: ['TENANCY_CLIENT_SECRET'],
+    env: ({ ports }, dotenv) => ({
       ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
+      SERVICE_CLIENT_SECRET: dotenv['TENANCY_CLIENT_SECRET'] ?? '',
     }),
   },
   { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
@@ -135,7 +143,11 @@ export function localServiceEnv(
   dotenv: Readonly<Record<string, string>>,
 ): Readonly<Record<string, string>> {
   const upper = service.name.toUpperCase();
-  required(dotenv, [`${upper}_APP_PASSWORD`, `RABBITMQ_${upper}_PASSWORD`]);
+  required(dotenv, [
+    `${upper}_APP_PASSWORD`,
+    `RABBITMQ_${upper}_PASSWORD`,
+    ...(service.requires ?? []),
+  ]);
   const { RABBITMQ_AMQP_PORT, KEYCLOAK_PORT, ACCESS_PORT } = context.ports;
   return {
     PORT: String(context.ports[service.port]),
@@ -149,7 +161,7 @@ export function localServiceEnv(
     // Services made from the template ask the access service for decisions (docs/adr/0013).
     ACCESS_URL: `http://127.0.0.1:${String(ACCESS_PORT)}`,
     ...localTelemetryEnv(service.name, context),
-    ...service.env?.(context),
+    ...service.env?.(context, dotenv),
   };
 }
 

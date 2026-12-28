@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner)
+- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner), docs/adr/0034 (a service's own identity as a second kind of caller; access's service-only operation checks it in presentation)
 
 ## Context
 
