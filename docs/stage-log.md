@@ -1061,3 +1061,73 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The deprecated collector names (`otlp`, `otlphttp`, the batch processor).
 - The host-to-container connection flakes in `test:integration` under load.
 - Not verified: that Dependabot's grouped update writes the catalog entry (its next run shows it); which scopes the OpenTelemetry tile gives a token by default.
+
+## Stage 23: deleting merged stage branches, and the checks the user made (2026-12-28)
+
+**What changed**
+
+- The guard (`tooling/scripts/src/hooks/git-push-guard.ts`) accepts one more form: `git push origin --delete stage/<name>`, one branch, when `gh pr list` shows a merged pull request from this repository and no open one. `branch-pull-requests.ts` (new) reads that, only for this form and only after every other check passed, and fails closed. It asks for the repository `origin` points to (`--repo`), runs gh from the temporary directory without `GH_*`/`GITHUB_TOKEN` variables, with 4 s per call.
+- The guard also joins lines continued with `\` or a backtick before it checks them, and refuses `git-push`, `git-send-pack`, `git-receive-pack` and `git-http-push` run directly.
+- The PreToolUse hook timeout is 30 s (was 10 s).
+- `.claude/settings.json`:
+  - the broad deny of `git push *--delete*` gives way to narrower denies (`-d`, `--delete` first, two deletes, a Dependabot branch, `refs/…`);
+  - `git push origin --delete stage/*` and `git fetch --prune` are allowed;
+  - PowerShell's `--delete` deny stays.
+- ADR 0030; ADR 0014 and `CLAUDE.md` amended. After each squash-merge: delete the local stage branch and `git fetch --prune`.
+- The user's own checks of 2026-12-28 recorded in ADR 0027, ADR 0028 and running-and-checking. The handbook's log query for Grafana Cloud is now `{service_name="notification"}`: the one with `|= "email dispatch round"` returned no data in that window.
+
+**Cleanup**
+
+- Deleted on GitHub, each after `gh pr list --state all --head …` showed its merged pull request and none open, and its tip was the merged head commit:
+  - `stage/3-service-template` (#4);
+  - `stage/5-tenancy` (#6);
+  - `stage/7-access` (#8).
+- `git fetch --prune` removed 24 stale remote references (22 stage branches, 2 Dependabot branches).
+- No local stage branch was left besides this stage's own. Nothing was kept on GitHub but `main`.
+- Live checks of the guard: `git push origin --delete main` and the deletion of this stage's unmerged branch were refused.
+
+**Checks the user made on 2026-12-28** (recorded as seen, nothing more)
+
+- Sentry: the event `Error: sentry:check test event`, tag `service=sentry-check`, appeared in the project, 2 events.
+- Grafana Cloud, Explore, with a token the user created with write rights only (its scopes not read back):
+  - traces of `tenancy` and `web` (Tempo);
+  - `tenancy`'s `http_server_request_duration_seconds_count` and `notification`'s series (Prometheus);
+  - `notification`'s logs (Loki).
+- The token scopes are still taken from Grafana's documentation.
+
+**Decisions**
+
+- The guard reads the pull requests itself, from GitHub, at the time of the command. The alternative, a working agreement only, would leave "only merged" unchecked.
+- `--state all` instead of `--state merged`: the same lookup also shows an open pull request, which must stop the deletion.
+
+**Checks**
+
+- `tooling/scripts/test/branch-deletion-guard.test.ts` (new):
+  - the allowed form;
+  - refused: no pull request, only closed ones, only a fork's, an open one, an unreadable lookup;
+  - 26 refused command forms, each of which never asks the lookup, plus refspecs with a colon, `--prune`, continued lines, git's own push programs, two deletions on one line, and refused `cd`/outside-project commands that must not ask the lookup;
+  - `evaluate`, gh's output parsed, and the lookup's exact git and gh calls (a fake runner): `--repo`, cwd, environment, and every failure giving "unknown".
+- The tests fail when the merged condition is removed (4 failed) and when the continuation join is removed (2 failed); checked.
+- `pnpm verify`.
+
+**Reviews**
+
+- Database: no findings.
+- Security: one high, fixed: a command continued over two lines (`\` or a backtick, then a newline) could carry a refspec the guard did not see. Mediums fixed: the hook timeout, gh's repository and environment, `git-push` run directly. Lows accepted and recorded in ADR 0030: the user's own git aliases, a tag with a stage branch's name.
+- Security, second round: one high from before this stage, fixed: only the first git of a command was checked, so `git rebase -x "git push origin +main"` passed. Now every git is checked and one run by another may not push; git settings that run a command (pager, editors, ssh) are refused. Lows fixed: the push URL is read (`--push`), another host is refused, a new empty directory per lookup, `--limit 100`, `git-subtree` and `git-remote-*` run directly. Low accepted: a reused branch name (below). The tests fail when only the first git is checked (6 failed; checked).
+- Security, third round: one critical, introduced by the second round's fix and fixed before any push: a refspec ending in `git` (`HEAD:refs/heads/git`) ended the checked part of a push, so a later `HEAD:refs/heads/main` went through. A push is again checked against every word to the end. Two highs fixed: a git inside an option's value (`--exec=git push`), and variables that make git run a command (`GIT_SEQUENCE_EDITOR`, `GIT_EDITOR`, `EDITOR`, …) and `--config-env`. Low fixed: only GitHub's URL forms are read for `origin`. The tests fail when the push is cut at a later git word, and when `isGit` misses `--exec=git` (2 failed each; checked).
+- Security, fourth round: two highs fixed, both gaps from before this stage: a wildcard as git's name (`/usr/bin/gi? push origin +main`), and a git inside combined short flags (`-qx"git push …"`). Medium fixed: a command-running variable named without `=` (`printf -v GIT_EDITOR …; export GIT_EDITOR`, `Set-Item env:…`). Low fixed: an `origin` with two push URLs is refused. The tests fail when the wildcard check and the loose git count are removed (7 failed; checked).
+- Security, fifth round: two highs fixed, both from before this stage: a `$` expansion inside git's subcommand (`git pu$X'sh' origin +main`) or a gh api flag (`-$Y'X' PATCH`) hid what the guard checks; now any `$` in a git or gh command is refused. Mediums fixed: a variable name spelled with `$`, an extglob as the program. Low fixed: `[!x]` read as negation. The tests fail without the `$` rule (6 failed; checked).
+- Security, sixth round: four highs from before this stage (Bash backticks, brace sequences, PowerShell expressions in parentheses, splatting) and a medium (text piped into an interpreter). Fixed by one structural rule instead of one pattern each: a line that pushes, merges or calls git or gh uses plain words only (ADR 0030). The tests fail without it (13 failed; checked). Accepted: a command built where no word of the line names git, gh or a push (`base64 -d | bash`), like a script file.
+- Security, seventh round: one high from before this stage, fixed: an unquoted wildcard built the subcommand from a file name (`touch push && git pu?h origin +main`); `?` and `*` now count as building words. Medium fixed: a program name built at run time behind a wrapper (`command /usr/bin/gi? …`) is refused on every line. Low fixed: `parallel` and `rush` count as `xargs`. Low accepted: a local tag named like the stage branch. The tests fail without these rules (8 failed; checked).
+- Security, eighth round: two highs from before this stage, fixed: a backslash escape (`git pu\sh`, `gh api -\X`) and a bracket glob (`git [p]ush`). The plain-words rule became an allowlist of characters (ADR 0030). Medium accepted in ADR 0030: a program name built behind an unknown launcher on a line that names neither git nor push. The tests fail with the old list of refused characters (4 failed; checked).
+- Security, ninth round: one critical and one high from before this stage, fixed: a separator inside quotes (`git push -u origin "stage/x;x" HEAD:refs/heads/main`, `gh api "--jq=.|." --method PATCH`) split the line for the guard and not for the shell. A quoted separator or an unclosed quote is now refused on such a line. The tests fail without it (6 failed; checked).
+- Security, tenth round: no critical or high left. Medium fixed: empty quotes, an argument the shell passes and the guard dropped, are refused. Still accepted (ADR 0030): a program name built behind an unknown launcher, a reused branch name, a tag named like a stage branch.
+- Accepted: an SSH alias is trusted to point at GitHub; a script file the guard never sees (as before).
+- Architecture: mediums fixed (`CLAUDE.md` said `--state merged`; the hook timeout); lows fixed (lookup last; `--repo` from `origin`).
+- Tests: mediums fixed (the lookup was asked for refused commands; gh's arguments were untested); lows fixed.
+
+**Deferred**
+
+- What Claude Code does when a PreToolUse hook times out is unverified; the 30 s margin is meant to keep it from happening.
+- A new branch reusing a merged stage branch's name, before it has a pull request, would count as merged (ADR 0030). Stage names carry a new number, so this is unlikely.

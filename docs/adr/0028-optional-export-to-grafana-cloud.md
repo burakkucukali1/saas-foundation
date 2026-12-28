@@ -108,7 +108,16 @@ What the documentation says (checked 2026-12-28):
 - Export to a real Grafana Cloud stack (ADR 0029, 2026-12-28): after `infra:reset`, `infra:up` and the
   local test suites, the collector's own counters showed `otlphttp/grafana_cloud` sending as many
   spans, log records and metric points as the local exporters, with no failed sends and no export
-  error in its log. Seeing the data in the stack's UI is left to its owner.
+  error in its log.
+- Seen in the stack's Explore (by the user, 2026-12-28, with a token the user created with write rights only; its scopes were not read back):
+  - traces of `tenancy` and `web` (Tempo);
+  - `http_server_request_duration_seconds_count` series of `tenancy`, and series of
+    `notification` (Prometheus);
+  - logs of `notification` (Loki).
+
+  Nothing else was looked at. The token's scopes are taken from Grafana's documentation above,
+  not read from the token. The query `{service_name="notification"} |= "email dispatch round"`
+  returned no data in that window, so the handbook checks with `{service_name="notification"}`.
 
 ## Verification
 

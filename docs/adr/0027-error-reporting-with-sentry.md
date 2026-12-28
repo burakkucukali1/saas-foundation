@@ -154,3 +154,7 @@ JavaScript SDK version 11 is the current one (11.29.0, 2026-12-21). Its document
     `infer_ip: never`, without the session cookie or the page's query. The page's `connect-src`
     names the fake Sentry. That a frame's page address loses its query is shown by the unit test
     only: frames of code the test runs in a page have no address (`<anonymous>`).
+- Seen in a real project (by the user, 2026-12-28): after `pnpm sentry:check` (ADR 0029) printed
+  `sent` twice, the event `Error: sentry:check test event` with the tag `service=sentry-check`
+  appeared in the Sentry project, 2 events. Real errors of the services and the web app have not
+  been looked at there.

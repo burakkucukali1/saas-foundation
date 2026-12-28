@@ -46,6 +46,7 @@ Read in this order if you are new to the repository:
 | [0027](adr/0027-error-reporting-with-sentry.md)                             | Error reporting with Sentry                              |
 | [0028](adr/0028-optional-export-to-grafana-cloud.md)                        | Optional export to Grafana Cloud                         |
 | [0029](adr/0029-template-versions-in-a-pnpm-catalog-and-delivery-checks.md) | Template versions in a pnpm catalog, and delivery checks |
+| [0030](adr/0030-deleting-merged-stage-branches.md)                          | Deleting merged stage branches                           |
 
 ## History
 

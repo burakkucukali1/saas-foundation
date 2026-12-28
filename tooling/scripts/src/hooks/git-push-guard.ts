@@ -1,6 +1,7 @@
 // Part of the PreToolUse guard (docs/adr/0014, CLAUDE.md working agreements): Claude may push only a
-// stage branch, open a pull request from a stage branch into main, and squash-merge it, each in one
-// exact form, from the project directory. Other `gh` commands are allowed only when they read. An
+// stage branch, open a pull request from a stage branch into main, squash-merge it, and delete a
+// stage branch whose pull request was merged (docs/adr/0030), each in one exact form, from the
+// project directory. Other `gh` commands are allowed only when they read. An
 // allowlist, because a denylist of flags and refspecs is easy to get around (combined flags,
 // `git -C . push`, `HEAD:refs/heads/main`, `gh api -f`, ...). Best effort only: a shell can always
 // hide a command better than a pattern can find it. The repository has no GitHub branch protection
@@ -11,6 +12,12 @@
 const ALLOWED_PUSH = /^git push (?:(?:-u|--set-upstream) )?origin stage\/[a-z0-9][a-z0-9._-]*$/;
 
 const STAGE_BRANCH = /^stage\/[a-z0-9][a-z0-9._-]*$/;
+
+/**
+ * The only accepted deletion of a remote branch: `git push origin --delete stage/<name>`, one branch,
+ * by its short name (docs/adr/0030). Whether it may go also depends on its pull requests.
+ */
+const ALLOWED_DELETE = /^git push origin --delete (stage\/[a-z0-9][a-z0-9._-]*)$/;
 
 /** git options before the subcommand that take a separate value (`git -C dir push`). */
 const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
@@ -25,10 +32,11 @@ const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
 
 /**
  * Configuration that changes where or how the allowed push goes: push refspecs, push URLs, the
- * remote's URL and mirroring, aliases (a hidden `push -f`), push URL rewriting and push defaults.
+ * remote's URL and mirroring, aliases (a hidden `push -f`), push URL rewriting and push defaults;
+ * and the settings that make git run a command of their own (pager, editors, ssh, diff, fsmonitor).
  */
 const PUSH_CONFIG =
-  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.hookspath|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
+  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.(hookspath|pager|editor|sshcommand|fsmonitor)|sequence\.editor|pager\.|diff\.external|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
 
 /** `git config` options that only read. */
 const CONFIG_READ = /^(--get|--get-all|--get-regexp|--list|-l)$/;
@@ -53,11 +61,27 @@ const API_BODY_FLAG = /^(-f|-F|--field|--raw-field|--input)/;
 const OTHER_TARGET =
   /(^|[:$])(GH_REPO|GH_HOST|GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GIT_DIR|GIT_WORK_TREE)\b/i;
 
+/**
+ * Environment that makes git run a command of its own (editors, pager, ssh, external diff,
+ * askpass, its programs' directory): set in a command, it could run a push the guard never sees.
+ */
+const RUNS_COMMAND =
+  /(^|[:$])(GIT_EDITOR|GIT_SEQUENCE_EDITOR|GIT_PAGER|GIT_SSH|GIT_SSH_COMMAND|GIT_EXTERNAL_DIFF|GIT_ASKPASS|SSH_ASKPASS|GIT_EXEC_PATH|GIT_PROXY_COMMAND|EDITOR|VISUAL|PAGER)=?$/i;
+
+/** git's subcommands that write refs on a remote. */
+const PUSH_WORD = /^(push|send-pack|receive-pack|http-push)$/;
+
 /** Commands that change the directory, so a later `gh` or `git` acts on another repository. */
 const CHANGES_DIRECTORY = /^(cd|pushd|popd|chdir|set-location|sl|push-location)$/i;
 
 const PUSH_REFUSED =
-  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec)';
+  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec), or `git push origin --delete stage/<name>` for one merged stage branch';
+const DELETE_UNKNOWN =
+  'a stage branch is deleted only when its pull requests can be read, and they could not be';
+const DELETE_OPEN = 'a stage branch with an open pull request is not deleted';
+const DELETE_SEVERAL = 'one stage branch is deleted per command';
+const DELETE_UNMERGED =
+  'a stage branch is deleted only after its pull request from this repository was merged';
 const MERGE_REFUSED =
   'a pull request may be merged only as `gh pr merge stage/<name> --squash --delete-branch`';
 const PR_CREATE_REFUSED =
@@ -67,6 +91,69 @@ const GH_API_REFUSED = 'changing GitHub settings or data through gh api is left 
 const GH_REFUSED = 'this gh command changes GitHub, which is left to the user';
 const TARGET_REFUSED =
   'pointing git or gh at another repository, host, account or directory is refused';
+const WILDCARD_REFUSED = 'a wildcard that could stand for git or gh is refused';
+const EXPANSION_REFUSED = 'a $ expansion in a git or gh command, or in a variable name, is refused';
+/** Commands that set a variable whose name a later word gives. */
+const SETS_VARIABLE =
+  /^(export|declare|typeset|readonly|local|printf|set|setx|set-item|new-item|set-variable|sv)$/i;
+/**
+ * A line that pushes, merges or calls git or gh may hold only these characters: letters, digits,
+ * whitespace and `_ . , : / = % # ! ' " < > | & ; ~ ^ + -`. Everything else is a way for a shell to
+ * build a word at run time (`` ` ``, `$`, `{}`, `()`, `[]`, `?`, `*`, a backslash escape such as
+ * `pu\sh`) or something the guard does not need to read: an allowlist, since a list of the ways to
+ * build words never ended. `@` is allowed inside a word (`git@github.com`), not at its start.
+ */
+const BUILDS_WORDS = /[^A-Za-z0-9 \t\r\n_.,:/=%#!'"<>|&;~^+-]|(^|[\s;|&])@/;
+
+/**
+ * Whether quoted text holds a command separator or redirection (`"stage/x;x"`), is empty (`""`,
+ * an argument the shell passes and the guard would drop), or a quote is left open. The guard splits a line before it reads quotes, so such a separator would end a
+ * command for the guard and not for the shell.
+ */
+function quotesHideSeparator(command: string): boolean {
+  let quote: string | undefined;
+  let empty = false;
+  for (const character of command) {
+    if (quote === undefined) {
+      if (character === "'" || character === '"') {
+        quote = character;
+        empty = true;
+      }
+    } else if (character === quote) {
+      if (empty) return true;
+      quote = undefined;
+    } else if (/[;|&<>\r\n]/.test(character)) {
+      return true;
+    } else {
+      empty = false;
+    }
+  }
+  return quote !== undefined;
+}
+
+/** Commands that run the command after them (`command git`, `exec git`, `timeout 5 git`). */
+const WRAPPERS =
+  /^(env|command|exec|builtin|nohup|time|nice|timeout|sudo|doas|stdbuf|ionice|chrt|setsid)$/i;
+
+/** The program a simple command runs: past assignments, wrappers and their flags and numbers. */
+function programWord(words: readonly string[]): string | undefined {
+  return words.find(
+    (word) =>
+      !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) &&
+      !WRAPPERS.test(word) &&
+      !word.startsWith('-') &&
+      !/^\d+[smhd]?$/.test(word),
+  );
+}
+/** Programs that run text as code (`printf … | sh`, `node -e`), by their name or path. */
+const INTERPRETER =
+  /(^|[\\/])(sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|node|deno|bun|python3?|py|perl|ruby|php|osascript|wsl)(\.exe)?$/i;
+const BUILDS_REFUSED =
+  'a command line that pushes, merges or calls git or gh uses plain words only: letters, digits and _ . , : / = % # ! \' " < > | & ; ~ ^ + - (no backslash, $, backticks, brackets, braces, parentheses, wildcards, @ or interpreters)';
+const QUOTED_SEPARATOR_REFUSED =
+  'a ; | & < > or line break inside quotes, empty quotes, or an unclosed quote, is refused on a line that pushes or calls git or gh';
+const RUNS_REFUSED =
+  'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
 const OUTSIDE_REFUSED = 'pushing, opening and merging run only from the project directory';
 const TOKEN_REFUSED = 'printing a token is refused';
@@ -81,19 +168,33 @@ const SENSITIVE = /push|merge|\bapi\b|\bgh\b|\bgit\b|remote|insteadof/i;
  * `gi[t]`, `alias x=git`, `f(){ git "$@"; }`, `eval`, PowerShell `& ('gi'+'t')` and `iex`.
  */
 const META =
-  /\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
+  /[@!+?*]\(|\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs|parallel|rush)\b/i;
+
+/** A pull request whose head is a given branch, as `gh pr list --json state,isCrossRepository` gives it. */
+export interface BranchPullRequest {
+  readonly state: string;
+  readonly isCrossRepository: boolean;
+}
 
 export interface GuardContext {
   /** False when the command runs outside the project directory. */
   readonly insideProject?: boolean;
+  /**
+   * The pull requests whose head is `branch`, or undefined when they cannot be read. Asked only for
+   * the allowed deletion form; without it, every deletion is refused.
+   */
+  readonly pullRequestsOf?: (branch: string) => readonly BranchPullRequest[] | undefined;
 }
 
 /**
- * Splits a command line into simple commands. Quotes and backticks are removed, as the shell would,
- * so `g''h` and PowerShell's ``g`h`` read as `gh`; `sh -c "..."` is split as well.
+ * Splits a command line into simple commands. A line continued with a backslash (Bash) or a
+ * backtick (PowerShell) is joined first, as the shell joins it, so a refspec on the next line is
+ * part of the same push. Quotes and backticks are then removed, as the shell would, so `g''h` and
+ * PowerShell's ``g`h`` read as `gh`; `sh -c "..."` is split as well.
  */
 function segments(command: string): string[][] {
   return command
+    .replace(/[\\`][ \t]*\r?\n/g, ' ')
     .replace(/['"`]/g, '')
     .split(/;|&&|\|\||[|&\n()]|\$\(/)
     .map((segment) => segment.split(/\s+/).filter((word) => word !== ''))
@@ -106,16 +207,108 @@ function variants(word: string): string[] {
 }
 
 function isGit(word: string): boolean {
-  return variants(word).some((variant) => /(^|[\\/])git(\.exe)?$/i.test(variant));
+  return variants(word).some((variant) => /(^|[\\/=]|^-[A-Za-z])git(\.exe)?$/i.test(variant));
+}
+
+/** git's own programs that write refs, run directly (`.../libexec/git-core/git-push`). */
+function isGitWriter(word: string): boolean {
+  return variants(word).some((variant) =>
+    /(^|[\\/])git-(push|send-pack|receive-pack|http-push|subtree|remote-[a-z0-9]+)(\.exe)?$/i.test(
+      variant,
+    ),
+  );
+}
+
+/** Program names a wildcard must not stand for. */
+const TOOL_NAMES = [
+  'git',
+  'git.exe',
+  'gh',
+  'gh.exe',
+  'git-push',
+  'git-send-pack',
+  'git-receive-pack',
+  'git-http-push',
+  'git-subtree',
+  'git-remote-http',
+  'git-remote-https',
+  'git-remote-ssh',
+];
+
+/**
+ * Whether a word with a wildcard (`gi?`, `/usr/bin/g*`, `g[h]`) could expand to git, gh or one of
+ * git's push programs. A pattern that cannot be read counts as one that could.
+ */
+function globNamesTool(word: string): boolean {
+  if (!/[?*[]/.test(word)) return false;
+  const last = word.split(/[\\/]/).at(-1) ?? word;
+  const source = last
+    .replace(/[.+^${}()|\\]/g, '\\$&')
+    .replace(/\[!/g, '[^')
+    .replace(/\?/g, '.')
+    .replace(/\*/g, '.*');
+  try {
+    const pattern = new RegExp(`^${source}$`, 'i');
+    return TOOL_NAMES.some((name) => pattern.test(name));
+  } catch {
+    return true;
+  }
+}
+
+/** Loosely, a word that ends in git: `--exec=git`, `-qxgit`, `x=git`. Only counts gits. */
+function endsInGit(word: string): boolean {
+  return variants(word).some((variant) => /git(\.exe)?$/i.test(variant));
 }
 
 function isGh(word: string): boolean {
   return variants(word).some((variant) => /(^|[\\/])gh(\.exe)?$/i.test(variant));
 }
 
-function classifyGit(words: readonly string[]): string | undefined {
-  const start = words.findIndex(isGit);
-  if (start === -1) return undefined;
+/** Why deleting `branch` is refused, or undefined when its pull request was merged and none is open. */
+function deletionRefusal(branch: string, context: GuardContext): string | undefined {
+  const pullRequests = context.pullRequestsOf?.(branch);
+  if (pullRequests === undefined) return DELETE_UNKNOWN;
+  if (pullRequests.some((pull) => pull.state === 'OPEN')) return DELETE_OPEN;
+  const merged = pullRequests.some((pull) => pull.state === 'MERGED' && !pull.isCrossRepository);
+  return merged ? undefined : DELETE_UNMERGED;
+}
+
+/**
+ * Classifies every git in one simple command. A git after the first is a command that another one
+ * runs (`git rebase -x "git push …"`, `git submodule foreach`, a pager set to git): it is checked
+ * like the first, and may not push at all, not even the allowed forms.
+ */
+function classifyGit(words: readonly string[], deletions: string[]): string | undefined {
+  if (words.some(isGitWriter)) return PUSH_REFUSED;
+  const firstGit = words.findIndex(isGit);
+  if (firstGit === -1) return undefined;
+  // With a second git in the command, a push word anywhere but as the first git's subcommand
+  // belongs to a git that another one runs (`--exec=git push`): refused, however it is spelled.
+  // A single git keeps its free text (`git commit -m "push later"`, `git log --grep push`).
+  const pushAt = subcommandIndex(words, firstGit);
+  if (
+    words.filter(endsInGit).length > 1 &&
+    words.some(
+      (word, i) => i !== pushAt && variants(word).some((variant) => PUSH_WORD.test(variant)),
+    )
+  ) {
+    return PUSH_REFUSED;
+  }
+  let first = true;
+  for (const [start, word] of words.entries()) {
+    if (!isGit(word)) continue;
+    const found: string[] = [];
+    const reason = classifyGitAt(words, start, found);
+    if (reason !== undefined) return reason;
+    if (!first && (found.length > 0 || pushesAt(words, start))) return PUSH_REFUSED;
+    deletions.push(...found);
+    first = false;
+  }
+  return undefined;
+}
+
+/** The index of the subcommand of the git at `start`, past its global options. */
+function subcommandIndex(words: readonly string[], start: number): number {
   let index = start + 1;
   while (index < words.length) {
     const word = words[index] ?? '';
@@ -123,6 +316,23 @@ function classifyGit(words: readonly string[]): string | undefined {
     else if (word.startsWith('-')) index += 1;
     else break;
   }
+  return index;
+}
+
+function pushesAt(words: readonly string[], start: number): boolean {
+  return words[subcommandIndex(words, start)] === 'push';
+}
+
+/**
+ * Classifies the git command at `start`. The allowed deletion form passes here and its branch is
+ * added to `deletions`: its pull requests are read only after every other check passed.
+ */
+function classifyGitAt(
+  words: readonly string[],
+  start: number,
+  deletions: string[],
+): string | undefined {
+  const index = subcommandIndex(words, start);
   const subcommand = words[index];
   const globalOptions = words.slice(start + 1, index);
 
@@ -131,7 +341,7 @@ function classifyGit(words: readonly string[]): string | undefined {
   }
   const setsConfig =
     (subcommand === 'config' && !words.some((word) => CONFIG_READ.test(word))) ||
-    globalOptions.includes('-c');
+    globalOptions.some((option) => option === '-c' || option.startsWith('--config-env'));
   if (setsConfig && words.some((word) => PUSH_CONFIG.test(word))) {
     return 'changing push, remote or alias configuration is left to the user';
   }
@@ -145,8 +355,16 @@ function classifyGit(words: readonly string[]): string | undefined {
     return PUSH_REFUSED;
   }
   if (subcommand !== 'push') return undefined;
+  // Every word to the end of the command: a later word that looks like git (`refs/heads/git`)
+  // does not end the push's arguments.
   const normalized = ['git', ...words.slice(index)].join(' ');
-  return globalOptions.length === 0 && ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
+  if (globalOptions.length > 0) return PUSH_REFUSED;
+  const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
+  if (deletion !== undefined) {
+    deletions.push(deletion);
+    return undefined;
+  }
+  return ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
 }
 
 /**
@@ -240,20 +458,35 @@ export function classifyGitCommand(
   context: GuardContext = {},
 ): string | undefined {
   const all = segments(command);
-  const reason = classifySegments(all, context);
+  const deletions: string[] = [];
+  const reason = classifySegments(all, context, deletions);
   if (reason !== undefined) return reason;
   // Checked after the plain patterns, so their more specific reasons come first.
   const plain = command.replace(/['"`\\]/g, '');
   if (SENSITIVE.test(plain) && META.test(command)) return META_REFUSED;
-  return undefined;
+  // Past the specific checks: a line that pushes, merges or calls git or gh uses plain words only.
+  // Whatever lets a shell build a word at run time (Bash backticks, braces, PowerShell
+  // expressions and splatting, `$`) or run text as code (an interpreter) is refused, because the
+  // guard reads the text, not what the shell makes of it.
+  if (SENSITIVE.test(plain)) {
+    if (BUILDS_WORDS.test(command)) return BUILDS_REFUSED;
+    if (quotesHideSeparator(command)) return QUOTED_SEPARATOR_REFUSED;
+    if (all.some((words) => INTERPRETER.test(commandWord(words) ?? ''))) return BUILDS_REFUSED;
+  }
+  // Last, so GitHub is asked only for a command that nothing else refuses.
+  if (deletions.length > 1) return DELETE_SEVERAL;
+  const [deletion] = deletions;
+  return deletion === undefined ? undefined : deletionRefusal(deletion, context);
 }
 
 function classifySegments(
   all: readonly (readonly string[])[],
   context: GuardContext,
+  deletions: string[],
 ): string | undefined {
   let writes = false;
   let changesDirectory = false;
+  const sensitive = all.some((words) => SENSITIVE.test(words.join(' ')));
   for (const words of all) {
     const first = commandWord(words) ?? '';
     if (CHANGES_DIRECTORY.test(first)) changesDirectory = true;
@@ -265,6 +498,14 @@ function classifySegments(
     if (first.includes('$') && words.some((w) => /^(push|pr|api|merge|alias|repo)$/.test(w))) {
       return INDIRECT_REFUSED;
     }
+    // A `$` expansion anywhere in a git or gh command can spell what the checks look for
+    // (`git pu$X'sh'`, `gh api -$Y'X' PATCH`); and in a command that sets variables, a name.
+    if (
+      (usesGit || gh !== -1 || words.some(endsInGit) || SETS_VARIABLE.test(first)) &&
+      words.some((word) => word.includes('$'))
+    ) {
+      return EXPANSION_REFUSED;
+    }
     // Setting one of them at all, since a shell session keeps it (`export GH_REPO=...`,
     // `$env:GH_REPO = ...`, `set GH_REPO=...`).
     if (
@@ -274,7 +515,18 @@ function classifySegments(
     ) {
       return TARGET_REFUSED;
     }
-    const reason = classifyGit(words) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
+    // Named at all, with or without `=`: `export NAME`, `printf -v NAME`, `Set-Item env:NAME`.
+    if (words.some((word) => RUNS_COMMAND.test(word.split('=')[0] ?? ''))) return RUNS_REFUSED;
+    if (words.some((word) => OTHER_TARGET.test(word.split('=')[0] ?? ''))) return TARGET_REFUSED;
+    // A wildcard as the program, or anywhere in a command line that pushes or calls git or gh.
+    if (words.some((word) => (word === first || sensitive) && globNamesTool(word))) {
+      return WILDCARD_REFUSED;
+    }
+    // A program whose name the shell builds (`command /usr/bin/gi? …`, `${G}t`) is refused on any
+    // line, so that running git needs `git` spelled out, which makes the line sensitive.
+    if (/[$`{}?*[\]]/.test(programWord(words) ?? '')) return BUILDS_REFUSED;
+    const reason =
+      classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
     // Past the checks above, a git segment with `push` is the allowed push, and a gh segment with
     // `create` or `merge` is the allowed pull request command.

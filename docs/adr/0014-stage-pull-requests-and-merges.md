@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0018 (releases are the user's; review of the release code before a tag)
+- Amended by: docs/adr/0018 (releases are the user's; review of the release code before a tag), docs/adr/0030 (deleting a merged stage branch; local cleanup after a merge)
 
 ## Context
 
@@ -24,18 +24,19 @@ Claude may open a stage branch's pull request into `main`, wait for CI, and squa
 
 Exact forms. Everything else stays refused by the hook, and the main cases by deny rules too:
 
-| Action                | Allowed form                                                                                                                                          |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Push                  | `git push -u origin stage/<name>` (unchanged)                                                                                                         |
-| Open the pull request | `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`. Title words may not start with `-`, so no other flag can be added. |
-| Wait for CI           | `gh pr checks stage/<name> --watch`. Read-only.                                                                                                       |
-| Merge                 | `gh pr merge stage/<name> --squash --delete-branch`, and nothing else: no `--admin`, `--auto`, `--merge` or `--rebase`.                               |
+| Action                       | Allowed form                                                                                                                                          |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Push                         | `git push -u origin stage/<name>` (unchanged)                                                                                                         |
+| Open the pull request        | `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`. Title words may not start with `-`, so no other flag can be added. |
+| Wait for CI                  | `gh pr checks stage/<name> --watch`. Read-only.                                                                                                       |
+| Merge                        | `gh pr merge stage/<name> --squash --delete-branch`, and nothing else: no `--admin`, `--auto`, `--merge` or `--rebase`.                               |
+| Delete a merged stage branch | `git push origin --delete stage/<name>`, one branch, only when its pull request from this repository was merged and none is open (docs/adr/0030).     |
 
 The following stay refused:
 
 - pushes to `main`;
 - force pushes and `+refspec`;
-- deleting remote branches in any other way;
+- deleting remote branches in any other way (docs/adr/0030 lists the refused forms);
 - other pull request changes (`edit`, `close`, `reopen`, `review`, `comment`, `ready`);
 - `gh` with `-R`/`--repo`/`--hostname`, and setting `GH_REPO`, `GH_HOST`, `GH_TOKEN`, `GITHUB_TOKEN`, `GIT_DIR` or `GIT_WORK_TREE`;
 - changing the remotes (`git remote add`, `set-url`, `rename`, `git config remote.<name>.url`);
@@ -57,7 +58,7 @@ The PR and merge commands are allowed in Bash only; their PowerShell forms stay 
 **Workflow:**
 
 1. Before merging, Claude confirms with `gh pr view stage/<name> --json baseRefName,headRefName,isCrossRepository` that the base is `main` and that the pull request does not come from a fork.
-2. After a merge, Claude runs `git switch main` and `git pull`, deletes the local stage branch, and starts the next stage as planned.
+2. After a merge, Claude runs `git switch main` and `git pull`, deletes the local stage branch (`git branch -d`), runs `git fetch --prune`, and starts the next stage as planned (docs/adr/0030).
 3. Claude appends a short summary of each stage to `docs/stage-log.md`: what changed, decisions taken, what is deferred. The summary goes into the stage's own pull request, so it lands with the merge, because `main` is never written directly.
 4. When CI is red, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
 5. Claude also stops and waits when a step needs a task only the user can do, or a decision that cannot be undone.

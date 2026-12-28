@@ -30,11 +30,12 @@ The handbook explains setup, the stack, the architecture and how to extend the f
     - every CI job succeeded;
     - every reviewer ran to completion (one cut off by a limit counts as not run);
     - no critical or high finding is open.
-  - After the merge: `git switch main`, `git pull`, delete the local branch, start the next stage.
+  - After the merge: `git switch main`, `git pull`, delete the local branch (`git branch -d stage/<name>`), `git fetch --prune`, start the next stage.
+  - A leftover remote stage branch may be deleted with `git push origin --delete stage/<name>`, one branch per command, only when `gh pr list --state all --head stage/<name> --json state,isCrossRepository` shows a merged pull request from this repository and none open (docs/adr/0030).
   - Each stage's pull request appends its summary (what changed, decisions, what is deferred) to `docs/stage-log.md`.
   - CI red: read the failed logs and fix. After two failed attempts, stop and wait for the user.
   - Also stop and wait for a task only the user can do, or for a decision that cannot be undone.
-  - Never push `main`. Never `--force` (or `-f`, `+refspec`). Never delete remote branches other than through the merge. Never change a pull request in any other way. Never make writing `gh api` calls. Use only `gh` commands that read (the allowlist in docs/adr/0014). Never point git or gh at another repository (`-R`, `GH_REPO`, remotes), and never `cd` in a command that pushes, opens or merges.
+  - Never push `main`. Never `--force` (or `-f`, `+refspec`). Never delete remote branches other than through the merge or the merged-stage-branch form above. Never change a pull request in any other way. Never make writing `gh api` calls. Use only `gh` commands that read (the allowlist in docs/adr/0014). Never point git or gh at another repository (`-R`, `GH_REPO`, remotes), and never `cd` in a command that pushes, opens or merges.
   - The PreToolUse hook (`git-push-guard.ts`) allows only these exact forms, and `.claude/settings.json` denies the main variants. Both are a safety net only.
   - The repository is on GitHub Free without branch protection (Stage 0 decision), so these local rules are the only guard for `main`. Never weaken them beyond docs/adr/0014.
 - Run `pnpm verify` after every change. Never claim something works unless it was run or checked in current official docs; otherwise say "unverified".
