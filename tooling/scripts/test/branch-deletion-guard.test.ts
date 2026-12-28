@@ -296,6 +296,15 @@ describe('a line that pushes or calls git or gh uses plain words only', () => {
     'touch push && git [p]ush origin +main',
     'gh api [-]X PATCH repos/o/r/git/refs/heads/main',
     'git push -u origin stage/7-acc\u00e9ss',
+    // A separator inside quotes is one word to the shell.
+    'git push -u origin "stage/x;x" HEAD:refs/heads/main',
+    "git push -u origin 'stage/x;x' HEAD:refs/heads/main",
+    'git push origin --delete "stage/x;" main',
+    'git branch "stage/x|x"',
+    'gh api repos/o/r/git/refs/heads/main "--jq=.|." --method PATCH -F force=true',
+    'gh api "--jq=.|." graphql -f query=x',
+    'git push -u origin "stage/x>y"',
+    'git push -u origin "stage/7-access',
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toBeDefined();
   });

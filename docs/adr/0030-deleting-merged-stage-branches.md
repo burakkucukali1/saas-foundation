@@ -82,6 +82,10 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      letters, digits, whitespace and `_ . , : / = % # ! ' " < > | & ; ~ ^ + -` (and `@` inside a
      word). A backslash escape (`pu\sh`), a bracket glob (`[p]ush`) and any other character are
      refused.
+     A `;`, `|`, `&`, `<`, `>` or line break inside quotes, and an unclosed quote, are refused on
+     such a line too: the guard splits a line into commands before it reads quotes, so a quoted
+     separator (`"stage/x;x" HEAD:refs/heads/main`) would end a command for the guard and not for
+     the shell.
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`

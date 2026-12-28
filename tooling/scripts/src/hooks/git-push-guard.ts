@@ -105,6 +105,25 @@ const SETS_VARIABLE =
  */
 const BUILDS_WORDS = /[^A-Za-z0-9 \t\r\n_.,:/=%#!'"<>|&;~^+-]|(^|[\s;|&])@/;
 
+/**
+ * Whether quoted text holds a command separator or redirection (`"stage/x;x"`), or a quote is
+ * left open. The guard splits a line before it reads quotes, so such a separator would end a
+ * command for the guard and not for the shell.
+ */
+function quotesHideSeparator(command: string): boolean {
+  let quote: string | undefined;
+  for (const character of command) {
+    if (quote === undefined) {
+      if (character === "'" || character === '"') quote = character;
+    } else if (character === quote) {
+      quote = undefined;
+    } else if (/[;|&<>\r\n]/.test(character)) {
+      return true;
+    }
+  }
+  return quote !== undefined;
+}
+
 /** Commands that run the command after them (`command git`, `exec git`, `timeout 5 git`). */
 const WRAPPERS =
   /^(env|command|exec|builtin|nohup|time|nice|timeout|sudo|doas|stdbuf|ionice|chrt|setsid)$/i;
@@ -124,6 +143,8 @@ const INTERPRETER =
   /(^|[\\/])(sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|node|deno|bun|python3?|py|perl|ruby|php|osascript|wsl)(\.exe)?$/i;
 const BUILDS_REFUSED =
   'a command line that pushes, merges or calls git or gh uses plain words only: letters, digits and _ . , : / = % # ! \' " < > | & ; ~ ^ + - (no backslash, $, backticks, brackets, braces, parentheses, wildcards, @ or interpreters)';
+const QUOTED_SEPARATOR_REFUSED =
+  'a ; | & < > or line break inside quotes, or an unclosed quote, is refused on a line that pushes or calls git or gh';
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
@@ -442,6 +463,7 @@ export function classifyGitCommand(
   // guard reads the text, not what the shell makes of it.
   if (SENSITIVE.test(plain)) {
     if (BUILDS_WORDS.test(command)) return BUILDS_REFUSED;
+    if (quotesHideSeparator(command)) return QUOTED_SEPARATOR_REFUSED;
     if (all.some((words) => INTERPRETER.test(commandWord(words) ?? ''))) return BUILDS_REFUSED;
   }
   // Last, so GitHub is asked only for a command that nothing else refuses.
