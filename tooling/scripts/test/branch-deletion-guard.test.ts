@@ -291,6 +291,11 @@ describe('a line that pushes or calls git or gh uses plain words only', () => {
     'timeout 5 /usr/bin/gi? status',
     'G=/usr/bin/gi; ${G}t status',
     'echo +main | parallel -X git push -u origin stage/7-access',
+    'git pu\\sh origin +main',
+    'gh api -\\X PATCH repos/o/r/git/refs/heads/main -\\F force=true',
+    'touch push && git [p]ush origin +main',
+    'gh api [-]X PATCH repos/o/r/git/refs/heads/main',
+    'git push -u origin stage/7-acc\u00e9ss',
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toBeDefined();
   });

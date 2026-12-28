@@ -78,6 +78,10 @@ state,isCrossRepository` shows a merged pull request from this repository and no
      a program whose name the shell builds (`command /usr/bin/gi? …`, `${G}t`) is refused, past
      wrappers such as `command`, `exec` and `timeout`, so running git needs `git` spelled out.
      `parallel` and `rush` count as `xargs` does.
+     Since the eighth review round the rule is an allowlist of characters: such a line holds only
+     letters, digits, whitespace and `_ . , : / = % # ! ' " < > | & ; ~ ^ + -` (and `@` inside a
+     word). A backslash escape (`pu\sh`), a bracket glob (`[p]ush`) and any other character are
+     refused.
      refuses an unmerged branch) and runs `git fetch --prune`, so no stale remote reference is left.
 4. **Settings:**
    - the deny rule `Bash(git push *--delete*)` gives way to narrower denies: `-d`, `--delete`
@@ -96,7 +100,10 @@ state,isCrossRepository` shows a merged pull request from this repository and no
   branches have no tags of that name. A script written to a file and then run stays out of the
   guard's sight, as before, and so does a command built where no word of the line names git, gh
   or a push (`echo … | base64 -d | bash`): the real command never appears in the text. The
-  permission prompt and auto mode's check remain for those. Also accepted: a local tag named
+  permission prompt and auto mode's check remain for those. Also accepted, in the same class: a program
+  name built from wildcards behind a launcher the guard does not know, or a wrapper flag's value
+  (`winpty /usr/bin/gi? …`, `exec -a x /usr/bin/gi? …`), when nothing on the line names git or
+  push. Also accepted: a local tag named
   like the stage branch, which `git push -u origin stage/<name>` would push instead (Claude does
   not tag stage branches).
 

@@ -97,10 +97,13 @@ const EXPANSION_REFUSED = 'a $ expansion in a git or gh command, or in a variabl
 const SETS_VARIABLE =
   /^(export|declare|typeset|readonly|local|printf|set|setx|set-item|new-item|set-variable|sv)$/i;
 /**
- * Characters with which a shell builds a word at run time: `` ` ``, `{}`, `()`, `$`, `@word`, and
- * the wildcards `?` and `*` (`git pu?h` with a file named `push` in the directory).
+ * A line that pushes, merges or calls git or gh may hold only these characters: letters, digits,
+ * whitespace and `_ . , : / = % # ! ' " < > | & ; ~ ^ + -`. Everything else is a way for a shell to
+ * build a word at run time (`` ` ``, `$`, `{}`, `()`, `[]`, `?`, `*`, a backslash escape such as
+ * `pu\sh`) or something the guard does not need to read: an allowlist, since a list of the ways to
+ * build words never ended. `@` is allowed inside a word (`git@github.com`), not at its start.
  */
-const BUILDS_WORDS = /[`{}()$?*]|(^|[\s;|&])@/;
+const BUILDS_WORDS = /[^A-Za-z0-9 \t\r\n_.,:/=%#!'"<>|&;~^+-]|(^|[\s;|&])@/;
 
 /** Commands that run the command after them (`command git`, `exec git`, `timeout 5 git`). */
 const WRAPPERS =
@@ -120,7 +123,7 @@ function programWord(words: readonly string[]): string | undefined {
 const INTERPRETER =
   /(^|[\\/])(sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|node|deno|bun|python3?|py|perl|ruby|php|osascript|wsl)(\.exe)?$/i;
 const BUILDS_REFUSED =
-  'a command line that pushes, merges or calls git or gh uses plain words only: no backticks, braces, parentheses, $, @ or interpreters';
+  'a command line that pushes, merges or calls git or gh uses plain words only: letters, digits and _ . , : / = % # ! \' " < > | & ; ~ ^ + - (no backslash, $, backticks, brackets, braces, parentheses, wildcards, @ or interpreters)';
 const RUNS_REFUSED =
   'setting a variable that makes git run a command (editor, pager, ssh, diff) is refused';
 const INDIRECT_REFUSED = 'running git or gh through a variable is refused';
