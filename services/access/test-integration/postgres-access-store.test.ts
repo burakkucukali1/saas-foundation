@@ -12,7 +12,7 @@ import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AccessConflictError, NotFoundError } from '../src/application/access.ts';
-import { assignmentsChanged, roleChanged } from '../src/application/events.ts';
+import { assignmentsChanged, roleChanged, roleChangedV2 } from '../src/application/events.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Assignment, Role } from '../src/domain/access.ts';
 import { membershipUseCases } from '../src/application/memberships.ts';
@@ -93,7 +93,15 @@ function assignment(n: number, rest: Pick<Assignment, 'role' | 'scope'>): Assign
 }
 
 const store = () => postgresAccessStore(app());
-const addRole = (tenantId: string, item: Role) => store().addRole(tenantId, item);
+const addRole = (tenantId: string, item: Role) =>
+  store().addRole(tenantId, item, roleChangedV2({ change: 'created', after: item }, 'req', NOW));
+/** The events of a role's deletion: both versions, as the use case writes them. */
+const deletedEvents = (item: Role) => [
+  roleChanged(item.id, 'req', NOW),
+  roleChangedV2({ change: 'deleted', before: item }, 'req', NOW),
+];
+/** Empties the outbox, so a test counts only the events of what it does after its setup. */
+const clearOutbox = () => migrator().query('TRUNCATE outbox');
 const addAssignment = (tenantId: string, item: Assignment) =>
   store().addAssignment(tenantId, item, assignmentsChanged(item.subject, 'req-test', NOW));
 
@@ -167,13 +175,86 @@ describe('postgresAccessStore', () => {
     });
     await addAssignment(TENANT_A, given);
     await store().removeAssignment(TENANT_A, given.id, assignmentsChanged(ALICE, 'req', NOW));
-    await store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW));
-    // A new role reports nothing: nobody holds it yet.
-    expect(await outbox()).toEqual([
+    await store().removeRole(TENANT_A, readers, [
+      roleChanged(readers.id, 'req', NOW),
+      roleChangedV2({ change: 'deleted', before: readers }, 'req', NOW),
+    ]);
+    const state = { name: 'readers', permissions: readers.permissions };
+    // The same occurred_at for all: the outbox is sorted by type, then by payload.
+    expect(
+      (await outbox()).toSorted((a, b) =>
+        `${a.type}${JSON.stringify(a.payload)}`.localeCompare(
+          `${b.type}${JSON.stringify(b.payload)}`,
+        ),
+      ),
+    ).toEqual([
       { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
       { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
       { tenant_id: TENANT_A, type: 'access.role.changed.v1', payload: { roleId: readers.id } },
+      {
+        tenant_id: TENANT_A,
+        type: 'access.role.changed.v2',
+        payload: { roleId: readers.id, change: 'created', after: state },
+      },
+      {
+        tenant_id: TENANT_A,
+        type: 'access.role.changed.v2',
+        payload: { roleId: readers.id, change: 'deleted', before: state },
+      },
     ]);
+  });
+
+  it.each([
+    ['its permissions', { permissions: ['demo.items.read', 'demo.items.write'] }],
+    ['its name', { name: 'renamed' }],
+  ])(
+    'deletes a role only while it is the version the checks were made against: not after a change of %s',
+    async (_what, change) => {
+      const readers = role(1, 'readers');
+      await addRole(TENANT_A, readers);
+      const changed = { ...readers, ...change };
+      await store().updateRole(TENANT_A, readers, changed, []);
+      await clearOutbox();
+      // Checked against the older version: its "before" would not be what is deleted.
+      await expect(store().removeRole(TENANT_A, readers, deletedEvents(readers))).resolves.toBe(
+        'stale',
+      );
+      await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(changed);
+      expect(await outbox()).toEqual([]);
+    },
+  );
+
+  it('lets only one of a deletion and an edit of the same version at the same time succeed', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const wider = { ...readers, permissions: ['demo.items.read', 'demo.items.write'] };
+    await clearOutbox();
+    // A third transaction holds the row until both wait on it, so they truly overlap: a deletion
+    // by id alone would delete the edited role and report the old one as its "before".
+    const [updated, removed] = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
+      await blocker.query('SELECT id FROM roles FOR UPDATE');
+      const pending = [
+        store().updateRole(TENANT_A, readers, wider, [roleChanged(readers.id, 'req', NOW)]),
+        store().removeRole(TENANT_A, readers, deletedEvents(readers)),
+      ] as const;
+      await untilBothWait(pending, 'deletion and edit');
+      return pending;
+    });
+    const results = [await updated, await removed];
+    // Either the edit came first (the deletion is stale) or the deletion (the edit finds nothing).
+    expect([
+      ['updated', 'stale'],
+      ['missing', 'removed'],
+    ]).toContainEqual(results);
+    await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(
+      results[0] === 'updated' ? wider : undefined,
+    );
+    // One change's events only.
+    expect((await outbox()).map((row) => row.type).toSorted()).toEqual(
+      results[0] === 'updated'
+        ? ['access.role.changed.v1']
+        : ['access.role.changed.v1', 'access.role.changed.v2'],
+    );
   });
 
   it('refuses an assignment to a role of another tenant, as if the role did not exist', async () => {
@@ -293,16 +374,17 @@ describe('postgresAccessStore', () => {
       scope: { kind: 'tenant' },
     });
     await addAssignment(TENANT_A, givenInA);
+    await clearOutbox();
     await expect(store().findRole(TENANT_B, readersOfA.id)).resolves.toBeUndefined();
     await expect(store().findAssignment(TENANT_B, givenInA.id)).resolves.toBeUndefined();
     await expect(
       store().removeAssignment(TENANT_B, givenInA.id, assignmentsChanged(ALICE, 'req', NOW)),
     ).resolves.toBe('missing');
-    await expect(
-      store().removeRole(TENANT_B, readersOfA.id, roleChanged(readersOfA.id, 'req', NOW)),
-    ).resolves.toBe(false);
+    await expect(store().removeRole(TENANT_B, readersOfA, deletedEvents(readersOfA))).resolves.toBe(
+      'missing',
+    );
     await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([givenInA]);
-    expect(await outbox()).toHaveLength(1);
+    expect(await outbox()).toEqual([]);
   });
 
   it('edits a role only while it is the version the checks were made against, with its event', async () => {
@@ -315,17 +397,17 @@ describe('postgresAccessStore', () => {
     const writers = { ...readers, name: 'writers', permissions: ['demo.items.write'] };
     const event = roleChanged(readers.id, 'req-edit', NOW);
 
-    await expect(store().updateRole(TENANT_A, readers, writers, event)).resolves.toBe('updated');
+    await expect(store().updateRole(TENANT_A, readers, writers, [event])).resolves.toBe('updated');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
     await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual([
       expect.objectContaining({ permissions: ['demo.items.write'] }),
     ]);
     // A second edit made against the old version must not overwrite the first.
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'other' }, event),
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'other' }, [event]),
     ).resolves.toBe('stale');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
-    await expect(store().updateRole(TENANT_B, writers, readers, event)).resolves.toBe('missing');
+    await expect(store().updateRole(TENANT_B, writers, readers, [event])).resolves.toBe('missing');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
     expect((await outbox()).filter((row) => row.type === 'access.role.changed.v1')).toEqual([
       { tenant_id: TENANT_A, type: 'access.role.changed.v1', payload: { roleId: readers.id } },
@@ -337,9 +419,9 @@ describe('postgresAccessStore', () => {
     await addRole(TENANT_A, readers);
     const wider = { ...readers, permissions: ['demo.items.read', 'demo.items.write'] };
     const event = roleChanged(readers.id, 'req', NOW);
-    await expect(store().updateRole(TENANT_A, readers, wider, event)).resolves.toBe('updated');
+    await expect(store().updateRole(TENANT_A, readers, wider, [event])).resolves.toBe('updated');
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'renamed' }, event),
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'renamed' }, [event]),
     ).resolves.toBe('stale');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(wider);
   });
@@ -351,12 +433,13 @@ describe('postgresAccessStore', () => {
       { ...readers, name: 'first' },
       { ...readers, name: 'second' },
     ];
+    await clearOutbox();
     // A third transaction holds the row until both edits wait on it, so they truly overlap: an
     // edit that read the role and then replaced it by id alone would overwrite the other.
     const updates = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
       await blocker.query('SELECT id FROM roles FOR UPDATE');
       const pending = edits.map((next) =>
-        store().updateRole(TENANT_A, readers, next, roleChanged(readers.id, 'req', NOW)),
+        store().updateRole(TENANT_A, readers, next, [roleChanged(readers.id, 'req', NOW)]),
       );
       await untilBothWait(pending, 'edits');
       return pending;
@@ -371,14 +454,12 @@ describe('postgresAccessStore', () => {
   it('reports a role deleted in the same tenant as missing, with no event', async () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);
-    await store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW));
+    await clearOutbox();
+    await store().removeRole(TENANT_A, readers, [roleChanged(readers.id, 'req', NOW)]);
     await expect(
-      store().updateRole(
-        TENANT_A,
-        readers,
-        { ...readers, name: 'gone' },
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'gone' }, [
         roleChanged(readers.id, 'req', NOW),
-      ),
+      ]),
     ).resolves.toBe('missing');
     expect(await outbox()).toHaveLength(1);
   });
@@ -389,22 +470,17 @@ describe('postgresAccessStore', () => {
     await addRole(TENANT_A, readers);
     await addRole(TENANT_A, writers);
     await addRole(TENANT_B, role(3, 'auditors'));
+    await clearOutbox();
     await expect(
-      store().updateRole(
-        TENANT_A,
-        readers,
-        { ...readers, name: 'writers' },
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'writers' }, [
         roleChanged(readers.id, 'req', NOW),
-      ),
+      ]),
     ).rejects.toThrow(AccessConflictError);
     // Names are unique per tenant only.
     await expect(
-      store().updateRole(
-        TENANT_A,
-        readers,
-        { ...readers, name: 'auditors' },
+      store().updateRole(TENANT_A, readers, { ...readers, name: 'auditors' }, [
         roleChanged(readers.id, 'req', NOW),
-      ),
+      ]),
     ).resolves.toBe('updated');
     expect(await outbox()).toHaveLength(1);
   });
@@ -417,12 +493,12 @@ describe('postgresAccessStore', () => {
       assignment(1, { role: { kind: 'tenant', roleId: readers.id }, scope: { kind: 'tenant' } }),
     );
     await expect(
-      store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW)),
-    ).resolves.toBe(true);
+      store().removeRole(TENANT_A, readers, [roleChanged(readers.id, 'req', NOW)]),
+    ).resolves.toBe('removed');
     await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([]);
     await expect(
-      store().removeRole(TENANT_A, readers.id, roleChanged(readers.id, 'req', NOW)),
-    ).resolves.toBe(false);
+      store().removeRole(TENANT_A, readers, [roleChanged(readers.id, 'req', NOW)]),
+    ).resolves.toBe('missing');
   });
 });
 

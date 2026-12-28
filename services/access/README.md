@@ -24,10 +24,13 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 
 ## Events
 
-Every change writes an event to the outbox in its transaction (docs/adr/0012). Other services forget cached decisions on them (`@workspace/authz`):
+Every change writes an event to the outbox in its transaction (docs/adr/0012). Other services forget cached decisions on the version 1 events (`@workspace/authz`):
 
 - `access.assignments.changed.v1` `{ subject }`: an assignment of that subject was given or taken away;
-- `access.role.changed.v1` `{ roleId }`: a role was edited (name or permissions), or deleted with its assignments. An edit that changes nothing reports nothing. Creating a role changes no decision and reports nothing.
+- `access.role.changed.v1` `{ roleId }`: a role was edited (name or permissions), or deleted with its assignments. An edit that changes nothing reports nothing. Creating a role changes no decision and reports nothing in version 1.
+- `access.role.changed.v2`, next to version 1, for the audit trail (docs/adr/0036): `{ roleId, change, before?, after? }`, where `change` is `created`, `updated` or `deleted`, and `before` and `after` are the role's `{ name, permissions }`, the permissions sorted. Also published for a new role, with `after` only. It names no member. The audit trail keeps role names for good, so a role name must not name a person.
+
+An edit and a deletion are compare-and-set: they apply only while the role is the version the checks, and the event's `before`, were made against; otherwise 409.
 
 It consumes the tenancy service's membership events (consumer `tenancy-members`, docs/adr/0015):
 

@@ -77,6 +77,8 @@
       "delete": {
         "submit": "Löschen",
         "label": "Rolle {name} löschen",
+        "denied": "Sie dürfen diese Rolle nicht löschen: Sie gewährt mehr, als Sie haben.",
+        "conflict": "Die Rolle wurde inzwischen geändert. Sie wird jetzt so gezeigt, wie sie ist; prüfen Sie sie und versuchen Sie es erneut.",
         "failed": "Die Rolle konnte nicht gelöscht werden."
       },
       "edit": {
@@ -134,7 +136,7 @@
         "tenancy-member-removed": "Mitglied entfernt",
         "tenancy-tenant-provisioned": "Mandant bereitgestellt",
         "access-assignments-changed": "Zuweisungen geändert",
-        "access-role-changed": "Rolle geändert oder gelöscht",
+        "access-role-changed": "Rolle erstellt, geändert oder gelöscht",
         "access-membership-applied": "Mitgliedsrolle vergeben",
         "entitlement-plan-changed": "Tarif geändert",
         "entitlement-limit-reached": "Limit erreicht",

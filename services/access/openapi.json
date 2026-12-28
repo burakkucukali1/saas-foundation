@@ -305,7 +305,7 @@
       },
       "post": {
         "operationId": "createRole",
-        "summary": "Create a role of the tenant (needs access.roles.manage and every permission of the role)",
+        "summary": "Create a role of the tenant (needs access.roles.manage and every permission of the role). The audit trail keeps role names for good: they must not name a person",
         "security": [
           {
             "bearer": []
@@ -471,7 +471,7 @@
     "/v1/tenants/{tenantId}/roles/{roleId}": {
       "put": {
         "operationId": "updateRole",
-        "summary": "Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed",
+        "summary": "Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed. The audit trail keeps role names for good: they must not name a person",
         "security": [
           {
             "bearer": []
@@ -655,7 +655,7 @@
       },
       "delete": {
         "operationId": "deleteRole",
-        "summary": "Delete a role and its assignments (needs access.roles.manage and every permission of the role)",
+        "summary": "Delete a role and its assignments (needs access.roles.manage and every permission of the role); 409 when the role changed meanwhile",
         "security": [
           {
             "bearer": []
@@ -719,6 +719,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {

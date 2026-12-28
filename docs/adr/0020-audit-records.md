@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
+- Amended by: docs/adr/0036 (role changes are recorded by version 2, version 1 acknowledged only)
 
 ## Context
 
@@ -24,6 +25,7 @@ The owner asked for an audit service built from the service template and fed by 
 ### Which events: every foundation event, version 1, by explicit list
 
 - `AUDITED_EVENTS` (`src/presentation/messaging/audit-handlers.ts`) lists every type in `TENANCY_EVENTS`, `ACCESS_EVENTS` and `ENTITLEMENT_EVENTS`, each with its contract payload schema. A unit test keeps it equal to those catalogs.
+- Since docs/adr/0036 it also lists the catalogs of newer versions (`ACCESS_EVENTS_V2`). A version that a newer one says in full is still listed, but acknowledged without being recorded, so each fact is recorded once.
 - Recommended over binding `#` (every event): the consumer dead-letters types it has no handler for, and the topology binds only listed types. An explicit list keeps each new type a reviewed change.
 - A payload that does not match its contract is a permanent error and goes to the dead-letter queue, where it stays for inspection. Recommended over recording it anyway: a record then always holds a fact in its published form.
 - The source service is the first segment of the type. The consumer checks that the broker-validated publisher is that service (ADR 0012), so another service cannot claim to be the source. That proves who published an event, not that its facts are true.
@@ -77,7 +79,7 @@ The owner asked for an audit service built from the service template and fed by 
 
 ## Consequences
 
-- Every foundation event is recorded once per tenant, and nothing in the app can change a record. The end-to-end test deletes a role through the web app and waits for its `access.role.changed.v1` record in the Activity panel.
+- Every foundation event is recorded once per tenant, and nothing in the app can change a record. The end-to-end test deletes a role through the web app and waits for its `access.role.changed.v1` record in the Activity panel (since docs/adr/0036: it creates and deletes one, and waits for two `access.role.changed.v2` records).
 - `pnpm web:dev|web:e2e` start the audit service too (port `portBase+404`).
 
 Known limitations, recorded and deferred:

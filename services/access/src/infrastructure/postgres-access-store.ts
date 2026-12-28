@@ -100,6 +100,26 @@ async function enqueue(
   await enqueueEvent(client, { ...event, tenantId });
 }
 
+async function enqueueAll(
+  client: pg.PoolClient,
+  tenantId: string,
+  events: readonly OutgoingEvent[],
+): Promise<void> {
+  for (const event of events) await enqueue(client, tenantId, event);
+}
+
+async function roleExists(
+  client: pg.PoolClient,
+  tenantId: string,
+  roleId: string,
+): Promise<boolean> {
+  const { rowCount } = await client.query('SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2', [
+    tenantId,
+    roleId,
+  ]);
+  return rowCount === 1;
+}
+
 /** Stores roles and assignments in the service's database, through the app role's pool. */
 export function postgresAccessStore(pool: pg.Pool): AccessStore {
   return {
@@ -142,15 +162,17 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       return row === undefined ? undefined : toRole(row);
     },
 
-    async addRole(tenantId, role) {
+    async addRole(tenantId, role, event) {
       try {
-        await withTenantTransaction(pool, tenantId, (client) =>
-          client.query(
+        await withTenantTransaction(pool, tenantId, async (client) => {
+          await client.query(
             `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
              VALUES ($1, $2, $3, $4, $5)`,
             [tenantId, role.id, role.name, role.permissions, role.createdAt],
-          ),
-        );
+          );
+          // For the audit trail: a new role changes no decision.
+          await enqueue(client, tenantId, event);
+        });
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
           throw new AccessConflictError(`The tenant has a role named ${role.name} already.`);
@@ -159,21 +181,25 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       }
     },
 
-    async removeRole(tenantId, roleId, event) {
+    async removeRole(tenantId, previous, events) {
       return withTenantTransaction(pool, tenantId, async (client) => {
-        // Its assignments go with it (ON DELETE CASCADE); the role event makes every service forget
-        // the tenant's cached decisions.
+        // Compare and delete: only the version the caller's checks were made against, so the
+        // event's "before" is what was deleted. Its assignments go with it (ON DELETE CASCADE); the
+        // role events make every service forget the tenant's cached decisions, and audit record it.
         const { rowCount } = await client.query(
-          'DELETE FROM roles WHERE tenant_id = $1 AND id = $2',
-          [tenantId, roleId],
+          `DELETE FROM roles
+            WHERE tenant_id = $1 AND id = $2 AND name = $3 AND permissions = $4`,
+          [tenantId, previous.id, previous.name, previous.permissions],
         );
-        if (rowCount !== 1) return false;
-        await enqueue(client, tenantId, event);
-        return true;
+        if (rowCount === 1) {
+          await enqueueAll(client, tenantId, events);
+          return 'removed';
+        }
+        return (await roleExists(client, tenantId, previous.id)) ? 'stale' : 'missing';
       });
     },
 
-    async updateRole(tenantId, previous, next, event) {
+    async updateRole(tenantId, previous, next, events) {
       try {
         return await withTenantTransaction(pool, tenantId, async (client) => {
           // Compare and set: only the version the caller's checks were made against is replaced.
@@ -191,14 +217,10 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
           );
           if (rowCount === 1) {
             // Every service forgets the tenant's cached decisions, and audit records the change.
-            await enqueue(client, tenantId, event);
+            await enqueueAll(client, tenantId, events);
             return 'updated';
           }
-          const { rowCount: exists } = await client.query(
-            'SELECT 1 FROM roles WHERE tenant_id = $1 AND id = $2',
-            [tenantId, previous.id],
-          );
-          return exists === 1 ? 'stale' : 'missing';
+          return (await roleExists(client, tenantId, previous.id)) ? 'stale' : 'missing';
         });
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {

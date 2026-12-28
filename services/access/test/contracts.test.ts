@@ -1,11 +1,15 @@
 import {
   ACCESS_EVENTS,
+  ACCESS_EVENTS_V2,
   assignmentsChangedPayload,
   membershipAppliedPayload,
+  PERMISSION_KEY,
   PERMISSION_KEYS,
   roleChangedPayload,
+  roleChangedV2Payload as contractV2Payload,
   SYSTEM_ROLE_KEYS,
 } from '@workspace/contracts';
+import { MAX_PAYLOAD_BYTES } from '@workspace/messaging';
 import { describe, expect, it } from 'vitest';
 import { ACCESS_PERMISSIONS } from '../src/application/access.ts';
 import {
@@ -13,8 +17,15 @@ import {
   assignmentsChangedPayload as servicePayload,
   membershipApplied,
   roleChanged,
+  roleChangedV2,
+  roleChangedV2Payload as serviceV2Payload,
 } from '../src/application/events.ts';
-import { OWNER_ROLE } from '../src/domain/access.ts';
+import {
+  MAX_ROLE_PERMISSIONS,
+  OWNER_ROLE,
+  PERMISSION_KEY_FORM,
+  type Role,
+} from '../src/domain/access.ts';
 import { contractsCatalog } from '../src/catalog.ts';
 
 // The application layer cannot import @workspace/contracts; these tests keep its copies in step.
@@ -37,6 +48,73 @@ describe('the access contract', () => {
     );
     expect(applied.type).toBe(ACCESS_EVENTS.membershipApplied);
     expect(membershipAppliedPayload.parse(applied.payload)).toEqual(applied.payload);
+  });
+
+  it('publishes role changes of version 2 of the type and payload the contract names', () => {
+    const before: Role = {
+      id: '0c0c0c0c-0000-4000-8000-00000000000c',
+      name: 'readers',
+      permissions: ['access.roles.read'],
+      createdAt: NOW,
+    };
+    const after: Role = { ...before, name: 'managers', permissions: ['access.roles.manage'] };
+    for (const change of [
+      { change: 'created', after },
+      { change: 'updated', before, after },
+      { change: 'deleted', before },
+    ] as const) {
+      const event = roleChangedV2(change, 'req-1', NOW);
+      expect(event.type).toBe(ACCESS_EVENTS_V2.roleChanged);
+      expect(contractV2Payload.parse(event.payload)).toEqual(event.payload);
+    }
+  });
+
+  it.each([
+    { name: 'readers', permissions: ['access.roles.read'] },
+    { name: 'Readers', permissions: ['access.roles.read'] },
+    { name: 'x'.repeat(64), permissions: ['access.roles.read'] },
+    { name: 'readers', permissions: [] },
+    { name: 'readers', permissions: ['a.b.c'] },
+    { name: 'readers', permissions: ['access.roles'] },
+    {
+      name: 'readers',
+      permissions: Array.from({ length: 201 }, (_, i) => `demo.r${String(i)}.read`),
+    },
+  ])('accepts exactly the role states the contract accepts: %j', (after) => {
+    const payload = { roleId: '0c0c0c0c-0000-4000-8000-00000000000c', change: 'created', after };
+    expect(serviceV2Payload.safeParse(payload).success).toBe(
+      contractV2Payload.safeParse(payload).success,
+    );
+  });
+
+  it('fits the largest role change the rules allow into one event', () => {
+    // The longest name and 200 of the longest permission keys, before and after.
+    const longest = (n: number) =>
+      `${'p'.repeat(26)}${String(n).padStart(4, '0')}.${'r'.repeat(63)}.${'a'.repeat(63)}`;
+    const role = (offset: number): Role => ({
+      id: '0c0c0c0c-0000-4000-8000-00000000000c',
+      name: `x${'y'.repeat(62)}`,
+      permissions: Array.from({ length: MAX_ROLE_PERMISSIONS }, (_, i) => longest(i + offset)),
+      createdAt: NOW,
+    });
+    const event = roleChangedV2(
+      { change: 'updated', before: role(0), after: role(MAX_ROLE_PERMISSIONS) },
+      'req-1',
+      NOW,
+    );
+    expect(Buffer.byteLength(JSON.stringify(event.payload))).toBeLessThanOrEqual(MAX_PAYLOAD_BYTES);
+  });
+
+  it.each([
+    'access.roles.read',
+    'demo.items.read',
+    'a.b.c',
+    `${'a'.repeat(30)}.b.c`,
+    `${'a'.repeat(31)}.b.c`,
+    'access.roles',
+    'Access.roles.read',
+  ])('knows a permission key by the contract’s form: %j', (key) => {
+    expect(PERMISSION_KEY_FORM.test(key)).toBe(PERMISSION_KEY.test(key));
   });
 
   it.each([

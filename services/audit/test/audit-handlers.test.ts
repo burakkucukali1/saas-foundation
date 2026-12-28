@@ -1,4 +1,9 @@
-import { ACCESS_EVENTS, ENTITLEMENT_EVENTS, TENANCY_EVENTS } from '@workspace/contracts';
+import {
+  ACCESS_EVENTS,
+  ACCESS_EVENTS_V2,
+  ENTITLEMENT_EVENTS,
+  TENANCY_EVENTS,
+} from '@workspace/contracts';
 import { createLogger } from '@workspace/logger';
 import { PermanentEventError, type HandlerContext } from '@workspace/messaging';
 import { beforeEach, describe, expect, it } from 'vitest';
@@ -9,6 +14,8 @@ import { inMemoryAuditRecords } from './support/in-memory-audit-records.ts';
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const ROLE = '0c0c0c0c-0000-4000-8000-00000000000c';
 const REQUEST = '0d0d0d0d-0000-4000-8000-00000000000d';
+const READERS = { name: 'readers', permissions: ['access.roles.read'] };
+const MANAGERS = { name: 'managers', permissions: ['access.roles.manage', 'access.roles.read'] };
 const store = inMemoryAuditRecords(() => new Date('2026-12-15T10:00:00.000Z'));
 const clients: unknown[] = [];
 const handlers = auditHandlers(auditUseCases({ reader: store.reader }), (client, tenantId) => {
@@ -46,11 +53,12 @@ beforeEach(() => {
 });
 
 describe('the audited events', () => {
-  it('are every event of the foundation’s services, version 1', () => {
+  it('are every event of the foundation’s services, of every version', () => {
     expect(Object.keys(handlers).sort()).toEqual(
       [
         ...Object.values(TENANCY_EVENTS),
         ...Object.values(ACCESS_EVENTS),
+        ...Object.values(ACCESS_EVENTS_V2),
         ...Object.values(ENTITLEMENT_EVENTS),
       ].sort(),
     );
@@ -72,7 +80,17 @@ describe('the audited events', () => {
       'user-a',
     ],
     [ACCESS_EVENTS.assignmentsChanged, { subject: 'user-b' }, 'user-b'],
-    [ACCESS_EVENTS.roleChanged, { roleId: ROLE }, undefined],
+    [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'created', after: READERS }, undefined],
+    [
+      ACCESS_EVENTS_V2.roleChanged,
+      { roleId: ROLE, change: 'updated', before: READERS, after: MANAGERS },
+      undefined,
+    ],
+    [
+      ACCESS_EVENTS_V2.roleChanged,
+      { roleId: ROLE, change: 'deleted', before: MANAGERS },
+      undefined,
+    ],
     [ACCESS_EVENTS.membershipApplied, { subject: 'user-c', requestId: REQUEST }, 'user-c'],
     [ENTITLEMENT_EVENTS.planChanged, { plan: 'standard', previousPlan: 'free' }, undefined],
     [
@@ -101,6 +119,8 @@ describe('the audited events', () => {
   it.each([
     [ACCESS_EVENTS.roleChanged, { roleId: 'not-a-uuid' }],
     [ACCESS_EVENTS.roleChanged, { roleId: ROLE, extra: true }],
+    [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'updated', after: READERS }],
+    [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'created', after: READERS, actor: 'x' }],
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a' }],
     [ENTITLEMENT_EVENTS.planChanged, 'standard'],
   ])('refuses %s with a payload outside its contract, permanently', async (type, payload) => {
@@ -110,15 +130,21 @@ describe('the audited events', () => {
     expect(clients).toHaveLength(0);
   });
 
+  it('acknowledges a role change of version 1 without recording it: version 2 records it', async () => {
+    await deliver(ACCESS_EVENTS.roleChanged, { roleId: ROLE });
+    expect(store.records.get(TENANT) ?? []).toEqual([]);
+    expect(clients).toHaveLength(0);
+  });
+
   it('records an event id in lowercase, as the database returns it', async () => {
-    await handlers[ACCESS_EVENTS.roleChanged]?.process(
+    await handlers[ACCESS_EVENTS.assignmentsChanged]?.process(
       {
         id: '0E0E0E0E-0000-4000-8000-00000000000E',
-        type: ACCESS_EVENTS.roleChanged,
+        type: ACCESS_EVENTS.assignmentsChanged,
         tenantId: TENANT,
         correlationId: 'req-audit-3',
         occurredAt: '2026-12-15T09:59:59.000Z',
-        payload: { roleId: ROLE },
+        payload: { subject: 'user-b' },
       },
       context,
     );
@@ -126,14 +152,14 @@ describe('the audited events', () => {
   });
 
   it('records a redelivered event once', async () => {
-    const handler = handlers[ACCESS_EVENTS.roleChanged];
+    const handler = handlers[ACCESS_EVENTS.assignmentsChanged];
     const event = {
       id: '0e0e0e0e-0000-4000-8000-00000000000e',
-      type: ACCESS_EVENTS.roleChanged,
+      type: ACCESS_EVENTS.assignmentsChanged,
       tenantId: TENANT,
       correlationId: 'req-audit-2',
       occurredAt: '2026-12-15T09:59:59.000Z',
-      payload: { roleId: ROLE },
+      payload: { subject: 'user-b' },
     };
     await handler?.process(event, context);
     await handler?.process(event, context);

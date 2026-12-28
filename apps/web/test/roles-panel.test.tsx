@@ -70,7 +70,7 @@ describe('the roles panel', () => {
     expect(render(roles)).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Create role/);
   });
 
-  it('has every message the edit form can show', () => {
+  it('has every message the edit form and a deletion can show', () => {
     // The refusal's message is chosen at run time (role-form.ts refusal()), so a missing key would
     // show only when a request is refused.
     const keys = messageKeys(messages);
@@ -79,6 +79,10 @@ describe('the roles panel', () => {
     }
     for (const key of ['denied', 'exists', 'failed']) {
       expect(keys).toContain(`tenant.roles.create.${key}`);
+    }
+    // A deletion is refused the same ways as an edit, a role changed meanwhile included (409).
+    for (const key of ['denied', 'conflict', 'failed']) {
+      expect(keys).toContain(`tenant.roles.delete.${key}`);
     }
   });
 });

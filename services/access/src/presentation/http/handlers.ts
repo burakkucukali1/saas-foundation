@@ -92,7 +92,7 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
     },
     createRole: async ({ params, body }, _request, response) => {
       const role = await mapped(
-        access.createRole(principalOf(response).subject, params.tenantId, body),
+        access.createRole(principalOf(response).subject, params.tenantId, body, correlationId()),
       );
       response
         .status(201)

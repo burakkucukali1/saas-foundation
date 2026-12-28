@@ -165,12 +165,16 @@ describe('access over HTTP', () => {
 
   it('lists the system roles next to the tenant’s, with permissions the catalog dropped flagged', async () => {
     // Stored directly: the API refuses a permission outside the catalog.
-    await store.addRole(TENANT, {
-      id: '0d0d0d0d-0000-4000-8000-00000000000d',
-      name: 'legacy',
-      permissions: [READ, 'demo.legacy.purge'],
-      createdAt: NOW,
-    });
+    await store.addRole(
+      TENANT,
+      {
+        id: '0d0d0d0d-0000-4000-8000-00000000000d',
+        name: 'legacy',
+        permissions: [READ, 'demo.legacy.purge'],
+        createdAt: NOW,
+      },
+      roleChanged('0d0d0d0d-0000-4000-8000-00000000000d', 'seed', NOW),
+    );
     const response = await call(OWNER, 'GET', `/v1/tenants/${TENANT}/roles`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
@@ -217,6 +221,59 @@ describe('access over HTTP', () => {
     const response = await call(subject, method, route);
     expect(response.status).toBe(status);
     expect(response.headers.get('content-type')).toContain('application/problem+json');
+  });
+
+  it('deletes a role with DELETE: 204, then 404', async () => {
+    const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'short-lived',
+      permissions: [READ],
+    });
+    const { id } = (await created.json()) as { id: string };
+    const route = `/v1/tenants/${TENANT}/roles/${id}`;
+    expect((await call(OWNER, 'DELETE', route)).status).toBe(204);
+    expect((await call(OWNER, 'DELETE', route)).status).toBe(404);
+  });
+
+  it('answers 409 for a deletion of a role that changed after the checks, and keeps it', async () => {
+    const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'raced',
+      permissions: [READ],
+    });
+    const role = (await created.json()) as { id: string };
+    // The use case reads an older version of the role than the store holds.
+    const stale = createServiceApp({
+      logger: createLogger({ name: 'access-test', level: 'silent' }),
+      access: accessUseCases({
+        store: {
+          ...store,
+          findRole: (tenantId, roleId) =>
+            store
+              .findRole(tenantId, roleId)
+              .then((found) => found && { ...found, permissions: [READ, WRITE] }),
+        },
+        catalog: testCatalog,
+        clock: () => NOW,
+        newId: idSequence(),
+      }),
+      verifier: fakeVerifier,
+      readiness: { database: () => Promise.resolve() },
+    }).listen(0, '127.0.0.1');
+    await new Promise((resolve) => stale.once('listening', resolve));
+    try {
+      const port = String((stale.address() as AddressInfo).port);
+      const response = await fetch(
+        `http://127.0.0.1:${port}/v1/tenants/${TENANT}/roles/${role.id}`,
+        {
+          method: 'DELETE',
+          headers: bearer(OWNER),
+        },
+      );
+      expect(response.status).toBe(409);
+      expect(response.headers.get('content-type')).toContain('application/problem+json');
+    } finally {
+      await new Promise((resolve) => stale.close(resolve));
+    }
+    expect(await store.findRole(TENANT, role.id)).toMatchObject({ name: 'raced' });
   });
 
   it('answers 409 for a duplicate role and 422 for a permission outside the catalog', async () => {

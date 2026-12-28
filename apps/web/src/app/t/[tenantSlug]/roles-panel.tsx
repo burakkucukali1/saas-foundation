@@ -246,7 +246,8 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
   const remove = useMutation({
     mutationFn: (roleId: string) =>
       bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/roles/${roleId}`),
-    onSuccess: async () => {
+    // Also after a refusal: a role changed meanwhile (409) is shown as it is now.
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
     },
   });
@@ -335,7 +336,9 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
               )}
             </section>
             {saved && <Alert>{t('edit.saved')}</Alert>}
-            {remove.isError && <Alert variant="danger">{t('delete.failed')}</Alert>}
+            {remove.isError && (
+              <Alert variant="danger">{t(`delete.${refusal(statusOf(remove.error))}`)}</Alert>
+            )}
             <CreateRole tenantSlug={tenantSlug} permissions={roles.data.permissions} />
           </>
         )}

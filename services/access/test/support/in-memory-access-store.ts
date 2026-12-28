@@ -32,6 +32,14 @@ function sameRole(a: RoleRef, b: RoleRef): boolean {
   return false;
 }
 
+/** The compare of the store's compare-and-set: the same name and the same permissions, in order. */
+function sameState(current: Role, previous: Role): boolean {
+  return (
+    current.name === previous.name &&
+    current.permissions.join('\n') === previous.permissions.join('\n')
+  );
+}
+
 function sameScope(a: Scope, b: Scope): boolean {
   if (a.kind === 'tenant' || b.kind === 'tenant') return a.kind === b.kind;
   return a.type === b.type && a.id === b.id;
@@ -75,38 +83,39 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     findRole(tenantId, roleId) {
       return Promise.resolve(data(tenantId).roles.get(roleId));
     },
-    addRole(tenantId, role) {
+    addRole(tenantId, role, event) {
       const { roles } = data(tenantId);
       if ([...roles.values()].some((other) => other.name === role.name)) {
         return Promise.reject(new AccessConflictError(`duplicate role ${role.name}`));
       }
       roles.set(role.id, role);
+      events.push({ ...event, tenantId });
       return Promise.resolve();
     },
-    removeRole(tenantId, roleId, event) {
+    removeRole(tenantId, previous, removed) {
       const { roles, assignments } = data(tenantId);
-      if (!roles.delete(roleId)) return Promise.resolve(false);
+      const current = roles.get(previous.id);
+      if (current === undefined) return Promise.resolve('missing');
+      if (!sameState(current, previous)) return Promise.resolve('stale');
+      roles.delete(previous.id);
       for (const [id, assignment] of assignments) {
-        if (assignment.role.kind === 'tenant' && assignment.role.roleId === roleId) {
+        if (assignment.role.kind === 'tenant' && assignment.role.roleId === previous.id) {
           assignments.delete(id);
         }
       }
-      events.push({ ...event, tenantId });
-      return Promise.resolve(true);
+      for (const event of removed) events.push({ ...event, tenantId });
+      return Promise.resolve('removed');
     },
-    updateRole(tenantId, previous, next, event) {
+    updateRole(tenantId, previous, next, updated) {
       const { roles } = data(tenantId);
       const current = roles.get(previous.id);
       if (current === undefined) return Promise.resolve('missing');
-      const unchanged =
-        current.name === previous.name &&
-        current.permissions.join('\n') === previous.permissions.join('\n');
-      if (!unchanged) return Promise.resolve('stale');
+      if (!sameState(current, previous)) return Promise.resolve('stale');
       if ([...roles.values()].some((other) => other.id !== next.id && other.name === next.name)) {
         return Promise.reject(new AccessConflictError(`duplicate role ${next.name}`));
       }
       roles.set(next.id, next);
-      events.push({ ...event, tenantId });
+      for (const event of updated) events.push({ ...event, tenantId });
       return Promise.resolve('updated');
     },
     listAssignments(tenantId, filter) {

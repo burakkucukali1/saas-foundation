@@ -5,6 +5,7 @@
 // inspection: the audit records hold only facts in their published form.
 import {
   ACCESS_EVENTS,
+  ACCESS_EVENTS_V2,
   assignmentsChangedPayload,
   ENTITLEMENT_EVENTS,
   invitationAcceptedPayload,
@@ -16,6 +17,7 @@ import {
   membershipAppliedPayload,
   planChangedPayload,
   roleChangedPayload,
+  roleChangedV2Payload,
   TENANCY_EVENTS,
   tenantProvisionedPayload,
 } from '@workspace/contracts';
@@ -62,8 +64,21 @@ function audited<S extends z.ZodType>(
 }
 
 /**
- * Every event of the foundation's services, version 1. A new event type is added here (and to a
- * test) to be audited; until then it reaches no queue of the audit service.
+ * An event that a newer version, published next to it, says in full: checked by its contract and
+ * acknowledged, never recorded, so each fact is recorded once. It stays handled because its broker
+ * binding stays once declared (docs/adr/0036): unhandled, it would fill the dead-letter queue.
+ */
+function superseded(schema: z.ZodType, by: string): HandlerFactory {
+  return () =>
+    eventHandler(schema, ({ type }, { logger }) => {
+      logger.debug({ type, recordedAs: by }, 'event recorded through its newer version');
+      return Promise.resolve();
+    });
+}
+
+/**
+ * Every event of the foundation's services, by its newest version. A new event type is added here
+ * (and to a test) to be audited; until then it reaches no queue of the audit service.
  */
 export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
   [TENANCY_EVENTS.memberAdded]: audited(memberAddedPayload, (payload) => payload.subject),
@@ -86,7 +101,9 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
     assignmentsChangedPayload,
     (payload) => payload.subject,
   ),
-  [ACCESS_EVENTS.roleChanged]: audited(roleChangedPayload),
+  // Version 2 says what the role was before and is after; it names no member (docs/adr/0036).
+  [ACCESS_EVENTS.roleChanged]: superseded(roleChangedPayload, ACCESS_EVENTS_V2.roleChanged),
+  [ACCESS_EVENTS_V2.roleChanged]: audited(roleChangedV2Payload),
   [ACCESS_EVENTS.membershipApplied]: audited(
     membershipAppliedPayload,
     (payload) => payload.subject,

@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
+- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too)
 
 ## Context
 
@@ -29,7 +30,7 @@ creating, giving and deleting roles:
 - **A role is edited as a whole.** `PUT /v1/tenants/{id}/roles/{roleId}` takes the same body as a create (name and permissions, Zod-checked) and returns the role. The domain applies the create rules again (`editRole`): name pattern, 1–200 permissions, all in the catalog. Id and creation time stay.
 - **No escalation, either way.** The caller needs `access.roles.manage` and must hold every permission the role has before and after the edit. So a user can neither add a permission they lack nor change a role that grants more than they hold, not even to narrow it. This is the same rule as deleting a role.
 - **Compare-and-set against concurrent edits.** The store replaces the role only while its name and permissions are still those the checks were made against. If not, the answer is 409 ("changed meanwhile"), and a new name that another role of the tenant has is also 409.
-- **One event per real change.** An edit that changes the name or the permission set writes `access.role.changed.v1` to the outbox in the same transaction. The services' decision caches (`@workspace/authz`) and the audit service already consume it. Audit records that the role changed, not its old or new contents: the event carries only `{ roleId }`, for edits and deletes alike. An edit that changes nothing writes no event.
+- **One event per real change.** An edit that changes the name or the permission set writes `access.role.changed.v1` to the outbox in the same transaction. The services' decision caches (`@workspace/authz`) and the audit service already consume it. Audit records that the role changed, not its old or new contents: the event carries only `{ roleId }`, for edits and deletes alike (since docs/adr/0036, `access.role.changed.v2` next to it carries both, and audit records that). An edit that changes nothing writes no event.
 - **System roles stay read-only.** They live in the catalog, not in the store, so there is nothing to edit. The owner role and the last-owner protection are untouched.
 - The web app adds a `PUT` to its existing BFF route `/api/tenants/{slug}/roles/{roleId}`, with the same origin, content-type and size checks as the create. `packages/ui` gains a `Checkbox` (a native input coloured by the theme).
 

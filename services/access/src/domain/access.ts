@@ -51,6 +51,10 @@ export interface DecisionQuery {
 
 export const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
 
+/** The form of a permission key, as PERMISSION_KEY in @workspace/contracts; a test keeps them equal. */
+export const PERMISSION_KEY_FORM =
+  /^[a-z][a-z0-9]{1,29}\.[a-z][a-z0-9-]{0,62}\.[a-z][a-z0-9-]{0,62}$/;
+
 /**
  * The system role that holds every permission. A tenant always keeps one tenant-wide holder of it,
  * or nobody could manage the tenant's access any more. The catalog (@workspace/contracts) defines it;

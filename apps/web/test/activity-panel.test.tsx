@@ -2,7 +2,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createFormatter, createTranslator, type AbstractIntlMessages } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { ACCESS_EVENTS, ENTITLEMENT_EVENTS, TENANCY_EVENTS } from '@workspace/contracts';
+import {
+  ACCESS_EVENTS,
+  ACCESS_EVENTS_V2,
+  ENTITLEMENT_EVENTS,
+  TENANCY_EVENTS,
+} from '@workspace/contracts';
 import { describe, expect, it, vi } from 'vitest';
 import { activityKey } from '../src/lib/activity.ts';
 import type { AuditRecords } from '../src/lib/tenant-schemas.ts';
@@ -54,14 +59,38 @@ describe('the activity panel', () => {
       ],
     });
     expect(html).toContain('data-testid="tenant-activity"');
-    expect(html).toContain('Role changed or deleted');
+    expect(html).toContain('Role created, changed or deleted');
     expect(html).toContain(ROLE);
     expect(html).toContain('Member added');
     expect(html).toContain('user-a');
     expect(html).toContain('dateTime="2026-12-15T10:30:00.000Z"');
     expect(html).toContain('Dec 15, 2026, 10:30 AM UTC');
     // Newest first, as the audit service sent them.
-    expect(html.indexOf('Role changed')).toBeLessThan(html.indexOf('Member added'));
+    expect(html.indexOf('Member added')).toBeGreaterThan(-1);
+    expect(html.indexOf('Role created, changed or deleted')).toBeLessThan(
+      html.indexOf('Member added'),
+    );
+  });
+
+  it('names a role change of version 2 by the role, not by its id', async () => {
+    const html = await render({
+      items: [
+        {
+          id: '00000000-0000-4000-8000-000000000004',
+          type: 'access.role.changed.v2',
+          occurredAt: '2026-12-15T10:30:00.000Z',
+          payload: {
+            roleId: ROLE,
+            change: 'updated',
+            before: { name: 'readers', permissions: ['access.roles.read'] },
+            after: { name: 'viewers', permissions: ['access.roles.read'] },
+          },
+        },
+      ],
+    });
+    expect(html).toContain('Role created, changed or deleted');
+    expect(html).toContain('readers → viewers');
+    expect(html).not.toContain(ROLE);
   });
 
   it('has a label for every event the audit service records', () => {
@@ -71,6 +100,7 @@ describe('the activity panel', () => {
     const types = [
       ...Object.values(TENANCY_EVENTS),
       ...Object.values(ACCESS_EVENTS),
+      ...Object.values(ACCESS_EVENTS_V2),
       ...Object.values(ENTITLEMENT_EVENTS),
     ];
     expect(types.filter((type) => typeof child(labels, activityKey(type)) !== 'string')).toEqual(
