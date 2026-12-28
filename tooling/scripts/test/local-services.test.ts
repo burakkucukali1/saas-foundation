@@ -18,12 +18,24 @@ const dotenv = {
   TENANCY_APP_PASSWORD: 'fictional/app pass',
   TENANCY_MIGRATOR_PASSWORD: 'fictional-migrator',
   RABBITMQ_TENANCY_PASSWORD: 'fictional-broker',
+  TENANCY_CLIENT_SECRET: 'fictional-tenancy-client-secret',
   ACCESS_APP_PASSWORD: 'fictional-access-app',
   ACCESS_MIGRATOR_PASSWORD: 'fictional-access-migrator',
   RABBITMQ_ACCESS_PASSWORD: 'fictional-access-broker',
 };
 
 describe('the local services', () => {
+  it("stops tenancy's start with a hint when .env lacks its client secret", () => {
+    const [tenancy] = LOCAL_SERVICES;
+    if (tenancy === undefined) throw new Error('tenancy is a local service');
+    const without = Object.fromEntries(
+      Object.entries(dotenv).filter(([key]) => key !== 'TENANCY_CLIENT_SECRET'),
+    );
+    expect(() => localServiceEnv(tenancy, context, without)).toThrow(
+      '.env lacks TENANCY_CLIENT_SECRET. Run `pnpm env:init` first.',
+    );
+  });
+
   it('connect each service with its own roles and broker user, on its own port', () => {
     const [tenancy, access] = LOCAL_SERVICES;
     if (tenancy === undefined || access === undefined) throw new Error('two services');
@@ -49,6 +61,9 @@ describe('the local services', () => {
     // decides each member operation (docs/adr/0024).
     expect(env['ENTITLEMENT_URL']).toBe('http://127.0.0.1:15403');
     expect(env['ACCESS_URL']).toBe('http://127.0.0.1:15401');
+    // Tenancy's own identity reserves a member's removal (docs/adr/0034); no other service has one.
+    expect(env['SERVICE_CLIENT_SECRET']).toBe('fictional-tenancy-client-secret');
+    expect(localServiceEnv(access, context, dotenv)['SERVICE_CLIENT_SECRET']).toBeUndefined();
     expect(localServiceEnv(access, context, dotenv)['ENTITLEMENT_URL']).toBeUndefined();
     expect(localServiceEnv(access, context, dotenv)['OTEL_SERVICE_NAME']).toBe('access');
     expect(localServiceEnv(access, context, dotenv)['DATABASE_URL']).toContain(
@@ -108,6 +123,7 @@ describe('the local services', () => {
         localServiceEnv(service, context, {
           [`${service.name.toUpperCase()}_APP_PASSWORD`]: 'x',
           [`RABBITMQ_${service.name.toUpperCase()}_PASSWORD`]: 'x',
+          ...Object.fromEntries((service.requires ?? []).map((key) => [key, 'x'])),
         })['ACCESS_URL'],
       ).toBe('http://127.0.0.1:15401');
     }
@@ -129,7 +145,11 @@ describe('the local services', () => {
     const passwords = Object.fromEntries(
       LOCAL_SERVICES.flatMap((service) => {
         const upper = service.name.toUpperCase();
-        return [`${upper}_APP_PASSWORD`, `RABBITMQ_${upper}_PASSWORD`].map((key) => [key, 'x']);
+        return [
+          `${upper}_APP_PASSWORD`,
+          `RABBITMQ_${upper}_PASSWORD`,
+          ...(service.requires ?? []),
+        ].map((key) => [key, 'x']);
       }),
     );
     const ports = LOCAL_SERVICES.map((service) => {

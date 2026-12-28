@@ -49,9 +49,10 @@ export interface MemberStore {
 }
 
 /**
- * Port: what the other services say, asked with the caller's own token, so that each service
- * applies its own permission checks. Throws MembersUnavailableError when a service gives no answer,
- * and MembersForbiddenError when it refuses the caller.
+ * Port: what the other services say. The plan's limit is asked with the caller's own token, so
+ * that the entitlement service applies its own permission checks; the removal is reserved with
+ * this service's own identity (docs/adr/0034). Throws MembersUnavailableError when a service gives
+ * no answer, and MembersForbiddenError when it refuses the caller.
  */
 export interface MemberChecks {
   /** The plan's limit of the `members` meter; null when the plan sets none. */
@@ -59,9 +60,10 @@ export interface MemberChecks {
   /**
    * Reserves the subject's removal in the access service at membership `version`
    * (docs/adr/0031): from then on it gives the subject no role. Throws MemberHoldsRolesError while
-   * the subject holds any role there.
+   * the subject holds any role there. Asked as this service, not as the caller: the caller's
+   * permission to remove members was checked before (tenancy.members.manage).
    */
-  beginRemoval(token: string, tenantId: string, subject: string, version: number): Promise<void>;
+  beginRemoval(tenantId: string, subject: string, version: number): Promise<void>;
 }
 
 /** The subject is a member already (409). */
@@ -117,7 +119,7 @@ export interface MemberUseCases {
   list(tenantId: string): Promise<Member[]>;
   /** `token` is the caller's verified access token, forwarded to the services asked. */
   add(token: string, tenantId: string, subject: string, correlationId: string): Promise<Member>;
-  remove(token: string, tenantId: string, subject: string, correlationId: string): Promise<void>;
+  remove(tenantId: string, subject: string, correlationId: string): Promise<void>;
 }
 
 // The caller's permission for each operation (tenancy.members.read or .manage) is checked before
@@ -144,12 +146,12 @@ export function memberUseCases(dependencies: {
       return member;
     },
 
-    async remove(token, tenantId, subject, correlationId) {
+    async remove(tenantId, subject, correlationId) {
       if (!(await store.has(tenantId, subject))) throw new MemberNotFoundError();
       // Reserved in the access service at the version of the removal's event, which then ends the
       // reservation: a role given meanwhile is refused there, so the event takes nothing away.
       const version = await store.nextVersion(tenantId);
-      await checks.beginRemoval(token, tenantId, subject, version);
+      await checks.beginRemoval(tenantId, subject, version);
       if (!(await store.remove(tenantId, subject, version, correlationId, clock()))) {
         throw new MemberNotFoundError();
       }

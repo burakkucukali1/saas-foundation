@@ -21,6 +21,12 @@ export const serviceConfig = z.object({
   /** The audience every accepted access token must contain. */
   TOKEN_AUDIENCE: z.string().min(1).default('api'),
   /**
+   * The secret of this service's own Keycloak client, `tenancy-service` (client credentials only,
+   * docs/adr/0034), for what only it may ask: the access service takes a member's removal from it
+   * alone. The client id is fixed, because access recognizes tenancy by it. Never log it.
+   */
+  SERVICE_CLIENT_SECRET: z.string().min(16),
+  /**
    * The service's broker user (`<name>`, infra/rabbitmq): publishes the outbox's membership events
    * and hears the access service's events for its decision cache. The service starts and serves
    * without the broker; the events wait in the outbox until it is back.
@@ -28,8 +34,8 @@ export const serviceConfig = z.object({
   RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
   /**
    * The access service, such as `http://access:3000`: the member operations run only when it allows
-   * the caller, and removing a member asks it whether the member still holds roles (docs/adr/0013,
-   * 0024). The caller's token is forwarded to it, so outside one private network use https.
+   * the caller, and removing a member is reserved there first (docs/adr/0013, 0031). The caller's
+   * token, and this service's own, are sent to it, so outside one private network use https.
    */
   ACCESS_URL: accessUrl,
   /**

@@ -1254,7 +1254,7 @@
     "/v1/tenants/{tenantId}/removals": {
       "post": {
         "operationId": "createRemoval",
-        "summary": "Reserve a member’s removal, which the tenancy service then completes: refused (409) while the subject holds any role, and from then on no role is given to it until its next membership event (needs access.assignments.manage)",
+        "summary": "Reserve a member’s removal, which the tenancy service then completes: refused (409) while the subject holds any role, and from then on no role is given to it until its next membership event. Only the tenancy service’s own token (client tenancy-service, docs/adr/0034); any other caller, a user included, gets 403",
         "security": [
           {
             "bearer": []

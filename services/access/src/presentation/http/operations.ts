@@ -6,7 +6,8 @@
 // The access service guards its own operations with its own decisions, inside the use cases, not
 // with @workspace/authz (which would ask this service over HTTP): each operation names the permission
 // it needs in its summary. Deny by default: a caller without it gets 403, whether or not the tenant
-// exists.
+// exists. The one exception is `createRemoval`: only tenancy's own identity may call it, which its
+// handler checks (docs/adr/0034).
 import {
   decisionRequest,
   decisionResponse,
@@ -198,7 +199,7 @@ export const accessOperations = [
     method: 'post',
     path: '/v1/tenants/:tenantId/removals',
     summary:
-      'Reserve a member’s removal, which the tenancy service then completes: refused (409) while the subject holds any role, and from then on no role is given to it until its next membership event (needs access.assignments.manage)',
+      'Reserve a member’s removal, which the tenancy service then completes: refused (409) while the subject holds any role, and from then on no role is given to it until its next membership event. Only the tenancy service’s own token (client tenancy-service, docs/adr/0034); any other caller, a user included, gets 403',
     params: tenantParams,
     body: createRemovalBody,
     responses: { 204: { description: 'Reserved' } },

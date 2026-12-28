@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Amends: docs/adr/0024 (removing a member; the accepted race)
+- Amended by: docs/adr/0034 (only tenancy's own identity may reserve; access no longer checks `access.assignments.manage` for it)
 
 ## Context
 
@@ -40,7 +41,7 @@ membership.**
 - Access's `membership_versions` row of a subject gets a `removing` flag. Its version may now be
   0: a row made before any membership event.
 - New operation `POST /v1/tenants/{tenantId}/removals` `{ subject, version }`, needing
-  `access.assignments.manage`. In one transaction it upserts the subject's row with `removing =
+  `access.assignments.manage` (since docs/adr/0034: tenancy's service token only). In one transaction it upserts the subject's row with `removing =
 true` and `version`, unless a change with that version or a later one was applied (409), and
   then checks that the subject holds no assignment. If it holds one, it rolls back and answers 409.
 - `addAssignment` first upserts the same row (`… ON CONFLICT DO UPDATE … RETURNING removing`),
@@ -83,7 +84,9 @@ Recommended over:
 - The race in docs/adr/0024 is closed. A tenant keeps an owner under any interleaving of the
   paths listed in the Context section, except a failed provisioning's compensation (path 4).
 - Removing a member needs `access.assignments.manage`, not only `access.assignments.read`. The
-  owner role holds it.
+  owner role holds it. (No longer since docs/adr/0034: access checks tenancy's service token
+  instead, so `tenancy.members.manage` is enough for a member without roles, and the rollback
+  below works.)
   - The BFF's removal takes the roles away first, which needs it anyway.
   - The BFF's rollback of a member it could not give a role also removes the membership. If the
     caller could not give the role for lack of `access.assignments.manage`, that rollback is now
@@ -113,7 +116,8 @@ Recommended over:
   far ahead of tenancy's sequence makes every later membership event of that subject stale: a
   subject without roles, member or not, can then be given no role, and tenancy cannot remove it
   (409), until the row is fixed in the database. Accepted until services call each other with
-  their own identity (deferred in docs/using-the-foundation.md); then only tenancy may reserve.
+  their own identity; then only tenancy may reserve. Closed by docs/adr/0034: the endpoint now
+  takes only tenancy's service token.
 - Verified by:
   - integration tests in `services/access/test-integration/postgres-access-store.test.ts`
     against real PostgreSQL. A role given while a removal is being reserved: exactly one of the

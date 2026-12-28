@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { accessUseCases } from '../src/application/access.ts';
 import { roleChanged } from '../src/application/events.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
-import { bearer, fakeVerifier } from './support/fake-verifier.ts';
+import { bearer, fakeVerifier, serviceBearer } from './support/fake-verifier.ts';
 import {
   ADMIN,
   CATALOG_PERMISSIONS,
@@ -122,27 +122,45 @@ describe('access over HTTP', () => {
     ).toEqual({ allowed: false });
   });
 
-  it('reserves a removal with POST removals: 204, then 409 for a role and for the same version', async () => {
+  it("reserves a removal with POST removals for the tenancy service's own token: 204, then 409 for a role and for the same version", async () => {
     const subject = 'user-leaving';
-    const reserve = (version: unknown) =>
-      call(OWNER, 'POST', `/v1/tenants/${TENANT}/removals`, { subject, version });
-    expect((await reserve(41)).status).toBe(204);
-    expect((await reserve(41)).status).toBe(409);
+    const removal = (body: unknown) =>
+      fetch(`${base}/v1/tenants/${TENANT}/removals`, {
+        method: 'POST',
+        headers: { ...serviceBearer('tenancy'), 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    expect((await removal({ subject, version: 41 })).status).toBe(204);
+    expect((await removal({ subject, version: 41 })).status).toBe(409);
     const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
       subject,
       role: { kind: 'system', key: 'owner' },
     });
     expect(given.status).toBe(409);
-    expect(
-      (await call(OWNER, 'POST', `/v1/tenants/${TENANT}/removals`, { subject: OWNER, version: 42 }))
-        .status,
-    ).toBe(409);
-    expect((await reserve(0)).status).toBe(400);
-    const stranger = await call(STRANGER, 'POST', `/v1/tenants/${TENANT}/removals`, {
-      subject,
-      version: 43,
+    expect((await removal({ subject: OWNER, version: 42 })).status).toBe(409);
+    expect((await removal({ subject, version: 0 })).status).toBe(400);
+  });
+
+  it("refuses POST removals to every caller but the tenancy service, the tenant's owner included", async () => {
+    const body = JSON.stringify({ subject: 'user-staying', version: 7 });
+    const statuses = await Promise.all(
+      [bearer(OWNER), bearer(STRANGER), serviceBearer('access')].map(async (headers) => {
+        const response = await fetch(`${base}/v1/tenants/${TENANT}/removals`, {
+          method: 'POST',
+          headers: { ...headers, 'content-type': 'application/json' },
+          body,
+        });
+        await response.body?.cancel();
+        return response.status;
+      }),
+    );
+    expect(statuses).toEqual([403, 403, 403]);
+    // Nothing was reserved: the owner may still give the subject a role.
+    const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
+      subject: 'user-staying',
+      role: { kind: 'system', key: 'owner' },
     });
-    expect(stranger.status).toBe(403);
+    expect(given.status).toBe(201);
   });
 
   it('lists the system roles next to the tenant’s, with permissions the catalog dropped flagged', async () => {

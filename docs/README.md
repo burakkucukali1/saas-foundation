@@ -50,6 +50,7 @@ Read in this order if you are new to the repository:
 | [0031](adr/0031-reserve-member-removals-to-keep-the-last-owner.md)          | Reserving a member's removal, so a tenant keeps an owner                             |
 | [0032](adr/0032-complete-project-rename.md)                                 | Renaming every spelling of the project, its display name and its telemetry namespace |
 | [0033](adr/0033-test-load-and-time-limits.md)                               | Bounding the test runs' load, time limits that fit the work, no retries              |
+| [0034](adr/0034-service-identities-with-client-credentials.md)              | Services call each other with their own identity: Keycloak client credentials        |
 
 ## History
 

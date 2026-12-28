@@ -49,8 +49,8 @@ beforeAll(async () => {
       store: members,
       checks: {
         memberLimit: (token, tenantId) => checks.memberLimit(token, tenantId),
-        beginRemoval: (token, tenantId, subject, version) =>
-          checks.beginRemoval(token, tenantId, subject, version),
+        beginRemoval: (tenantId, subject, version) =>
+          checks.beginRemoval(tenantId, subject, version),
       },
       clock: () => NOW,
     }),
@@ -155,14 +155,30 @@ describe('members over HTTP', () => {
 
   it('answers 403 without the permission, before anything changes', async () => {
     const events = members.events.length;
-    expect((await post(NOBODY, BOB)).status).toBe(403);
-    expect((await remove(ALICE, BOB)).status).toBe(403);
-    expect((await fetch(`${base}${route}`, { headers: bearer(NOBODY) })).status).toBe(403);
-    // A tenant the caller has no permission in is the same as one that does not exist.
-    const elsewhere = await fetch(`${base}/tenants/${BOREAS.id}/members`, {
-      headers: bearer(ALICE),
-    });
-    expect(elsewhere.status).toBe(403);
+    // The reservation goes out with tenancy's own token (docs/adr/0034), so access no longer
+    // checks the user: a caller without tenancy.members.manage must never reach it.
+    const reserved: string[] = [];
+    checks = {
+      memberLimit: () => Promise.resolve(2),
+      beginRemoval: (_tenantId, subject) => {
+        reserved.push(subject);
+        return Promise.resolve();
+      },
+    };
+    try {
+      expect((await post(NOBODY, BOB)).status).toBe(403);
+      expect((await remove(ALICE, BOB)).status).toBe(403);
+      expect((await remove(ALICE, NOBODY)).status).toBe(403);
+      expect((await fetch(`${base}${route}`, { headers: bearer(NOBODY) })).status).toBe(403);
+      // A tenant the caller has no permission in is the same as one that does not exist.
+      const elsewhere = await fetch(`${base}/tenants/${BOREAS.id}/members`, {
+        headers: bearer(ALICE),
+      });
+      expect(elsewhere.status).toBe(403);
+    } finally {
+      checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
+    }
+    expect(reserved).toEqual([]);
     expect(members.events.length).toBe(events);
   });
 
@@ -183,14 +199,15 @@ describe('members over HTTP', () => {
     }
   });
 
-  it('answers 403 when another service refuses the caller, or the tenant is not active', async () => {
+  it('answers 403 when entitlement refuses the caller, or the tenant is not active', async () => {
+    // Only the member limit goes out with the caller's token; a refused reservation is
+    // tenancy's own failure, reported as 503 (member-checks.test.ts).
     checks = {
       memberLimit: () => Promise.reject(new MembersForbiddenError('the plan')),
-      beginRemoval: () => Promise.reject(new MembersForbiddenError('the roles')),
+      beginRemoval: () => Promise.resolve(),
     };
     try {
       expect((await post(NOBODY)).status).toBe(403);
-      expect((await remove(ALICE)).status).toBe(403);
     } finally {
       checks = { memberLimit: () => Promise.resolve(2), beginRemoval: () => Promise.resolve() };
     }

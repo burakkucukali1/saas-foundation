@@ -1,7 +1,10 @@
-// What the entitlement and access services say about a tenant's members (docs/adr/0024), asked with
-// the caller's own token, as the services ask the access service for decisions (docs/adr/0013):
-// each service checks its own permissions, and none trusts another's word for the caller. Answers
-// are parsed with Zod; anything unexpected is no answer, and the operation fails closed.
+// What the entitlement and access services say about a tenant's members (docs/adr/0024). The plan's
+// limit is asked with the caller's own token, as the services ask the access service for decisions
+// (docs/adr/0013): each service checks its own permissions, and none trusts another's word for the
+// caller. A removal is reserved with this service's own token (docs/adr/0034): the access service
+// takes it from no one else, so no user picks the version. Answers are parsed with Zod; anything
+// unexpected is no answer, and the operation fails closed.
+import { ServiceTokenUnavailableError, type ServiceTokens } from '@workspace/auth';
 import { z } from 'zod';
 import {
   MemberHoldsRolesError,
@@ -25,6 +28,8 @@ const entitlementsAnswer = z.object({
 export interface MemberChecksOptions {
   readonly accessUrl: string;
   readonly entitlementUrl: string;
+  /** This service's own access tokens (client `tenancy-service`), for the removal's reservation. */
+  readonly serviceTokens: ServiceTokens;
   /** How long to wait for each answer; 2 seconds by default, as for decisions. */
   readonly timeoutMs?: number;
   /** For tests. */
@@ -77,8 +82,15 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
       return answer.meters.find((meter) => meter.meter === MEMBERS_METER)?.limit ?? null;
     },
 
-    async beginRemoval(token, tenantId, subject, version) {
+    async beginRemoval(tenantId, subject, version) {
       const what = "reserve the member's removal";
+      let token: string;
+      try {
+        token = await options.serviceTokens.token();
+      } catch (error) {
+        if (!(error instanceof ServiceTokenUnavailableError)) throw error;
+        throw new MembersUnavailableError(`${what}: no service token`, error);
+      }
       let response: Response;
       try {
         response = await send(
@@ -102,7 +114,7 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
       if (response.status === 204) return;
       // The subject still holds roles (or a later membership change came first): nothing reserved.
       if (response.status === 409) throw new MemberHoldsRolesError();
-      if (response.status === 403) throw new MembersForbiddenError(what);
+      // A refusal of this service's own token is a misconfiguration, not the caller's fault: 503.
       throw new MembersUnavailableError(`${what}: status ${String(response.status)}`);
     },
   };

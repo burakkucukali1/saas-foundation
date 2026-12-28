@@ -1,3 +1,4 @@
+import { ServiceTokenUnavailableError, type ServiceTokens } from '@workspace/auth';
 import { describe, expect, it } from 'vitest';
 import {
   MemberHoldsRolesError,
@@ -9,6 +10,10 @@ import { ATLAS, BOB } from './support/fixtures.ts';
 
 // The questions to the entitlement and access services, against a fake fetch: what is asked, with
 // which token, and how each answer is read. The services' own answers are tested where they live.
+
+/** This service's own token, as the client credentials grant would give it (docs/adr/0034). */
+const SERVICE_TOKEN = 'service-token-of-tenancy';
+const serviceTokens: ServiceTokens = { token: () => Promise.resolve(SERVICE_TOKEN) };
 
 interface Asked {
   readonly url: string;
@@ -38,11 +43,12 @@ function fakeFetch(answer: () => Response | Promise<Response>): {
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-function checksWith(answer: () => Response | Promise<Response>) {
+function checksWith(answer: () => Response | Promise<Response>, tokens = serviceTokens) {
   const fake = fakeFetch(answer);
   const checks = httpMemberChecks({
     accessUrl: 'http://access.example.test:3000/',
     entitlementUrl: 'http://entitlement.example.test:3000',
+    serviceTokens: tokens,
     fetch: fake.fetch,
   });
   return { checks, asked: fake.asked };
@@ -83,24 +89,40 @@ describe('the member limit', () => {
 });
 
 describe('reserving a member’s removal', () => {
-  it('posts the subject and version to the access service, with the caller’s token', async () => {
+  it("posts the subject and version to the access service, with this service's own token", async () => {
     const { checks, asked } = checksWith(() => new Response(null, { status: 204 }));
-    await checks.beginRemoval('token-of-alice', ATLAS.id, BOB, 7);
+    await checks.beginRemoval(ATLAS.id, BOB, 7);
     expect(asked[0]?.url).toBe(`http://access.example.test:3000/v1/tenants/${ATLAS.id}/removals`);
     expect(asked[0]?.method).toBe('POST');
     expect(asked[0]?.body).toEqual({ subject: BOB, version: 7 });
-    expect(asked[0]?.headers.get('authorization')).toBe('Bearer token-of-alice');
+    expect(asked[0]?.headers.get('authorization')).toBe(`Bearer ${SERVICE_TOKEN}`);
     expect(asked[0]?.headers.get('content-type')).toBe('application/json');
+  });
+
+  it('asks nothing, and fails closed, without a token of its own', async () => {
+    const noTokens: ServiceTokens = {
+      token: () => Promise.reject(new ServiceTokenUnavailableError('status 401')),
+    };
+    const { checks, asked } = checksWith(() => new Response(null, { status: 204 }), noTokens);
+    await expect(checks.beginRemoval(ATLAS.id, BOB, 7)).rejects.toThrow(MembersUnavailableError);
+    expect(asked).toEqual([]);
+  });
+
+  it("reads a refusal of its own token as a misconfiguration, not the caller's fault", async () => {
+    for (const status of [401, 403]) {
+      const { checks } = checksWith(() => json({ title: 'Refused' }, status));
+      await expect(checks.beginRemoval(ATLAS.id, BOB, 7)).rejects.toThrow(MembersUnavailableError);
+    }
   });
 
   it('reads a 409 as roles still held: nothing was reserved', async () => {
     const { checks } = checksWith(() => json({ detail: 'roles' }, 409));
-    await expect(checks.beginRemoval('t', ATLAS.id, BOB, 7)).rejects.toThrow(MemberHoldsRolesError);
+    await expect(checks.beginRemoval(ATLAS.id, BOB, 7)).rejects.toThrow(MemberHoldsRolesError);
   });
 
   it('keeps a subject with unusual characters inside the body, not the path', async () => {
     const { checks, asked } = checksWith(() => new Response(null, { status: 204 }));
-    await checks.beginRemoval('t', ATLAS.id, 'user/../x?y', 7);
+    await checks.beginRemoval(ATLAS.id, 'user/../x?y', 7);
     expect(new URL(asked[0]?.url ?? '').pathname).toBe(`/v1/tenants/${ATLAS.id}/removals`);
     expect(asked[0]?.body).toEqual({ subject: 'user/../x?y', version: 7 });
   });
@@ -121,6 +143,9 @@ describe('an answer that is not one', () => {
   ])('turns %s into an error, so the operation fails closed', async (_case, answer, error) => {
     const { checks } = checksWith(answer);
     await expect(checks.memberLimit('t', ATLAS.id)).rejects.toThrow(error);
-    await expect(checks.beginRemoval('t', ATLAS.id, BOB, 7)).rejects.toThrow(error);
+    // The reservation is asked as the service: every refusal there is a misconfiguration (503).
+    await expect(checks.beginRemoval(ATLAS.id, BOB, 7)).rejects.toThrow(
+      error === MembersForbiddenError ? MembersUnavailableError : error,
+    );
   });
 });

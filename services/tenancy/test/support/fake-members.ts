@@ -100,12 +100,15 @@ export function inMemoryMemberStore(
   };
 }
 
-/** What the other services say, set per test; records the tokens and questions it was given. */
+/**
+ * What the other services say, set per test; records the questions it was given and the caller's
+ * token where one is sent (the removal is asked as the service itself, docs/adr/0034).
+ */
 export function fakeMemberChecks(answers: {
   limit?: number | null | Error;
   holdsRoles?: boolean | Error;
-}): MemberChecks & { readonly asked: { token: string; what: string }[] } {
-  const asked: { token: string; what: string }[] = [];
+}): MemberChecks & { readonly asked: { token?: string; what: string }[] } {
+  const asked: { token?: string; what: string }[] = [];
   return {
     asked,
     memberLimit(token, tenantId) {
@@ -113,8 +116,8 @@ export function fakeMemberChecks(answers: {
       const { limit = null } = answers;
       return limit instanceof Error ? Promise.reject(limit) : Promise.resolve(limit);
     },
-    beginRemoval(token, tenantId, subject, version) {
-      asked.push({ token, what: `removal ${tenantId} ${subject} ${String(version)}` });
+    beginRemoval(tenantId, subject, version) {
+      asked.push({ what: `removal ${tenantId} ${subject} ${String(version)}` });
       const { holdsRoles = false } = answers;
       if (holdsRoles instanceof Error) return Promise.reject(holdsRoles);
       return holdsRoles ? Promise.reject(new MemberHoldsRolesError()) : Promise.resolve();

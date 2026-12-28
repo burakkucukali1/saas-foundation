@@ -59,18 +59,126 @@ export const APPLY_REALM_LOOK_SCRIPT = kcadmScript(
   '/opt/keycloak/bin/kcadm.sh update "realms/$1" --config "$cfg" -f -',
 );
 
-/** Runs a `kcadmScript` for a realm in the running keycloak container. */
+/** Runs a `kcadmScript` for a realm in the running keycloak container; `args` become $2, $3, … */
 export function runKcadm(
   context: ComposeContext,
   script: string,
   realmName: string,
-  options: { readonly input?: string; readonly capture?: boolean } = {},
+  options: {
+    readonly input?: string;
+    readonly capture?: boolean;
+    readonly args?: readonly string[];
+  } = {},
 ): SpawnSyncReturns<string> {
   return compose(
     context,
-    ['exec', '-T', 'keycloak', 'bash', '-c', script, '_', realmName],
+    ['exec', '-T', 'keycloak', 'bash', '-c', script, '_', realmName, ...(options.args ?? [])],
     options,
   );
+}
+
+/** A client of a service's own identity (docs/adr/0034), as the realm file defines it. */
+export interface ServiceClient {
+  readonly clientId: string;
+  /** The .env key its `${…}` secret placeholder names. */
+  readonly secretKey: string;
+  readonly representation: Readonly<Record<string, unknown>>;
+}
+
+const serviceClient = z.looseObject({
+  clientId: z.string().regex(/^[a-z][a-z0-9]{1,29}-service$/),
+  serviceAccountsEnabled: z.literal(true),
+  publicClient: z.literal(false),
+  standardFlowEnabled: z.literal(false),
+  implicitFlowEnabled: z.literal(false),
+  directAccessGrantsEnabled: z.literal(false),
+  // Written out, so that `kcadm update` also turns them off in an existing realm.
+  attributes: z.looseObject({
+    'oauth2.device.authorization.grant.enabled': z.literal('false'),
+    'oidc.ciba.grant.enabled': z.literal('false'),
+    'standard.token.exchange.enabled': z.literal('false').optional(),
+  }),
+  secret: z.string().regex(/^\$\{[A-Z][A-Z0-9_]*\}$/),
+});
+
+/**
+ * The realm's clients with a service account. Each must allow only the client credentials grant
+ * and take its secret from a placeholder: anything else fails here, before Keycloak sees it.
+ */
+export function readServiceClients(realm: unknown): ServiceClient[] {
+  const clients = z.object({ clients: z.array(z.unknown()) }).parse(realm).clients;
+  return clients
+    .filter(
+      (client) =>
+        typeof client === 'object' &&
+        client !== null &&
+        'serviceAccountsEnabled' in client &&
+        client.serviceAccountsEnabled === true,
+    )
+    .map((client) => {
+      const parsed = serviceClient.parse(client);
+      return {
+        clientId: parsed.clientId,
+        secretKey: parsed.secret.slice(2, -1),
+        representation: parsed,
+      };
+    });
+}
+
+/**
+ * The client's representation with its secret from .env: for stdin only, never an argument or a
+ * log. Throws, naming the key but not a value, when .env lacks it.
+ */
+export function serviceClientInput(
+  client: ServiceClient,
+  dotenv: Readonly<Record<string, string>>,
+): string {
+  const secret = dotenv[client.secretKey] ?? '';
+  if (secret === '') {
+    throw new Error(`.env lacks ${client.secretKey}. Run \`pnpm env:init\` first.`);
+  }
+  return JSON.stringify({ ...client.representation, secret });
+}
+
+/**
+ * Creates the client ($2) from the JSON on stdin, or updates it (its secret included) when it
+ * exists. Keycloak makes the client's service account when it creates the client. An update sets
+ * the client's own fields and secret; whether it also changes the protocol mappers of an existing
+ * client is unverified, so a mapper change may still need `pnpm infra:reset --yes`.
+ */
+export const APPLY_SERVICE_CLIENT_SCRIPT = kcadmScript(
+  [
+    'id=$(/opt/keycloak/bin/kcadm.sh get clients -r "$1" --config "$cfg" -q clientId="$2" --fields id --format csv --noquotes)',
+    'if [ -z "$id" ]; then',
+    '  /opt/keycloak/bin/kcadm.sh create clients -r "$1" --config "$cfg" -f - >/dev/null',
+    'else',
+    '  /opt/keycloak/bin/kcadm.sh update "clients/$id" -r "$1" --config "$cfg" -f -',
+    'fi',
+  ].join('\n'),
+);
+
+/**
+ * The realm file's service clients, applied to the running realm with their secrets from .env:
+ * the import skips a realm that exists, so a realm imported before a new client would never get
+ * it. Idempotent. Returns the exit status.
+ */
+export function applyServiceClients(
+  context: ComposeContext,
+  dotenv: Readonly<Record<string, string>>,
+  realmName = context.config.name,
+): number {
+  const realm: unknown = JSON.parse(
+    readFileSync(realmFile(context.root, context.config.name), 'utf8'),
+  );
+  for (const client of readServiceClients(realm)) {
+    const status =
+      runKcadm(context, APPLY_SERVICE_CLIENT_SCRIPT, realmName, {
+        input: serviceClientInput(client, dotenv),
+        args: [client.clientId],
+      }).status ?? 1;
+    if (status !== 0) return status;
+  }
+  return 0;
 }
 
 /**

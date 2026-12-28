@@ -13,8 +13,8 @@ import {
   PROVISION_SCRIPT,
   RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
-import { stopOnlyPlaceholders } from './env-file.ts';
-import { applyRealmLook } from './keycloak-realm.ts';
+import { readEnvFile, stopOnlyPlaceholders } from './env-file.ts';
+import { applyRealmLook, applyServiceClients } from './keycloak-realm.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -125,6 +125,13 @@ switch (command) {
     if (applyRealmLook(context) !== 0) {
       console.error(
         'Applying the login theme to the realm failed. Inspect with `pnpm infra:logs`.',
+      );
+      process.exit(1);
+    }
+    // The services' own clients and their secrets from .env, likewise (docs/adr/0034).
+    if (applyServiceClients(context, readEnvFile(path.join(context.root, ENV_FILE))) !== 0) {
+      console.error(
+        "Applying the services' clients to the realm failed. Inspect with `pnpm infra:logs`.",
       );
       process.exit(1);
     }

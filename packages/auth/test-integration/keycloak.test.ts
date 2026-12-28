@@ -1,9 +1,18 @@
+import type { AddressInfo } from 'node:net';
 import { createRemoteJWKSet, decodeJwt, SignJWT } from 'jose';
+import { createHttpApp } from '@workspace/http';
+import { createLogger } from '@workspace/logger';
 import { startTestKeycloak, type TestKeycloak, type TokenSet } from '@workspace/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  callingService,
+  clientCredentialsTokens,
   createAccessTokenVerifier,
   InvalidTokenError,
+  requireAuthentication,
+  requireCallingService,
+  serviceClientId,
+  ServiceTokenUnavailableError,
   type AccessTokenVerifier,
 } from '../src/index.ts';
 
@@ -165,5 +174,98 @@ describe('forged tokens', () => {
       .setProtectedHeader({ alg: 'HS256', kid: signing?.kid ?? '', typ: 'JWT' })
       .sign(secret);
     expect(await reason(verifier.verify(forged))).toBe('algorithm');
+  });
+});
+
+describe("a service's own identity (docs/adr/0034)", () => {
+  const tokenUrl = () => `${keycloak.issuer()}/protocol/openid-connect/token`;
+
+  it('gets the tenancy service a token of its own, which verifies and names the service', async () => {
+    const tokens = clientCredentialsTokens({
+      issuer: keycloak.issuer(),
+      clientId: serviceClientId('tenancy'),
+      clientSecret: keycloak.secrets.tenancyClientSecret,
+    });
+    const caller = await verifier.verify(await tokens.token());
+    expect(caller.clientId).toBe('tenancy-service');
+    expect(caller.username).toBe('service-account-tenancy-service');
+    expect(callingService(caller)).toBe('tenancy');
+  });
+
+  it("does not take a user's token for a service's", async () => {
+    expect(callingService(await verifier.verify(alice.access_token))).toBeUndefined();
+  });
+
+  it("guards a service-only route with real tokens: the service's passes, a user's gets 403", async () => {
+    const logger = createLogger({ name: 'auth-it', level: 'silent' });
+    const app = createHttpApp({
+      logger,
+      routes: (router) => {
+        router.use('/internal', requireAuthentication(verifier, logger));
+        router.post('/internal/removals', (_request, response) => {
+          requireCallingService(response, 'tenancy');
+          response.status(204).end();
+        });
+      },
+    });
+    const server = app.listen(0, '127.0.0.1');
+    await new Promise((resolve) => server.once('listening', resolve));
+    try {
+      const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/internal/removals`;
+      const post = async (token: string) => {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: { authorization: `Bearer ${token}` },
+        });
+        await response.body?.cancel();
+        return response.status;
+      };
+      const service = clientCredentialsTokens({
+        issuer: keycloak.issuer(),
+        clientId: serviceClientId('tenancy'),
+        clientSecret: keycloak.secrets.tenancyClientSecret,
+      });
+      expect(await post(await service.token())).toBe(204);
+      expect(await post(alice.access_token)).toBe(403);
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+
+  it('refuses the wrong secret', async () => {
+    const tokens = clientCredentialsTokens({
+      issuer: keycloak.issuer(),
+      clientId: serviceClientId('tenancy'),
+      clientSecret: 'fictional-wrong-secret',
+    });
+    await expect(tokens.token()).rejects.toThrow(ServiceTokenUnavailableError);
+  });
+
+  it("lets no user sign in through the service's client", async () => {
+    const password = await fetch(tokenUrl(), {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'password',
+        client_id: 'tenancy-service',
+        client_secret: keycloak.secrets.tenancyClientSecret,
+        username: 'alice',
+        password: keycloak.secrets.testUserPassword,
+      }),
+    });
+    expect(password.status).toBe(400);
+    expect(await password.json()).toMatchObject({ error: 'unauthorized_client' });
+    // The device grant would let a user sign in on another screen: refused too. (The browser
+    // login is off in the realm file: tooling/scripts/test/keycloak-realm.test.ts.)
+    const device = await fetch(`${keycloak.issuer()}/protocol/openid-connect/auth/device`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: 'tenancy-service',
+        client_secret: keycloak.secrets.tenancyClientSecret,
+      }),
+    });
+    expect(device.status).toBe(400);
+    expect(await device.json()).toMatchObject({ error: 'unauthorized_client' });
   });
 });
