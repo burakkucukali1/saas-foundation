@@ -140,7 +140,7 @@ To check Stripe against its test mode: `STRIPE_TEST_SECRET_KEY` (an `sk_test_…
 4. Add the code to `supportedLocales` in `infra/keycloak/realms/saas-foundation-realm.json` and to `locales=` in `infra/keycloak/themes/app/login/theme.properties`, and add `infra/keycloak/themes/app/login/messages/messages_<code>.properties` with the same keys as the English file ([ADR 0026](adr/0026-keycloak-login-theme.md)). `pnpm infra:up` applies the realm's languages to an existing realm.
 5. `pnpm verify`: tests fail when the locales' keys differ, when an email template lacks a locale, or when the realm, the login theme or its messages miss one.
 
-The locale comes from the language switcher's cookie, else the browser's `Accept-Language`; URLs carry no locale ([ADR 0025](adr/0025-app-layout-and-viewer-preferences.md)). The login page gets it as `ui_locales`.
+The locale comes from the language switcher's cookie, else the browser's `Accept-Language`; URLs carry no locale ([ADR 0025](adr/0025-app-layout-and-viewer-preferences.md)). Picking a language applies it; from the keyboard, Enter does ([ADR 0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)). The login page gets it as `ui_locales`.
 
 ## Change the theme
 

@@ -49,7 +49,7 @@ flowchart LR
 
 6. **Install the test browser** (once, for `pnpm ui:test` and `pnpm web:e2e`): `pnpm --filter @workspace/ui exec playwright install chromium` and `pnpm --filter @workspace/web exec playwright install chromium`. CI does the same with `--with-deps`.
 
-7. **Start the services and the web app.** `pnpm web:dev`. It migrates and starts six services as local processes, waits for each one's `/health/ready`, then starts Next.js. Open <http://localhost:15000> and sign in as `alice` or `bob`.
+7. **Start the services and the web app.** `pnpm web:dev`. It migrates and starts six services as local processes, waits for each one's `/health/ready`, then starts Next.js. Open <http://localhost:15000> and sign in as `alice` or `bob`. The app's cookies belong to `localhost`, so <http://127.0.0.1:15000> redirects there ([ADR 0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)).
 
 **What runs automatically:** database creation, the database roles and grants (Postgres init script), the broker users and permissions (after every `infra:up`), the Keycloak realm import (first start only), service migrations (each `web:dev`, `web:start` and `web:e2e`), the theme CSS generation before `next dev` and `next build`, and the login theme's settings on an existing realm (each `infra:up`). Not automatic: the login page's stylesheet after a change of `tokens.json` (`pnpm keycloak:theme`; `pnpm verify` fails until you run it).
 
