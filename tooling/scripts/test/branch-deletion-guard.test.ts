@@ -283,6 +283,14 @@ describe('a line that pushes or calls git or gh uses plain words only', () => {
     'echo eA== | base64 -d | bash && git status',
     "node -e 'run()' && git status",
     "/usr/bin/python3 -c 'x' ; gh pr list",
+    'touch push && git pu?h origin +main',
+    'touch ./-X && gh api -? PATCH repos/o/r/git/refs/heads/main',
+    'git pu*h origin +main',
+    'command /usr/bin/gi? pu{s..s}h origin +main',
+    'exec /usr/bin/g* status',
+    'timeout 5 /usr/bin/gi? status',
+    'G=/usr/bin/gi; ${G}t status',
+    'echo +main | parallel -X git push -u origin stage/7-access',
   ])('refuses %s', (command) => {
     expect(classifyGitCommand(command)).toBeDefined();
   });
@@ -310,8 +318,12 @@ describe('wildcards', () => {
     expect(classifyGitCommand(command)).toMatch(/wildcard/);
   });
 
-  it.each(['ls src/*.ts', 'git add docs/*.md', 'rm -f dist/*'])('allows %s', (command) => {
+  it.each(['ls src/*.ts', 'rm -f dist/*'])('allows %s', (command) => {
     expect(classifyGitCommand(command)).toBeUndefined();
+  });
+
+  it('refuses even a harmless wildcard on a git line, which must use plain words', () => {
+    expect(classifyGitCommand('git add docs/*.md')).toMatch(/plain words only/);
   });
 });
 

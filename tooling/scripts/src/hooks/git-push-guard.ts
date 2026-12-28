@@ -96,8 +96,26 @@ const EXPANSION_REFUSED = 'a $ expansion in a git or gh command, or in a variabl
 /** Commands that set a variable whose name a later word gives. */
 const SETS_VARIABLE =
   /^(export|declare|typeset|readonly|local|printf|set|setx|set-item|new-item|set-variable|sv)$/i;
-/** Characters with which a shell builds a word at run time: `` ` ``, `{}`, `()`, `$`, `@word`. */
-const BUILDS_WORDS = /[`{}()$]|(^|[\s;|&])@/;
+/**
+ * Characters with which a shell builds a word at run time: `` ` ``, `{}`, `()`, `$`, `@word`, and
+ * the wildcards `?` and `*` (`git pu?h` with a file named `push` in the directory).
+ */
+const BUILDS_WORDS = /[`{}()$?*]|(^|[\s;|&])@/;
+
+/** Commands that run the command after them (`command git`, `exec git`, `timeout 5 git`). */
+const WRAPPERS =
+  /^(env|command|exec|builtin|nohup|time|nice|timeout|sudo|doas|stdbuf|ionice|chrt|setsid)$/i;
+
+/** The program a simple command runs: past assignments, wrappers and their flags and numbers. */
+function programWord(words: readonly string[]): string | undefined {
+  return words.find(
+    (word) =>
+      !/^[A-Za-z_][A-Za-z0-9_]*=/.test(word) &&
+      !WRAPPERS.test(word) &&
+      !word.startsWith('-') &&
+      !/^\d+[smhd]?$/.test(word),
+  );
+}
 /** Programs that run text as code (`printf … | sh`, `node -e`), by their name or path. */
 const INTERPRETER =
   /(^|[\\/])(sh|bash|zsh|dash|ksh|fish|pwsh|powershell|cmd|node|deno|bun|python3?|py|perl|ruby|php|osascript|wsl)(\.exe)?$/i;
@@ -119,7 +137,7 @@ const SENSITIVE = /push|merge|\bapi\b|\bgh\b|\bgit\b|remote|insteadof/i;
  * `gi[t]`, `alias x=git`, `f(){ git "$@"; }`, `eval`, PowerShell `& ('gi'+'t')` and `iex`.
  */
 const META =
-  /[@!+?*]\(|\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs)\b/i;
+  /[@!+?*]\(|\$\(|\$\{|\{[^}\s]*,[^}]*\}|[A-Za-z/]\[[^\]\s]*\]|\(\s*\)\s*\{|&\s*\(|(^|[\s;])\.\s*\(|\b(alias|unalias|function|eval|iex|invoke-expression|invoke-command|set-alias|new-alias|start-process|xargs|parallel|rush)\b/i;
 
 /** A pull request whose head is a given branch, as `gh pr list --json state,isCrossRepository` gives it. */
 export interface BranchPullRequest {
@@ -472,6 +490,9 @@ function classifySegments(
     if (words.some((word) => (word === first || sensitive) && globNamesTool(word))) {
       return WILDCARD_REFUSED;
     }
+    // A program whose name the shell builds (`command /usr/bin/gi? …`, `${G}t`) is refused on any
+    // line, so that running git needs `git` spelled out, which makes the line sensitive.
+    if (/[$`{}?*[\]]/.test(programWord(words) ?? '')) return BUILDS_REFUSED;
     const reason =
       classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
