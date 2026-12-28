@@ -12,7 +12,8 @@ import type { ReactNode } from 'react';
 import type { Entitlements } from '../../../lib/tenant-schemas.ts';
 
 // The tenant's plan and usage, rendered on the server from the entitlement service's answer
-// (docs/adr/0019). Read only: a tenant's users never choose their plan here.
+// (docs/adr/0019). Read only: an operator sets the plan, or a subscription bought in the billing
+// panel does (docs/adr/0037).
 
 export async function PlanPanel({
   entitlements,

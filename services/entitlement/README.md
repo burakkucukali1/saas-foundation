@@ -13,10 +13,15 @@ product replaces them with its own.
 | Plan         | Features                     | `members` | `api-calls` (a month) |
 | ------------ | ---------------------------- | --------- | --------------------- |
 | `free`       | none                         | 3         | 1,000                 |
+| `solo`       | none                         | 1         | 1,000                 |
+| `team`       | `custom-roles`, `api-access` | 10        | 50,000                |
 | `standard`   | `custom-roles`, `api-access` | 25        | 100,000               |
 | `enterprise` | `custom-roles`, `api-access` | unlimited | unlimited             |
 
-- Every tenant is on the default plan, `free`, until an operator puts it on another.
+- Every tenant is on the default plan, `free`, until an operator puts it on another, or the billing
+  service reports a subscription (`team` is the plan billing sells, docs/adr/0037).
+- A downgrade removes nobody: a tenant above the new limit keeps its members, `limit.reached` is
+  published, and new members are refused until it is below the limit again (docs/adr/0024).
 - A tenant on a key the catalog no longer has is on the default plan. Never reuse a removed key.
 - Two kinds of meter:
   - a **gauge** is a current amount the service observes. `members` is kept from the tenancy
@@ -42,7 +47,7 @@ product replaces them with its own.
 ## Operator CLI
 
 ```sh
-node src/cli.ts plan assign --tenant <tenant id> --plan <free|standard|enterprise>
+node src/cli.ts plan assign --tenant <tenant id> --plan <free|solo|team|standard|enterprise>
 ```
 
 - It needs `DATABASE_URL` (the app role) only.
@@ -50,7 +55,8 @@ node src/cli.ts plan assign --tenant <tenant id> --plan <free|standard|enterpris
   outbox relay publishes the event.
 - It prints one JSON line, `{"plan","previousPlan","changed"}`.
 - Exit codes: 0 done, 1 failed, 2 refused (usage, or a plan the catalog lacks).
-- The admin console (later) and billing (later) build on the same use case.
+- Billing's subscription events take the same decision (`decidePlanAssignment`); the admin console
+  (later) will too. A later subscription event overrides an operator's plan, and the other way round.
 
 ## Events
 
@@ -59,11 +65,17 @@ Published through the outbox (contract v1 in `packages/contracts/src/entitlement
 
 | Type                           | Payload                                       | When                                                                |
 | ------------------------------ | --------------------------------------------- | ------------------------------------------------------------------- |
-| `entitlement.plan.changed.v1`  | `plan`, `previousPlan`                        | an operator put the tenant on another plan                          |
+| `entitlement.plan.changed.v1`  | `plan`, `previousPlan`                        | an operator or a subscription put the tenant on another plan        |
 | `entitlement.limit.reached.v1` | `meter`, `limit`, `used`, `periodStart` (opt) | a meter's usage crossed its limit (from below), also by a downgrade |
 
-Consumed: the tenancy service's membership events (consumer `tenancy-members`), for the members
-gauge. Each subject's last applied version is kept, so a late event changes nothing.
+Consumed:
+
+- the tenancy service's membership events (consumer `tenancy-members`), for the members gauge. Each
+  subject's last applied version is kept, so a late event changes nothing;
+- the billing service's `billing.subscription.changed.v1` (consumer `billing-subscriptions`): the
+  tenant goes on the subscription's plan, or on the default plan once it ended. Each tenant's last
+  applied version is kept (`subscription_versions`), so a late event changes nothing. A plan the
+  catalog lacks goes to the dead-letter queue.
 
 ## Concurrency
 

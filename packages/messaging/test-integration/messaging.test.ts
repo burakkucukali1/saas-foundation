@@ -19,6 +19,7 @@ import {
   type ConsumerOptions,
 } from '../src/consumer.ts';
 import type { EventEnvelope } from '../src/envelope.ts';
+import { recordInInbox } from '../src/inbox.ts';
 import { enqueueEvent } from '../src/outbox.ts';
 import {
   OUTBOX_RELAY_SETTING,
@@ -269,6 +270,27 @@ describe('transactional outbox', () => {
         ]),
       ),
     ).rejects.toThrow(/row-level security/);
+  });
+
+  it('records a message in the inbox once, and forgets it when the transaction rolls back', async () => {
+    const entry = {
+      tenantId: TENANT_A,
+      consumer: `${SERVICE}.direct`,
+      messageId: randomUUID(),
+    };
+    await expect(
+      withTenantTransaction(env.pool, TENANT_A, async (client) => {
+        expect(await recordInInbox(client, entry)).toBe(true);
+        throw new Error('rolled back on purpose');
+      }),
+    ).rejects.toThrow('rolled back on purpose');
+    const first = await withTenantTransaction(env.pool, TENANT_A, (client) =>
+      recordInInbox(client, entry),
+    );
+    const again = await withTenantTransaction(env.pool, TENANT_A, (client) =>
+      recordInInbox(client, entry),
+    );
+    expect([first, again]).toEqual([true, false]);
   });
 
   it('delivers an event committed while the broker was down once it is back', async () => {

@@ -1,6 +1,12 @@
 import { reportError } from '@workspace/error-reporting/node';
 import type { Logger } from '@workspace/logger';
-import express, { type Express, type NextFunction, type Request, type Response } from 'express';
+import express, {
+  type Express,
+  type NextFunction,
+  type Request,
+  type RequestHandler,
+  type Response,
+} from 'express';
 import { HttpProblem, PROBLEM_CONTENT_TYPE, toProblem } from './problem.ts';
 import {
   getRequestContext,
@@ -9,6 +15,14 @@ import {
   requestContext,
 } from './request-context.ts';
 
+/**
+ * Reads the body of any content type as its exact bytes (a Buffer in `request.body`), for a route of
+ * `rawBodyRoutes`; a body over `limit` (such as `64kb`) is answered 413.
+ */
+export function rawBody(limit: string): RequestHandler {
+  return express.raw({ type: () => true, limit });
+}
+
 /** A readiness check resolves when the dependency is usable and rejects (or times out) otherwise. */
 export type ReadinessCheck = () => Promise<void>;
 
@@ -16,6 +30,12 @@ export interface HttpAppOptions {
   readonly logger: Logger;
   /** Adds the service's routes. Called after the common middleware, before the error handlers. */
   readonly routes: (app: Express) => void;
+  /**
+   * Adds routes that read the request body themselves, unparsed: called after the request context
+   * and before JSON parsing, such as a webhook whose signature covers the exact bytes. They get the
+   * error handlers too. Each must limit the size of what it reads.
+   */
+  readonly rawBodyRoutes?: (app: Express) => void;
   /** Checks behind GET /health/ready, by name (for example `database`). */
   readonly readiness?: Readonly<Record<string, ReadinessCheck>>;
   /** Maximum JSON body size; 100kb by default. */
@@ -136,6 +156,7 @@ export function createHttpApp(options: HttpAppOptions): Express {
   const app = express();
   app.disable('x-powered-by');
   app.use(requestContext(options.logger));
+  options.rawBodyRoutes?.(app);
   app.use(express.json({ limit: options.bodyLimit ?? '100kb', strict: true }));
   healthRoutes(app, options);
   options.routes(app);

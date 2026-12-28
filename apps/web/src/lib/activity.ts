@@ -51,6 +51,11 @@ export function activityDetail(record: AuditRecord): string | undefined {
       return text(payload['meter']);
     case 'tenancy-tenant-provisioned':
       return text(payload['placement']);
+    case 'billing-subscription-changed': {
+      const status = text(payload['status']);
+      const plan = text(payload['plan']);
+      return plan === undefined || status === undefined ? status : `${plan}: ${status}`;
+    }
     default:
       return record.subject;
   }

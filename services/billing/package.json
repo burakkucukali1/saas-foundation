@@ -1,0 +1,43 @@
+{
+  "name": "@workspace/billing-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Subscriptions with a payment provider, through a port; they set the tenant's entitlement plan (docs/adr/0037).",
+  "scripts": {
+    "start": "node --import @workspace/telemetry/register src/main.ts",
+    "migrate": "node src/migrate.ts",
+    "openapi": "node src/openapi-cli.ts && prettier --write openapi.json",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts"
+  },
+  "dependencies": {
+    "@workspace/auth": "workspace:*",
+    "@workspace/authz": "workspace:*",
+    "@workspace/config": "workspace:*",
+    "@workspace/db": "workspace:*",
+    "@workspace/http": "workspace:*",
+    "@workspace/logger": "workspace:*",
+    "@workspace/messaging": "workspace:*",
+    "@workspace/telemetry": "workspace:*",
+    "stripe": "23.4.0",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/express": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "@workspace/contracts": "workspace:*",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/testing": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "amqplib": "catalog:",
+    "eslint": "catalog:",
+    "pg": "catalog:",
+    "testcontainers": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

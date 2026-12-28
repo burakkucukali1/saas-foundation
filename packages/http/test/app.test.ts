@@ -10,6 +10,7 @@ import {
   HttpProblem,
   parseBody,
   parseQuery,
+  rawBody,
   registerOperations,
   type HttpAppOptions,
   type ProblemDetails,
@@ -292,6 +293,43 @@ describe('request bodies', () => {
     const response = await postJson('/projects', JSON.stringify({ name: 'x'.repeat(200_000) }));
     expect(response.status).toBe(413);
     await problem(response);
+  });
+
+  it('gives a raw-body route the exact bytes, with the request context and the problem answers', async () => {
+    const seen: { body?: string; requestId?: string | undefined } = {};
+    const raw = await listen({
+      rawBodyRoutes: (router) => {
+        router.post('/hooks', rawBody('1kb'), (request, response) => {
+          const body: unknown = request.body;
+          if (!Buffer.isBuffer(body)) throw new HttpProblem(400);
+          seen.body = body.toString('utf8');
+          seen.requestId = getRequestContext()?.requestId;
+          response.status(204).end();
+        });
+      },
+      routes: () => undefined,
+    });
+    try {
+      // Spacing and key order kept: a signature covers these bytes, not a parsed object.
+      const sent = '{ "b": 1,  "a": 2 }';
+      const accepted = await fetch(`${raw.url}/hooks`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: sent,
+      });
+      expect(accepted.status).toBe(204);
+      expect(seen.body).toBe(sent);
+      expect(seen.requestId).toMatch(UUID);
+      const tooLarge = await fetch(`${raw.url}/hooks`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: 'x'.repeat(2048),
+      });
+      expect(tooLarge.status).toBe(413);
+      expect(tooLarge.headers.get('content-type')).toContain('application/problem+json');
+    } finally {
+      await close(raw.server);
+    }
   });
 
   it('rejects unknown query parameters', async () => {

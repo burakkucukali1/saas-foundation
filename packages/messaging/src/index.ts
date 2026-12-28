@@ -27,6 +27,8 @@ export {
   parseEnvelope,
 } from './envelope.ts';
 export type { EventEnvelope, ReceivedEvent } from './envelope.ts';
+export { recordInInbox } from './inbox.ts';
+export type { InboxEntry } from './inbox.ts';
 export { enqueueEvent, EventRuleError } from './outbox.ts';
 export type { NewEvent } from './outbox.ts';
 export { MAX_CONFIRM_TIMEOUT_MS, OUTBOX_RELAY_SETTING, startOutboxRelay } from './relay.ts';

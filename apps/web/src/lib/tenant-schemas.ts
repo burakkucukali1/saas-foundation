@@ -152,6 +152,57 @@ export const acceptInvitationSchema = z.strictObject({ token: z.string().min(1).
 /** What the browser may send to change a member's role. */
 export const memberRoleSchema = z.strictObject({ role: roleRefSchema });
 
+/**
+ * A tenant's subscription and the plans it can buy, as the billing service reports them
+ * (docs/adr/0037). `provider` is null where no payment provider is configured: nothing can be
+ * bought then. A status this app has no label for is still shown, with its key.
+ */
+export const billingSchema = z.object({
+  provider: z.string().nullable(),
+  plans: z.array(z.object({ key: z.string(), name: z.string() })),
+  subscription: z
+    .object({
+      plan: z.string().nullable(),
+      status: z.string(),
+      cancelAtPeriodEnd: z.boolean(),
+      currentPeriodEnd: z.iso.datetime().nullable(),
+    })
+    .nullable(),
+});
+
+const PAGE_HOSTS_WITHOUT_TLS: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/**
+ * A hosted page of the payment provider, where the browser goes to pay or to manage the
+ * subscription. https only (plain http on this machine, for the fake provider): never a
+ * `javascript:` or other URL the browser would run.
+ */
+export const hostedPageSchema = z.object({
+  url: z.url({ protocol: /^https?$/ }).refine((value) => {
+    const url = new URL(value);
+    return url.protocol === 'https:' || PAGE_HOSTS_WITHOUT_TLS.has(url.hostname);
+  }),
+});
+
+/** A plan key as the billing service names them; the service checks it against its catalog. */
+export const BILLING_PLAN_KEY = /^[a-z][a-z0-9-]{0,62}$/;
+
+/**
+ * What the browser may ask for: a checkout page for a plan, or the provider's portal. The page to
+ * come back to is the tenant's own page, which the backend-for-frontend sets, never the browser.
+ */
+export const hostedPageRequestSchema = z.discriminatedUnion('page', [
+  z.strictObject({ page: z.literal('checkout'), plan: z.string().regex(BILLING_PLAN_KEY) }),
+  z.strictObject({ page: z.literal('portal') }),
+]);
+
+/** What the browser may send to end the subscription at the end of its period, or to keep it. */
+export const subscriptionRenewalSchema = z.strictObject({ cancelAtPeriodEnd: z.boolean() });
+
+export type Billing = z.infer<typeof billingSchema>;
+export type HostedPage = z.infer<typeof hostedPageSchema>;
+export type HostedPageRequest = z.infer<typeof hostedPageRequestSchema>;
+
 export type Tenant = z.infer<typeof tenantSchema>;
 export type RoleRef = z.infer<typeof roleRefSchema>;
 export type Assignment = z.infer<typeof assignmentSchema>;

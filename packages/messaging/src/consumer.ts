@@ -18,6 +18,7 @@ import {
   declareConsumerTopology,
   type ConsumerTopology,
 } from './topology.ts';
+import { recordInInbox } from './inbox.ts';
 import { restoreTraceContext, traceHeaders, tracer } from './tracing.ts';
 
 // Idempotent consumers (docs/adr/0012). Each delivery is handled in one tenant transaction that
@@ -275,12 +276,12 @@ export function startConsumer(options: ConsumerOptions): Consumer {
         async (): Promise<Outcome> => {
           try {
             const outcome = await withTenantTransaction(pool, event.tenantId, async (client) => {
-              const { rowCount } = await client.query(
-                `INSERT INTO inbox (tenant_id, consumer, message_id) VALUES ($1, $2, $3)
-                 ON CONFLICT DO NOTHING`,
-                [event.tenantId, consumerName, event.id],
-              );
-              if (rowCount === 0) return { kind: 'duplicate' } as const;
+              const first = await recordInInbox(client, {
+                tenantId: event.tenantId,
+                consumer: consumerName,
+                messageId: event.id,
+              });
+              if (!first) return { kind: 'duplicate' } as const;
               await handler.process(event, { client, logger: eventLogger });
               return { kind: 'done' } as const;
             });

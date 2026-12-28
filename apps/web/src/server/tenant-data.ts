@@ -5,7 +5,9 @@ import { z } from 'zod';
 import {
   assignmentSchema,
   auditRecordsSchema,
+  billingSchema,
   emailSubscriptionSchema,
+  hostedPageSchema,
   entitlementsSchema,
   invitationsSchema,
   notificationsSchema,
@@ -15,6 +17,9 @@ import {
   tenantSchema,
   type Assignment,
   type AuditRecords,
+  type Billing,
+  type HostedPage,
+  type HostedPageRequest,
   type Invitations,
   type Members,
   type NewInvitation,
@@ -38,7 +43,7 @@ export { NotSignedInError } from './access-token.ts';
 // tenancy service, which checks the membership; a slug from the URL is only a name to look up
 // (docs/adr/0010).
 
-type Service = 'tenancy' | 'access' | 'entitlement' | 'audit' | 'notification';
+type Service = 'tenancy' | 'access' | 'entitlement' | 'audit' | 'notification' | 'billing';
 
 async function client(service: Service): Promise<ApiClient> {
   const { config } = await webRuntime();
@@ -48,6 +53,7 @@ async function client(service: Service): Promise<ApiClient> {
     entitlement: config.entitlementUrl,
     audit: config.auditUrl,
     notification: config.notificationUrl,
+    billing: config.billingUrl,
   }[service];
   return createApiClient({
     baseUrl,
@@ -100,6 +106,61 @@ export async function entitlementsOf(tenant: Tenant): Promise<Entitlements | 'hi
     if (error instanceof ApiError && error.status === 403) return 'hidden';
     throw error;
   }
+}
+
+/**
+ * The tenant's subscription and the plans it can buy (billing service). `'hidden'` when the user
+ * may not see them (only roles with billing.subscription.read may): the page then leaves the panel
+ * out.
+ */
+export async function billingOf(tenant: Tenant): Promise<Billing | 'hidden'> {
+  const billing = await client('billing');
+  try {
+    return await billing.get(apiPath`/tenants/${tenant.id}/billing`, billingSchema);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
+}
+
+/**
+ * A hosted page of the payment provider: checkout for a plan, or the portal (needs
+ * billing.subscription.manage). The provider sends the user back to the tenant's page, whose path
+ * comes from the tenancy service's slug, never from the browser.
+ */
+export async function hostedPageFor(
+  tenant: Tenant,
+  request: HostedPageRequest,
+): Promise<HostedPage> {
+  const billing = await client('billing');
+  const returnPath = `/t/${tenant.slug}`;
+  const page = await billing.request(
+    'POST',
+    request.page === 'checkout'
+      ? apiPath`/tenants/${tenant.id}/checkout-sessions`
+      : apiPath`/tenants/${tenant.id}/portal-sessions`,
+    {
+      body: request.page === 'checkout' ? { plan: request.plan, returnPath } : { returnPath },
+      schema: hostedPageSchema,
+    },
+  );
+  if (page === undefined) throw new ApiError(502);
+  return page;
+}
+
+/**
+ * Ends the tenant's subscription at the end of the period it is paid for, or keeps it renewing
+ * (needs billing.subscription.manage). The plan changes when the billing service says so.
+ */
+export async function setCancelAtPeriodEnd(tenant: Tenant, cancel: boolean): Promise<void> {
+  const billing = await client('billing');
+  await billing.request(
+    'POST',
+    cancel
+      ? apiPath`/tenants/${tenant.id}/subscription/cancel`
+      : apiPath`/tenants/${tenant.id}/subscription/resume`,
+    { schema: z.object({ cancelAtPeriodEnd: z.boolean() }) },
+  );
 }
 
 /** How many of the latest audit records the tenant page shows. */

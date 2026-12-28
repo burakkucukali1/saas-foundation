@@ -9,7 +9,7 @@
 #   <service>_app       runtime role: DML only, never owner, no BYPASSRLS, so row-level security applies.
 set -eo pipefail
 
-SERVICES=(tenancy access entitlement audit notification)
+SERVICES=(tenancy access entitlement audit notification billing)
 # Optional, space-separated: more services to provision the same way (for example the sample service
 # in tests: EXTRA_SERVICES=sample). Names are lowercase letters and digits, as `pnpm service:new` makes.
 # Split on whitespace only (no glob expansion). Names of PostgreSQL's own databases, Keycloak and the

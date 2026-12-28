@@ -53,6 +53,7 @@ Read in this order if you are new to the repository:
 | [0034](adr/0034-service-identities-with-client-credentials.md)              | Services call each other with their own identity: Keycloak client credentials        |
 | [0035](adr/0035-invite-members-by-email.md)                                 | Members are invited by email, with a single-use link                                 |
 | [0036](adr/0036-role-changes-before-and-after.md)                           | Role changes with their before and after, as a version 2 event next to version 1     |
+| [0037](adr/0037-billing-and-the-payment-provider-port.md)                   | Billing: a payment provider port, a fake and Stripe, webhooks that set the plan      |
 
 ## History
 

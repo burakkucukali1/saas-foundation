@@ -7,6 +7,7 @@ import {
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
   assignmentsChangedPayload,
+  BILLING_EVENTS,
   ENTITLEMENT_EVENTS,
   invitationAcceptedPayload,
   invitationCreatedPayload,
@@ -18,6 +19,7 @@ import {
   planChangedPayload,
   roleChangedPayload,
   roleChangedV2Payload,
+  subscriptionChangedPayload,
   TENANCY_EVENTS,
   tenantProvisionedPayload,
 } from '@workspace/contracts';
@@ -110,6 +112,7 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
   ),
   [ENTITLEMENT_EVENTS.planChanged]: audited(planChangedPayload),
   [ENTITLEMENT_EVENTS.limitReached]: audited(limitReachedPayload),
+  [BILLING_EVENTS.subscriptionChanged]: audited(subscriptionChangedPayload),
 };
 
 export function auditHandlers(

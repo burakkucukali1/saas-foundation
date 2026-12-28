@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 26 (tenancy, access, entitlement, audit and notification services; web app with roles, members, page frame and themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md).
+Status: Phase 1, through Stage 32 (tenancy, access, entitlement, audit, notification and billing services; web app with roles, members, page frame and themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary.
 
@@ -70,7 +70,8 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 apps/        web: Next.js web app with its backend-for-frontend (login, sessions)
 services/    platform services, generated with pnpm service:new: tenancy (tenant registry, memberships),
              access (roles, assignments, decisions), entitlement (plans, limits, usage),
-             audit (append-only records), notification (notifications, email)
+             audit (append-only records), notification (notifications, email),
+             billing (subscriptions through a payment provider's hosted pages)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, contracts,
              authz, tenancy, testing, design-tokens, ui, web-core, error-reporting
 examples/    deletable samples: sample (a service generated from the template)
@@ -126,7 +127,11 @@ Deny by default. Permissions are defined in code, in one catalog (`packages/cont
 
 ## Plans and usage
 
-The entitlement service knows which plan each tenant is on, the features and limits that plan gives, and the usage counted against them. Plans, features and meters are defined in code (`services/entitlement/src/domain/catalog.ts`; the plans there are examples). Every tenant starts on the default plan; only an operator changes it, with `node src/cli.ts plan assign` in the service. Services ask `GET /tenants/{id}/features/{feature}` and record monthly usage with `POST /tenants/{id}/usage/{meter}`, which refuses (409) what would pass the limit. The members count follows the tenancy service's events. Reaching a limit and changing a plan are published as events. Details: [ADR 0019](docs/adr/0019-entitlement-and-metering.md) and [services/entitlement](services/entitlement/README.md).
+The entitlement service knows which plan each tenant is on, the features and limits that plan gives, and the usage counted against them. Plans, features and meters are defined in code (`services/entitlement/src/domain/catalog.ts`; the plans there are examples). Every tenant starts on the default plan. An operator changes it with `node src/cli.ts plan assign` in the service, and a subscription bought through the billing service changes it too (back to the default plan when the subscription ends; nobody is removed on a downgrade). Services ask `GET /tenants/{id}/features/{feature}` and record monthly usage with `POST /tenants/{id}/usage/{meter}`, which refuses (409) what would pass the limit. The members count follows the tenancy service's events. Reaching a limit and changing a plan are published as events. Details: [ADR 0019](docs/adr/0019-entitlement-and-metering.md) and [services/entitlement](services/entitlement/README.md).
+
+## Billing
+
+The billing service sells plans through a payment provider behind a port: a fake provider for local runs and tests, and a Stripe adapter that is off unless configured (its API calls are unverified until checked against Stripe's test mode). Owners buy on the provider's hosted checkout page and manage payment in its hosted portal, so no card data reaches the foundation and the web app has no provider SDK. Signed webhooks are verified, recorded once in the inbox, and turned into `billing.subscription.changed.v1`, which the entitlement service applies to the tenant's plan. Details: [ADR 0037](docs/adr/0037-billing-and-the-payment-provider-port.md) and [services/billing](services/billing/README.md).
 
 ## Audit records
 

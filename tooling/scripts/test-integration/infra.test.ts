@@ -31,6 +31,7 @@ const SERVICES: readonly string[] = [
   'entitlement',
   'audit',
   'notification',
+  'billing',
   ...(/^\s+EXTRA_SERVICES: (.+)$/m
     .exec(readFileSync(path.join(import.meta.dirname, '../../../infra/compose.yaml'), 'utf8'))?.[1]
     ?.trim()

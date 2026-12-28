@@ -9,6 +9,7 @@ import { panelState } from '../../../lib/panel.ts';
 import { membersQueryKey, rolesQueryKey } from '../../../lib/tenant-schemas.ts';
 import { currentUser } from '../../../server/session.ts';
 import {
+  billingOf,
   entitlementsOf,
   membersOf,
   myTenants,
@@ -19,6 +20,7 @@ import {
   tenantBySlug,
 } from '../../../server/tenant-data.ts';
 import { ActivityPanel } from './activity-panel.tsx';
+import { BillingPanel } from './billing-panel.tsx';
 import { MembersPanel } from './members-panel.tsx';
 import { NotificationsPanel } from './notifications-panel.tsx';
 import { PlanPanel } from './plan-panel.tsx';
@@ -41,32 +43,38 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [tenants, t, , entitlements, activity, notifications, members] = await Promise.all([
-    myTenants(),
-    getTranslations('tenant'),
-    queryClient
-      .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
-      .catch((error: unknown) => reportFailure('roles prefetch failed', error)),
-    // Without an answer the panel says so; the rest of the page still works.
-    entitlementsOf(tenant).catch(async (error: unknown) => {
-      await reportFailure('entitlements failed', error);
-      return 'failed' as const;
-    }),
-    recentActivityOf(tenant).catch(async (error: unknown) => {
-      await reportFailure('activity failed', error);
-      return 'failed' as const;
-    }),
-    notificationPanelOf(tenant).catch(async (error: unknown) => {
-      await reportFailure('notifications failed', error);
-      return 'failed' as const;
-    }),
-    // Only users who may see the members get the panel (tenancy.members.read and
-    // access.assignments.read); a failed prefetch shows in the panel, which tries again.
-    membersOf(tenant).catch(async (error: unknown) => {
-      await reportFailure('members failed', error);
-      return 'failed' as const;
-    }),
-  ]);
+  const [tenants, t, , entitlements, activity, notifications, members, billing] = await Promise.all(
+    [
+      myTenants(),
+      getTranslations('tenant'),
+      queryClient
+        .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
+        .catch((error: unknown) => reportFailure('roles prefetch failed', error)),
+      // Without an answer the panel says so; the rest of the page still works.
+      entitlementsOf(tenant).catch(async (error: unknown) => {
+        await reportFailure('entitlements failed', error);
+        return 'failed' as const;
+      }),
+      recentActivityOf(tenant).catch(async (error: unknown) => {
+        await reportFailure('activity failed', error);
+        return 'failed' as const;
+      }),
+      notificationPanelOf(tenant).catch(async (error: unknown) => {
+        await reportFailure('notifications failed', error);
+        return 'failed' as const;
+      }),
+      // Only users who may see the members get the panel (tenancy.members.read and
+      // access.assignments.read); a failed prefetch shows in the panel, which tries again.
+      membersOf(tenant).catch(async (error: unknown) => {
+        await reportFailure('members failed', error);
+        return 'failed' as const;
+      }),
+      billingOf(tenant).catch(async (error: unknown) => {
+        await reportFailure('billing failed', error);
+        return 'failed' as const;
+      }),
+    ],
+  );
   if (members !== 'hidden' && members !== 'failed') {
     queryClient.setQueryData(membersQueryKey(tenant.slug), members);
   }
@@ -74,6 +82,7 @@ export default async function TenantPage({
   const plan = panelState(entitlements);
   const recent = panelState(activity);
   const notified = panelState(notifications);
+  const subscription = panelState(billing);
   return (
     <main className="flex flex-col gap-6">
       <header className="flex flex-col gap-4">
@@ -88,6 +97,7 @@ export default async function TenantPage({
         </h1>
       </header>
       {plan.show && <PlanPanel entitlements={plan.data} />}
+      {subscription.show && <BillingPanel tenantSlug={tenant.slug} billing={subscription.data} />}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />
         {members === 'hidden' ? (

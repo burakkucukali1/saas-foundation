@@ -10,7 +10,8 @@ test("alice sees her tenant's plan and usage, read from the entitlement service"
   await signInAsAlice(page, `/t/${NORTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
   await expect(page.getByRole('heading', { name: 'Plan' })).toBeVisible();
-  // Every tenant starts on the default plan; only operators change it (no control on the page).
+  // Every tenant starts on the default plan. No control on the page sets it: an operator does, or
+  // a subscription bought on the payment provider's page (billing.spec.ts).
   await expect(page.getByTestId('tenant-plan')).toHaveText('Free');
   // The members gauge comes from the tenancy service's events. A local database may hold tenants
   // made before the entitlement service ran, which it never heard of: so any count, with the limit.

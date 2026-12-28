@@ -9,6 +9,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **Tenant isolation** down to PostgreSQL row-level security.
 - **Authorization**: a permission catalog in code, roles as data (several permissions each, editable in the web app), scoped assignments, cached decisions.
 - **Plans and usage limits** (entitlement), **audit records** and **notifications** by email.
+- **Billing**: subscriptions bought on a payment provider's hosted pages set the tenant's plan; a fake provider for development and tests, Stripe as the first real one ([ADR 0037](adr/0037-billing-and-the-payment-provider-port.md)).
 - **Events** with an outbox, an inbox, retries and dead-letter queues.
 - **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
 - **A web app** with a design-token theme, components, a page frame (header, sidebar, language switcher), two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
@@ -19,7 +20,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 
 - **No product domain.** No business vocabulary; the sample's "notes" exist only to be replaced ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).
 - **No hosting.** No cloud, Kubernetes, TLS certificates, contact points for alerts or production Keycloak. The local stack is for development and CI only ([ADR 0005](adr/0005-local-infrastructure.md)).
-- **No billing service** yet; Billing is a later bounded context ([ADR 0004](adr/0004-phase-1-architecture-baseline.md)).
+- **No card data and no provider in the web app.** Payment happens on the provider's pages only; billing sells one example plan (`team`).
 - **No platform administration**: no admin UI, no route to revoke a user's sessions, no self-service sign-up or tenant deletion.
 - **No shared runtime package** that products upgrade. Fixes are ported by hand (below).
 
@@ -44,7 +45,7 @@ flowchart LR
 ## Add a service
 
 ```sh
-pnpm service:new billing            # services/billing
+pnpm service:new orders             # services/orders
 pnpm service:new demo --example     # examples/demo
 ```
 
@@ -74,7 +75,7 @@ Details: [ADR 0013](adr/0013-access-and-authorization.md).
 ## Add an event
 
 1. **Publish:** define the type and its Zod payload in the service's `src/application/events.ts`. The type is a past-tense fact that starts with the service's name and ends with a version: `<service>.<thing>.<happened>.v1`. In the repository, write it with `enqueueEvent(client, event)` in the same transaction as the change. The relay in `main.ts` publishes it.
-2. **Share it:** if other services consume it, put the type and payload schema in `packages/contracts` (as `tenancy-v1.ts`, `access-v1.ts`, `entitlement-v1.ts` do). A new type in one of the shared catalogs (`TENANCY_EVENTS`, `ACCESS_EVENTS`, `ACCESS_EVENTS_V2`, `ENTITLEMENT_EVENTS`) must also be audited: add it to `services/audit/src/presentation/messaging/audit-handlers.ts`, or the audit service's test fails ([ADR 0020](adr/0020-audit-records.md)). A new catalog goes into that test's list too.
+2. **Share it:** if other services consume it, put the type and payload schema in `packages/contracts` (as `tenancy-v1.ts`, `access-v1.ts`, `entitlement-v1.ts` do). A new type in one of the shared catalogs (`TENANCY_EVENTS`, `ACCESS_EVENTS`, `ACCESS_EVENTS_V2`, `ENTITLEMENT_EVENTS`, `BILLING_EVENTS`) must also be audited: add it to `services/audit/src/presentation/messaging/audit-handlers.ts`, or the audit service's test fails ([ADR 0020](adr/0020-audit-records.md)). A new catalog goes into that test's list too.
 3. **Consume:** in the consuming service, add a handler made with `eventHandler(schema, handler)` to the handlers given to `startConsumer` in `main.ts`. The bindings come from the handlers. A handler must be safe to run twice; only its database transaction rolls back on retry. In a service made from the template, a handler that writes tenant data gets the tenant's pool from `tenantPools`, because the consumer's own transaction runs on the service's database.
 4. **Evolve:** change a payload only compatibly (add optional fields), or publish `.v2` alongside `.v1`. `access.role.changed.v2` is the worked example ([ADR 0036](adr/0036-role-changes-before-and-after.md)): a new catalog and file in `@workspace/contracts` next to the old ones, both published in one transaction, the old one still consumed where it is enough, and audit acknowledging the old one so each change is recorded once.
 5. The broker user may publish only types starting with the service's name, so no infrastructure change is needed.
@@ -101,6 +102,25 @@ Details: [ADR 0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md) and `pa
 7. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).
+
+## Switching the payment provider
+
+The billing service talks to providers through one port, `PaymentProvider` in `services/billing/src/application/provider.ts` ([ADR 0037](adr/0037-billing-and-the-payment-provider-port.md)). Choose one with `BILLING_PROVIDER`:
+
+- `none` (the default): the billing panel says nothing can be bought.
+- `fake`: in memory, with its own hosted pages; `web:dev` and `web:e2e` use it. It runs only with `NODE_ENV` `development` or `test`.
+- `stripe`: set `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_PRICES` (`team=price_…`, one price per plan in `BILLING_PLANS`). In Stripe, point a webhook endpoint at `https://<billing>/webhooks/stripe` with the `customer.subscription.*`, `checkout.session.completed` and `invoice.*` events, and turn on the customer portal. Before going live, run the test-mode suite with test keys (below).
+
+To use another provider:
+
+1. Add `services/billing/src/infrastructure/<provider>/` with its settings (Zod) and an adapter that implements `PaymentProvider`. Verify the webhook signature in the adapter, and turn each delivery into a subscription, invoice or ignored event. Only that folder may import the provider's SDK: add the SDK to the `payment-sdk-only-in-its-adapter` rule in `.dependency-cruiser.mjs`.
+2. Run the shared contract suite against it (`test/support/payment-provider-contract.ts`): `webhookContract` with signed sample deliveries, and `apiContract` against the provider's test mode, skipped without its keys.
+3. Add the provider's name to `BILLING_PROVIDER` in `src/config.ts` and choose the adapter in `src/main.ts`.
+4. Map its prices to the plans in its settings. A new plan goes into `BILLING_PLANS` (`src/domain/billing.ts`) with the entitlement plan it pays for, which must exist in `services/entitlement/src/domain/catalog.ts`.
+
+Customers and subscriptions are kept per provider (`provider_refs`), so a tenant moved to another provider starts with a new checkout. Moving live subscriptions between providers is not supported.
+
+To check Stripe against its test mode: `STRIPE_TEST_SECRET_KEY` (an `sk_test_…` or `rk_test_…` key) and `STRIPE_TEST_PRICES` (`team=price_…` of the test account) in your shell, then `pnpm --filter @workspace/billing-service test:integration`. Without them the suite is skipped.
 
 ## Add a locale
 
@@ -156,6 +176,7 @@ The main open items from the [stage log](stage-log.md), by area, with the reason
 | Web            | The web app's logs in Loki                                                                                                                                                                                                                                                                                                                            | Next.js bundles Pino, which the log export does not reach yet ([0017](adr/0017-observability-end-to-end.md))                                                                                                                                            |
 | Observability  | Contact points and notification policies for alerts; a viewer-only Grafana account for tests                                                                                                                                                                                                                                                          | Come with hosting                                                                                                                                                                                                                                       |
 | Releases       | Image signing, provenance attestations, SBOMs attached in the registry, `latest` tags; pushing from a job that runs no repository code; tag rulesets                                                                                                                                                                                                  | Come with hosting; tag rulesets are not available on GitHub Free for a private repository ([0018](adr/0018-releases-images-and-secret-sources.md))                                                                                                      |
-| Platform       | Billing; for error tracking: source maps, sampling, tenant and request ids on web events, reports from messaging handlers and the relay                                                                                                                                                                                                               | Billing is a later bounded context ([0004](adr/0004-phase-1-architecture-baseline.md)); see [0027](adr/0027-error-reporting-with-sentry.md)                                                                                                             |
+| Billing        | Stripe checked against its test mode; prorated plan changes in the app (the portal does them); tax and invoices as PDFs; moving subscriptions between providers                                                                                                                                                                                       | Stripe's test keys are the user's; the rest when a product needs them ([0037](adr/0037-billing-and-the-payment-provider-port.md))                                                                                                                       |
+| Platform       | For error tracking: source maps, sampling, tenant and request ids on web events, reports from messaging handlers and the relay                                                                                                                                                                                                                        | See [0027](adr/0027-error-reporting-with-sentry.md)                                                                                                                                                                                                     |
 
 Accepted risks are recorded in the ADRs themselves (for example a token replayable between services through the shared `api` audience, in ADR 0013).

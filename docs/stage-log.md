@@ -1571,3 +1571,79 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - A sorted-and-unique check in the version 2 schemas; the publisher sorts today.
 - A shared expand-then-contract switch (record both versions until a cut-over) for products that run; ADR 0036 describes the three deploy steps instead.
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 32: billing (2026-12-28)
+
+**What changed**
+
+- A billing service (`services/billing`, from `service:new`, port offset 406), a platform service with one database:
+  - a `PaymentProvider` port with three choices by `BILLING_PROVIDER`: `none` (the default; reads work, the rest answers 503), `fake` (in memory, with its own hosted pages; only with `NODE_ENV` `development` or `test`) and `stripe` (stripe 23.4.0, API `2026-12-16.endive`, off unless configured);
+  - its own model: customers in `provider_refs`, the subscription with a `version`, invoices;
+  - API: read billing and invoices, start a hosted checkout, open the hosted portal, cancel at period end and resume (`billing.subscription.read` and `billing.subscription.manage`, held by owners);
+  - webhooks at `POST /webhooks/<provider>`: the raw body is verified by the adapter, recorded once in the inbox, and the provider's current subscription is read and stored under the tenant's lock; `billing.subscription.changed.v1` goes out through the outbox;
+  - a contract suite for both adapters (the webhook part offline; Stripe's API part only against its test mode).
+- Packages: `recordInInbox` in messaging (for an inbox without a broker message), `rawBodyRoutes` and `rawBody` in http, `billing-v1.ts` and the two permissions in contracts.
+- Entitlement:
+  - the `solo` (1 member) and `team` (10 members) example plans;
+  - the `billing-subscriptions` consumer, which applies the subscription forwards only (`subscription_versions`); ended or no plan → the default plan.
+- Audit records `billing.subscription.changed.v1`.
+- Web app:
+  - a subscription card on the tenant page: buy a plan, cancel at period end or keep renewing, manage payment; the browser goes to the provider's page (https only, or http on this machine), and the backend sets the return path from the tenant's slug;
+  - two BFF routes (`billing/hosted-pages` POST, `billing/subscription` PUT);
+  - the activity label for subscription changes.
+- `check:deps`: `payment-sdk-only-in-its-adapter`, which allows `stripe` and `@stripe/*` only in billing's Stripe adapter and its tests.
+- Infrastructure: billing's database roles, broker user and local service (`.env.example` gets `BILLING_MIGRATOR_PASSWORD`, `BILLING_APP_PASSWORD`, `RABBITMQ_BILLING_PASSWORD`).
+- e2e: alice on the single-member `solo` plan buys `team` on the fake's page, and the members limit goes from 1 to 10; cancel, resume, and ending in the portal back to Free. The BFF's refusals are tested too.
+- ADR 0037. Amended: ADR 0019.
+- Handbook: "Switching the payment provider" in `using-the-foundation.md`; `architecture.md`, `getting-started.md`, `running-and-checking.md`, `glossary.md`, the ADR index, the root README and the billing and entitlement READMEs.
+
+**Decisions** (ADR 0037)
+
+- A port with a fake and a Stripe adapter, recommended over Stripe only: the fake runs every test and the local stack without keys.
+- Each webhook reads the provider's state instead of applying its payload, so late or repeated deliveries cannot undo a newer change.
+- Hosted checkout and portal only: no card data, no SDK in the web app.
+- Downgrade: nobody is removed (ADR 0024); `limit.reached` is published and invitations are refused until the tenant is under the limit.
+- Operator and subscription both write the plan; the later one wins.
+- Stripe's `unpaid` ends the plan; `past_due` keeps it while Stripe retries.
+
+**Reviews** (all four ran to completion; no critical or high finding)
+
+- Database:
+  - Mediums fixed: an invoice could move back from paid (now only forwards); the provider call inside the lock is bounded (`lock_timeout` 5 s, Stripe timeout 5 s with one retry) and recorded in the ADR.
+  - Lows fixed: subscriptions are replaced only by a higher version; a second customer of one tenant keeps the first, and a customer id another tenant holds is refused (`23505`); the resolver policy needs no tenant set; the index comment.
+  - Recorded: versions restart if billing's row is lost; two checkouts paid at once.
+- Security:
+  - Lows fixed: the fake needs `NODE_ENV` `development` or `test`; hosted sessions expire after 30 minutes, the portal link works once, and the fake's pages send `referrer-policy: no-referrer`.
+  - Recorded: the return path is checked for its form, not its tenant.
+- Architecture:
+  - Mediums fixed: the lock cost, `unpaid` → ended, the root README.
+  - Lows fixed: ADR 0019 amended; checkout passes the request's correlation id; no subscription refs; `amount_due` for invoices; the queue list in the handbook; billing in the broker test; the `solo` comment.
+- Test:
+  - Mediums fixed: the HTTP tests start a fresh service per test; the dependency rule also covers `@stripe/*`, with a fixture; webhooks over HTTP (applied once, a repeat changes nothing, 500 when the store fails, no customer id in the log); the invoice contract; the Stripe test-mode run deletes its customers.
+  - Lows fixed: every operation for a reader, a stranger and another tenant; the cross-tenant customer; entitlement's same version twice and an active subscription without a plan.
+
+**Checks**
+
+- `pnpm verify`.
+- `pnpm test:integration`: 14 of 14 tasks (4 min 12 s; billing 18 passed, the 4 Stripe test-mode tests skipped without keys). The first run failed once: the inbox test read the inbox as the migrator, which `FORCE` row-level security hides; it now reads in the tenant's transaction.
+- `pnpm web:e2e`: 34 of 34, the billing flow included.
+- `pnpm images:scan`: six images, billing included; no CRITICAL, 3 HIGH reported for each.
+- `pnpm copy:drill`: the first run failed in `packages/testing`, whose broker-user test still listed five services (see Deferred); OK after the fix.
+- `pnpm check:template`: OK (in `verify`).
+- `pnpm infra:test`: 67 of 67.
+- Not run: Stripe's test mode (no keys; STOP-FOR-USER).
+- CI, first run: `infra:test` failed. Its list of provisioned services lacked billing, and billing's roles were found but not expected. It had not been run locally before the push. Billing is now in the list.
+
+**Deferred**
+
+- **For the user (STOP-FOR-USER):** checking the Stripe adapter against Stripe's test mode needs test keys (`STRIPE_TEST_SECRET_KEY`, `STRIPE_TEST_PRICES`) in the environment of `pnpm test:integration`. Until then the adapter's API calls, the test card and the list order are unverified (ADR 0037).
+- Two checkout pages paid at once can make two subscriptions at the provider; it needs the provider's own limit (ADR 0037).
+- A restore tool that keeps billing's and entitlement's versions in step (ADR 0037).
+- Revoking `DELETE` on `provider_refs` from the app role.
+- An actor (who bought or cancelled) in billing's events; events carry no actor yet (ADR 0020).
+- Prorated plan changes, tax, invoice PDFs, moving subscriptions between providers.
+- Offline tests of the Stripe adapter's API calls with a stubbed HTTP client.
+- An HTTP test of the 503 answers without a provider (the use case is tested).
+- An e2e test of the BFF's 413 (the unit test covers it).
+- Turbo's cache key of a package's tests does not include the repository files they read (`infra/compose.yaml` for `packages/testing`), so `pnpm verify` replayed a passing result after billing joined the broker; `copy:drill`, which starts without a cache, caught it. Declaring those inputs is deferred.
+- `apps/web/AGENTS.md` stays untracked (Stage 28's entry).

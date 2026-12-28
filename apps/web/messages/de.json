@@ -107,6 +107,28 @@
         "api-calls": "API-Aufrufe in diesem Monat"
       }
     },
+    "billing": {
+      "title": "Abonnement",
+      "description": "Wofür dieser Mandant bezahlt. Zahlungs- und Kartendaten bleiben beim Zahlungsanbieter.",
+      "none": "Dieser Mandant hat kein Abonnement.",
+      "subscribed": "Abonniert: {plan}",
+      "unknownPlan": "ein Preis ohne bekanntes Angebot",
+      "status": {
+        "active": "Aktiv",
+        "past-due": "Zahlung überfällig",
+        "ended": "Beendet"
+      },
+      "renews": "Verlängert sich am {date}.",
+      "ends": "Endet am {date}.",
+      "buy": "{plan} kaufen",
+      "cancel": "Zum Periodenende kündigen",
+      "resume": "Weiter verlängern",
+      "portal": "Zahlung verwalten",
+      "notConfigured": "Kein Zahlungsanbieter ist eingerichtet, daher kann hier nichts gekauft werden.",
+      "loadFailed": "Das Abonnement konnte nicht geladen werden.",
+      "conflict": "Das Abonnement wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
+      "failed": "Der Zahlungsanbieter war nicht erreichbar. Versuchen Sie es noch einmal."
+    },
     "notifications": {
       "title": "Benachrichtigungen",
       "description": "Was die Mitglieder dieses Mandanten erfahren, neueste zuerst.",
@@ -142,7 +164,8 @@
         "entitlement-limit-reached": "Limit erreicht",
         "tenancy-invitation-created": "Einladung gesendet",
         "tenancy-invitation-accepted": "Einladung angenommen",
-        "tenancy-invitation-revoked": "Einladung zurückgezogen"
+        "tenancy-invitation-revoked": "Einladung zurückgezogen",
+        "billing-subscription-changed": "Abonnement geändert"
       }
     },
     "members": {
