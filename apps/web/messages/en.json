@@ -107,6 +107,28 @@
         "api-calls": "API calls this month"
       }
     },
+    "billing": {
+      "title": "Subscription",
+      "description": "What this tenant pays for. Payment and card details stay with the payment provider.",
+      "none": "This tenant has no subscription.",
+      "subscribed": "Subscribed to {plan}",
+      "unknownPlan": "a price of no known offer",
+      "status": {
+        "active": "Active",
+        "past-due": "Payment overdue",
+        "ended": "Ended"
+      },
+      "renews": "Renews on {date}.",
+      "ends": "Ends on {date}.",
+      "buy": "Buy {plan}",
+      "cancel": "Cancel at period end",
+      "resume": "Keep renewing",
+      "portal": "Manage payment",
+      "notConfigured": "No payment provider is set up, so nothing can be bought here.",
+      "loadFailed": "The subscription could not be loaded.",
+      "conflict": "The subscription changed meanwhile. Reload the page and try again.",
+      "failed": "The payment provider could not be reached. Try again."
+    },
     "notifications": {
       "title": "Notifications",
       "description": "What this tenant’s members are told, newest first.",
@@ -142,7 +164,8 @@
         "entitlement-limit-reached": "Limit reached",
         "tenancy-invitation-created": "Invitation sent",
         "tenancy-invitation-accepted": "Invitation accepted",
-        "tenancy-invitation-revoked": "Invitation withdrawn"
+        "tenancy-invitation-revoked": "Invitation withdrawn",
+        "billing-subscription-changed": "Subscription changed"
       }
     },
     "members": {

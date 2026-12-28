@@ -65,6 +65,11 @@ describe('the detail of an activity', () => {
       'api-calls',
     ],
     [record('tenancy.tenant.provisioned.v1', { placement: 'silo' }), 'silo'],
+    [
+      record('billing.subscription.changed.v1', { plan: 'team', status: 'active', version: 1 }),
+      'team: active',
+    ],
+    [record('billing.subscription.changed.v1', { plan: null, status: 'ended' }), 'ended'],
     [record('tenancy.member.added.v1', { subject: 'user-a', version: 1 }, 'user-a'), 'user-a'],
     [record('example.thing.happened.v1', {}, 'user-b'), 'user-b'],
   ])('of %j is %s', (given, detail) => {
@@ -76,6 +81,7 @@ describe('the detail of an activity', () => {
     record('access.role.changed.v2', { before: null, after: 'readers' }),
     record('entitlement.plan.changed.v1', { previousPlan: 'free' }),
     record('entitlement.limit.reached.v1', { meter: '' }),
+    record('billing.subscription.changed.v1', { plan: 'team' }),
     record('example.thing.happened.v1', {}),
   ])('is left out when the payload does not hold it: %j', (given) => {
     expect(activityDetail(given)).toBeUndefined();

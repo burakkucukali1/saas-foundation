@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
+  BILLING_EVENTS,
   decisionPath,
   decisionRequest,
   ENTITLEMENT_EVENTS,
@@ -19,6 +20,7 @@ import {
   PERMISSION_KEYS,
   PERMISSIONS,
   roleChangedV2Payload,
+  subscriptionChangedPayload,
   SYSTEM_ROLES,
   TENANCY_EVENTS,
   tenantProvisionedPayload,
@@ -258,6 +260,34 @@ describe('entitlement events v1', () => {
       { extra: true },
     ]) {
       expect(limitReachedPayload.safeParse({ ...counter, ...change }).success).toBe(false);
+    }
+  });
+});
+
+describe('billing events v1 (docs/adr/0037)', () => {
+  const changed = { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 };
+
+  it('names its events by the billing service, a fact and the version', () => {
+    for (const type of Object.values(BILLING_EVENTS)) {
+      expect(type).toMatch(/^billing\.[a-z-]+\.[a-z-]+\.v1$/);
+    }
+  });
+
+  it('carries a plan key, or null for the default plan, with a normalized status', () => {
+    expect(subscriptionChangedPayload.safeParse(changed).success).toBe(true);
+    expect(
+      subscriptionChangedPayload.safeParse({ ...changed, plan: null, status: 'ended' }).success,
+    ).toBe(true);
+    for (const change of [
+      { plan: 'Team' },
+      { status: 'trialing' },
+      { status: 'canceled' },
+      { version: 0 },
+      { version: 1.5 },
+      { cancelAtPeriodEnd: 'yes' },
+      { customer: 'cus_example' },
+    ]) {
+      expect(subscriptionChangedPayload.safeParse({ ...changed, ...change }).success).toBe(false);
     }
   });
 });

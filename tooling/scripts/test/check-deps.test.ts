@@ -116,7 +116,54 @@ describe('dependency rules', { timeout: 60_000 }, () => {
     expect(result.ok).toBe(true);
   });
 
+  it("accepts the payment provider's SDK in its billing adapter and that adapter's tests", () => {
+    const result = check({
+      ...fakePackage('stripe'),
+      'services/billing/package.json': JSON.stringify({
+        name: 'billing',
+        dependencies: { stripe: '1.0.0' },
+      }),
+      'services/billing/src/infrastructure/stripe/provider.ts':
+        "import Stripe from 'stripe';\nexport const provider = Stripe;\n",
+      'services/billing/test/stripe.test.ts':
+        "import Stripe from 'stripe';\nexport const fixture = Stripe;\n",
+    });
+    expect(result.output).toContain('no dependency violations found');
+    expect(result.ok).toBe(true);
+  });
+
   const violations: readonly (readonly [string, string, Files, Links?])[] = [
+    [
+      'payment-sdk-only-in-its-adapter',
+      'another adapter of the billing service',
+      {
+        ...fakePackage('stripe'),
+        'services/billing/src/infrastructure/postgres-store.ts':
+          "import Stripe from 'stripe';\nexport const store = Stripe;\n",
+      },
+    ],
+    [
+      'payment-sdk-only-in-its-adapter',
+      'the web app',
+      {
+        ...fakePackage('stripe'),
+        'apps/web/src/server/billing.ts':
+          "import Stripe from 'stripe';\nexport const billing = Stripe;\n",
+      },
+    ],
+    [
+      'payment-sdk-only-in-its-adapter',
+      "a page importing the provider's browser package",
+      {
+        ...fakePackage('@stripe/stripe-js'),
+        'apps/web/package.json': JSON.stringify({
+          name: 'web',
+          dependencies: { '@stripe/stripe-js': '1.0.0' },
+        }),
+        'apps/web/src/app/page.tsx':
+          "import { loadStripe } from '@stripe/stripe-js';\nexport const page = loadStripe;\n",
+      },
+    ],
     [
       'domain-is-pure',
       'a relative import of another layer',

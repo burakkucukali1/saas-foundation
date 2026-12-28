@@ -31,6 +31,11 @@ export const PERMISSIONS = {
   'notification.notifications.read':
     "See the tenant's notifications, and get them by email at one's own address",
   // notification:end
+  // billing:begin
+  'billing.subscription.read': "See the tenant's subscription and invoices",
+  'billing.subscription.manage':
+    "Start, change, cancel and resume the tenant's subscription with the payment provider",
+  // billing:end
   // generated-services:end
 } as const satisfies Readonly<Record<string, string>>;
 

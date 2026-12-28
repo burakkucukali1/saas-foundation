@@ -1,6 +1,7 @@
 import {
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
+  BILLING_EVENTS,
   ENTITLEMENT_EVENTS,
   TENANCY_EVENTS,
 } from '@workspace/contracts';
@@ -60,6 +61,7 @@ describe('the audited events', () => {
         ...Object.values(ACCESS_EVENTS),
         ...Object.values(ACCESS_EVENTS_V2),
         ...Object.values(ENTITLEMENT_EVENTS),
+        ...Object.values(BILLING_EVENTS),
       ].sort(),
     );
   });
@@ -98,6 +100,11 @@ describe('the audited events', () => {
       { meter: 'api-calls', limit: 1000, used: 1000, periodStart: '2026-12-01' },
       undefined,
     ],
+    [
+      BILLING_EVENTS.subscriptionChanged,
+      { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
+      undefined,
+    ],
   ])('records %s with its payload and subject', async (type, payload, subject) => {
     await deliver(type, payload);
     expect(store.records.get(TENANT)).toEqual([
@@ -123,6 +130,7 @@ describe('the audited events', () => {
     [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'created', after: READERS, actor: 'x' }],
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a' }],
     [ENTITLEMENT_EVENTS.planChanged, 'standard'],
+    [BILLING_EVENTS.subscriptionChanged, { plan: 'team', status: 'paused', version: 1 }],
   ])('refuses %s with a payload outside its contract, permanently', async (type, payload) => {
     await expect(deliver(type, payload)).rejects.toBeInstanceOf(PermanentEventError);
     expect(store.records.get(TENANT) ?? []).toEqual([]);

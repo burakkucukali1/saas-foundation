@@ -111,11 +111,25 @@ describe('the local services', () => {
     expect(notificationEnv['SMTP_URL']).toBe('smtp://127.0.0.1:15025');
     expect(notificationEnv['SMTP_REQUIRE_TLS']).toBe('false');
     expect(notificationEnv['EMAIL_FROM']).toBe('notifications@example.test');
+    // Billing runs with the fake provider and serves its hosted pages itself; they send the
+    // browser back to the web app (docs/adr/0037).
+    const billing = LOCAL_SERVICES.find(({ name }) => name === 'billing');
+    if (billing === undefined) throw new Error('the billing service is a local service');
+    const billingEnv = localServiceEnv(billing, context, {
+      BILLING_APP_PASSWORD: 'fictional-billing-app',
+      RABBITMQ_BILLING_PASSWORD: 'fictional-billing-broker',
+    });
+    expect(billingEnv['PORT']).toBe('15406');
+    expect(billingEnv['BILLING_PROVIDER']).toBe('fake');
+    expect(billingEnv['NODE_ENV']).toBe('development');
+    expect(billingEnv['BILLING_PUBLIC_URL']).toBe('http://127.0.0.1:15406');
+    expect(billingEnv['WEB_APP_ORIGIN']).toBe('http://localhost:15000');
     expect(localServiceUrls(context)).toEqual({
       TENANCY_URL: 'http://127.0.0.1:15400',
       ENTITLEMENT_URL: 'http://127.0.0.1:15403',
       AUDIT_URL: 'http://127.0.0.1:15404',
       NOTIFICATION_URL: 'http://127.0.0.1:15405',
+      BILLING_URL: 'http://127.0.0.1:15406',
       ACCESS_URL: 'http://127.0.0.1:15401',
     });
   });
@@ -175,8 +189,8 @@ describe('the local services', () => {
 });
 
 describe('the e2e fixtures', () => {
-  it('give alice two tenants and bob one she must never see', () => {
-    expect(E2E_TENANTS.filter((tenant) => tenant.owner === 'alice')).toHaveLength(2);
+  it('give alice three tenants (East for the billing tests) and bob one she must never see', () => {
+    expect(E2E_TENANTS.filter((tenant) => tenant.owner === 'alice')).toHaveLength(3);
     expect(E2E_TENANTS.filter((tenant) => tenant.owner === 'bob')).toHaveLength(1);
   });
 

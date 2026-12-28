@@ -1,12 +1,17 @@
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
 import { expect, type Page } from '@playwright/test';
+import { z } from 'zod';
 
 // Shared by the end-to-end specs. `pnpm web:e2e` provisions the tenants first
-// (tooling/scripts/src/web/e2e-fixtures.ts): alice owns North and South, bob owns West.
+// (tooling/scripts/src/web/e2e-fixtures.ts): alice owns North, South and East, bob owns West. East
+// is the billing test's: no other test reads or changes its plan.
 
 export const password = process.env['E2E_USER_PASSWORD'] ?? '';
 export const NORTH = { slug: 'e2e-north', name: 'North (e2e)' };
 export const SOUTH = { slug: 'e2e-south', name: 'South (e2e)' };
 export const WEST = { slug: 'e2e-west', name: 'West (e2e)' };
+export const EAST = { slug: 'e2e-east', name: 'East (e2e)' };
 
 /** Signs in as one of the fictional users of the local realm, on the way to `path`. */
 export async function signInAs(page: Page, user: 'alice' | 'bob', path: string): Promise<void> {
@@ -20,6 +25,50 @@ export async function signInAs(page: Page, user: 'alice' | 'bob', path: string):
 
 export async function signInAsAlice(page: Page, path: string): Promise<void> {
   await signInAs(page, 'alice', path);
+}
+
+const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..');
+
+/** The e2e tenants' ids by slug, which `pnpm web:e2e` learns when it provisions them. */
+const tenantIds = z
+  .record(z.string(), z.uuid())
+  .parse(JSON.parse(process.env['E2E_TENANT_IDS'] ?? '{}'));
+
+function tenantId(slug: string): string {
+  const id = tenantIds[slug];
+  if (id === undefined) throw new Error(`E2E_TENANT_IDS lacks ${slug} (run with pnpm web:e2e)`);
+  return id;
+}
+
+/** As an operator would: puts the tenant on a plan (tooling/scripts/src/web/e2e-operator.ts). */
+export function assignPlan(slug: string, plan: string): void {
+  const result = spawnSync(
+    process.execPath,
+    [
+      'tooling/scripts/src/web/e2e-operator.ts',
+      'plan',
+      'assign',
+      '--tenant',
+      tenantId(slug),
+      '--plan',
+      plan,
+    ],
+    // Only what Node needs: the operator reads its own secret, and gets none of the tests'.
+    {
+      cwd: REPO_ROOT,
+      env: {
+        NODE_ENV: 'test',
+        ...Object.fromEntries(
+          ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP'].flatMap((name) => {
+            const value = process.env[name];
+            return value === undefined ? [] : [[name, value]];
+          }),
+        ),
+      },
+      encoding: 'utf8',
+    },
+  );
+  expect(result.status, result.stderr).toBe(0);
 }
 
 /** A role name nobody else uses, so runs against the same local data stay apart. */

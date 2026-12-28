@@ -15,7 +15,7 @@
 set -eo pipefail
 
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SERVICES=(tenancy access entitlement audit notification)
+SERVICES=(tenancy access entitlement audit notification billing)
 # A service user named like the administrator or guest would have its permissions and tags replaced.
 for service in "${SERVICES[@]}"; do
   case " guest ${RABBITMQ_DEFAULT_USER:-admin} " in

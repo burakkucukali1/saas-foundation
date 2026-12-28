@@ -15,11 +15,16 @@ export interface E2eTenant {
   readonly owner: 'alice' | 'bob';
 }
 
-/** alice owns two tenants and switches between them; bob's tenant must stay invisible to her. */
+/**
+ * alice owns North and South and switches between them; bob's tenant must stay invisible to her.
+ * East is alice's alone, for the billing tests (apps/web/e2e/billing.spec.ts), so buying a plan
+ * there changes no limit another test relies on.
+ */
 export const E2E_TENANTS: readonly E2eTenant[] = [
   { slug: 'e2e-north', name: 'North (e2e)', owner: 'alice' },
   { slug: 'e2e-south', name: 'South (e2e)', owner: 'alice' },
   { slug: 'e2e-west', name: 'West (e2e)', owner: 'bob' },
+  { slug: 'e2e-east', name: 'East (e2e)', owner: 'alice' },
 ];
 
 /** The payload of a JWT, unverified: only for a token this script just got from Keycloak itself. */

@@ -11,11 +11,17 @@ import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { entitlementUseCases, LimitExceededError } from '../src/application/entitlements.ts';
+import {
+  entitlementUseCases,
+  LimitExceededError,
+  type PlanAssignment,
+} from '../src/application/entitlements.ts';
 import { membershipUseCases } from '../src/application/memberships.ts';
+import { subscriptionUseCases, type SubscriptionChange } from '../src/application/subscriptions.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { postgresEntitlementStore } from '../src/infrastructure/postgres-entitlement-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
+import { postgresSubscriptionWriter } from '../src/infrastructure/postgres-subscription-writer.ts';
 
 // The PostgreSQL adapters against a real database, migrated by the service's own migrations and used
 // through the app role, as in production. Each test starts from empty tables.
@@ -66,7 +72,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await migrator().query('TRUNCATE tenant_entitlements, memberships, usage_counters, outbox');
+  await migrator().query(
+    'TRUNCATE tenant_entitlements, memberships, usage_counters, subscription_versions, outbox',
+  );
 });
 
 function useCases() {
@@ -346,5 +354,52 @@ describe('postgresMembershipWriter', () => {
         payload: { meter: 'members', limit: 3, used: 3 },
       },
     ]);
+  });
+});
+
+/** Applies billing's subscription event as the consumer does: in one tenant transaction. */
+function subscription(
+  tenantId: string,
+  change: SubscriptionChange,
+): Promise<PlanAssignment | 'stale'> {
+  return withTenantTransaction(app(), tenantId, (client) =>
+    subscriptionUseCases({ clock: () => NOW }).subscriptionChanged(
+      postgresSubscriptionWriter(client, tenantId),
+      change,
+      `evt-billing-${String(change.version)}`,
+    ),
+  );
+}
+
+describe('billing’s subscription events', () => {
+  it('put the tenant on the paid plan and back on the default plan, versions forwards only', async () => {
+    await useCases().assignPlan(TENANT_A, 'solo', 'op-1');
+    expect(await subscription(TENANT_A, { plan: 'team', status: 'active', version: 1 })).toEqual({
+      plan: 'team',
+      previousPlan: 'solo',
+      changed: true,
+    });
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('team');
+    expect(await subscription(TENANT_A, { plan: null, status: 'ended', version: 3 })).toMatchObject(
+      { plan: 'free' },
+    );
+    // Version 2 arrives late: nothing changes.
+    expect(await subscription(TENANT_A, { plan: 'team', status: 'active', version: 2 })).toBe(
+      'stale',
+    );
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('free');
+    expect((await useCases().getEntitlements(TENANT_B)).plan.key).toBe('free');
+  });
+
+  it('keep their versions to their tenant', async () => {
+    await subscription(TENANT_A, { plan: 'team', status: 'active', version: 5 });
+    const seen = await withTenantTransaction(app(), TENANT_B, async (client) => {
+      const { rowCount } = await client.query('SELECT 1 FROM subscription_versions');
+      return rowCount;
+    });
+    expect(seen).toBe(0);
+    expect(
+      await subscription(TENANT_B, { plan: 'team', status: 'active', version: 1 }),
+    ).toMatchObject({ changed: true });
   });
 });

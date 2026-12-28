@@ -1,9 +1,6 @@
-import { spawnSync } from 'node:child_process';
-import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
-import { z } from 'zod';
-import { NORTH, signInAs, WEST } from './support.ts';
+import { assignPlan, NORTH, signInAs, WEST } from './support.ts';
 
 // Notifications through the whole stack: bob asks for his tenant's notifications by email on the
 // page; an operator changes the tenant's plan (tooling's e2e operator, which runs the entitlement
@@ -12,49 +9,6 @@ import { NORTH, signInAs, WEST } from './support.ts';
 // (docs/adr/0019, 0021). West is bob's tenant, which no other test reads a plan of.
 
 const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? '';
-const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..');
-
-/** The e2e tenants' ids by slug, which `pnpm web:e2e` learns when it provisions them. */
-const tenantIds = z
-  .record(z.string(), z.uuid())
-  .parse(JSON.parse(process.env['E2E_TENANT_IDS'] ?? '{}'));
-
-function tenantId(slug: string): string {
-  const id = tenantIds[slug];
-  if (id === undefined) throw new Error(`E2E_TENANT_IDS lacks ${slug} (run with pnpm web:e2e)`);
-  return id;
-}
-
-/** As an operator would: puts the tenant on a plan (tooling/scripts/src/web/e2e-operator.ts). */
-function assignPlan(slug: string, plan: string): void {
-  const result = spawnSync(
-    process.execPath,
-    [
-      'tooling/scripts/src/web/e2e-operator.ts',
-      'plan',
-      'assign',
-      '--tenant',
-      tenantId(slug),
-      '--plan',
-      plan,
-    ],
-    // Only what Node needs: the operator reads its own secret, and gets none of the tests'.
-    {
-      cwd: REPO_ROOT,
-      env: {
-        NODE_ENV: 'test',
-        ...Object.fromEntries(
-          ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP'].flatMap((name) => {
-            const value = process.env[name];
-            return value === undefined ? [] : [[name, value]];
-          }),
-        ),
-      },
-      encoding: 'utf8',
-    },
-  );
-  expect(result.status, result.stderr).toBe(0);
-}
 
 /** The ids of the emails Mailpit caught for an address with a subject. */
 async function mailsTo(address: string, subject: string): Promise<string[]> {

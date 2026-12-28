@@ -13,6 +13,7 @@ const valid = {
   ENTITLEMENT_URL: 'http://127.0.0.1:15403',
   AUDIT_URL: 'http://127.0.0.1:15404',
   NOTIFICATION_URL: 'http://127.0.0.1:15405',
+  BILLING_URL: 'http://127.0.0.1:15406',
   ACCESS_URL: 'http://127.0.0.1:15401',
 };
 
@@ -26,17 +27,22 @@ describe('web app configuration', () => {
     expect(config.entitlementUrl.origin).toBe('http://127.0.0.1:15403');
     expect(config.auditUrl.origin).toBe('http://127.0.0.1:15404');
     expect(config.notificationUrl.origin).toBe('http://127.0.0.1:15405');
+    expect(config.billingUrl.origin).toBe('http://127.0.0.1:15406');
     expect(config.accessUrl.origin).toBe('http://127.0.0.1:15401');
   });
 
-  it.each(['TENANCY_URL', 'ACCESS_URL', 'ENTITLEMENT_URL', 'AUDIT_URL', 'NOTIFICATION_URL'])(
-    'requires %s',
-    (key) => {
-      const rest = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
-      expect(() => readWebConfig(rest)).toThrow(key);
-      expect(() => readWebConfig({ ...valid, [key]: 'ftp://service.internal' })).toThrow(key);
-    },
-  );
+  it.each([
+    'TENANCY_URL',
+    'ACCESS_URL',
+    'ENTITLEMENT_URL',
+    'AUDIT_URL',
+    'NOTIFICATION_URL',
+    'BILLING_URL',
+  ])('requires %s', (key) => {
+    const rest = Object.fromEntries(Object.entries(valid).filter(([name]) => name !== key));
+    expect(() => readWebConfig(rest)).toThrow(key);
+    expect(() => readWebConfig({ ...valid, [key]: 'ftp://service.internal' })).toThrow(key);
+  });
 
   it.each(['ftp://tenancy.internal', 'http://tenancy.internal/v1', 'not a url'])(
     'refuses a service URL that is not an http(s) origin: %s',

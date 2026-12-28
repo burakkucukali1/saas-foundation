@@ -12,7 +12,7 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **BFF (backend-for-frontend).** The server side of the web app. It runs the sign-in, keeps the tokens, and calls the services for the browser, so the browser never holds a token.
 
-**Bounded context.** A part of the system with its own model and vocabulary, owned by one service: tenancy, access, entitlement, audit, notification.
+**Bounded context.** A part of the system with its own model and vocabulary, owned by one service: tenancy, access, entitlement, audit, notification, billing.
 
 **BYPASSRLS.** A PostgreSQL role attribute that ignores row-level security. No runtime role may have it; services refuse to start, or stay not ready, if theirs does.
 

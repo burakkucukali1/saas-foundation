@@ -216,30 +216,45 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
       if (!isPlanKey(plan)) throw new UnknownPlanError(plan);
       const now = clock();
       const periodStart = monthlyPeriodStart(now);
-      return store.assignPlan(tenantId, periodStart, (stored) => {
-        const before = planOf(stored.planKey);
-        const previousPlan = before.key;
-        // A tenant on a removed key is on the default plan; assigning that one stores it explicitly.
-        if (stored.planKey === plan) return { result: { plan, previousPlan, changed: false } };
-        const changed = previousPlan !== PLANS[plan].key;
-        const events = changed
-          ? [
-              planChanged({ plan, previousPlan }, correlationId, now),
-              ...METER_KEYS.flatMap((meter) => {
-                const { kind } = METERS[meter];
-                const used = kind === 'gauge' ? stored.members : (stored.counters[meter] ?? 0);
-                const limit = PLANS[plan].limits[meter];
-                if (limit === null || !planChangeReachedLimit(used, before.limits[meter], limit)) {
-                  return [];
-                }
-                const reached =
-                  kind === 'gauge' ? { meter, limit, used } : { meter, limit, used, periodStart };
-                return [limitReached(reached, correlationId, now)];
-              }),
-            ]
-          : [];
-        return { result: { plan, previousPlan, changed }, write: { value: plan, events } };
-      });
+      return store.assignPlan(tenantId, periodStart, (stored) =>
+        decidePlanAssignment(stored, plan, { correlationId, now, periodStart }),
+      );
     },
   };
+}
+
+/**
+ * Puts a tenant on `plan`, given what it has now: the decision of every plan change, whether an
+ * operator or billing asks for it (docs/adr/0019, 0037). Nobody is removed on a downgrade: a meter the
+ * new plan's limit leaves reached is reported (`entitlement.limit.reached.v1`), and what the limit
+ * guards (new members, for one) is refused from then on (docs/adr/0024).
+ */
+export function decidePlanAssignment(
+  stored: StoredUsage,
+  plan: PlanKey,
+  context: { readonly correlationId: string; readonly now: Date; readonly periodStart: string },
+): Decision<PlanAssignment, PlanKey> {
+  const { correlationId, now, periodStart } = context;
+  const before = planOf(stored.planKey);
+  const previousPlan = before.key;
+  // A tenant on a removed key is on the default plan; assigning that one stores it explicitly.
+  if (stored.planKey === plan) return { result: { plan, previousPlan, changed: false } };
+  const changed = previousPlan !== PLANS[plan].key;
+  const events = changed
+    ? [
+        planChanged({ plan, previousPlan }, correlationId, now),
+        ...METER_KEYS.flatMap((meter) => {
+          const { kind } = METERS[meter];
+          const used = kind === 'gauge' ? stored.members : (stored.counters[meter] ?? 0);
+          const limit = PLANS[plan].limits[meter];
+          if (limit === null || !planChangeReachedLimit(used, before.limits[meter], limit)) {
+            return [];
+          }
+          const reached =
+            kind === 'gauge' ? { meter, limit, used } : { meter, limit, used, periodStart };
+          return [limitReached(reached, correlationId, now)];
+        }),
+      ]
+    : [];
+  return { result: { plan, previousPlan, changed }, write: { value: plan, events } };
 }

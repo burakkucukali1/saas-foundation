@@ -181,14 +181,22 @@ describe('broker users', () => {
   it('gives service users no management tags and provisions extra services for tests', async () => {
     const users = usersSchema.parse(await management('/users'));
     const byName = new Map(users.map((user) => [user.name, user.tags]));
-    for (const service of ['tenancy', 'access', 'entitlement', 'audit', 'notification', 'sample']) {
+    for (const service of [
+      'tenancy',
+      'access',
+      'entitlement',
+      'audit',
+      'notification',
+      'billing',
+      'sample',
+    ]) {
       expect(byName.get(service)).toEqual([]);
     }
     expect(byName.get('admin')).toEqual(['administrator']);
   });
 
-  // A provisioning run starts `rabbitmqctl`, an Erlang VM, 33 times: 25 to 41 s in a full
-  // `test:integration` run, once over the 60 s default (Stage 28). The same work in beforeAll has
+  // A provisioning run starts `rabbitmqctl`, an Erlang VM, 37 times (4 per service): 25 to 41
+  // s in a full `test:integration` run with one service fewer, once over the 60 s default (Stage 28). The same work in beforeAll has
   // the hook's 180 s; this test gets the same limit.
   it(
     'provisions idempotently: a second run succeeds and the users still log in',

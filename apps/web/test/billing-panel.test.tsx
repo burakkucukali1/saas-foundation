@@ -1,0 +1,204 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { createFormatter, createTranslator, type AbstractIntlMessages } from 'next-intl';
+import type * as NextIntl from 'next-intl';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ApiError } from '@workspace/web-core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { billingView } from '../src/lib/billing.ts';
+import {
+  hostedPageRequestSchema,
+  hostedPageSchema,
+  subscriptionRenewalSchema,
+  type Billing,
+} from '../src/lib/tenant-schemas.ts';
+
+// The billing panel with the real English messages; next-intl's helpers stand in for the request's
+// locale and time zone. The buttons are a client component: here it renders its first state only
+// (its requests go through the BFF routes, covered end to end in e2e/billing.spec.ts).
+
+function isMessages(value: unknown): value is AbstractIntlMessages {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+const parsed: unknown = JSON.parse(
+  readFileSync(path.join(import.meta.dirname, '..', 'messages', 'en.json'), 'utf8'),
+);
+if (!isMessages(parsed)) throw new Error('messages/en.json is not an object');
+const messages = parsed;
+
+vi.mock('next-intl/server', () => ({
+  getTranslations: (namespace: string) =>
+    Promise.resolve(createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' })),
+  getFormatter: () => Promise.resolve(createFormatter({ locale: 'en', timeZone: 'UTC' })),
+}));
+vi.mock('next-intl', async (importOriginal) => {
+  const actual = await importOriginal<typeof NextIntl>();
+  return {
+    ...actual,
+    useTranslations: (namespace: string) =>
+      actual.createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' }),
+  };
+});
+vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined }) }));
+// The buttons' request state, which a test sets before it renders.
+const mutation = vi.hoisted((): { isError: boolean; error: unknown } => ({
+  isError: false,
+  error: null,
+}));
+vi.mock('@tanstack/react-query', () => ({
+  useMutation: () => ({
+    isPending: false,
+    isError: mutation.isError,
+    error: mutation.error,
+    mutate: () => undefined,
+  }),
+}));
+
+const { BillingPanel } = await import('../src/app/t/[tenantSlug]/billing-panel.tsx');
+
+async function render(billing: Billing | undefined): Promise<string> {
+  return renderToStaticMarkup(await BillingPanel({ tenantSlug: 'north', billing }));
+}
+
+const plans = [{ key: 'team', name: 'Team' }];
+const none: Billing = { provider: 'fake', plans, subscription: null };
+const running = {
+  plan: 'team',
+  status: 'active',
+  cancelAtPeriodEnd: false,
+  currentPeriodEnd: '2027-01-28T12:00:00.000Z',
+};
+const active: Billing = { provider: 'fake', plans, subscription: running };
+
+afterEach(() => {
+  mutation.isError = false;
+  mutation.error = null;
+});
+
+describe('the billing panel', () => {
+  it('offers each plan to buy while the tenant has no subscription', async () => {
+    const html = await render(none);
+    expect(html).toContain('This tenant has no subscription.');
+    expect(html).toContain('>Buy Team<');
+    expect(html).not.toContain('Cancel at period end');
+    expect(html).not.toContain('Manage payment');
+  });
+
+  it('shows the running subscription, when it renews, and offers to cancel or manage it', async () => {
+    const html = await render(active);
+    expect(html).toContain('Subscribed to Team');
+    expect(html).toContain('data-testid="billing-status">Active<');
+    expect(html).toContain('Renews on January 28, 2027.');
+    expect(html).toContain('>Cancel at period end<');
+    expect(html).toContain('>Manage payment<');
+    expect(html).not.toContain('Buy Team');
+  });
+
+  it('says when a cancelled subscription ends, and offers to keep it', async () => {
+    const html = await render({
+      ...active,
+      subscription: { ...running, cancelAtPeriodEnd: true },
+    });
+    expect(html).toContain('Ends on January 28, 2027.');
+    expect(html).toContain('>Keep renewing<');
+    expect(html).not.toContain('Cancel at period end');
+  });
+
+  it('offers to buy again once a subscription ended', async () => {
+    const html = await render({
+      ...none,
+      subscription: {
+        plan: 'team',
+        status: 'ended',
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: null,
+      },
+    });
+    expect(html).toContain('This tenant has no subscription.');
+    expect(html).toContain('>Buy Team<');
+  });
+
+  it('shows a status it has no label for by its key, and a price of no plan it knows', async () => {
+    const html = await render({
+      ...active,
+      subscription: {
+        plan: null,
+        status: 'paused',
+        cancelAtPeriodEnd: false,
+        currentPeriodEnd: null,
+      },
+    });
+    expect(html).toContain('Subscribed to a price of no known offer');
+    expect(html).toContain('data-testid="billing-status">paused<');
+    expect(html).not.toContain('billing-renewal');
+  });
+
+  it('offers nothing without a payment provider, and says why', async () => {
+    const html = await render({ ...none, provider: null });
+    expect(html).toContain('No payment provider is set up, so nothing can be bought here.');
+    expect(html).not.toContain('Buy Team');
+  });
+
+  it('says the subscription could not be loaded', async () => {
+    const html = await render(undefined);
+    expect(html).toContain('The subscription could not be loaded.');
+    expect(html).not.toContain('billing-subscription');
+  });
+
+  it('explains a conflict apart from other failures', async () => {
+    mutation.isError = true;
+    mutation.error = new ApiError(409);
+    expect(await render(none)).toContain('The subscription changed meanwhile.');
+    mutation.error = new ApiError(502);
+    const failed = await render(none);
+    expect(failed).toContain('The payment provider could not be reached. Try again.');
+    expect(failed).not.toContain('changed meanwhile');
+  });
+
+  it('escapes what the services send', async () => {
+    const html = await render({ ...none, plans: [{ key: 'team', name: '<b>x</b>' }] });
+    expect(html).not.toContain('<b>x</b>');
+    expect(html).toContain('Buy &lt;b&gt;x&lt;/b&gt;');
+  });
+});
+
+describe('billingView', () => {
+  it('treats a past-due subscription as running: nothing to buy until it ends', () => {
+    const view = billingView({ ...active, subscription: { ...running, status: 'past-due' } });
+    expect(view.current?.status).toBe('past-due');
+    expect(view.buyable).toEqual([]);
+  });
+
+  it('offers no plan without a payment provider', () => {
+    expect(billingView({ ...none, provider: null })).toMatchObject({
+      configured: false,
+      buyable: [],
+    });
+  });
+});
+
+describe('the billing shapes the browser and the services send', () => {
+  it('lets the browser go only to an https page, or to plain http on this machine', () => {
+    expect(hostedPageSchema.safeParse({ url: 'https://checkout.example.test/c/1' }).success).toBe(
+      true,
+    );
+    expect(hostedPageSchema.safeParse({ url: 'http://127.0.0.1:15406/fake' }).success).toBe(true);
+    expect(hostedPageSchema.safeParse({ url: 'http://pay.example.test/c/1' }).success).toBe(false);
+    expect(hostedPageSchema.safeParse({ url: 'javascript:alert(1)' }).success).toBe(false);
+  });
+
+  it('never takes the page to come back to from the browser', () => {
+    expect(hostedPageRequestSchema.safeParse({ page: 'checkout', plan: 'team' }).success).toBe(
+      true,
+    );
+    expect(hostedPageRequestSchema.safeParse({ page: 'portal' }).success).toBe(true);
+    expect(
+      hostedPageRequestSchema.safeParse({ page: 'portal', returnPath: '/t/elsewhere' }).success,
+    ).toBe(false);
+    expect(hostedPageRequestSchema.safeParse({ page: 'checkout', plan: 'Team!' }).success).toBe(
+      false,
+    );
+    expect(subscriptionRenewalSchema.safeParse({ cancelAtPeriodEnd: 'yes' }).success).toBe(false);
+  });
+});

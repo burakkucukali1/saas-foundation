@@ -1,0 +1,127 @@
+import { expect, test, type Page } from '@playwright/test';
+import { assignPlan, EAST, NORTH, signInAs, WEST } from './support.ts';
+
+// Billing through the whole stack with the fake payment provider (docs/adr/0037): alice buys the
+// team plan on the provider's hosted page; the provider's webhook reaches the billing service,
+// which publishes the subscription; the entitlement service puts the tenant on the team plan, and
+// the member limit rises. East is this test's tenant: no other test reads or changes its plan.
+
+const TENANT_PAGE = new RegExp(`/t/${EAST.slug}$`);
+
+/** Reloads the tenant page until the plan panel shows `plan`: the change arrives by events. */
+async function expectPlan(page: Page, plan: string): Promise<void> {
+  await expect
+    .poll(
+      async () => {
+        await page.reload();
+        return (await page.getByTestId('tenant-plan').textContent())?.trim();
+      },
+      { timeout: 30_000 },
+    )
+    .toBe(plan);
+}
+
+/** Ends a running subscription in the provider's portal, if there is one; back on the page. */
+async function endSubscriptionIfAny(page: Page): Promise<boolean> {
+  const portal = page.getByRole('button', { name: 'Manage payment' });
+  if ((await portal.count()) === 0) return false;
+  await portal.click();
+  await page.getByRole('button', { name: 'End subscription now' }).click();
+  await expect(page).toHaveURL(TENANT_PAGE);
+  await expect(page.getByTestId('billing-subscription')).toHaveText(
+    'This tenant has no subscription.',
+  );
+  return true;
+}
+
+test('alice buys the team plan on the provider’s page, and the member limit rises', async ({
+  page,
+}) => {
+  await signInAs(page, 'alice', `/t/${EAST.slug}`);
+  await expect(page.getByTestId('tenant-name')).toHaveText(EAST.name);
+  await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible();
+
+  // From a known state: no subscription (a stopped run may have left one), on the solo plan.
+  if (await endSubscriptionIfAny(page)) await expectPlan(page, 'Free');
+  assignPlan(EAST.slug, 'solo');
+  await expectPlan(page, 'Solo');
+  await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 1');
+
+  try {
+    // The provider's hosted page: the price, and payment there; this app never sees card data.
+    await page.getByRole('button', { name: 'Buy Team' }).click();
+    await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
+    await expect(page.getByText('19.00 EUR a month')).toBeVisible();
+    await page.getByRole('button', { name: 'Pay' }).click();
+    await expect(page).toHaveURL(TENANT_PAGE);
+
+    // Webhook, billing's outbox, the broker, the entitlement service: the plan and its limit.
+    await expectPlan(page, 'Team');
+    await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 10');
+    await expect(page.getByTestId('billing-subscription')).toContainText('Subscribed to Team');
+    await expect(page.getByTestId('billing-status')).toHaveText('Active');
+    await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
+    await expect(page.getByRole('button', { name: /^Buy / })).toHaveCount(0);
+
+    // Cancelling keeps the plan until the period ends; resuming keeps it renewing.
+    await page.getByRole('button', { name: 'Cancel at period end' }).click();
+    await expect(page.getByTestId('billing-renewal')).toContainText('Ends on');
+    await expect(page.getByTestId('tenant-plan')).toHaveText('Team');
+    await page.getByRole('button', { name: 'Keep renewing' }).click();
+    await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
+
+    // Ending it at once in the portal puts the tenant back on the default plan.
+    expect(await endSubscriptionIfAny(page)).toBe(true);
+    await expectPlan(page, 'Free');
+    await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 3');
+  } finally {
+    // Also when a step above failed: later runs start without a subscription.
+    await page.goto(`/t/${EAST.slug}`);
+    await endSubscriptionIfAny(page);
+  }
+});
+
+test('the billing routes refuse requests from another site, out of shape, or for other tenants', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  await signInAs(page, 'alice', `/t/${NORTH.slug}`);
+  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  const pages = `/api/tenants/${NORTH.slug}/billing/hosted-pages`;
+  const renewal = `/api/tenants/${NORTH.slug}/billing/subscription`;
+  const json = { origin: String(baseURL), 'content-type': 'application/json' };
+  const checkout = JSON.stringify({ page: 'checkout', plan: 'team' });
+
+  const foreign = await page.request.post(pages, {
+    headers: { ...json, origin: 'http://evil.example.test' },
+    data: checkout,
+  });
+  expect(foreign.status()).toBe(403);
+  // The page to come back to is never the browser's to choose.
+  const elsewhere = await page.request.post(pages, {
+    headers: json,
+    data: JSON.stringify({ page: 'portal', returnPath: '/t/e2e-west' }),
+  });
+  expect(elsewhere.status()).toBe(422);
+  const notABoolean = await page.request.put(renewal, {
+    headers: json,
+    data: JSON.stringify({ cancelAtPeriodEnd: 'yes' }),
+  });
+  expect(notABoolean.status()).toBe(422);
+  // Nothing to cancel: North never subscribed.
+  const nothing = await page.request.put(renewal, {
+    headers: json,
+    data: JSON.stringify({ cancelAtPeriodEnd: true }),
+  });
+  expect(nothing.status()).toBe(409);
+  // A tenant alice is no member of is not found.
+  const other = await page.request.post(`/api/tenants/${WEST.slug}/billing/hosted-pages`, {
+    headers: json,
+    data: checkout,
+  });
+  expect(other.status()).toBe(404);
+  // Without a session: 401.
+  const anonymous = await request.post(pages, { headers: json, data: checkout });
+  expect(anonymous.status()).toBe(401);
+});

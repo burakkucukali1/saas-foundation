@@ -6,7 +6,8 @@
 import { withTenantTransaction } from '@workspace/db';
 import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
-import type { Decision, EntitlementStore } from '../application/entitlements.ts';
+import type { Decision, EntitlementStore, StoredUsage } from '../application/entitlements.ts';
+import type { PlanKey } from '../domain/catalog.ts';
 
 /** bigint arrives as text; usage stays far below 2^53 (MAX_QUANTITY per recording). */
 function count(value: string | number): number {
@@ -114,25 +115,37 @@ export function postgresEntitlementStore(pool: pg.Pool): EntitlementStore {
     },
 
     async assignPlan(tenantId, periodStart, decide) {
-      return withTenantTransaction(pool, tenantId, async (client) => {
-        // The exclusive tenant lock: recordings (share) and membership events wait, so the usage
-        // read here stays what the decision sees until it commits.
-        const { planKey, members } = await lockTenantRow(client, tenantId);
-        const decision = decide({
-          planKey,
-          members,
-          counters: await countersOf(client, tenantId, periodStart),
-        });
-        if (decision.write !== undefined) {
-          await client.query(
-            `UPDATE tenant_entitlements SET plan_key = $2, plan_assigned_at = now()
-              WHERE tenant_id = $1`,
-            [tenantId, decision.write.value],
-          );
-          await writeEvents(client, tenantId, decision);
-        }
-        return decision.result;
-      });
+      return withTenantTransaction(pool, tenantId, (client) =>
+        assignPlanIn(client, tenantId, periodStart, decide),
+      );
     },
   };
+}
+
+/**
+ * A plan change in the caller's tenant transaction: the store's own, or a consumer's (billing's
+ * events). The exclusive tenant lock: recordings (share) and membership events wait, so the usage
+ * read here stays what the decision sees until it commits.
+ */
+export async function assignPlanIn<T>(
+  client: pg.PoolClient,
+  tenantId: string,
+  periodStart: string,
+  decide: (current: StoredUsage) => Decision<T, PlanKey>,
+): Promise<T> {
+  const { planKey, members } = await lockTenantRow(client, tenantId);
+  const decision = decide({
+    planKey,
+    members,
+    counters: await countersOf(client, tenantId, periodStart),
+  });
+  if (decision.write !== undefined) {
+    await client.query(
+      `UPDATE tenant_entitlements SET plan_key = $2, plan_assigned_at = now()
+        WHERE tenant_id = $1`,
+      [tenantId, decision.write.value],
+    );
+    await writeEvents(client, tenantId, decision);
+  }
+  return decision.result;
 }

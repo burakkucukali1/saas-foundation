@@ -18,11 +18,15 @@ vi.mock('../src/server/runtime.ts', () => ({
         entitlementUrl: new URL('http://entitlement.example.test'),
         auditUrl: new URL('http://audit.example.test'),
         notificationUrl: new URL('http://notification.example.test'),
+        billingUrl: new URL('http://billing.example.test'),
       },
     }),
 }));
 
 const {
+  billingOf,
+  hostedPageFor,
+  setCancelAtPeriodEnd,
   entitlementsOf,
   notificationPanelOf,
   recentActivityOf,
@@ -210,6 +214,77 @@ describe('notificationPanelOf', () => {
     await expect(notificationPanelOf(tenant)).rejects.toMatchObject({ status: 502 });
     answerBy(() => ({ status: 500, body: { title: 'Internal', status: 500 } }));
     await expect(notificationPanelOf(tenant)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+const TENANT_PATH = 'http://billing.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a';
+
+describe('billingOf', () => {
+  it("reads the tenant's subscription and the plans it can buy", async () => {
+    const billing = {
+      provider: 'fake',
+      plans: [{ key: 'team', name: 'Team' }],
+      subscription: null,
+    };
+    const sent = answerBy(() => ({ status: 200, body: billing }));
+    expect(await billingOf(tenant)).toEqual(billing);
+    expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `GET ${TENANT_PATH}/billing`,
+    ]);
+  });
+
+  it('hides the panel from a user without the permission (403), and fails on others', async () => {
+    answerBy(() => ({ status: 403, body: { title: 'Forbidden', status: 403 } }));
+    expect(await billingOf(tenant)).toBe('hidden');
+    answerBy(() => ({ status: 500, body: { title: 'Internal', status: 500 } }));
+    await expect(billingOf(tenant)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('hostedPageFor', () => {
+  it("asks for checkout with the tenant's own page to come back to", async () => {
+    const sent = answerBy(() => ({ status: 201, body: { url: 'https://pay.example.test/c/1' } }));
+    expect(await hostedPageFor(tenant, { page: 'checkout', plan: 'team' })).toEqual({
+      url: 'https://pay.example.test/c/1',
+    });
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: `${TENANT_PATH}/checkout-sessions`,
+        body: { plan: 'team', returnPath: '/t/north' },
+      },
+    ]);
+  });
+
+  it('asks for the portal the same way', async () => {
+    const sent = answerBy(() => ({ status: 201, body: { url: 'https://pay.example.test/p/1' } }));
+    await hostedPageFor(tenant, { page: 'portal' });
+    expect(sent).toEqual([
+      { method: 'POST', url: `${TENANT_PATH}/portal-sessions`, body: { returnPath: '/t/north' } },
+    ]);
+  });
+
+  it('refuses a page the browser must not go to, and passes on a conflict', async () => {
+    answerBy(() => ({ status: 201, body: { url: 'javascript:alert(1)' } }));
+    await expect(hostedPageFor(tenant, { page: 'portal' })).rejects.toMatchObject({
+      status: 502,
+    });
+    answerBy(() => ({ status: 409, body: { title: 'Conflict', status: 409 } }));
+    await expect(hostedPageFor(tenant, { page: 'checkout', plan: 'team' })).rejects.toMatchObject({
+      status: 409,
+    });
+  });
+});
+
+describe('setCancelAtPeriodEnd', () => {
+  it('cancels at the end of the period, or resumes', async () => {
+    const sent = answerBy(() => ({ status: 200, body: { cancelAtPeriodEnd: true } }));
+    await setCancelAtPeriodEnd(tenant, true);
+    await setCancelAtPeriodEnd(tenant, false);
+    expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `POST ${TENANT_PATH}/subscription/cancel`,
+      `POST ${TENANT_PATH}/subscription/resume`,
+    ]);
   });
 });
 

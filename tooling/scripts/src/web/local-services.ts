@@ -1,4 +1,4 @@
-// The services the web app calls (tenancy, access, entitlement, audit and notification), and services
+// The services the web app calls (tenancy, access, entitlement, audit, notification and billing), and services
 // made from the template that consume their events, run as local processes against the local infrastructure for
 // `pnpm web:dev|web:start|web:e2e` (docs/adr/0016, 0017). Each is migrated, started, and waited for
 // until /health/ready answers. Passwords come from .env and go to the child processes only, never to
@@ -55,6 +55,20 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
       SMTP_REQUIRE_TLS: 'false',
       EMAIL_FROM: 'notifications@example.test',
       EMAIL_DISPATCH_INTERVAL_MS: '500',
+    }),
+  },
+  // With the fake payment provider, whose hosted pages it serves itself: no keys, no money, and
+  // never in production (docs/adr/0037). Entitlement hears of its subscriptions from its events.
+  {
+    name: 'billing',
+    dir: 'services/billing',
+    port: 'BILLING_PORT',
+    env: ({ ports }) => ({
+      // The fake provider runs only where NODE_ENV says development or test.
+      NODE_ENV: 'development',
+      BILLING_PROVIDER: 'fake',
+      BILLING_PUBLIC_URL: `http://127.0.0.1:${String(ports.BILLING_PORT)}`,
+      WEB_APP_ORIGIN: `http://localhost:${String(ports.WEB_PORT)}`,
     }),
   },
   // >>> sample: `pnpm project:remove-sample` deletes this block
@@ -173,11 +187,17 @@ export function localServiceUrls(
   context: Pick<ComposeContext, 'ports'>,
 ): Readonly<
   Record<
-    'TENANCY_URL' | 'ACCESS_URL' | 'ENTITLEMENT_URL' | 'AUDIT_URL' | 'NOTIFICATION_URL',
+    | 'TENANCY_URL'
+    | 'ACCESS_URL'
+    | 'ENTITLEMENT_URL'
+    | 'AUDIT_URL'
+    | 'NOTIFICATION_URL'
+    | 'BILLING_URL',
     string
   >
 > {
   return {
+    BILLING_URL: `http://127.0.0.1:${String(context.ports.BILLING_PORT)}`,
     TENANCY_URL: `http://127.0.0.1:${String(context.ports.TENANCY_PORT)}`,
     ACCESS_URL: `http://127.0.0.1:${String(context.ports.ACCESS_PORT)}`,
     ENTITLEMENT_URL: `http://127.0.0.1:${String(context.ports.ENTITLEMENT_PORT)}`,

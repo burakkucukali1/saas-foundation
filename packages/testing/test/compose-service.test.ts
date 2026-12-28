@@ -108,6 +108,7 @@ describe('rabbitMqServices', () => {
       'entitlement',
       'audit',
       'notification',
+      'billing',
       // The sample's block (docs/adr/0017); `pnpm project:remove-sample` deletes it.
       ...(composeExtraServices(rabbitmq.environment).includes('sample') ? ['sample'] : []),
     ]);

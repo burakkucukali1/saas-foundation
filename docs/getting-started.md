@@ -88,6 +88,7 @@ Every port is `portBase` plus a fixed offset (`tooling/scripts/src/infra/ports.t
 | entitlement service       | 15403 | local Node    |
 | audit service             | 15404 | local Node    |
 | notification service      | 15405 | local Node    |
+| billing service           | 15406 | local Node    |
 | PostgreSQL                | 15432 | container     |
 | RabbitMQ AMQP             | 15672 | container     |
 | RabbitMQ management UI    | 15673 | container     |

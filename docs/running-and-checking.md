@@ -71,7 +71,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 - **For:** events between services ([ADR 0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md)).
 - **In this project:** one topic exchange, `events`. Each consumer has three queues: `<service>.<consumer>`, `<service>.<consumer>.retry` and `<service>.<consumer>.dlq`. Every service has its own broker user, which may publish only its own event types. `infra/rabbitmq/provision.sh` creates the users after every `infra:up`.
 - **URL:** management UI <http://localhost:15673>, user `admin`. AMQP on `127.0.0.1:15672`.
-- **Look at:** Queues. With `web:dev` running you see `access.tenancy-members`, `entitlement.tenancy-members`, `audit.events`, `notification.events`, `sample.tenancy-tenants` and their `.retry` and `.dlq` queues, plus decision-cache queues with random names. A message in a `.dlq` queue needs a person: read it in the UI (Get messages) and the consumer's log. No tool replays dead letters yet.
+- **Look at:** Queues. With `web:dev` running you see `access.tenancy-members`, `entitlement.tenancy-members`, `entitlement.billing-subscriptions`, `audit.events`, `notification.events`, `sample.tenancy-tenants` and their `.retry` and `.dlq` queues, plus decision-cache queues with random names. A message in a `.dlq` queue needs a person: read it in the UI (Get messages) and the consumer's log. No tool replays dead letters yet.
 - **Healthy:** `infra:check`, and the UI's Overview shows no alarms.
 
 ### Mailpit — email
@@ -145,7 +145,7 @@ curl http://127.0.0.1:15401/health/ready
 # {"status":"ok","checks":{"database":"ok","rowSecurity":"ok"}}
 ```
 
-Ports: tenancy 15400, access 15401, sample 15402, entitlement 15403, audit 15404, notification 15405. Every response has an `x-request-id` header.
+Ports: tenancy 15400, access 15401, sample 15402, entitlement 15403, audit 15404, notification 15405, billing 15406. Every response has an `x-request-id` header.
 
 ## Following one request
 

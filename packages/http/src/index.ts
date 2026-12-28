@@ -1,4 +1,4 @@
-export { createHttpApp } from './app.ts';
+export { createHttpApp, rawBody } from './app.ts';
 export type { HttpAppOptions, ReadinessCheck } from './app.ts';
 export { buildOpenApiDocument, registerOperations } from './openapi.ts';
 export type {

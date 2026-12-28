@@ -103,6 +103,15 @@ export default {
       to: { path: '^packages/error-reporting/src/node[.]ts$' },
     },
     {
+      name: 'payment-sdk-only-in-its-adapter',
+      severity: 'error',
+      comment:
+        "A payment provider's SDK is imported only by its adapter in the billing service (and that adapter's tests), so switching provider is a new adapter, and no other code (the web app least of all) can reach card data or keys (docs/adr/0037).",
+      from: { pathNot: '^services/billing/(src/infrastructure/stripe|test|test-integration)/' },
+      // stripe, and its scoped packages such as @stripe/stripe-js for the browser.
+      to: { path: npm('stripe|@stripe/[^/]+') },
+    },
+    {
       name: 'shared-code-does-not-depend-on-services',
       severity: 'error',
       comment: 'Packages and tooling are shared; they never import services, examples or apps.',
