@@ -6,7 +6,6 @@ import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import type { ComposeContext } from '../infra/compose.ts';
 import { provisioningEnv } from '../tenancy/provisioning-env.ts';
-import { servicePostgresUrl } from './local-services.ts';
 
 export interface E2eTenant {
   readonly slug: string;
@@ -90,7 +89,7 @@ export function provisionedTenantId(stdout: string): string {
 
 /**
  * Provisions the e2e tenants (or finds them provisioned) and returns their ids by slug, for tests
- * that act as an operator would (the entitlement CLI takes a tenant id); throws when one cannot be.
+ * that act as an operator does (`pnpm cli plan change`, docs/adr/0038); throws when one cannot be.
  */
 export async function provisionE2eTenants(
   context: Pick<ComposeContext, 'root' | 'config' | 'ports'>,
@@ -130,74 +129,4 @@ export async function provisionE2eTenants(
     ids[tenant.slug] = provisionedTenantId(result.stdout);
   }
   return ids;
-}
-
-/** An operator action the e2e tests ask for (e2e-operator.ts); the tests never hold a secret. */
-export interface OperatorCommand {
-  readonly action: 'plan-assign';
-  readonly tenantId: string;
-  readonly plan: string;
-}
-
-const PLAN_KEY = /^[a-z][a-z0-9-]{0,62}$/;
-
-/** Parses `plan assign --tenant <uuid> --plan <key>`; throws with the usage otherwise. */
-export function parseOperatorArgs(args: readonly string[]): OperatorCommand {
-  const usage = 'Usage: e2e-operator.ts plan assign --tenant <tenant id> --plan <plan>';
-  const [noun, verb, ...rest] = args;
-  if (noun !== 'plan' || verb !== 'assign' || rest.length !== 4) throw new Error(usage);
-  const options = new Map<string, string>();
-  for (let index = 0; index < rest.length; index += 2) {
-    const name = rest[index] ?? '';
-    const value = rest[index + 1] ?? '';
-    if ((name !== '--tenant' && name !== '--plan') || options.has(name)) throw new Error(usage);
-    options.set(name, value);
-  }
-  const tenantId = options.get('--tenant') ?? '';
-  const plan = options.get('--plan') ?? '';
-  if (!UUID.test(tenantId) || !PLAN_KEY.test(plan)) throw new Error(usage);
-  return { action: 'plan-assign', tenantId: tenantId.toLowerCase(), plan };
-}
-
-/**
- * The environment of the entitlement CLI for an operator action: its app role and nothing else of
- * .env (least privilege), plus what Node needs to run.
- */
-export function entitlementCliEnv(
-  context: Pick<ComposeContext, 'ports'>,
-  dotenv: Readonly<Record<string, string>>,
-  base: NodeJS.ProcessEnv = process.env,
-): Readonly<Record<string, string>> {
-  if ((dotenv['ENTITLEMENT_APP_PASSWORD'] ?? '') === '') {
-    throw new Error('.env lacks ENTITLEMENT_APP_PASSWORD. Run `pnpm env:init` first.');
-  }
-  const env: Record<string, string> = {
-    DATABASE_URL: servicePostgresUrl('entitlement', 'app', context, dotenv),
-    LOG_LEVEL: 'warn',
-  };
-  for (const name of ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP']) {
-    const value = base[name];
-    if (value !== undefined) env[name] = value;
-  }
-  return env;
-}
-
-/** As an operator would: the entitlement service's CLI puts the tenant on a plan. */
-export function assignE2ePlan(
-  context: Pick<ComposeContext, 'root' | 'ports'>,
-  dotenv: Readonly<Record<string, string>>,
-  command: OperatorCommand,
-): void {
-  const result = spawnSync(
-    process.execPath,
-    ['src/cli.ts', 'plan', 'assign', '--tenant', command.tenantId, '--plan', command.plan],
-    {
-      cwd: path.join(context.root, 'services', 'entitlement'),
-      env: entitlementCliEnv(context, dotenv),
-      stdio: ['ignore', 'inherit', 'inherit'],
-    },
-  );
-  if (result.status !== 0) {
-    throw new Error(`Assigning the plan failed (exit ${String(result.status)}).`);
-  }
 }

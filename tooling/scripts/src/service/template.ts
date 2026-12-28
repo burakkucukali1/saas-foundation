@@ -74,6 +74,9 @@ const RESERVED: ReadonlySet<string> = new Set([
   'pg',
   'keycloak',
   'template',
+  // The operator's Keycloak client is `operator-service` (docs/adr/0038): a service of that name
+  // would share its client, and its tokens would pass as the operator's.
+  'operator',
 ]);
 const TEMPLATE_SUFFIX = '.template';
 const SKIP_DIRS: ReadonlySet<string> = new Set(['node_modules', '.turbo', '.tmp', 'coverage']);

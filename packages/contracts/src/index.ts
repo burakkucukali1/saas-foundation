@@ -17,10 +17,18 @@ export type { SubscriptionChangedPayload, SubscriptionStatus } from './billing-v
 export {
   ENTITLEMENT_EVENTS,
   ENTITLEMENT_KEY,
+  ENTITLEMENT_OPERATOR_ACTIONS,
+  entitlementOperatorActionPayload,
   limitReachedPayload,
   planChangedPayload,
 } from './entitlement-v1.ts';
-export type { LimitReachedPayload, PlanChangedPayload } from './entitlement-v1.ts';
+export type {
+  EntitlementOperatorAction,
+  EntitlementOperatorActionPayload,
+  LimitReachedPayload,
+  PlanChangedPayload,
+} from './entitlement-v1.ts';
+export { OPERATOR_SERVICE } from './operator.ts';
 export {
   isPermission,
   PERMISSION_KEY,
@@ -38,6 +46,8 @@ export {
   memberRemovedPayload,
   PLACEMENTS,
   TENANCY_EVENTS,
+  TENANCY_OPERATOR_ACTIONS,
+  tenancyOperatorActionPayload,
   tenantProvisionedPayload,
 } from './tenancy-v1.ts';
 export type {
@@ -47,5 +57,7 @@ export type {
   MemberAddedPayload,
   MemberRemovedPayload,
   Placement,
+  TenancyOperatorAction,
+  TenancyOperatorActionPayload,
   TenantProvisionedPayload,
 } from './tenancy-v1.ts';

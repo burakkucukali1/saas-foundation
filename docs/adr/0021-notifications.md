@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere)
+- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client)
 
 ## Context
 
@@ -93,7 +93,7 @@ Open questions take the recommended option, recorded here. The local stack alrea
 - `web:e2e` starts the notification service with its emails going to the local Mailpit.
 - The test:
   - bob asks for West's emails;
-  - an operator changes West's plan through `tooling/scripts/src/web/e2e-operator.ts`. It runs the entitlement CLI with the entitlement app role, which it reads from `.env` itself, and gives that CLI no other variable. The test passes it only the tenant id, which `web:e2e` learns while provisioning (not a secret), and holds no database password;
+  - an operator changes West's plan through `tooling/scripts/src/web/e2e-operator.ts`. It runs the entitlement CLI with the entitlement app role, which it reads from `.env` itself, and gives that CLI no other variable. The test passes it only the tenant id, which `web:e2e` learns while provisioning (not a secret), and holds no database password. (Amended by ADR 0038: the e2e operator is now `pnpm cli plan change`, as the operator's own client, and `e2e-operator.ts` is gone);
   - the test then waits for a new email in Mailpit (by message id) and the notification on the page, and stops the emails again, also when a step failed.
 - A second test sends the BFF route what a browser must not: another Origin, a form, an address in the body, an unknown language, a tenant that does not exist or is not bob's, and no session.
 - West belongs to bob and no other test reads its plan.

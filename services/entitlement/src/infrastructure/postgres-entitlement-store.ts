@@ -61,8 +61,9 @@ async function countersOf(
 
 export function postgresEntitlementStore(pool: pg.Pool): EntitlementStore {
   return {
-    async read(tenantId, periodStart) {
+    async read(tenantId, periodStart, record = []) {
       return withTenantTransaction(pool, tenantId, async (client) => {
+        for (const event of record) await enqueueEvent(client, { ...event, tenantId });
         const tenant = await client.query<{ plan_key: string | null; members: number }>(
           'SELECT plan_key, members FROM tenant_entitlements WHERE tenant_id = $1',
           [tenantId],

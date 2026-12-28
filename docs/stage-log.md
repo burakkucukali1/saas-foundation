@@ -1647,3 +1647,99 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - An e2e test of the BFF's 413 (the unit test covers it).
 - Turbo's cache key of a package's tests does not include the repository files they read (`infra/compose.yaml` for `packages/testing`), so `pnpm verify` replayed a passing result after billing joined the broker; `copy:drill`, which starts without a cache, caught it. Declaring those inputs is deferred.
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 33: operator actions in `pnpm cli` (2026-12-28)
+
+**What changed**
+
+- `pnpm cli` gains the operator actions that needed SQL or a script until now:
+  - `tenants list [--limit] [--after]`, `tenant show`, `members list`, `plan show` and `plan change --tenant <slug|id> --plan <plan>`;
+  - `tenant create` still runs the provisioning saga;
+  - the code is in `tooling/scripts/src/operator/` (arguments, calls, run, settings, entry);
+  - it prints one JSON line; exit codes 0, 1 and 2;
+  - it reads `OPERATOR_CLIENT_SECRET` from `.env` itself and never prints it;
+  - it always looks the tenant up in tenancy first, by slug or id.
+- Keycloak: a client `operator-service` (client credentials only, the `api` audience, secret `${OPERATOR_CLIENT_SECRET}`), applied by `infra:up`; `.env.example`, `infra/compose.yaml` and `@workspace/testing` get the secret.
+- Tenancy:
+  - operator-only `GET /operator/tenants`, `GET /operator/tenants/{slug|id}` and `GET /operator/tenants/{id}/members`;
+  - the policy `tenants_operator_lookup` (a `SELECT` on `tenants` only, while `app.operator = 'on'`);
+  - each tenant shown is recorded as `tenancy.operator.acted.v1` in the transaction that read it.
+- Entitlement: operator-only `GET /operator/tenants/{id}/entitlements` and `PUT /operator/tenants/{id}/plan`. Each records `entitlement.operator.acted.v1` in the read's or the change's transaction, also for an unchanged plan.
+- Packages:
+  - contracts: `OPERATOR_SERVICE`, the two events and their payloads `{action, operator}`;
+  - auth: `callingServiceGuard`, which guards a whole group of operations;
+  - db: `setTransactionTenant`.
+- Audit records both events with the operator's client as subject; the activity panel labels them "Operator action" (en, de).
+- `service:new` refuses the name `operator`.
+- e2e:
+  - plans change through `pnpm cli plan change` (`e2e-operator.ts` and its helpers are gone);
+  - `operator.spec.ts`: a plan change shows up as operator actions in the tenant's activity.
+- ADR 0038. Amended: ADR 0019, 0020, 0021 and 0034.
+- Handbook:
+  - "Add an operator action" in `using-the-foundation.md`;
+  - the `pnpm cli` rows in `running-and-checking.md` and the root README;
+  - `architecture.md`, `getting-started.md`, `glossary.md` (Operator) and the ADR index;
+  - the tenancy, entitlement and audit READMEs.
+
+**Decisions** (ADR 0038)
+
+- The operator is a service client of its own, recommended over SQL with per-operator roles or a cross-tenant user permission: every action is attributable to `operator-service` and audited.
+- The operator endpoints sit in the services that own the data, recommended over an admin service, since there is no second use for one.
+- "No record, no data": the record is written in the transaction of the read or the change, and a failed record fails the call.
+- Tenancy is the only existence check: the CLI looks every tenant up there first.
+- Entitlement's direct-database CLI stays as break-glass; it is not attributable.
+
+**Reviews** (all four ran to completion; no critical or high finding open)
+
+- Test:
+  - Critical, fixed: `operator.spec.ts` waited for a look-up the CLI skipped when given an id. The CLI now always looks the tenant up.
+  - High, fixed: no test that a failed record fails entitlement's call. Now the in-memory store can fail, and an integration test uses an outbox trigger.
+  - Mediums fixed:
+    - tenancy's failed record, tested against PostgreSQL and on all three routes;
+    - the policy changes no tenant (update, delete, insert);
+    - the operator's real token is refused on another service's route;
+    - `pnpm cli` exits 2 with the usage.
+  - Lows fixed: payload assertions, the other-service and 401 cases change nothing, a 400 for a non-UUID, paging records only its page, the default page, the 400s for `limit` and `after`, and the in-memory sort.
+- Database:
+  - Mediums fixed: the CLI always resolves the tenant through tenancy; tenancy reads and records in one transaction (`setTransactionTenant`).
+  - Lows fixed: the paging query is `slug > coalesce($1, '')`, the write-refusal test, inbox and sagas in the zero-count check, and the count query without string building.
+  - Recorded in ADR 0038: a slug that matches nothing is not recorded.
+- Security:
+  - Low fixed: the any-UUID finding, as above.
+  - Recorded in ADR 0038: rotate the shared secret when operators change; the policy applies to every role under row-level security; `fullScopeAllowed`.
+  - Answered: the audit service keeps all records in one control-plane database (ADR 0020), so a silo or failed tenant's records are stored like any other.
+- Architecture:
+  - Mediums fixed:
+    - the any-UUID finding;
+    - `operator` is a reserved service name;
+    - the operator groups are guarded as a whole (`callingServiceGuard`).
+  - Lows fixed: 401 and bearer security in the OpenAPI documents; tenancy's enums come from the domain; tenancy's action list is tested against the contract; ADR 0019 and 0021 passages marked as amended.
+  - Recorded: the CLI repeats `operator-service` (see Deferred).
+
+**Checks**
+
+- `pnpm verify`. The first run failed in notification's test, which expected every entitlement event to be handled; operator actions notify nobody, so the test now lists the two it handles.
+- `pnpm test:integration`: 14 of 14 tasks (4 min 6 s). Earlier runs failed:
+  - Keycloak's realm import, on the too-long description (below);
+  - once, a messaging test that timed out connecting to its container while the local stack ran (messaging is unchanged; it passed after);
+  - my new write-refusal test, which read the tenants back as the migrator, whom `FORCE` row-level security hides them from;
+  - once, a provisioning test (silo migration failure: the tenant stayed `provisioning`). Its code is unchanged, and it passed on the next two runs. Recorded under Deferred.
+- `pnpm infra:up`: the first run failed to create `operator-service`. Its description was longer than the 255 characters Keycloak stores, and Keycloak said only `unknown_error`. Shortened, and the realm test now checks the length.
+- `pnpm web:e2e`: 35 of 35, `operator.spec.ts` included.
+- `pnpm infra:test`: 67 of 67.
+- `pnpm copy:drill`: OK.
+- `pnpm check:template`: OK (in `verify`).
+- `pnpm images:scan`: not needed (no Dockerfile or service dependency changed).
+
+**Deferred**
+
+- Retiring entitlement's break-glass CLI (`node src/cli.ts plan assign`).
+- One client per operator, or a token exchange from the person's sign-in, so the audit trail names people (ADR 0038).
+- A local tenant read model in entitlement, so its operator endpoints answer 404 for an unknown tenant themselves.
+- Operator actions not in this stage: reading the audit trail, replaying dead letters, failed notification deliveries.
+- `TO <app role>` on the `app.*` policies; `fullScopeAllowed: false` on the service clients.
+- The CLI's `operator-service` is a copy of the contract's name (tooling does not depend on `@workspace/contracts`).
+- `operator.spec.ts` looks for its record among the panel's latest ones by time; many records written at once for South could push it off.
+- `provisioning.test.ts` "exits with 1 after a failing silo migration" failed once with the tenant still `provisioning`; the cause is not known yet.
+- The audit README never listed `billing.subscription.changed.v1` (Stage 32).
+- `apps/web/AGENTS.md` stays untracked (Stage 28's entry).

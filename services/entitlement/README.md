@@ -42,9 +42,21 @@ product replaces them with its own.
   not allowed, 503 when it gives no answer).
 - A recording is all or nothing: a quantity that would pass the limit records nothing.
 - Gauges cannot be recorded (422), and unknown meters are 404.
-- There is no HTTP operation that changes a plan: a tenant's users must not choose their own plan.
+- No tenant-scoped operation changes a plan: a tenant's users must not choose their own plan.
 
-## Operator CLI
+## Operator endpoints (docs/adr/0038)
+
+`GET /operator/tenants/{tenantId}/entitlements` and `PUT /operator/tenants/{tenantId}/plan` answer
+only the operator's own Keycloak client, `operator-service`. Every other token gets 403, a user's
+included. Each call records `entitlement.operator.acted.v1` (`{action, operator}`) in the
+transaction of the read or the plan change, so the audit service keeps it in the tenant's trail. A
+plan change is recorded even when the tenant was on that plan already. `pnpm cli plan show|change`
+calls them.
+
+## Break-glass CLI
+
+When the services are down, this CLI changes a plan straight in the database. It is not
+attributable to an operator; prefer `pnpm cli plan change`.
 
 ```sh
 node src/cli.ts plan assign --tenant <tenant id> --plan <free|solo|team|standard|enterprise>

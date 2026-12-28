@@ -70,6 +70,19 @@ export async function withTenantTransaction<T>(
   return withSettingsTransaction(pool, { [TENANT_SETTING]: tenantId.toLowerCase() }, work);
 }
 
+/**
+ * Scopes the rest of an open transaction to `tenantId`, with `set_config(..., true)` as
+ * withTenantTransaction does. For work that moves from tenant to tenant in one transaction, such as
+ * the operator's records (docs/adr/0038); the caller must have resolved each tenant on the server.
+ */
+export async function setTransactionTenant(
+  client: Pick<pg.PoolClient, 'query'>,
+  tenantId: string,
+): Promise<void> {
+  if (!UUID.test(tenantId)) throw new TransactionSettingError('The tenant id must be a UUID.');
+  await client.query('SELECT set_config($1, $2, true)', [TENANT_SETTING, tenantId.toLowerCase()]);
+}
+
 interface RoleRow {
   readonly role: string;
   readonly superuser: boolean;

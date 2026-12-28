@@ -8,11 +8,12 @@ import {
   MeterNotRecordableError,
   UnknownFeatureError,
   UnknownMeterError,
+  type Entitlements,
   type EntitlementUseCases,
   type MeterUsage,
 } from '../../application/entitlements.ts';
 import { UsageRuleError } from '../../domain/usage.ts';
-import type { entitlementOperations, meterUsageSchema } from './operations.ts';
+import type { entitlementOperations, entitlementsSchema, meterUsageSchema } from './operations.ts';
 
 function toJson(usage: MeterUsage): z.input<typeof meterUsageSchema> {
   return {
@@ -37,8 +38,16 @@ function toHttpProblem(error: unknown): unknown {
 }
 
 /** The request id (x-request-id) correlates the request with the events it causes. */
-function correlationId(): string {
+export function correlationId(): string {
   return getRequestContext()?.requestId ?? randomUUID();
+}
+
+export function entitlementsJson(found: Entitlements): z.input<typeof entitlementsSchema> {
+  return {
+    plan: { key: found.plan.key, name: found.plan.name },
+    features: [...found.features],
+    meters: found.meters.map(toJson),
+  };
 }
 
 export function entitlementHandlers(
@@ -46,12 +55,7 @@ export function entitlementHandlers(
 ): OperationHandlers<typeof entitlementOperations> {
   return {
     getEntitlements: async ({ params }, _request, response) => {
-      const found = await entitlements.getEntitlements(params.tenantId);
-      response.json({
-        plan: { key: found.plan.key, name: found.plan.name },
-        features: [...found.features],
-        meters: found.meters.map(toJson),
-      });
+      response.json(entitlementsJson(await entitlements.getEntitlements(params.tenantId)));
     },
     getFeature: async ({ params }, _request, response) => {
       const enabled = await entitlements

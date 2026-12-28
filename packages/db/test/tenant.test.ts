@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import type pg from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  setTransactionTenant,
   TransactionSettingError,
   withSettingsTransaction,
   withTenantTransaction,
@@ -22,6 +23,11 @@ function fakePool() {
   const connect = vi.fn(() => Promise.resolve(client));
   // Test double: only connect() and the client methods above are used.
   return { pool: { connect } as unknown as pg.Pool, client, connect };
+}
+
+/** Test double: only query() of the fake client is used. */
+function asClient(client: ReturnType<typeof fakePool>['client']): pg.PoolClient {
+  return client as unknown as pg.PoolClient;
 }
 
 const TENANT = '0b1c2d3e-0000-4000-8000-00000000000a';
@@ -54,6 +60,27 @@ describe('withTenantTransaction', () => {
         TransactionSettingError,
       );
       expect(connect).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('setTransactionTenant', () => {
+  it('scopes the rest of an open transaction to the tenant, local to the transaction', async () => {
+    const { client } = fakePool();
+    await setTransactionTenant(asClient(client), TENANT.toUpperCase());
+    expect(client.calls).toEqual([
+      { text: 'SELECT set_config($1, $2, true)', values: ['app.tenant_id', TENANT] },
+    ]);
+  });
+
+  it.each(['', 'not-a-uuid', `${TENANT}' OR true --`])(
+    'refuses the tenant id %j without a statement',
+    async (tenantId) => {
+      const { client } = fakePool();
+      await expect(setTransactionTenant(asClient(client), tenantId)).rejects.toThrow(
+        TransactionSettingError,
+      );
+      expect(client.calls).toEqual([]);
     },
   );
 });

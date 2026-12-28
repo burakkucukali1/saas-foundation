@@ -7,6 +7,8 @@ import {
   decisionRequest,
   ENTITLEMENT_EVENTS,
   ENTITLEMENT_KEY,
+  ENTITLEMENT_OPERATOR_ACTIONS,
+  entitlementOperatorActionPayload,
   invitationAcceptedPayload,
   invitationCreatedPayload,
   invitationRevokedPayload,
@@ -16,6 +18,7 @@ import {
   memberAddedPayload,
   membershipAppliedPayload,
   memberRemovedPayload,
+  OPERATOR_SERVICE,
   PERMISSION_KEY,
   PERMISSION_KEYS,
   PERMISSIONS,
@@ -23,6 +26,8 @@ import {
   subscriptionChangedPayload,
   SYSTEM_ROLES,
   TENANCY_EVENTS,
+  TENANCY_OPERATOR_ACTIONS,
+  tenancyOperatorActionPayload,
   tenantProvisionedPayload,
 } from '../src/index.ts';
 
@@ -261,6 +266,47 @@ describe('entitlement events v1', () => {
     ]) {
       expect(limitReachedPayload.safeParse({ ...counter, ...change }).success).toBe(false);
     }
+  });
+});
+
+describe('operator action events (docs/adr/0038)', () => {
+  it.each([
+    ['tenancy', tenancyOperatorActionPayload, TENANCY_OPERATOR_ACTIONS],
+    ['entitlement', entitlementOperatorActionPayload, ENTITLEMENT_OPERATOR_ACTIONS],
+  ] as const)(
+    'records which %s action the operator client took, and nothing else',
+    (_service, schema, actions) => {
+      for (const action of actions) {
+        expect(schema.safeParse({ action, operator: 'operator-service' }).success).toBe(true);
+      }
+      for (const payload of [
+        { action: 'tenants.delete', operator: 'operator-service' },
+        { action: actions[0], operator: '' },
+        { action: actions[0] },
+        { action: actions[0], operator: 'operator-service', reason: 'more' },
+      ]) {
+        expect(schema.safeParse(payload).success).toBe(false);
+      }
+    },
+  );
+
+  it('keeps the actions of one service apart from the other', () => {
+    expect(
+      tenancyOperatorActionPayload.safeParse({
+        action: 'plan.change',
+        operator: 'operator-service',
+      }).success,
+    ).toBe(false);
+    expect(
+      entitlementOperatorActionPayload.safeParse({
+        action: 'tenants.list',
+        operator: 'operator-service',
+      }).success,
+    ).toBe(false);
+  });
+
+  it('names the operator as the calling service of client operator-service', () => {
+    expect(`${OPERATOR_SERVICE}-service`).toBe('operator-service');
   });
 });
 

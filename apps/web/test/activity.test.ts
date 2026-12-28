@@ -70,6 +70,14 @@ describe('the detail of an activity', () => {
       'team: active',
     ],
     [record('billing.subscription.changed.v1', { plan: null, status: 'ended' }), 'ended'],
+    [
+      record('tenancy.operator.acted.v1', { action: 'tenant.show' }, 'operator-service'),
+      'tenant.show',
+    ],
+    [
+      record('entitlement.operator.acted.v1', { action: 'plan.change' }, 'operator-service'),
+      'plan.change',
+    ],
     [record('tenancy.member.added.v1', { subject: 'user-a', version: 1 }, 'user-a'), 'user-a'],
     [record('example.thing.happened.v1', {}, 'user-b'), 'user-b'],
   ])('of %j is %s', (given, detail) => {
@@ -82,6 +90,7 @@ describe('the detail of an activity', () => {
     record('entitlement.plan.changed.v1', { previousPlan: 'free' }),
     record('entitlement.limit.reached.v1', { meter: '' }),
     record('billing.subscription.changed.v1', { plan: 'team' }),
+    record('entitlement.operator.acted.v1', { action: 7 }, 'operator-service'),
     record('example.thing.happened.v1', {}),
   ])('is left out when the payload does not hold it: %j', (given) => {
     expect(activityDetail(given)).toBeUndefined();

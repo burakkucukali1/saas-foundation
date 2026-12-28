@@ -17,7 +17,7 @@ import {
   type PlanKey,
 } from '../domain/catalog.ts';
 import { consume, monthlyPeriodStart, planChangeReachedLimit } from '../domain/usage.ts';
-import { limitReached, planChanged, type OutgoingEvent } from './events.ts';
+import { limitReached, operatorActed, planChanged, type OutgoingEvent } from './events.ts';
 
 /** What the store holds for a tenant: its plan key (undefined: the default plan) and its usage. */
 export interface StoredUsage {
@@ -42,7 +42,12 @@ export interface Decision<T, V> {
  * commit together (transactional outbox, docs/adr/0012).
  */
 export interface EntitlementStore {
-  read(tenantId: string, periodStart: string): Promise<StoredUsage>;
+  /** `record`: events written with the read, in its transaction (an operator's, docs/adr/0038). */
+  read(
+    tenantId: string,
+    periodStart: string,
+    record?: readonly OutgoingEvent[],
+  ): Promise<StoredUsage>;
   /**
    * `write.value` is the counter's new value. The tenant's plan is read under a share lock, so a
    * plan change waits for the recording and the recording for a plan change.
@@ -161,6 +166,38 @@ export interface EntitlementUseCases {
    * later billing, never for the tenant's own users.
    */
   assignPlan(tenantId: string, plan: string, correlationId: string): Promise<PlanAssignment>;
+  /**
+   * The operator's reads and changes (docs/adr/0038): as getEntitlements and assignPlan, with
+   * `entitlement.operator.acted.v1` naming the operator's client written in the same transaction,
+   * also when the plan stays the same.
+   */
+  getEntitlementsForOperator(
+    tenantId: string,
+    operator: string,
+    correlationId: string,
+  ): Promise<Entitlements>;
+  assignPlanForOperator(
+    tenantId: string,
+    plan: string,
+    operator: string,
+    correlationId: string,
+  ): Promise<PlanAssignment>;
+}
+
+/** What a tenant's plan gives, and what of it is used in the period. */
+function entitlementsOf(stored: StoredUsage, periodStart: string): Entitlements {
+  const plan = planOf(stored.planKey);
+  return {
+    plan,
+    features: FEATURE_KEYS.filter((feature) => plan.features.includes(feature)),
+    meters: METER_KEYS.map((meter): MeterUsage => {
+      const { kind } = METERS[meter];
+      const limit = plan.limits[meter];
+      return kind === 'gauge'
+        ? { meter, kind, limit, used: stored.members }
+        : { meter, kind, limit, used: stored.counters[meter] ?? 0, periodStart };
+    }),
+  };
 }
 
 export function entitlementUseCases(dependencies: EntitlementDependencies): EntitlementUseCases {
@@ -168,19 +205,32 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
   return {
     async getEntitlements(tenantId) {
       const periodStart = monthlyPeriodStart(clock());
-      const stored = await store.read(tenantId, periodStart);
-      const plan = planOf(stored.planKey);
-      return {
-        plan,
-        features: FEATURE_KEYS.filter((feature) => plan.features.includes(feature)),
-        meters: METER_KEYS.map((meter): MeterUsage => {
-          const { kind } = METERS[meter];
-          const limit = plan.limits[meter];
-          return kind === 'gauge'
-            ? { meter, kind, limit, used: stored.members }
-            : { meter, kind, limit, used: stored.counters[meter] ?? 0, periodStart };
-        }),
-      };
+      return entitlementsOf(await store.read(tenantId, periodStart), periodStart);
+    },
+
+    async getEntitlementsForOperator(tenantId, operator, correlationId) {
+      const now = clock();
+      const periodStart = monthlyPeriodStart(now);
+      const acted = operatorActed({ action: 'plan.show', operator }, correlationId, now);
+      return entitlementsOf(await store.read(tenantId, periodStart, [acted]), periodStart);
+    },
+
+    async assignPlanForOperator(tenantId, plan, operator, correlationId) {
+      if (!isPlanKey(plan)) throw new UnknownPlanError(plan);
+      const now = clock();
+      const periodStart = monthlyPeriodStart(now);
+      const acted = operatorActed({ action: 'plan.change', operator }, correlationId, now);
+      return store.assignPlan(tenantId, periodStart, (stored) => {
+        const decision = decidePlanAssignment(stored, plan, { correlationId, now, periodStart });
+        // Unchanged, the plan is written as it is: the record of the action needs the write.
+        return {
+          result: decision.result,
+          write: {
+            value: decision.write?.value ?? plan,
+            events: [...(decision.write?.events ?? []), acted],
+          },
+        };
+      });
     },
 
     async isFeatureEnabled(tenantId, feature) {

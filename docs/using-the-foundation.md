@@ -10,6 +10,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **Authorization**: a permission catalog in code, roles as data (several permissions each, editable in the web app), scoped assignments, cached decisions.
 - **Plans and usage limits** (entitlement), **audit records** and **notifications** by email.
 - **Billing**: subscriptions bought on a payment provider's hosted pages set the tenant's plan; a fake provider for development and tests, Stripe as the first real one ([ADR 0037](adr/0037-billing-and-the-payment-provider-port.md)).
+- **Operator actions** in `pnpm cli` (list and show tenants, list members, show and change a plan), as the operator's own Keycloak client, each one recorded in the tenant's audit trail ([ADR 0038](adr/0038-operator-actions-as-a-service-client.md)).
 - **Events** with an outbox, an inbox, retries and dead-letter queues.
 - **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
 - **A web app** with a design-token theme, components, a page frame (header, sidebar, language switcher), two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
@@ -81,6 +82,15 @@ Details: [ADR 0013](adr/0013-access-and-authorization.md).
 5. The broker user may publish only types starting with the service's name, so no infrastructure change is needed.
 
 Details: [ADR 0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md) and `packages/messaging/README.md`.
+
+## Add an operator action
+
+1. **Endpoint:** add an operation to the service's `operatorOperations` (`src/presentation/http/operations.ts`), under `/operator/...`, with no permission and `authenticated: true`. The group is registered with `authorize: callingServiceGuard(OPERATOR_SERVICE)`, so only the client `operator-service` gets an answer; the handler reads the operator's client id after `requireCallingService`.
+2. **Record it:** give the action a value in the service's operator event contract (`TENANCY_OPERATOR_ACTIONS` or `ENTITLEMENT_OPERATOR_ACTIONS` in `@workspace/contracts`, and its local copy in the service). Write `<service>.operator.acted.v1` to the outbox of every tenant touched, before the answer: in the transaction of the change, or, for a read, in the tenant's transaction first. A service without such an event gets one, which the audit service then records (see Add an event).
+3. **Command:** add the command to `tooling/scripts/src/operator/operator-args.ts`, the call to `operator-api.ts`, the dispatch to `operator-run.ts`, and the test to `tooling/scripts/test/operator-cli.test.ts`.
+4. Update the `pnpm cli` rows in [running-and-checking.md](running-and-checking.md#every-pnpm-command).
+
+Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 
 ## Add a migration
 

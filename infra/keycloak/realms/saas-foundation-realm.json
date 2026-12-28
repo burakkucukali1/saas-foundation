@@ -99,6 +99,41 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "operator-service",
+      "name": "Operator (its own identity)",
+      "description": "The operator's identity for the actions of `pnpm cli` (docs/adr/0038): client credentials only, no user can sign in through it. Only it may call the operator endpoints, and every action is audited under its name.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${OPERATOR_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "platform API audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -110,7 +145,11 @@
       "enabled": true,
       "emailVerified": true,
       "credentials": [
-        { "type": "password", "value": "${LOCAL_TEST_USER_PASSWORD}", "temporary": false }
+        {
+          "type": "password",
+          "value": "${LOCAL_TEST_USER_PASSWORD}",
+          "temporary": false
+        }
       ]
     },
     {
@@ -121,7 +160,11 @@
       "enabled": true,
       "emailVerified": true,
       "credentials": [
-        { "type": "password", "value": "${LOCAL_TEST_USER_PASSWORD}", "temporary": false }
+        {
+          "type": "password",
+          "value": "${LOCAL_TEST_USER_PASSWORD}",
+          "temporary": false
+        }
       ]
     }
   ]

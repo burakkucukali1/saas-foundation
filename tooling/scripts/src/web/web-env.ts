@@ -70,7 +70,7 @@ export function sentryCheckEnv(
  * For the end-to-end tests only: the password of the fictional local users; Grafana's local admin
  * login, through which the observability tests read Tempo and Loki; and Mailpit's API, where the
  * notification tests read the emails (apps/web/e2e). An operator action of the tests runs through
- * e2e-operator.ts, which reads its secret itself.
+ * the operator CLI (../operator/cli.ts), which reads its secret itself.
  */
 export function e2eEnv(
   context: Pick<ComposeContext, 'ports'>,

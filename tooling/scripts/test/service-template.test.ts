@@ -72,6 +72,7 @@ describe('validateServiceName', () => {
     'tenancy',
     'guest',
     'admin',
+    'operator',
   ])('refuses the reserved name %s', (name) => {
     expect(() => {
       validateServiceName(name);

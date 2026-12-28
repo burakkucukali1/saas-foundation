@@ -2,7 +2,7 @@
 // the client credentials grant, so every token issued to it is the service's, never a user's.
 // Operations only a service may call require it (requireCallingService); a user's token is refused
 // there whatever its permissions.
-import { HttpProblem } from '@workspace/http';
+import { HttpProblem, type OperationGuard } from '@workspace/http';
 import type { Response } from 'express';
 import { principalOf } from './middleware.ts';
 import type { Principal } from './verify.ts';
@@ -36,4 +36,17 @@ export function callingService(principal: Principal): string | undefined {
  */
 export function requireCallingService(response: Response, service: string): void {
   if (callingService(principalOf(response)) !== service) throw new HttpProblem(403);
+}
+
+/**
+ * registerOperations' `authorize` for a group of operations only `service` may call (the operator's,
+ * docs/adr/0038): every operation of the group is guarded, so one whose handler forgets the check
+ * still refuses every other caller (403).
+ */
+export function callingServiceGuard(service: string): () => OperationGuard {
+  const guard: OperationGuard = (_input, _request, response) => {
+    requireCallingService(response, service);
+    return Promise.resolve();
+  };
+  return () => guard;
 }

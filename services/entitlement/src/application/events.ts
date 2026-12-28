@@ -13,6 +13,18 @@ const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 export const planChangedPayload = z.strictObject({ plan: key, previousPlan: key });
 
+export const OPERATOR_ACTED = 'entitlement.operator.acted.v1';
+
+/** What an operator did, and its Keycloak client (docs/adr/0038). */
+export const operatorActedPayload = z.strictObject({
+  action: z.enum(['plan.show', 'plan.change']),
+  operator: z
+    .string()
+    .min(1)
+    .max(255)
+    .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII without spaces'),
+});
+
 export const limitReachedPayload = z.strictObject({
   meter: key,
   limit: amount,
@@ -36,6 +48,15 @@ export function planChanged(
 ): OutgoingEvent {
   const payload = planChangedPayload.parse(change);
   return { type: PLAN_CHANGED, payload, correlationId, occurredAt };
+}
+
+export function operatorActed(
+  acted: z.input<typeof operatorActedPayload>,
+  correlationId: string,
+  occurredAt: Date,
+): OutgoingEvent {
+  const payload = operatorActedPayload.parse(acted);
+  return { type: OPERATOR_ACTED, payload, correlationId, occurredAt };
 }
 
 export function limitReached(

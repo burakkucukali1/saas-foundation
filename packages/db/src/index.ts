@@ -22,6 +22,7 @@ export {
   rowSecurityProblems,
   rowSecurityReadiness,
   TransactionSettingError,
+  setTransactionTenant,
   withSettingsTransaction,
   withTenantTransaction,
 } from './tenant.ts';

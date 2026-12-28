@@ -45,6 +45,21 @@ Without an answer, or without a service token, the operation fails with 503.
 Events (outbox): `tenancy.member.added.v1` and `.removed.v1`, `tenancy.invitation.created.v1`,
 `.accepted.v1` and `.revoked.v1`. None carries an address or a token.
 
+## Operator endpoints (docs/adr/0038)
+
+| Operation                                   | Answers                                      |
+| ------------------------------------------- | -------------------------------------------- |
+| `GET /operator/tenants?limit=&after=<slug>` | 200 a page of tenants in any status, by slug |
+| `GET /operator/tenants/{slug or id}`        | 200 the tenant; 404 none                     |
+| `GET /operator/tenants/{tenantId}/members`  | 200 its members, oldest first; 404 no tenant |
+
+Only the operator's own Keycloak client, `operator-service`, may call them; every other token gets
+403, a user's included. Each tenant shown is recorded in its own outbox as
+`tenancy.operator.acted.v1` (`{action, operator}`), in the transaction that read it and before the
+answer; a failed record fails the call and records nothing. The tenants are read across tenants through the policy `tenants_operator_lookup`, which holds
+only while the transaction sets `app.operator = 'on'`, and on `tenants` alone. `pnpm cli tenants
+list`, `tenant show` and `members list` call them.
+
 ## Provisioning
 
 `src/cli.ts` provisions a tenant as a saga (docs/adr/0015). From the repository root, against the
