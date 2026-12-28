@@ -12,6 +12,7 @@ import {
   memberUseCases,
   type MemberChecks,
 } from '../src/application/members.ts';
+import { operatorUseCases } from '../src/application/operator.ts';
 import { tenantUseCases } from '../src/application/tenants.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
 import {
@@ -23,6 +24,7 @@ import {
 } from './support/fake-members.ts';
 import { bearer, fakeVerifier } from './support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS, MEMBERSHIPS, NOBODY } from './support/fixtures.ts';
+import { inMemoryOperatorDirectory } from './support/in-memory-operator-directory.ts';
 import { inMemoryTenantDirectory } from './support/in-memory-tenant-directory.ts';
 
 const NOW = new Date('2026-12-27T10:00:00.000Z');
@@ -75,6 +77,11 @@ beforeAll(async () => {
       secrets: countingSecrets(),
       mailer,
       acceptUrl: (token) => `http://localhost:3000/invitations/accept?token=${token}`,
+      clock: () => NOW,
+    }),
+    // The operator's reads are covered by test/operator.test.ts.
+    operator: operatorUseCases({
+      directory: inMemoryOperatorDirectory([], []),
       clock: () => NOW,
     }),
     access,

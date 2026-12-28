@@ -151,6 +151,7 @@ services:
       LOCAL_TEST_USER_PASSWORD: ${LOCAL_TEST_USER_PASSWORD:?}
       WEB_CLIENT_SECRET: ${WEB_CLIENT_SECRET:?}
       TENANCY_CLIENT_SECRET: ${TENANCY_CLIENT_SECRET:?}
+      OPERATOR_CLIENT_SECRET: ${OPERATOR_CLIENT_SECRET:?}
       WEB_PORT: ${WEB_PORT:?}
     volumes:
       - ./keycloak/realms:/opt/keycloak/data/import:ro

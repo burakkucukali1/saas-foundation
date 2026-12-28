@@ -40,14 +40,17 @@ function tenantId(slug: string): string {
   return id;
 }
 
-/** As an operator would: puts the tenant on a plan (tooling/scripts/src/web/e2e-operator.ts). */
+/**
+ * As an operator does: puts the tenant on a plan with `pnpm cli plan change` (docs/adr/0038), as the
+ * operator's own client, so the change is audited.
+ */
 export function assignPlan(slug: string, plan: string): void {
   const result = spawnSync(
     process.execPath,
     [
-      'tooling/scripts/src/web/e2e-operator.ts',
+      'tooling/scripts/src/operator/cli.ts',
       'plan',
-      'assign',
+      'change',
       '--tenant',
       tenantId(slug),
       '--plan',

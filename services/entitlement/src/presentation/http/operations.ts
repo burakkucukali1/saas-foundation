@@ -2,9 +2,9 @@
 // Deny by default (docs/adr/0013): every operation requires a valid access token (Bearer, from
 // Keycloak; docs/adr/0009) and names the permission it needs. The access service decides whether the
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
-// security, docs/adr/0010). There is deliberately no operation that changes a tenant's plan: the
-// tenant's own users must not choose their plan; operators do (src/cli.ts), later billing
-// (docs/adr/0019).
+// security, docs/adr/0010). No operation a tenant's users can call changes its plan: operators do,
+// through the operator-only operations below (docs/adr/0038), and billing does through its events
+// (docs/adr/0037).
 import { ENTITLEMENT_KEY } from '@workspace/contracts';
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
@@ -77,5 +77,45 @@ export const entitlementOperations = [
     responses: { 200: { description: 'The usage after recording', schema: meterUsageSchema } },
     problems: [404, 409, 422],
     permission: 'entitlement.usage.record',
+  },
+] as const satisfies readonly ApiOperation[];
+
+export const assignPlanBody = z.strictObject({ plan: key.describe('A plan of the catalog') });
+
+export const planAssignmentSchema = z.strictObject({
+  plan: key,
+  previousPlan: key,
+  changed: z.boolean().describe('False when the tenant was on that plan already'),
+});
+
+const OPERATOR_ONLY =
+  'Only the operator’s own client (`operator-service`, docs/adr/0038) may call it; every other token, a user’s included, gets 403. The action is recorded in the tenant’s audit trail (`entitlement.operator.acted.v1`) in the same transaction.';
+
+/**
+ * The operator's operations (docs/adr/0038), for `pnpm cli`. No permission of a tenant: the caller
+ * must be the operator's own client, which the group's guard (callingServiceGuard) and each handler
+ * check.
+ */
+export const operatorOperations = [
+  {
+    operationId: 'getEntitlementsForOperator',
+    method: 'get',
+    path: '/operator/tenants/:tenantId/entitlements',
+    summary: `The tenant's plan, its features, and each meter's limit and usage. ${OPERATOR_ONLY}`,
+    params: tenantParams,
+    responses: { 200: { description: 'The entitlements', schema: entitlementsSchema } },
+    authenticated: true,
+    problems: [403],
+  },
+  {
+    operationId: 'assignPlanForOperator',
+    method: 'put',
+    path: '/operator/tenants/:tenantId/plan',
+    summary: `Put the tenant on a plan of the catalog; nobody is removed on a downgrade (docs/adr/0024). ${OPERATOR_ONLY}`,
+    params: tenantParams,
+    body: assignPlanBody,
+    responses: { 200: { description: 'The plan before and after', schema: planAssignmentSchema } },
+    authenticated: true,
+    problems: [403, 422],
   },
 ] as const satisfies readonly ApiOperation[];

@@ -105,6 +105,16 @@ describe('the audited events', () => {
       { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
       undefined,
     ],
+    [
+      TENANCY_EVENTS.operatorActed,
+      { action: 'tenants.list', operator: 'operator-service' },
+      'operator-service',
+    ],
+    [
+      ENTITLEMENT_EVENTS.operatorActed,
+      { action: 'plan.change', operator: 'operator-service' },
+      'operator-service',
+    ],
   ])('records %s with its payload and subject', async (type, payload, subject) => {
     await deliver(type, payload);
     expect(store.records.get(TENANT)).toEqual([
@@ -131,6 +141,8 @@ describe('the audited events', () => {
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a' }],
     [ENTITLEMENT_EVENTS.planChanged, 'standard'],
     [BILLING_EVENTS.subscriptionChanged, { plan: 'team', status: 'paused', version: 1 }],
+    [TENANCY_EVENTS.operatorActed, { action: 'plan.change', operator: 'operator-service' }],
+    [ENTITLEMENT_EVENTS.operatorActed, { action: 'plan.show' }],
   ])('refuses %s with a payload outside its contract, permanently', async (type, payload) => {
     await expect(deliver(type, payload)).rejects.toBeInstanceOf(PermanentEventError);
     expect(store.records.get(TENANT) ?? []).toEqual([]);

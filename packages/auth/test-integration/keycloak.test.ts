@@ -192,6 +192,17 @@ describe("a service's own identity (docs/adr/0034)", () => {
     expect(callingService(caller)).toBe('tenancy');
   });
 
+  it('gets the operator a token of its own, which names the operator (docs/adr/0038)', async () => {
+    const tokens = clientCredentialsTokens({
+      issuer: keycloak.issuer(),
+      clientId: serviceClientId('operator'),
+      clientSecret: keycloak.secrets.operatorClientSecret,
+    });
+    const caller = await verifier.verify(await tokens.token());
+    expect(caller.clientId).toBe('operator-service');
+    expect(callingService(caller)).toBe('operator');
+  });
+
   it("does not take a user's token for a service's", async () => {
     expect(callingService(await verifier.verify(alice.access_token))).toBeUndefined();
   });
@@ -227,6 +238,13 @@ describe("a service's own identity (docs/adr/0034)", () => {
       });
       expect(await post(await service.token())).toBe(204);
       expect(await post(alice.access_token)).toBe(403);
+      // The operator is a service of its own, not tenancy's stand-in (docs/adr/0038).
+      const operator = clientCredentialsTokens({
+        issuer: keycloak.issuer(),
+        clientId: serviceClientId('operator'),
+        clientSecret: keycloak.secrets.operatorClientSecret,
+      });
+      expect(await post(await operator.token())).toBe(403);
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

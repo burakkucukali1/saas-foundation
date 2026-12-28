@@ -3,8 +3,8 @@ import { listMailpit } from '@workspace/testing';
 import { assignPlan, NORTH, signInAs, WEST } from './support.ts';
 
 // Notifications through the whole stack: bob asks for his tenant's notifications by email on the
-// page; an operator changes the tenant's plan (tooling's e2e operator, which runs the entitlement
-// service's CLI with a password the tests never see); the entitlement
+// page; an operator changes the tenant's plan (`pnpm cli plan change`, as the operator's own client,
+// with a secret the tests never see, docs/adr/0038); the entitlement
 // service publishes the change, the notification service stores it and emails bob through Mailpit
 // (docs/adr/0019, 0021). West is bob's tenant, which no other test reads a plan of.
 

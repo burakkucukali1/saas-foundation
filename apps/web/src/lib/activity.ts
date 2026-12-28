@@ -56,6 +56,10 @@ export function activityDetail(record: AuditRecord): string | undefined {
       const plan = text(payload['plan']);
       return plan === undefined || status === undefined ? status : `${plan}: ${status}`;
     }
+    // What an operator did (docs/adr/0038); the record's subject names the operator.
+    case 'tenancy-operator-acted':
+    case 'entitlement-operator-acted':
+      return text(payload['action']);
     default:
       return record.subject;
   }

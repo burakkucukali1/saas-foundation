@@ -64,6 +64,8 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **OIDC (OpenID Connect).** The sign-in protocol between the web app and Keycloak, here the authorization code flow with PKCE.
 
+**Operator.** Whoever runs the platform, not a member of any tenant. An operator acts through `pnpm cli` as the Keycloak client `operator-service`, on operator-only endpoints, and every action is recorded in the audit trail of the tenant it touched (ADR 0038).
+
 **OTel (OpenTelemetry) and OTLP.** The standard for traces, logs and metrics, and its wire protocol. Services send OTLP to the OTel Collector.
 
 **Outbox.** A table in which a service writes an event in the same transaction as the change it describes. A relay publishes the rows to RabbitMQ afterwards, so no event is lost or sent for a rolled-back change.

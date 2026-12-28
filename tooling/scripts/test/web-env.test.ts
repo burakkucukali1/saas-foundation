@@ -53,7 +53,7 @@ describe('web app environment', () => {
       E2E_MAILPIT_URL: 'http://127.0.0.1:20026',
       WEB_TRUST_INCOMING_TRACE: 'true',
     });
-    // No service's database password reaches the tests or the app (e2e-operator.ts reads its own).
+    // No service's password reaches the tests or the app (the operator CLI reads its own secret).
     for (const env of [webEnv(context, dotenv), e2eEnv(context, dotenv)]) {
       expect(Object.values(env).join('\n')).not.toContain('entitlement');
     }

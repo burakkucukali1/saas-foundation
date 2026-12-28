@@ -63,6 +63,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                                                   |
 | `pnpm sentry:check`          | Send one test error to the Sentry project of `.env`'s `SENTRY_DSN`; prints `sent` or why not, never the DSN               |
 | `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)                                             |
+| `pnpm cli <operator action>` | `tenants list`, `tenant show`, `members list`, `plan show`, `plan change`: audited, as `operator-service` (ADR 0038)      |
 
 ## Repository layout
 

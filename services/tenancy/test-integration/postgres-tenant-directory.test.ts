@@ -13,6 +13,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { invitationUseCases } from '../src/application/invitations.ts';
 import { memberUseCases, type MemberChecks } from '../src/application/members.ts';
+import { operatorUseCases } from '../src/application/operator.ts';
 import { tenantUseCases } from '../src/application/tenants.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Tenant } from '../src/domain/tenant.ts';
@@ -23,6 +24,7 @@ import {
 import { invitationSecrets } from '../src/infrastructure/invitation-secrets.ts';
 import { postgresInvitationStore } from '../src/infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
+import { postgresOperatorDirectory } from '../src/infrastructure/postgres-operator-directory.ts';
 import { createServiceApp } from '../src/presentation/http/app.ts';
 import { fakeAccessClient } from '../test/support/fake-members.ts';
 import { bearer, fakeVerifier } from '../test/support/fake-verifier.ts';
@@ -249,6 +251,11 @@ describe('the HTTP API on the database', () => {
         secrets: invitationSecrets,
         mailer: { send: () => Promise.reject(new Error('not asked here')) },
         acceptUrl: () => 'http://localhost/not-asked-here',
+        clock: () => new Date(),
+      }),
+      // Covered by postgres-operator-directory.test.ts.
+      operator: operatorUseCases({
+        directory: postgresOperatorDirectory(app()),
         clock: () => new Date(),
       }),
       access: fakeAccessClient(() => false),

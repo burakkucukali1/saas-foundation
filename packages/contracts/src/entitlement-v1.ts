@@ -2,6 +2,7 @@
 // under its own broker user; the tenant is the envelope's. A change that is not backwards compatible
 // is a new version next to this one, never an edit of it.
 import { z } from 'zod';
+import { subjectSchema } from './access-v1.ts';
 
 /** A plan, feature or meter key of the entitlement service's catalog, such as `free` or `api-calls`. */
 export const ENTITLEMENT_KEY = /^[a-z][a-z0-9-]{0,62}$/;
@@ -16,7 +17,21 @@ export const ENTITLEMENT_EVENTS = {
    * number of members. Sent once each time the usage crosses the limit from below.
    */
   limitReached: 'entitlement.limit.reached.v1',
+  /**
+   * An operator read or changed the tenant's plan (docs/adr/0038). A change publishes `planChanged`
+   * as well, in the same transaction and with the same correlation id.
+   */
+  operatorActed: 'entitlement.operator.acted.v1',
 } as const;
+
+/** What an operator did in entitlement (docs/adr/0038). */
+export const ENTITLEMENT_OPERATOR_ACTIONS = ['plan.show', 'plan.change'] as const;
+
+export const entitlementOperatorActionPayload = z.strictObject({
+  action: z.enum(ENTITLEMENT_OPERATOR_ACTIONS),
+  /** The operator's Keycloak client, such as `operator-service`. */
+  operator: subjectSchema,
+});
 
 export const planChangedPayload = z.strictObject({
   plan: key,
@@ -34,3 +49,5 @@ export const limitReachedPayload = z.strictObject({
 
 export type PlanChangedPayload = z.infer<typeof planChangedPayload>;
 export type LimitReachedPayload = z.infer<typeof limitReachedPayload>;
+export type EntitlementOperatorAction = (typeof ENTITLEMENT_OPERATOR_ACTIONS)[number];
+export type EntitlementOperatorActionPayload = z.infer<typeof entitlementOperatorActionPayload>;

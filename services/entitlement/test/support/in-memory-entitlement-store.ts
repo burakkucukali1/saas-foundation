@@ -23,9 +23,14 @@ export function inMemoryEntitlements(): {
   readonly tenant: (tenantId: string) => TenantState;
   /** Forgets every tenant and event, for a test that starts from nothing. */
   readonly reset: () => void;
+  /** Set `recording` to make every write of an operator's record fail, as a broken outbox would. */
+  readonly faults: { recording: boolean };
 } {
   const tenants = new Map<string, TenantState>();
   const events: { tenantId: string; event: OutgoingEvent }[] = [];
+  const faults = { recording: false };
+  const refusesRecord = (list: readonly OutgoingEvent[]): boolean =>
+    faults.recording && list.some((event) => event.type === 'entitlement.operator.acted.v1');
   const tenant = (tenantId: string): TenantState => {
     let state = tenants.get(tenantId);
     if (state === undefined) {
@@ -39,7 +44,9 @@ export function inMemoryEntitlements(): {
   };
 
   const store: EntitlementStore = {
-    read(tenantId, periodStart) {
+    read(tenantId, periodStart, record = []) {
+      if (refusesRecord(record)) return Promise.reject(new Error('fictional outbox failure'));
+      publish(tenantId, record);
       const state = tenants.get(tenantId);
       const counters: Record<string, number> = {};
       for (const [key, used] of state?.counters ?? []) {
@@ -68,10 +75,11 @@ export function inMemoryEntitlements(): {
     },
     async assignPlan(tenantId, periodStart, decide) {
       try {
-        const { counters } = await store.read(tenantId, periodStart);
+        const { counters } = await store.read(tenantId, periodStart, []);
         const state = tenant(tenantId);
         const decision = decide({ planKey: state.planKey, members: state.members, counters });
         if (decision.write !== undefined) {
+          if (refusesRecord(decision.write.events)) throw new Error('fictional outbox failure');
           state.planKey = decision.write.value;
           publish(tenantId, decision.write.events);
         }
@@ -122,5 +130,5 @@ export function inMemoryEntitlements(): {
     tenants.clear();
     events.length = 0;
   };
-  return { store, writerFor, events, tenant, reset };
+  return { store, writerFor, events, tenant, reset, faults };
 }

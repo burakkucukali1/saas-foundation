@@ -1,4 +1,9 @@
-import { requireAuthentication, type AccessTokenVerifier } from '@workspace/auth';
+import {
+  callingServiceGuard,
+  requireAuthentication,
+  type AccessTokenVerifier,
+} from '@workspace/auth';
+import { OPERATOR_SERVICE } from '@workspace/contracts';
 import { authorizeOperations, type AccessClient } from '@workspace/authz';
 import {
   buildOpenApiDocument,
@@ -10,7 +15,8 @@ import type { Logger } from '@workspace/logger';
 import type { Express } from 'express';
 import type { EntitlementUseCases } from '../../application/entitlements.ts';
 import { entitlementHandlers } from './handlers.ts';
-import { API_INFO, entitlementOperations } from './operations.ts';
+import { API_INFO, entitlementOperations, operatorOperations } from './operations.ts';
+import { operatorHandlers } from './operator-handlers.ts';
 
 export interface ServiceAppOptions {
   readonly logger: Logger;
@@ -24,7 +30,8 @@ export interface ServiceAppOptions {
  * The service's HTTP app: the common behaviour of @workspace/http plus this service's operations.
  * Deny by default: everything after the health endpoints requires an access token, and every
  * operation runs only when the access service allows the caller its permission in the tenant of the
- * path (docs/adr/0013). An operation without a permission keeps the app from starting.
+ * path (docs/adr/0013). An operation without a permission keeps the app from starting; the
+ * operator's operations instead need the operator's own client (docs/adr/0038).
  */
 export function createServiceApp(options: ServiceAppOptions): Express {
   return createHttpApp({
@@ -35,11 +42,16 @@ export function createServiceApp(options: ServiceAppOptions): Express {
       registerOperations(app, entitlementOperations, entitlementHandlers(options.entitlements), {
         authorize: authorizeOperations(options.access, options.logger),
       });
+      // The operator's own client only, checked in each handler (docs/adr/0038).
+      // The whole group answers the operator's own client only (docs/adr/0038).
+      registerOperations(app, operatorOperations, operatorHandlers(options.entitlements), {
+        authorize: callingServiceGuard(OPERATOR_SERVICE),
+      });
     },
   });
 }
 
 /** The OpenAPI document of this service; openapi.json is generated from it (pnpm openapi). */
 export function openApiDocument(): Record<string, unknown> {
-  return buildOpenApiDocument(API_INFO, entitlementOperations);
+  return buildOpenApiDocument(API_INFO, [...entitlementOperations, ...operatorOperations]);
 }

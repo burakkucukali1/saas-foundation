@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator)
+- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator), docs/adr/0038 (an operator changes a plan through the entitlement service's API, audited; the database CLI is break-glass)
 
 ## Context
 
@@ -29,7 +29,7 @@ Stage 12 adds entitlement and metering: plans, the features and limits they give
 ### A tenant's plan changes only through the operator CLI
 
 - `node src/cli.ts plan assign --tenant <id> --plan <key>`, through the use case `assignPlan`.
-- There is no HTTP operation for it. Every permission is held by the tenant's `owner` (ADR 0013), so a permission would let owners pick the largest plan.
+- There is no HTTP operation for it. Every permission is held by the tenant's `owner` (ADR 0013), so a permission would let owners pick the largest plan. (Amended by ADR 0038: an operator-only operation, `PUT /operator/tenants/{id}/plan`, now does it for `pnpm cli plan change`, audited; this CLI stays as break-glass.)
 - The CLI is the first piece of the admin console (CLI first, later). Billing (later) will call the same use case from its events.
 - A tenant the service has not heard of is on the default plan: there is no row to create at provisioning, and the provisioning saga (ADR 0015) does not wait for this service.
 

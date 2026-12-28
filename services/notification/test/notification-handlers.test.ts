@@ -49,14 +49,16 @@ function setup(): ReturnType<typeof inMemoryNotifications> & {
 }
 
 describe('the handled events', () => {
-  it('are the entitlement events and the tenancy service’s membership events', () => {
+  it('are the entitlement events about the tenant and the tenancy service’s membership events', () => {
     const handlers = notificationHandlers(
       notificationUseCases({ store: inMemoryNotifications().store, clock: () => NOW }),
       () => inMemoryNotifications().inboxFor(undefined, TENANT),
     );
+    // An operator's action is for the audit trail only (docs/adr/0038): nobody is notified of it.
     expect(Object.keys(handlers).sort()).toEqual(
       [
-        ...Object.values(ENTITLEMENT_EVENTS),
+        ENTITLEMENT_EVENTS.planChanged,
+        ENTITLEMENT_EVENTS.limitReached,
         TENANCY_EVENTS.memberAdded,
         TENANCY_EVENTS.memberRemoved,
       ].sort(),

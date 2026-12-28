@@ -1,10 +1,11 @@
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { createHttpApp } from '@workspace/http';
+import { createHttpApp, registerOperations } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   callingService,
+  callingServiceGuard,
   requireAuthentication,
   requireCallingService,
   serviceClientId,
@@ -56,6 +57,7 @@ describe('callingService', () => {
 });
 
 const tokens: Readonly<Record<string, Principal>> = {
+  operator: principal('operator-service', 'service-account-operator-service'),
   tenancy: principal('tenancy-service', 'service-account-tenancy-service'),
   access: principal('access-service', 'service-account-access-service'),
   alice: principal('web', 'alice'),
@@ -83,6 +85,27 @@ beforeAll(async () => {
         requireCallingService(response, 'tenancy');
         response.status(204).end();
       });
+      // A handler that checks nothing itself: the group's guard refuses for it.
+      registerOperations(
+        router,
+        [
+          {
+            operationId: 'operatorPing',
+            method: 'post',
+            path: '/internal/operator-pings',
+            summary: 'A fictional operator-only operation',
+            authenticated: true,
+            responses: { 204: { description: 'Done' } },
+          },
+        ] as const,
+        {
+          operatorPing: (_input, _request, response) => {
+            response.status(204).end();
+            return Promise.resolve();
+          },
+        },
+        { authorize: callingServiceGuard('operator') },
+      );
     },
   });
   server = app.listen(0, '127.0.0.1');
@@ -94,8 +117,8 @@ afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
 });
 
-async function call(token: string): Promise<number> {
-  const response = await fetch(`${base}/internal/removals`, {
+async function call(token: string, path = '/internal/removals'): Promise<number> {
+  const response = await fetch(`${base}${path}`, {
     method: 'POST',
     headers: { authorization: `Bearer ${token}` },
   });
@@ -111,5 +134,15 @@ describe('requireCallingService', () => {
   it("refuses a user's token and another service's with 403", async () => {
     expect(await call('alice')).toBe(403);
     expect(await call('access')).toBe(403);
+    // The operator is a service of its own, not any service's stand-in (docs/adr/0038).
+    expect(await call('operator')).toBe(403);
+  });
+});
+
+describe('callingServiceGuard', () => {
+  it('lets only the named service reach every operation of its group', async () => {
+    expect(await call('operator', '/internal/operator-pings')).toBe(204);
+    expect(await call('tenancy', '/internal/operator-pings')).toBe(403);
+    expect(await call('alice', '/internal/operator-pings')).toBe(403);
   });
 });

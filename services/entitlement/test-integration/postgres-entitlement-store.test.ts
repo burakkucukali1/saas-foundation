@@ -323,6 +323,57 @@ describe('postgresEntitlementStore', () => {
   });
 });
 
+describe("the operator's actions (docs/adr/0038)", () => {
+  it('records a read in the tenant’s outbox, with the read', async () => {
+    const found = await useCases().getEntitlementsForOperator(TENANT_A, 'operator-service', 'op-1');
+    expect(found.plan.key).toBe('free');
+    expect(await outbox()).toEqual([
+      {
+        tenant_id: TENANT_A,
+        type: 'entitlement.operator.acted.v1',
+        payload: { action: 'plan.show', operator: 'operator-service' },
+      },
+    ]);
+  });
+
+  it('records a change with the plan change, also one to the plan it had', async () => {
+    await useCases().assignPlanForOperator(TENANT_A, 'team', 'operator-service', 'op-1');
+    await useCases().assignPlanForOperator(TENANT_A, 'team', 'operator-service', 'op-2');
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('team');
+    // The use cases' clock stands still here, so the outbox's order is by type.
+    const acted = { action: 'plan.change', operator: 'operator-service' };
+    expect((await outbox()).map((row) => [row.tenant_id, row.type, row.payload])).toEqual([
+      [TENANT_A, 'entitlement.operator.acted.v1', acted],
+      [TENANT_A, 'entitlement.operator.acted.v1', acted],
+      [TENANT_A, 'entitlement.plan.changed.v1', { plan: 'team', previousPlan: 'free' }],
+    ]);
+  });
+
+  it('changes nothing when the record cannot be written: the change and the record are one transaction', async () => {
+    await migrator().query(
+      `CREATE FUNCTION refuse_operator_record() RETURNS trigger LANGUAGE plpgsql AS $$
+       BEGIN RAISE EXCEPTION 'fictional outbox failure'; END $$`,
+    );
+    await migrator().query(
+      `CREATE TRIGGER refuse_operator_record BEFORE INSERT ON outbox FOR EACH ROW
+       WHEN (NEW.type = 'entitlement.operator.acted.v1') EXECUTE FUNCTION refuse_operator_record()`,
+    );
+    try {
+      await expect(
+        useCases().assignPlanForOperator(TENANT_A, 'team', 'operator-service', 'op-1'),
+      ).rejects.toThrow('fictional outbox failure');
+      await expect(
+        useCases().getEntitlementsForOperator(TENANT_A, 'operator-service', 'op-2'),
+      ).rejects.toThrow('fictional outbox failure');
+    } finally {
+      await migrator().query('DROP TRIGGER IF EXISTS refuse_operator_record ON outbox');
+      await migrator().query('DROP FUNCTION IF EXISTS refuse_operator_record()');
+    }
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('free');
+    expect(await outbox()).toEqual([]);
+  });
+});
+
 describe('postgresMembershipWriter', () => {
   it('counts a removal delivered twice once', async () => {
     await member(TENANT_A, 'user-a', 1, true);

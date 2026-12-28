@@ -5,7 +5,8 @@ import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { subjectSchema } from '@workspace/contracts';
 import { z } from 'zod';
 import { INVITATION_LOCALES } from '../../domain/invitation.ts';
-import { TENANT_SLUG } from '../../domain/tenant.ts';
+import { TENANT_STATUSES } from '../../domain/provisioning.ts';
+import { PLACEMENTS, TENANT_SLUG } from '../../domain/tenant.ts';
 
 export const API_INFO: ApiInfo = {
   title: 'tenancy service',
@@ -155,6 +156,74 @@ export const invitationOperations = [
     responses: { 204: { description: 'Withdrawn' } },
     problems: [404],
     permission: 'tenancy.members.manage',
+  },
+] as const satisfies readonly ApiOperation[];
+
+export const operatorTenantSchema = z.strictObject({
+  id: z.uuid(),
+  slug: z.string().regex(TENANT_SLUG),
+  name: z.string(),
+  placement: z.enum(PLACEMENTS),
+  status: z.enum(TENANT_STATUSES),
+  createdAt: z.iso.datetime(),
+});
+
+export const operatorTenantsQuery = z.strictObject({
+  limit: z.coerce.number().int().min(1).max(100).default(100),
+  after: z.string().regex(TENANT_SLUG).optional().describe('The last slug of the page before'),
+});
+
+export const operatorTenantParams = z.strictObject({
+  tenant: z.union([z.uuid(), z.string().regex(TENANT_SLUG)]).describe("The tenant's slug or id"),
+});
+
+const OPERATOR_ONLY =
+  'Only the operator’s own client (`operator-service`, docs/adr/0038) may call it; every other token, a user’s included, gets 403. Each tenant shown is recorded in its audit trail (`tenancy.operator.acted.v1`) before the answer.';
+
+/**
+ * The operator's reads (docs/adr/0038), for `pnpm cli`. No permission of a tenant: the caller must be
+ * the operator's own client, which the group's guard (callingServiceGuard) and each handler check.
+ */
+export const operatorOperations = [
+  {
+    operationId: 'listTenantsForOperator',
+    method: 'get',
+    path: '/operator/tenants',
+    summary: `Every tenant, in any status, by slug. ${OPERATOR_ONLY}`,
+    query: operatorTenantsQuery,
+    responses: {
+      200: {
+        description: 'A page of tenants',
+        schema: z.strictObject({ items: z.array(operatorTenantSchema) }),
+      },
+    },
+    authenticated: true,
+    problems: [403],
+  },
+  {
+    operationId: 'getTenantForOperator',
+    method: 'get',
+    path: '/operator/tenants/:tenant',
+    summary: `A tenant by its slug or id. ${OPERATOR_ONLY}`,
+    params: operatorTenantParams,
+    responses: { 200: { description: 'The tenant', schema: operatorTenantSchema } },
+    authenticated: true,
+    problems: [403, 404],
+  },
+  {
+    operationId: 'listMembersForOperator',
+    method: 'get',
+    path: '/operator/tenants/:tenantId/members',
+    summary: `A tenant's members, oldest first. ${OPERATOR_ONLY}`,
+    params: membersParams,
+    responses: {
+      200: {
+        description: 'The members',
+        schema: z.strictObject({ items: z.array(memberSchema) }),
+      },
+    },
+    authenticated: true,
+    problems: [403, 404],
   },
 ] as const satisfies readonly ApiOperation[];
 

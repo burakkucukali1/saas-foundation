@@ -9,6 +9,7 @@ import {
   assignmentsChangedPayload,
   BILLING_EVENTS,
   ENTITLEMENT_EVENTS,
+  entitlementOperatorActionPayload,
   invitationAcceptedPayload,
   invitationCreatedPayload,
   invitationRevokedPayload,
@@ -21,6 +22,7 @@ import {
   roleChangedV2Payload,
   subscriptionChangedPayload,
   TENANCY_EVENTS,
+  tenancyOperatorActionPayload,
   tenantProvisionedPayload,
 } from '@workspace/contracts';
 import {
@@ -112,6 +114,15 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
   ),
   [ENTITLEMENT_EVENTS.planChanged]: audited(planChangedPayload),
   [ENTITLEMENT_EVENTS.limitReached]: audited(limitReachedPayload),
+  // The operator's client acted (docs/adr/0038).
+  [TENANCY_EVENTS.operatorActed]: audited(
+    tenancyOperatorActionPayload,
+    (payload) => payload.operator,
+  ),
+  [ENTITLEMENT_EVENTS.operatorActed]: audited(
+    entitlementOperatorActionPayload,
+    (payload) => payload.operator,
+  ),
   [BILLING_EVENTS.subscriptionChanged]: audited(subscriptionChangedPayload),
 };
 

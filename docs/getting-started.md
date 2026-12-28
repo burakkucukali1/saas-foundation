@@ -68,6 +68,8 @@ A fresh stack has no tenants, so `alice` and `bob` see an empty tenant list. The
 
   `<user id>` is the Keycloak user id (the token's `sub`), not the username. Sign in as that user and open the account page (`/account`): it shows "Your user ID". The e2e setup gets it from a token instead (`tooling/scripts/src/web/e2e-fixtures.ts`). The command prints one JSON line with the `tenantId`. Running it again finishes or returns the same tenant. Details: [ADR 0015](adr/0015-tenant-provisioning-saga-and-silo-placement.md).
 
+Then, as an operator, `pnpm cli tenants list` shows it and `pnpm cli plan change --tenant acme --plan team` puts it on another plan. Each action is recorded in the tenant's activity ([ADR 0038](adr/0038-operator-actions-as-a-service-client.md)). After pulling this change, run `pnpm env:init` (new key `OPERATOR_CLIENT_SECRET`) and `pnpm infra:up` (new Keycloak client `operator-service`).
+
 ## Ports
 
 Every port is `portBase` plus a fixed offset (`tooling/scripts/src/infra/ports.ts`). `portBase` is `15000`, from `project.config.json`. A copy chooses another with `pnpm project:init --port-base <n>`. All host ports bind to `127.0.0.1` only.

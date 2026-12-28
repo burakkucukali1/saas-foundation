@@ -20,6 +20,7 @@ import { startOutboxRelay } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { invitationUseCases } from './application/invitations.ts';
 import { memberUseCases } from './application/members.ts';
+import { operatorUseCases } from './application/operator.ts';
 import { tenantUseCases } from './application/tenants.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
 import { httpInvitationMailer } from './infrastructure/http-invitation-mailer.ts';
@@ -27,6 +28,7 @@ import { httpMemberChecks } from './infrastructure/http-member-checks.ts';
 import { invitationSecrets } from './infrastructure/invitation-secrets.ts';
 import { postgresInvitationStore } from './infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from './infrastructure/postgres-member-store.ts';
+import { postgresOperatorDirectory } from './infrastructure/postgres-operator-directory.ts';
 import { postgresTenantDirectory } from './infrastructure/postgres-tenant-directory.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 
@@ -94,6 +96,8 @@ const app = createServiceApp({
     },
     clock,
   }),
+  // The operator's reads, each recorded for the tenants it shows (docs/adr/0038).
+  operator: operatorUseCases({ directory: postgresOperatorDirectory(pool), clock }),
   access,
   verifier: createAccessTokenVerifier({
     issuer: config.OIDC_ISSUER,

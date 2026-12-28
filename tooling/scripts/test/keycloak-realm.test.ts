@@ -101,7 +101,16 @@ describe("the services' own clients that infra:up applies (docs/adr/0034)", () =
     const clients = readServiceClients(realm);
     expect(clients.map((client) => [client.clientId, client.secretKey])).toEqual([
       ['tenancy-service', 'TENANCY_CLIENT_SECRET'],
+      ['operator-service', 'OPERATOR_CLIENT_SECRET'],
     ]);
+    // Keycloak stores a client's name and description in 255 characters; a longer one fails the
+    // creation of the client in a running realm, with an unknown error only.
+    for (const client of clients) {
+      for (const field of ['name', 'description']) {
+        const value = client.representation[field];
+        expect(typeof value === 'string' ? value.length : 0).toBeLessThanOrEqual(255);
+      }
+    }
   });
 
   it('refuses a service client that allows a user to sign in, or holds a literal secret', () => {

@@ -165,7 +165,9 @@
         "tenancy-invitation-created": "Einladung gesendet",
         "tenancy-invitation-accepted": "Einladung angenommen",
         "tenancy-invitation-revoked": "Einladung zurückgezogen",
-        "billing-subscription-changed": "Abonnement geändert"
+        "billing-subscription-changed": "Abonnement geändert",
+        "tenancy-operator-acted": "Operator-Aktion",
+        "entitlement-operator-acted": "Operator-Aktion"
       }
     },
     "members": {

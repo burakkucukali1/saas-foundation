@@ -1,6 +1,7 @@
 import {
   ENTITLEMENT_EVENTS,
   ENTITLEMENT_KEY,
+  entitlementOperatorActionPayload,
   limitReachedPayload,
   PERMISSION_KEYS,
   planChangedPayload,
@@ -16,6 +17,13 @@ describe('the copies of the entitlement contract v1', () => {
   it('publish the event types of the contract', () => {
     expect(events.PLAN_CHANGED).toBe(ENTITLEMENT_EVENTS.planChanged);
     expect(events.LIMIT_REACHED).toBe(ENTITLEMENT_EVENTS.limitReached);
+    expect(events.OPERATOR_ACTED).toBe(ENTITLEMENT_EVENTS.operatorActed);
+  });
+
+  it("has the operator action's payload schema of the contract (docs/adr/0038)", () => {
+    expect(z.toJSONSchema(events.operatorActedPayload)).toEqual(
+      z.toJSONSchema(entitlementOperatorActionPayload),
+    );
   });
 
   it('have the payload schemas of the contract', () => {

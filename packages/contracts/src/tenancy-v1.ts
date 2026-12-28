@@ -22,6 +22,8 @@ export const TENANCY_EVENTS = {
   invitationAccepted: 'tenancy.invitation.accepted.v1',
   /** An invitation was withdrawn before it was accepted, or its email could not be sent. */
   invitationRevoked: 'tenancy.invitation.revoked.v1',
+  /** An operator read the tenant's data (docs/adr/0038): one record per tenant it saw. */
+  operatorActed: 'tenancy.operator.acted.v1',
 } as const;
 
 /**
@@ -73,7 +75,18 @@ export const invitationRevokedPayload = z.strictObject({
   reason: z.enum(['withdrawn', 'not-sent']),
 });
 
+/** What an operator did in tenancy (docs/adr/0038). */
+export const TENANCY_OPERATOR_ACTIONS = ['tenants.list', 'tenant.show', 'members.list'] as const;
+
+export const tenancyOperatorActionPayload = z.strictObject({
+  action: z.enum(TENANCY_OPERATOR_ACTIONS),
+  /** The operator's Keycloak client, such as `operator-service`. */
+  operator: subjectSchema,
+});
+
 export type MemberAddedPayload = z.infer<typeof memberAddedPayload>;
+export type TenancyOperatorAction = (typeof TENANCY_OPERATOR_ACTIONS)[number];
+export type TenancyOperatorActionPayload = z.infer<typeof tenancyOperatorActionPayload>;
 export type InvitationCreatedPayload = z.infer<typeof invitationCreatedPayload>;
 export type InvitationAcceptedPayload = z.infer<typeof invitationAcceptedPayload>;
 export type InvitationRevokedPayload = z.infer<typeof invitationRevokedPayload>;
