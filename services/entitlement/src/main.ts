@@ -19,10 +19,12 @@ import { shutdownTelemetry } from '@workspace/telemetry';
 import { entitlementUseCases } from './application/entitlements.ts';
 import { membershipUseCases } from './application/memberships.ts';
 import { subscriptionUseCases } from './application/subscriptions.ts';
+import { tenantUseCases } from './application/tenants.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
 import { postgresEntitlementStore } from './infrastructure/postgres-entitlement-store.ts';
 import { postgresMembershipWriter } from './infrastructure/postgres-membership-writer.ts';
 import { postgresSubscriptionWriter } from './infrastructure/postgres-subscription-writer.ts';
+import { postgresTenantWriter } from './infrastructure/postgres-tenant-writer.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 import {
   MEMBERSHIP_CONSUMER,
@@ -32,6 +34,7 @@ import {
   SUBSCRIPTION_CONSUMER,
   subscriptionHandlers,
 } from './presentation/messaging/subscription-handlers.ts';
+import { TENANT_CONSUMER, tenantHandlers } from './presentation/messaging/tenant-handlers.ts';
 
 const config = loadConfigOrExit(serviceConfig);
 const logger = createLogger({ name: SERVICE_NAME, level: config.LOG_LEVEL });
@@ -78,6 +81,16 @@ const subscriptions = startConsumer({
   handlers: subscriptionHandlers(subscriptionUseCases({ clock }), postgresSubscriptionWriter),
 });
 
+// Starts a tenant a user made for themselves on the self-service plan (docs/adr/0039).
+const tenants = startConsumer({
+  pool,
+  service: SERVICE_NAME,
+  name: TENANT_CONSUMER,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+  handlers: tenantHandlers(tenantUseCases(), postgresTenantWriter),
+});
+
 // Decisions of the access service, cached briefly and forgotten when its events say they changed
 // (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
 const access = createAccessClient({ baseUrl: config.ACCESS_URL });
@@ -109,6 +122,7 @@ await startServer({
     await invalidation.stop();
     await memberships.stop();
     await subscriptions.stop();
+    await tenants.stop();
     await relay.stop();
     await pool.end();
     await shutdownTelemetry();

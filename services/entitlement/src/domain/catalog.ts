@@ -50,8 +50,9 @@ export const PLANS = {
     features: [],
     limits: { members: 3, 'api-calls': 1000 },
   },
-  // One member only, assigned by an operator. Buying `team` through billing replaces it; when that
-  // subscription ends, the tenant goes to the default plan, not back to solo (docs/adr/0037).
+  // One member only: a self-service tenant starts on it (docs/adr/0039), and an operator may assign
+  // it. Buying `team` through billing replaces it; when that subscription ends, the tenant goes to
+  // the default plan, not back to solo (docs/adr/0037).
   solo: {
     key: 'solo',
     name: 'Solo',
@@ -86,6 +87,12 @@ export type PlanKey = keyof typeof PLANS;
  * when billing reports that its subscription pays for none any more.
  */
 export const DEFAULT_PLAN: PlanKey = 'free';
+
+/**
+ * A tenant a user made for themselves starts on this plan (docs/adr/0039): one member, so it cannot
+ * invite anyone until it buys a plan through billing. A copied product picks its own.
+ */
+export const SELF_SERVICE_PLAN: PlanKey = 'solo';
 
 export const PLAN_KEYS: readonly PlanKey[] = Object.keys(PLANS).filter(
   (key): key is PlanKey => key in PLANS,

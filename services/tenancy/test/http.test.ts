@@ -22,6 +22,7 @@ import {
   inMemoryMemberStore,
   recordingMailer,
 } from './support/fake-members.ts';
+import { unusedSelfService } from './support/fake-self-service.ts';
 import { bearer, fakeVerifier } from './support/fake-verifier.ts';
 import { ALICE, ATLAS, BOB, BOREAS, MEMBERSHIPS, NOBODY } from './support/fixtures.ts';
 import { inMemoryOperatorDirectory } from './support/in-memory-operator-directory.ts';
@@ -84,6 +85,8 @@ beforeAll(async () => {
       directory: inMemoryOperatorDirectory([], []),
       clock: () => NOW,
     }),
+    // Covered by test/self-service.test.ts.
+    selfService: unusedSelfService,
     access,
     verifier: fakeVerifier,
     readiness: { database: () => Promise.resolve() },

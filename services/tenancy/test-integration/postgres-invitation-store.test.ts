@@ -13,6 +13,7 @@ import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CreateResult, NewInvitation } from '../src/application/invitations.ts';
 import { SERVICE_NAME } from '../src/config.ts';
+import { INVITATION_BUDGET_WINDOW_MS, INVITATIONS_PER_DAY } from '../src/domain/invitation.ts';
 import type { Tenant } from '../src/domain/tenant.ts';
 import { postgresInvitationStore } from '../src/infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
@@ -326,6 +327,27 @@ describe('postgresInvitationStore', () => {
       'tenancy.member.added.v1',
     ]);
     expect(payloadOf(events, 'tenancy.invitation.accepted.v1')).toMatchObject({ invitationId: id });
+  });
+
+  it('makes no more than a day’s invitations of a tenant, the withdrawn ones counted', async () => {
+    for (let each = 0; each < INVITATIONS_PER_DAY; each += 1) {
+      const id = await invitedId(`guest-${String(each)}@example.test`);
+      await store().revoke(ATLAS.id, id, ALICE, 'withdrawn', 'r', NOW);
+    }
+    await expect(invite('one-more@example.test')).resolves.toEqual({ status: 'budget' });
+    // Another tenant has its own day; a day later, this one has a new one.
+    await expect(
+      store().create(BOREAS.id, invitation('one-more@example.test'), null, 'r'),
+    ).resolves.toMatchObject({ status: 'created' });
+    const tomorrow = new Date(NOW.getTime() + INVITATION_BUDGET_WINDOW_MS);
+    await expect(
+      store().create(
+        ATLAS.id,
+        { ...invitation('one-more@example.test'), createdAt: tomorrow, expiresAt: AFTER },
+        null,
+        'r',
+      ),
+    ).resolves.toMatchObject({ status: 'created' });
   });
 
   it('withdraws no expired invitation: it holds no seat and its link works no more', async () => {

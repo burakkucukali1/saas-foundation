@@ -50,7 +50,18 @@ export const memberRemovedPayload = z.strictObject({
   version: membershipVersion,
 });
 
-export const tenantProvisionedPayload = z.strictObject({ placement: z.enum(PLACEMENTS) });
+/**
+ * How a tenant came to be (docs/adr/0039): an operator provisioned it, or a signed-in user made it
+ * for themselves. The entitlement service starts a self-service tenant on its self-service plan.
+ */
+export const TENANT_ORIGINS = ['operator', 'self-service'] as const;
+export type TenantOrigin = (typeof TENANT_ORIGINS)[number];
+
+export const tenantProvisionedPayload = z.strictObject({
+  placement: z.enum(PLACEMENTS),
+  /** Added compatibly in Stage 34: an event without it is an operator's (docs/adr/0039). */
+  origin: z.enum(TENANT_ORIGINS).optional(),
+});
 
 // The invitation events (docs/adr/0035) name the invitation and the users involved, never the
 // address it went to: audit records are append-only and could not forget it.

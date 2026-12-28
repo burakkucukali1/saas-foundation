@@ -23,6 +23,7 @@ import {
   type Invitations,
   type Members,
   type NewInvitation,
+  type NewTenant,
   type RoleRef,
   type EmailSubscription,
   type EmailSubscriptionRequest,
@@ -45,7 +46,7 @@ export { NotSignedInError } from './access-token.ts';
 
 type Service = 'tenancy' | 'access' | 'entitlement' | 'audit' | 'notification' | 'billing';
 
-async function client(service: Service): Promise<ApiClient> {
+async function client(service: Service, timeoutMs?: number): Promise<ApiClient> {
   const { config } = await webRuntime();
   const baseUrl = {
     tenancy: config.tenancyUrl,
@@ -58,6 +59,7 @@ async function client(service: Service): Promise<ApiClient> {
   return createApiClient({
     baseUrl,
     headers: async () => ({ authorization: `Bearer ${await currentAccessToken()}` }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   });
 }
 
@@ -395,6 +397,23 @@ export async function invite(tenant: Tenant, invitation: NewInvitation): Promise
 export async function withdrawInvitation(tenant: Tenant, invitationId: string): Promise<void> {
   const tenancy = await client('tenancy');
   await tenancy.request('DELETE', apiPath`/tenants/${tenant.id}/invitations/${invitationId}`);
+}
+
+/**
+ * The tenancy service waits for the provisioning saga, which waits up to 20 s for the access
+ * service's answer, then up to 10 s for the welcome email (docs/adr/0039).
+ */
+const CREATE_TENANT_TIMEOUT_MS = 45_000;
+
+/**
+ * Makes a tenant for the signed-in user, who becomes its owner (docs/adr/0039). The tenancy service
+ * takes the owner from the user's token and decides whether they may.
+ */
+export async function createTenant(request: NewTenant): Promise<Tenant> {
+  const tenancy = await client('tenancy', CREATE_TENANT_TIMEOUT_MS);
+  const tenant = await tenancy.request('POST', '/tenants', { body: request, schema: tenantSchema });
+  if (tenant === undefined) throw new ApiError(502);
+  return tenant;
 }
 
 /**

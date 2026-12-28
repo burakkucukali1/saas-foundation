@@ -3,6 +3,14 @@
 /** How long an invitation can be accepted. */
 export const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
 
+/**
+ * How many invitations a tenant may make in a day by default, withdrawn ones included (docs/adr/0035,
+ * 0039): each sends an email, so withdrawing and inviting again cannot send without end, whatever
+ * the plan. The service's setting `INVITATIONS_PER_DAY` changes it.
+ */
+export const INVITATIONS_PER_DAY = 20;
+export const INVITATION_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 /** The languages an invitation's email is written in: the web app's, and the notification service's. */
 export const INVITATION_LOCALES = ['en', 'de'] as const;
 export type InvitationLocale = (typeof INVITATION_LOCALES)[number];

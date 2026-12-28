@@ -7,6 +7,7 @@ import { TENANCY_EVENTS } from '@workspace/contracts';
 import { withTenantTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { AcceptResult, CreateResult, InvitationStore } from '../application/invitations.ts';
+import { INVITATION_BUDGET_WINDOW_MS, INVITATIONS_PER_DAY } from '../domain/invitation.ts';
 import type { PendingInvitation } from '../domain/invitation.ts';
 import type { Placement, Tenant } from '../domain/tenant.ts';
 import { enqueueInvitationEvent } from './invitation-events.ts';
@@ -52,7 +53,11 @@ async function lockActiveTenant(
 /** The open invitations of the tenant at `now`: neither accepted nor withdrawn, and not expired. */
 const OPEN = 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2';
 
-export function postgresInvitationStore(pool: pg.Pool): InvitationStore {
+/** `perDay`: how many invitations a tenant may make in the last 24 hours, withdrawn ones included. */
+export function postgresInvitationStore(
+  pool: pg.Pool,
+  perDay: number = INVITATIONS_PER_DAY,
+): InvitationStore {
   return {
     async list(tenantId, now) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
@@ -75,16 +80,24 @@ export function postgresInvitationStore(pool: pg.Pool): InvitationStore {
       return withTenantTransaction(pool, tenantId, async (client) => {
         const tenant = await lockActiveTenant(client, tenantId);
         if (tenant === undefined) return { status: 'inactive' };
-        const { rows } = await client.query<{ seats: number; invited: boolean }>(
+        const { rows } = await client.query<{ seats: number; invited: boolean; made: number }>(
           `SELECT ((SELECT count(*) FROM memberships WHERE tenant_id = $1)
                  + (SELECT count(*) FROM invitations WHERE tenant_id = $1 AND ${OPEN}))::int AS seats,
                   EXISTS (SELECT FROM invitations WHERE tenant_id = $1 AND ${OPEN} AND email = $3)
-                    AS invited`,
-          [tenantId, invitation.createdAt, invitation.email],
+                    AS invited,
+                  (SELECT count(*) FROM invitations WHERE tenant_id = $1 AND created_at > $4)::int
+                    AS made`,
+          [
+            tenantId,
+            invitation.createdAt,
+            invitation.email,
+            new Date(invitation.createdAt.getTime() - INVITATION_BUDGET_WINDOW_MS),
+          ],
         );
         const seats = rows[0]?.seats ?? 0;
         if (rows[0]?.invited === true) return { status: 'invited' };
         if (limit !== null && seats >= limit) return { status: 'limit' };
+        if ((rows[0]?.made ?? 0) >= perDay) return { status: 'budget' };
         const id = randomUUID();
         await client.query(
           `INSERT INTO invitations (tenant_id, id, email, token_hash, invited_by, created_at, expires_at)

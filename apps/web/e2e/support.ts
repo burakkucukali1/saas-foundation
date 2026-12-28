@@ -13,8 +13,14 @@ export const SOUTH = { slug: 'e2e-south', name: 'South (e2e)' };
 export const WEST = { slug: 'e2e-west', name: 'West (e2e)' };
 export const EAST = { slug: 'e2e-east', name: 'East (e2e)' };
 
+/**
+ * A fictional user `pnpm web:e2e` makes in the local realm for each run (e2e-fixtures.ts), with a
+ * verified address and no tenant, so a tenant of one's own can be made every run (docs/adr/0039).
+ */
+export const SIGNUP_USER = process.env['E2E_SIGNUP_USER'] ?? '';
+
 /** Signs in as one of the fictional users of the local realm, on the way to `path`. */
-export async function signInAs(page: Page, user: 'alice' | 'bob', path: string): Promise<void> {
+export async function signInAs(page: Page, user: string, path: string): Promise<void> {
   expect(password, 'E2E_USER_PASSWORD (run with pnpm web:e2e)').not.toBe('');
   await page.goto(path);
   await expect(page.locator('#kc-form-login')).toBeVisible();

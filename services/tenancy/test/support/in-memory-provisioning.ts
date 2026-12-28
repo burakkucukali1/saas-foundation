@@ -10,6 +10,7 @@ import type {
   ProvisioningSaga,
   ProvisioningStep,
   SagaState,
+  TenantOrigin,
   TenantStatus,
 } from '../../src/domain/provisioning.ts';
 import type { Placement } from '../../src/domain/tenant.ts';
@@ -32,6 +33,7 @@ export type PublishedEvent =
       readonly type: 'tenant.provisioned';
       readonly tenantId: string;
       readonly placement: Placement;
+      readonly origin: TenantOrigin;
     };
 
 /** In-memory ProvisioningStore: the registry, the sagas, the memberships and the outbox. */
@@ -159,7 +161,12 @@ export function inMemoryProvisioningStore(): ProvisioningStore & {
         state: 'completed',
         completedSteps: [...item.completedSteps, 'activate'],
       });
-      published.push({ type: 'tenant.provisioned', tenantId, placement });
+      published.push({
+        type: 'tenant.provisioned',
+        tenantId,
+        placement,
+        origin: item.request.origin ?? 'operator',
+      });
       if (this.loseActivateAnswer) {
         this.loseActivateAnswer = false;
         return Promise.reject(new Error('Connection terminated unexpectedly'));

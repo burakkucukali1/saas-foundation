@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test';
+import { listMailpit } from '@workspace/testing';
+import { NORTH, signInAs, signInAsAlice, SIGNUP_USER, unique } from './support.ts';
+
+// A tenant of one's own through the whole stack (docs/adr/0039): a user with a verified address and
+// no tenant makes one on the home page. The tenancy service runs the provisioning saga, the access
+// service makes the user its owner, the entitlement service starts it on the Solo plan, and the
+// notification service sends the welcome email through Mailpit. The user is new every run.
+
+const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? '';
+
+test('a user without a tenant makes one, owns it, starts on Solo and is welcomed', async ({
+  page,
+}) => {
+  expect(SIGNUP_USER, 'E2E_SIGNUP_USER (run with pnpm web:e2e)').not.toBe('');
+  expect(MAILPIT, 'E2E_MAILPIT_URL (run with pnpm web:e2e)').not.toBe('');
+  const slug = SIGNUP_USER;
+  const name = `Studio of ${SIGNUP_USER}`;
+
+  // The home page lets anyone in, so the sign-in is asked for.
+  await signInAs(page, SIGNUP_USER, '/auth/login?returnTo=/');
+  const form = page.getByTestId('create-tenant');
+  await expect(form).toBeVisible();
+  await form.getByLabel('Name', { exact: true }).fill(name);
+  await form.getByLabel('Address name').fill(slug);
+  await form.getByRole('button', { name: 'Make tenant' }).click();
+
+  // The tenant opens, and its owner may see everything in it.
+  await expect(page).toHaveURL(new RegExp(`/t/${slug}$`), { timeout: 45_000 });
+  await expect(page.getByTestId('tenant-name')).toHaveText(name);
+  await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+
+  // The plan comes with the provisioned event, a moment after the tenant is active.
+  await expect(async () => {
+    await page.reload();
+    await expect(page.getByTestId('tenant-plan')).toHaveText('Solo', { timeout: 1000 });
+  }).toPass({ timeout: 30_000 });
+  await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 1');
+
+  const welcome = await listMailpit(MAILPIT);
+  expect(
+    welcome.some(
+      (mail) =>
+        mail.subject === `Welcome to ${name}` && mail.to.includes(`${SIGNUP_USER}@example.test`),
+    ),
+  ).toBe(true);
+
+  // A second tenant is refused: the form is gone, since the user has one now, and asking anyway is
+  // refused by the service.
+  await page.goto('/');
+  await expect(page.getByTestId('tenant-list')).toContainText(name);
+  await expect(page.getByTestId('create-tenant')).toHaveCount(0);
+  const second = await page.request.post('/api/tenants', {
+    headers: { origin: new URL(page.url()).origin, 'content-type': 'application/json' },
+    data: JSON.stringify({ slug: `${slug}-two`, name: 'Second', locale: 'en' }),
+  });
+  expect(second.status()).toBe(409);
+});
+
+test('a tenant is made by no request from another site, as a form, without a session, or for a member', async ({
+  page,
+  request,
+  baseURL,
+}) => {
+  const slug = unique('e2e-refused');
+  const body = JSON.stringify({ slug, name: 'Refused', locale: 'en' });
+  const json = { origin: String(baseURL), 'content-type': 'application/json' };
+  // Alice is a member of North already.
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  const foreign = await page.request.post('/api/tenants', {
+    headers: { ...json, origin: 'http://evil.example.test' },
+    data: body,
+  });
+  expect(foreign.status()).toBe(403);
+  const form = await page.request.post('/api/tenants', {
+    headers: { ...json, 'content-type': 'application/x-www-form-urlencoded' },
+    data: `slug=${slug}`,
+  });
+  expect(form.status()).toBe(403);
+  const invalid = await page.request.post('/api/tenants', {
+    headers: json,
+    data: JSON.stringify({ slug: 'Not A Slug', name: 'Refused', locale: 'en' }),
+  });
+  expect(invalid.status()).toBe(422);
+  expect((await request.post('/api/tenants', { headers: json, data: body })).status()).toBe(401);
+  expect((await page.request.post('/api/tenants', { headers: json, data: body })).status()).toBe(
+    409,
+  );
+  // None of them made the tenant.
+  expect((await page.goto(`/t/${slug}`))?.status()).toBe(404);
+});

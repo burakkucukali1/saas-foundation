@@ -77,9 +77,33 @@ describe('provisioning a tenant', () => {
     expect(silos.calls).toEqual([]);
     expect(store.published).toEqual([
       { type: 'member.added', tenantId: result.tenantId, subject: POOL_REQUEST.owner },
-      { type: 'tenant.provisioned', tenantId: result.tenantId, placement: 'pool' },
+      {
+        type: 'tenant.provisioned',
+        tenantId: result.tenantId,
+        placement: 'pool',
+        origin: 'operator',
+      },
     ]);
     expect(store.locked.size).toBe(0);
+  });
+
+  it('keeps how a tenant came to be when a later run, from the CLI, finishes it', async () => {
+    const { store, confirmations, provisioning } = setup();
+    const request: ProvisioningRequest = { ...POOL_REQUEST, origin: 'self-service' };
+    confirmations.answering = false;
+    await failure(provisioning.provision(request));
+    confirmations.answering = true;
+
+    // The operator's CLI names no origin.
+    const result = await provisioning.provision(POOL_REQUEST);
+
+    expect(result.outcome).toBe('retried');
+    expect(store.published.at(-1)).toEqual({
+      type: 'tenant.provisioned',
+      tenantId: result.tenantId,
+      placement: 'pool',
+      origin: 'self-service',
+    });
   });
 
   it("creates a silo tenant's databases before anything is published about it", async () => {
@@ -93,6 +117,7 @@ describe('provisioning a tenant', () => {
       type: 'tenant.provisioned',
       tenantId: result.tenantId,
       placement: 'silo',
+      origin: 'operator',
     });
   });
 

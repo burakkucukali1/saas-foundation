@@ -12,6 +12,7 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { currentUser } from '../server/session.ts';
 import { myTenants, reportFailure } from '../server/tenant-data.ts';
+import { CreateTenantForm } from './create-tenant-form.tsx';
 
 const LINK = 'text-primary underline underline-offset-4';
 
@@ -51,7 +52,10 @@ export default async function HomePage({
             {tenants === 'failed' ? (
               <Alert variant="danger">{t('tenantsFailed')}</Alert>
             ) : tenants.length === 0 ? (
-              <p className="text-muted-foreground">{t('noTenants')}</p>
+              <div className="flex flex-col gap-4">
+                <p className="text-muted-foreground">{t('noTenants')}</p>
+                <CreateTenantForm />
+              </div>
             ) : (
               <ul className="flex flex-col gap-2" data-testid="tenant-list">
                 {tenants.map((tenant) => (

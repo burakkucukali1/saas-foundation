@@ -18,6 +18,7 @@ import { createLogger } from '@workspace/logger';
 import { startConsumer } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { invitationEmails } from './application/invitation-emails.ts';
+import { welcomeEmails } from './application/welcome-emails.ts';
 import { dispatchDue, notificationUseCases } from './application/notifications.ts';
 import { SERVICE_NAME, serviceConfig } from './config.ts';
 import {
@@ -91,6 +92,7 @@ const app = createServiceApp({
   notifications,
   // Sent while the tenancy service waits, never stored (docs/adr/0035).
   invitationEmails: invitationEmails({ sender }),
+  welcomeEmails: welcomeEmails({ sender }),
   verifier: createAccessTokenVerifier({
     issuer: config.OIDC_ISSUER,
     audience: config.TOKEN_AUDIENCE,

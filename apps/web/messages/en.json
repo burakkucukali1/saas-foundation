@@ -25,6 +25,18 @@
     "loginFailed": "Sign-in failed. Please try again.",
     "tenants": "Your tenants",
     "noTenants": "You are not a member of any tenant yet.",
+    "create": {
+      "title": "Make a tenant for yourself",
+      "name": "Name",
+      "slug": "Address name",
+      "slugHint": "3 to 63 lowercase letters, digits and hyphens; it is part of the tenant's address.",
+      "submit": "Make tenant",
+      "submitting": "Making the tenant…",
+      "unverified": "Only an account with a verified email address can make a tenant.",
+      "conflict": "This address name is taken, or you are a member of a tenant already.",
+      "invalid": "The name or the address name is not accepted.",
+      "failed": "The tenant could not be made. Please try again later."
+    },
     "welcome": "Welcome",
     "intro": "A starting point for a product: sign in to see your tenants.",
     "placeholder": "Placeholder",

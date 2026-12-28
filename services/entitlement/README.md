@@ -87,7 +87,10 @@ Consumed:
 - the billing service's `billing.subscription.changed.v1` (consumer `billing-subscriptions`): the
   tenant goes on the subscription's plan, or on the default plan once it ended. Each tenant's last
   applied version is kept (`subscription_versions`), so a late event changes nothing. A plan the
-  catalog lacks goes to the dead-letter queue.
+  catalog lacks goes to the dead-letter queue;
+- the tenancy service's `tenancy.tenant.provisioned.v1` (consumer `tenancy-tenant-plans`): a tenant whose
+  origin is `self-service` starts on `SELF_SERVICE_PLAN` (`solo`) unless it has a plan already,
+  without a `plan.changed` event (docs/adr/0039). An operator's tenant stays on the default plan.
 
 ## Concurrency
 

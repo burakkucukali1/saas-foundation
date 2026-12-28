@@ -51,3 +51,18 @@ describe("the invitation link's page in the configuration (docs/adr/0035)", () =
     expect(serviceConfig.safeParse({ ...env, NOTIFICATION_URL: undefined }).success).toBe(false);
   });
 });
+
+describe("self-service's wait for the owner in the configuration (docs/adr/0039)", () => {
+  it('waits 15 s by default, and at most 20 s, within what the web app waits', () => {
+    expect(serviceConfig.parse(env).OWNER_CONFIRMATION_TIMEOUT_MS).toBe(15_000);
+    const wait = (value: string) =>
+      serviceConfig.safeParse({ ...env, OWNER_CONFIRMATION_TIMEOUT_MS: value }).success;
+    expect(wait('20000')).toBe(true);
+    expect(wait('20001')).toBe(false);
+  });
+
+  it('lets a tenant make 20 invitations a day by default, and no fewer than one', () => {
+    expect(serviceConfig.parse(env).INVITATIONS_PER_DAY).toBe(20);
+    expect(serviceConfig.safeParse({ ...env, INVITATIONS_PER_DAY: '0' }).success).toBe(false);
+  });
+});

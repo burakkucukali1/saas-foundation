@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  InvitationBudgetError,
   InvitationForAnotherAddressError,
   InvitationInvalidError,
   InvitationNotFoundError,
@@ -12,7 +13,11 @@ import {
   MembersUnavailableError,
 } from '../src/application/members.ts';
 import { TenantAccessDeniedError } from '../src/application/tenants.ts';
-import { INVITATION_LIFETIME_MS } from '../src/domain/invitation.ts';
+import {
+  INVITATION_BUDGET_WINDOW_MS,
+  INVITATION_LIFETIME_MS,
+  INVITATIONS_PER_DAY,
+} from '../src/domain/invitation.ts';
 import {
   countingSecrets,
   fakeMemberChecks,
@@ -118,6 +123,20 @@ describe('inviting someone', () => {
     later(INVITATION_LIFETIME_MS);
     await expect(invitations.list(ATLAS.id)).resolves.toEqual([]);
     await expect(invite(invitations, 'three@example.test')).resolves.toBeDefined();
+  });
+
+  it('stops a tenant that withdraws and invites again after a day’s invitations', async () => {
+    const { mailer, invitations, later } = setUp({ limit: 2 });
+    for (let each = 0; each < INVITATIONS_PER_DAY; each += 1) {
+      const made = await invite(invitations, `guest-${String(each)}@example.test`);
+      await invitations.revoke(ATLAS.id, made.id, ALICE, 'r');
+    }
+    await expect(invite(invitations, 'one-more@example.test')).rejects.toThrow(
+      InvitationBudgetError,
+    );
+    expect(mailer.sent).toHaveLength(INVITATIONS_PER_DAY);
+    later(INVITATION_BUDGET_WINDOW_MS);
+    await expect(invite(invitations, 'one-more@example.test')).resolves.toBeDefined();
   });
 
   it('refuses a second open invitation of the same address', async () => {

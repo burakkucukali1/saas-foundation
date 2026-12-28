@@ -5,7 +5,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 ## What a product gets
 
 - **Sign-in** through Keycloak, with a backend-for-frontend that keeps tokens out of the browser.
-- **Tenants**: a registry, memberships managed in the web app by users whose roles allow it (owners by default), pool or silo placement, and a provisioning saga.
+- **Tenants**: a registry, memberships managed in the web app by users whose roles allow it (owners by default), pool or silo placement, and a provisioning saga. A signed-in user without a tenant makes one for themselves on the home page, starts on a one-member plan and gets a welcome email ([ADR 0039](adr/0039-self-service-tenants.md)).
 - **Tenant isolation** down to PostgreSQL row-level security.
 - **Authorization**: a permission catalog in code, roles as data (several permissions each, editable in the web app), scoped assignments, cached decisions.
 - **Plans and usage limits** (entitlement), **audit records** and **notifications** by email.
@@ -22,7 +22,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **No product domain.** No business vocabulary; the sample's "notes" exist only to be replaced ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).
 - **No hosting.** No cloud, Kubernetes, TLS certificates, contact points for alerts or production Keycloak. The local stack is for development and CI only ([ADR 0005](adr/0005-local-infrastructure.md)).
 - **No card data and no provider in the web app.** Payment happens on the provider's pages only; billing sells one example plan (`team`).
-- **No platform administration**: no admin UI, no route to revoke a user's sessions, no self-service sign-up or tenant deletion.
+- **No platform administration**: no admin UI, no route to revoke a user's sessions, no self-registration in Keycloak (a tenant of one's own needs an account and a verified address) and no tenant deletion.
 - **No shared runtime package** that products upgrade. Fixes are ported by hand (below).
 
 ## Start a product from a copy

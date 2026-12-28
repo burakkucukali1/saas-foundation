@@ -48,6 +48,7 @@ export {
   TENANCY_EVENTS,
   TENANCY_OPERATOR_ACTIONS,
   tenancyOperatorActionPayload,
+  TENANT_ORIGINS,
   tenantProvisionedPayload,
 } from './tenancy-v1.ts';
 export type {
@@ -59,5 +60,6 @@ export type {
   Placement,
   TenancyOperatorAction,
   TenancyOperatorActionPayload,
+  TenantOrigin,
   TenantProvisionedPayload,
 } from './tenancy-v1.ts';

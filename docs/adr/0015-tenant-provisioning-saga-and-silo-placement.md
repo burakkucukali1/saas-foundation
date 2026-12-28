@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0024 (members other than the owner, through the tenancy members API)
+- Amended by: docs/adr/0024 (members other than the owner, through the tenancy members API), docs/adr/0039 (`POST /tenants` runs the saga for a signed-in user without a tenant; the saga stores its origin)
 
 ## Context
 
@@ -27,7 +27,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
 
 - Provisioning involves the tenancy service, the access service and the databases of the tenant-data services. It is a saga with an orchestrator, not a chain of events: one place knows the steps, their order and how to undo them.
 - The orchestrator is a CLI in the tenancy service: `services/tenancy/src/cli.ts`. From the repository root, `pnpm cli tenant create --slug <slug> --name <name> --owner <user id> [--placement pool|silo]` runs it against the local infrastructure.
-  - There is no HTTP route for provisioning. Self-service sign-up would need one, with its own abuse controls; Phase 1 does not need it.
+  - There is no HTTP route for provisioning. Self-service sign-up would need one, with its own abuse controls; Phase 1 does not need it. (Amended by ADR 0039: `POST /tenants` runs the saga for a signed-in user with a verified address who belongs to no tenant, as a pool tenant they own; the event names its origin.)
   - The CLI writes through the tenancy service's app role, under the same row-level security as the service.
   - It relays the tenancy outbox in-process and publishes what is pending before it exits. What it cannot publish (broker down) waits in the outbox for the next run.
 - The saga's state is in the tenancy database: `tenants.status` (`provisioning` | `active` | `failed`; tenants that existed before are `active`) and `provisioning_sagas` (owner, steps done, state, attempts, last error).

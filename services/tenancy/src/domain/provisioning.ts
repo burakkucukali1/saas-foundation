@@ -23,13 +23,26 @@ export type ProvisioningStep = (typeof PROVISIONING_STEPS)[number];
 export const SAGA_STATES = ['running', 'compensating', 'completed', 'failed'] as const;
 export type SagaState = (typeof SAGA_STATES)[number];
 
-/** What the operator asks for. */
+/**
+ * How a tenant came to be (docs/adr/0039): an operator's CLI, or a signed-in user who made it for
+ * themselves. A copy of TENANT_ORIGINS in @workspace/contracts (test/self-service.test.ts keeps them
+ * equal): the domain imports no package.
+ */
+export const TENANT_ORIGINS = ['operator', 'self-service'] as const;
+export type TenantOrigin = (typeof TENANT_ORIGINS)[number];
+
+/** What the operator, or a user for themselves, asks for. */
 export interface ProvisioningRequest {
   readonly slug: string;
   readonly name: string;
   /** The owner's user id at the identity provider (the token's sub claim). */
   readonly owner: string;
   readonly placement: Placement;
+  /**
+   * The operator's when left out. Kept from the run that registered the tenant: a later run that
+   * finishes it, from the CLI or not, never changes it.
+   */
+  readonly origin?: TenantOrigin;
 }
 
 /** A tenant's provisioning as stored: the request, the tenant's status and the saga's progress. */
@@ -74,7 +87,10 @@ export function validateProvisioningRequest(request: ProvisioningRequest): Provi
   return { ...request, name };
 }
 
-/** A second run for a slug must ask for the same tenant; anything else is a conflict. */
+/**
+ * A second run for a slug must ask for the same tenant; anything else is a conflict. The origin is
+ * not compared: it is how the tenant started, and the run that finishes it keeps it.
+ */
 export function isSameRequest(a: ProvisioningRequest, b: ProvisioningRequest): boolean {
   return (
     a.slug === b.slug && a.name === b.name && a.owner === b.owner && a.placement === b.placement

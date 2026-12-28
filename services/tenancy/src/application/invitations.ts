@@ -27,6 +27,7 @@ export interface NewInvitation {
 export type CreateResult =
   | { readonly status: 'created'; readonly id: string; readonly tenantName: string }
   | { readonly status: 'limit' }
+  | { readonly status: 'budget' }
   | { readonly status: 'invited' }
   | { readonly status: 'inactive' };
 
@@ -48,7 +49,8 @@ export interface InvitationStore {
   list(tenantId: string, now: Date): Promise<PendingInvitation[]>;
   /**
    * Stores the invitation and writes `invitation.created`, unless the members and the open
-   * invitations fill the plan's `limit` ('limit'; null is no limit), the address has an open one
+   * invitations fill the plan's `limit` ('limit'; null is no limit), the tenant made
+   * INVITATIONS_PER_DAY invitations in the last day ('budget'), the address has an open one
    * ('invited'), or the tenant is not active. Under the tenant row's lock, as additions were.
    */
   create(
@@ -111,6 +113,14 @@ export class InvitedAlreadyError extends Error {
   constructor() {
     super('This address has an open invitation already.');
     this.name = 'InvitedAlreadyError';
+  }
+}
+
+/** The tenant made INVITATIONS_PER_DAY invitations in the last day (409). */
+export class InvitationBudgetError extends Error {
+  constructor() {
+    super('This tenant made the most invitations a day allows. Try again tomorrow.');
+    this.name = 'InvitationBudgetError';
   }
 }
 
@@ -196,6 +206,7 @@ export function invitationUseCases(dependencies: InvitationDependencies): Invita
       };
       const result = await store.create(tenantId, invitation, limit, correlationId);
       if (result.status === 'limit') throw new MemberLimitError();
+      if (result.status === 'budget') throw new InvitationBudgetError();
       if (result.status === 'invited') throw new InvitedAlreadyError();
       if (result.status === 'inactive') throw new TenantAccessDeniedError();
       try {

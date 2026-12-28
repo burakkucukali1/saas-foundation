@@ -57,7 +57,9 @@ flowchart LR
 
 ### Your first tenant
 
-A fresh stack has no tenants, so `alice` and `bob` see an empty tenant list. There are two ways to get some:
+A fresh stack has no tenants, so `alice` and `bob` see an empty tenant list. There are three ways to get some:
+
+- **Make one on the home page:** a signed-in user who belongs to no tenant sees a form under the empty list. Give a name and an address name (the slug); the tenant opens, you are its owner, it starts on the Solo plan, and Mailpit's web UI shows the welcome email. Only one at a time: the form is gone once you belong to a tenant ([ADR 0039](adr/0039-self-service-tenants.md)).
 
 - **Run the end-to-end tests once:** `pnpm web:e2e` provisions three fictional tenants, `e2e-north` and `e2e-south` owned by `alice`, and `e2e-west` owned by `bob`. They stay after the run.
 - **Provision one yourself** while `pnpm web:dev` runs (the owner step needs the access service):

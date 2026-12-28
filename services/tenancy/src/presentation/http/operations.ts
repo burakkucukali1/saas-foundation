@@ -53,6 +53,35 @@ export const tenantOperations = [
   },
 ] as const satisfies readonly ApiOperation[];
 
+export const createTenantBody = z.strictObject({
+  slug: z.string().regex(TENANT_SLUG).describe("The tenant's name in URLs"),
+  // PostgreSQL text cannot store NUL characters, and a line break has no place in a name.
+  name: z
+    .string()
+    .min(1)
+    .max(200)
+    .regex(/^\P{Cc}*$/u, 'must not contain control characters')
+    .refine((value) => value.trim() !== '', 'must not be blank'),
+  locale: z.enum(INVITATION_LOCALES).describe('The language of the welcome email'),
+});
+
+/**
+ * Self-service (docs/adr/0039). No permission: the caller belongs to no tenant yet. The rule is the
+ * guard: a verified address, and no tenant of their own or of anyone's.
+ */
+export const selfServiceOperations = [
+  {
+    operationId: 'createTenant',
+    method: 'post',
+    path: '/tenants',
+    summary:
+      'Make a tenant for yourself, as its owner, through the provisioning saga: only with a verified address, and only while you are a member of no tenant. A welcome email follows.',
+    body: createTenantBody,
+    responses: { 201: { description: 'The tenant, active', schema: tenantSchema } },
+    problems: [401, 403, 409, 422, 503],
+  },
+] as const satisfies readonly ApiOperation[];
+
 /** The member API's tenant is its id, as in every guarded operation (docs/adr/0013, 0024). */
 export const membersParams = z.strictObject({ tenantId: z.uuid() });
 

@@ -4,7 +4,7 @@
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
 // security, docs/adr/0010). Notifications are written from events, never over HTTP (docs/adr/0021).
 // The one exception, `serviceOperations`, names no permission: only the tenancy service's own token
-// may send an invitation email, which is stored nowhere (docs/adr/0034, 0035).
+// may send an invitation or welcome email, which is stored nowhere (docs/adr/0034, 0035, 0039).
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { LOCALES, PAGE_SIZE } from '../../domain/notification.ts';
@@ -122,6 +122,13 @@ export const invitationEmailBody = z.strictObject({
   expiresAt: z.iso.datetime(),
 });
 
+/** The email that welcomes the owner of a tenant they made for themselves (docs/adr/0039). */
+export const welcomeEmailBody = z.strictObject({
+  to: z.email().max(254),
+  locale: z.enum(LOCALES),
+  tenantName,
+});
+
 /**
  * Operations only another service may call, with its own identity (docs/adr/0034): each handler
  * checks the calling service, and every other caller gets 403, users included. They name no
@@ -136,6 +143,17 @@ export const serviceOperations = [
       "Send an invitation's email now, without storing it (the tenancy service's own token only)",
     params: tenantParams,
     body: invitationEmailBody,
+    responses: { 204: { description: 'The mail server took the email' } },
+    problems: [403, 503],
+  },
+  {
+    operationId: 'sendWelcomeEmail',
+    method: 'post',
+    path: '/tenants/:tenantId/welcome-emails',
+    summary:
+      "Welcome the owner of a tenant they made for themselves, now, without storing it (the tenancy service's own token only)",
+    params: tenantParams,
+    body: welcomeEmailBody,
     responses: { 204: { description: 'The mail server took the email' } },
     problems: [403, 503],
   },

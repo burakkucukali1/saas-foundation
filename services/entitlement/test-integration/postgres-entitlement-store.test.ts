@@ -18,10 +18,12 @@ import {
 } from '../src/application/entitlements.ts';
 import { membershipUseCases } from '../src/application/memberships.ts';
 import { subscriptionUseCases, type SubscriptionChange } from '../src/application/subscriptions.ts';
+import { tenantUseCases, type ProvisionedTenant } from '../src/application/tenants.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { postgresEntitlementStore } from '../src/infrastructure/postgres-entitlement-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 import { postgresSubscriptionWriter } from '../src/infrastructure/postgres-subscription-writer.ts';
+import { postgresTenantWriter } from '../src/infrastructure/postgres-tenant-writer.ts';
 
 // The PostgreSQL adapters against a real database, migrated by the service's own migrations and used
 // through the app role, as in production. Each test starts from empty tables.
@@ -452,5 +454,36 @@ describe('billing’s subscription events', () => {
     expect(
       await subscription(TENANT_B, { plan: 'team', status: 'active', version: 1 }),
     ).toMatchObject({ changed: true });
+  });
+});
+
+/** Applies a provisioned event as the consumer does: in one tenant transaction. */
+function provisioned(tenantId: string, tenant: ProvisionedTenant): Promise<string | undefined> {
+  return withTenantTransaction(app(), tenantId, (client) =>
+    tenantUseCases().tenantProvisioned(postgresTenantWriter(client, tenantId), tenant),
+  );
+}
+
+describe('the provisioned event (docs/adr/0039)', () => {
+  it('starts a self-service tenant on the self-service plan, without a plan.changed event', async () => {
+    await member(TENANT_A, 'owner-a', 1, true);
+    expect(await provisioned(TENANT_A, { origin: 'self-service' })).toBe('solo');
+    const entitlements = await useCases().getEntitlements(TENANT_A);
+    expect(entitlements.plan.key).toBe('solo');
+    // The owner was counted before the plan came, and still is.
+    expect(entitlements.meters.find((meter) => meter.meter === 'members')?.used).toBe(1);
+    expect((await outbox()).map((event) => event.type)).not.toContain(
+      'entitlement.plan.changed.v1',
+    );
+  });
+
+  it("keeps a plan the tenant has already, and leaves an operator's tenant as it is", async () => {
+    await useCases().assignPlan(TENANT_A, 'team', 'op-1');
+    expect(await provisioned(TENANT_A, { origin: 'self-service' })).toBeUndefined();
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('team');
+
+    expect(await provisioned(TENANT_B, { origin: 'operator' })).toBeUndefined();
+    expect(await provisioned(TENANT_B, { origin: undefined })).toBeUndefined();
+    expect((await useCases().getEntitlements(TENANT_B)).plan.key).toBe('free');
   });
 });

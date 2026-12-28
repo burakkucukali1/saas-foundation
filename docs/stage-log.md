@@ -1743,3 +1743,103 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `provisioning.test.ts` "exits with 1 after a failing silo migration" failed once with the tenant still `provisioning`; the cause is not known yet.
 - The audit README never listed `billing.subscription.changed.v1` (Stage 32).
 - `apps/web/AGENTS.md` stays untracked (Stage 28's entry).
+
+## Stage 34: self-service onboarding (2026-12-28)
+
+**What changed**
+
+- A signed-in user with a verified address who belongs to no tenant makes one on the home page:
+  - the empty state shows a form (name and slug), and the app's language goes along;
+  - `POST /api/tenants` forwards it with the user's token (45 s; the browser waits 60 s);
+  - on success the browser opens `/t/{slug}`.
+- Tenancy:
+  - `POST /tenants` `{slug, name, locale}`. It needs no permission, only a verified address (403 without one), and a user who is a member of no tenant (409 otherwise);
+  - it runs the provisioning saga with the user as owner, a pool placement and the origin `self-service`;
+  - a per-user session lock (`tenancy.self-service:<subject>`) means a parallel request gets 409;
+  - an unfinished saga of the user is finished with its own slug only, before or after its owner step;
+  - each request opens its own owner-confirmation listener and closes it after;
+  - at most two requests run at once (503 for a third), with the locks on a pool of their own;
+  - after the tenant is active, it asks notification for the welcome email (best effort, 10 s);
+  - the migration `1767300000000_create-self-service.sql`: the saga's `origin`, an index on the owner, and the policy `provisioning_sagas_of_owner`;
+  - the setting `OWNER_CONFIRMATION_TIMEOUT_MS` (default 15 s, at most 20 s);
+  - a tenant makes at most `INVITATIONS_PER_DAY` invitations in 24 hours, withdrawn ones included (409 after that). This is a new setting, 20 by default; `web:dev` and `web:e2e` set 10 000, as the local database keeps the e2e tenants' invitations from run to run.
+- Contracts: `TENANT_ORIGINS`; `tenancy.tenant.provisioned.v1` gets an optional `origin`.
+- Entitlement:
+  - a new consumer, `tenancy-tenant-plans`, starts a `self-service` tenant on `SELF_SERVICE_PLAN` (`solo`) when it has no plan yet;
+  - no `entitlement.plan.changed.v1` for a first plan.
+- Notification: `POST /tenants/{id}/welcome-emails` `{to, locale, tenantName}`, for tenancy's own token only; plain text in English and German, no link.
+- e2e:
+  - `pnpm web:e2e` makes a new fictional Keycloak user for each run (`E2E_SIGNUP_USER`, through `kcadm`, with the password on stdin);
+  - `self-service.spec.ts`: the user makes a tenant, owns it, starts on Solo ("1 of 1"), gets the welcome email in Mailpit, and is refused a second one;
+  - the BFF route refuses another site, a form, an invalid body, no session and a member (409).
+- ADR 0039. Amended: ADR 0015, 0019, 0021 and 0035.
+- Handbook: `architecture.md`, `getting-started.md`, `glossary.md`, `running-and-checking.md`, `using-the-foundation.md`, the ADR index, and the tenancy, entitlement and notification READMEs.
+
+**Decisions** (ADR 0039)
+
+- A thin web flow and one tenancy endpoint over the existing saga, recommended over a sign-up service or the web app calling the steps.
+- The abuse control is the rule itself: one tenant for a user who has none, under a lock of that user.
+- The saga stores its origin and the provisioned event carries it; the entitlement service picks the plan from it. Tenancy names no plan.
+- The owner is confirmed per request, recommended over a long-lived listener for now.
+- Sign-ups are bounded (two at once, the locks on their own pool), so they cannot take the service's connections.
+- Invitation emails get a daily budget per tenant (20, withdrawn ones counted), recommended over "no plan means a limit of 1". It closes the window before the plan is set.
+- Keycloak's self-registration stays off.
+
+**Reviews** (all four ran to completion; no critical or high finding open)
+
+- Database:
+  - High, fixed: two session locks per request on the service's main pool could starve it. Now the locks use a pool of their own, and at most two requests run at once.
+  - Medium, fixed: an unfinished saga after its owner step was blocked by the membership check. Now the unfinished saga is checked first.
+  - Lows fixed: tests for `DELETE` and `INSERT` under `app.subject`, the compensating state, a later run keeping the origin on PostgreSQL.
+  - Lows deferred: see below.
+- Architecture:
+  - Mediums fixed: the same two as the database review.
+  - Low fixed: the consumer name clash (now `tenancy-tenant-plans`).
+  - Lows deferred: see below.
+- Security:
+  - Medium, fixed: the pool starvation (above).
+  - Medium, fixed: before the plan is set, withdrawing and inviting again could send invitation emails without end, with a tenant name the user chose. Now the daily invitation budget applies, and ADR 0039's "at most two invitations" is corrected.
+  - Lows fixed: the config comment (45 s); a service token as caller is tested (403).
+  - Lows deferred: see below.
+- Test:
+  - Highs fixed: the BFF route's refusals (e2e); another user's failed or running tenant is never handed over.
+  - Mediums fixed: 409 for a taken slug and for a member over HTTP; the origin kept by a later run, two requests at once making one tenant, and a membership of a tenant that is not active, all on PostgreSQL; the user's token on the BFF call.
+  - Lows fixed: the 503 at the concurrency cap; the owner-confirmation timeout's default and bound; the misplaced doc comment in `tenant-data.ts`.
+  - Mediums and lows deferred: see below.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm test:integration`: 14 of 14 tasks (4 min 11 s). Tenancy's invitation store was run again after the setting was added: 15 of 15. An earlier run failed in tenancy's new integration test (`maxConcurrent` was not yet declared). It passed after the fix.
+- `pnpm web:e2e`: 37 of 37 on the third run. The first run failed in 4 tests:
+  - three member specs hit the new invitation budget, since the local database had kept North's invitations from the day's earlier runs. Fixed with the `INVITATIONS_PER_DAY` setting for local runs;
+  - the self-service spec waited for Keycloak on the home page, which lets anyone in. It now opens `/auth/login`.
+  - The second run failed only in the self-service spec: its "Name" label also matched "Address name". It is exact now.
+- `pnpm infra:test`: 67 of 67.
+- `pnpm copy:drill`: OK.
+- `pnpm check:template`: OK (in `verify`).
+- `pnpm images:scan`: not needed (no Dockerfile or service dependency changed).
+
+**Deferred**
+
+- Keycloak's self-registration, with `verifyEmail` and an SMTP server for Keycloak (unverified here).
+- A per-address limit on invitation emails (one address invited by many tenants).
+- Failed sagas keep their slugs, so one user can hold several slugs by failing again and again. Count or cap a user's failed sagas.
+- Reserved slugs (`admin`, `api` and the like).
+- A clearer 409 message for "an unfinished tenant with another slug".
+- An error while releasing the lock turns a made tenant into a 500.
+- A race between accepting an invitation and making a tenant: a user can end up in two tenants.
+- `idle_session_timeout` for the lock pool.
+- `unfinishedSlug` reads under `app.provisioning`, which is broader than needed.
+- The welcome path reuses `MembersUnavailableError` and the invitation's locale and name helpers.
+- Tests:
+  - the per-request broker listener against a real RabbitMQ, opened and closed many times;
+  - the welcome mailer's timeout, and what a 503 logs;
+  - the form sending the app's language;
+  - the audit and placements consumers with an `origin` in the payload;
+  - a subscription that came before the provisioned event keeps its plan;
+  - `createSignupUser` itself;
+  - the welcome email's 400 cases for a blank or overlong name;
+  - `tenants.test.ts` in entitlement records its writer calls more strictly;
+  - same slug with another name gives 409.
+- `apps/web/AGENTS.md` stays untracked (Stage 28's entry).

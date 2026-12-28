@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { InvitationEmail } from '../src/application/invitations.ts';
 import { MembersUnavailableError } from '../src/application/members.ts';
 import { httpInvitationMailer } from '../src/infrastructure/http-invitation-mailer.ts';
+import { httpWelcomeMailer } from '../src/infrastructure/http-welcome-mailer.ts';
 import { ATLAS } from './support/fixtures.ts';
 
 // The request to the notification service for an invitation's email (docs/adr/0035), against a fake
@@ -67,6 +68,27 @@ describe('the invitation email', () => {
       await expect(mailer.send(ATLAS.id, EMAIL)).rejects.toThrow(MembersUnavailableError);
     },
   );
+
+  it("posts a self-service tenant's welcome email the same way (docs/adr/0039)", async () => {
+    const { fetch, asked } = fakeFetch(204);
+    const mailer = httpWelcomeMailer({
+      notificationUrl: 'http://notification.test',
+      serviceTokens,
+      fetch,
+    });
+    const welcome = { to: 'owner@example.test', locale: 'en', tenantName: ATLAS.name } as const;
+    await mailer.send(ATLAS.id, welcome);
+    expect(asked[0]?.url).toBe(`http://notification.test/tenants/${ATLAS.id}/welcome-emails`);
+    const init = asked[0]?.init;
+    expect(new Headers(init?.headers).get('authorization')).toBe(`Bearer ${SERVICE_TOKEN}`);
+    expect(typeof init?.body === 'string' ? JSON.parse(init.body) : undefined).toEqual(welcome);
+    const failing = httpWelcomeMailer({
+      notificationUrl: 'http://notification.test',
+      serviceTokens,
+      fetch: fakeFetch(503).fetch,
+    });
+    await expect(failing.send(ATLAS.id, welcome)).rejects.toThrow(MembersUnavailableError);
+  });
 
   it('asks nothing, and fails closed, without a token of its own', async () => {
     const { fetch, asked } = fakeFetch(204);
