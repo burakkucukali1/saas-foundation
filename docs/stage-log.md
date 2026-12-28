@@ -1882,3 +1882,71 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - The root README's status line still says "through Stage 32".
 - `docs/using-the-foundation.md`'s deferred table could link the new page.
+
+## Stage 36: the language switch (2026-12-29)
+
+**What changed**
+
+- Reproduced in Chromium through Playwright against `pnpm web:dev`, with real cookies. Two causes (ADR 0040):
+  - on `http://127.0.0.1:15000` the language route refused the switch (403, an empty page). It checks the Origin against the configured `localhost` base URL, and the cookie would have gone to the other host;
+  - picking a language did nothing until the separate "Change language" button was clicked.
+- Checked and sound: the cookie flags, next-intl's request config (cookie before `Accept-Language`) and caching.
+- `next.config.ts` redirects `127.0.0.1` to the `localhost` base URL, with the path and query (`apps/web/src/server/loopback-alias.ts`). It does so only when the base URL is `localhost`.
+- The switcher applies a language when it is picked.
+  - From the keyboard, the arrow keys move the choice and Enter applies it.
+  - The button stays, for the keyboard and for browsers without JavaScript.
+- Why the tests missed it:
+  - they ran only on the configured origin;
+  - they always clicked the button after picking;
+  - they never switched in the signed-in app area.
+- New `apps/web/e2e/language.spec.ts`:
+  - picking alone on a public page, through a reload and Keycloak's login page, then in the app area and through a reload;
+  - the keyboard;
+  - `127.0.0.1`.
+- Changed tests:
+  - `layout.spec.ts`'s switcher test runs without JavaScript now (the button's path);
+  - `login-theme.spec.ts` no longer clicks the button.
+- Handbook:
+  - `getting-started.md`: 127.0.0.1 redirects;
+  - `using-the-foundation.md`: picking applies it;
+  - the ADR index row in `docs/README.md`;
+  - ADR 0025 amended.
+- The select carries `data-ready` once React has attached its handlers; the e2e tests wait for it.
+
+**Decisions**
+
+- A redirect of `next.config.ts`, not of the proxy. The proxy was tried first, and its redirect looped: there Next.js treats `127.0.0.1` and `localhost` as one host and makes the redirect relative.
+- Apply on pick, but not on arrow keys: in Chromium on Windows each arrow press on a closed select is a change.
+
+**Checks**
+
+- The reproduction scripts (ad hoc, not kept; `language.spec.ts` covers the same cases):
+  - before the fix, `lang` stayed `en` after picking, and `127.0.0.1` answered 403;
+  - after it, both switch, and Keycloak follows.
+- `pnpm verify`: OK. `apps/web/test/loopback-alias.test.ts`: 4 of 4.
+- `pnpm web:e2e`: 40 of 40, then 41 of 41 after the review fixes.
+- `pnpm test:integration`: 14 of 14 tasks on the second run. The first failed once in entitlement's "never grants past the limit, however many recordings run at once" (a pool connection timeout while the other packages ran). This stage does not touch it; alone it passed 32 of 32, and the full run passed after.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Mediums fixed:
+  - the tests could pick before React had attached the handlers: the select's `data-ready`, waited for;
+  - the keyboard test could not fail if the arrow keys sent the form: it counts the POSTs now;
+  - ADR 0040 named a later stage of the plan that the repository does not record: removed.
+- Medium, not in the commit: Next.js generates `apps/web/AGENTS.md` on `next dev` (a setting of `next.config`). It stays untracked (Stage 28's entry).
+- Lows fixed:
+  - the redirect is decided when the config loads, at `next dev` or `next build`, so a deployment's build must use its own `WEB_BASE_URL` (ADR 0040);
+  - "before the proxy and the routes", not "before anything else";
+  - the comments on the `has` type and on reading `WEB_BASE_URL` without Zod (a bad value means no redirect);
+  - the keyboard tests are skipped on macOS, where the arrow keys open the menu;
+  - the button is tested with JavaScript too;
+  - more unit cases: `127.0.0.10`, a base URL without a port;
+  - the no-JavaScript test uses `test.use`.
+
+**Deferred**
+
+- A component test of the switcher's pointer and keyboard logic (an arrow key, then the pointer, then a pick is not reachable from Playwright).
+- Entitlement's concurrent-recording integration test can time out on a connection while the other packages run.
+- `[::1]` is not redirected: Next.js's host match cannot read a bracketed address.
+- The switcher keeps the path only, not the query, when it sends the viewer back (as before).
+- Editing `next.config.ts` stopped a running `pnpm web:dev`: Next.js restarts on a config change, and the wrapper ended with it. Start it again after pulling.

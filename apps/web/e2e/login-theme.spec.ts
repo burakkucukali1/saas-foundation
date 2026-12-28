@@ -55,8 +55,8 @@ test("the login page follows the app's language, and signs in as before", async 
   await page.goto('/');
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
   const banner = page.getByRole('banner');
+  await expect(banner.getByLabel('Language')).toHaveAttribute('data-ready', 'true');
   await banner.getByLabel('Language').selectOption('de');
-  await banner.getByRole('button', { name: 'Change language' }).click();
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
 
   await page.goto('/auth/login?returnTo=/account');

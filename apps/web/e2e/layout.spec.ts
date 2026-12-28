@@ -93,30 +93,35 @@ test('the sidebar collapses and opens by mouse and keyboard, and the browser rem
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
 });
 
-test('the language switcher changes the language for this browser, and back', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await page.goto('/');
-  const banner = page.getByRole('banner');
-  await banner.getByLabel('Language').selectOption('de');
-  await banner.getByRole('button', { name: 'Change language' }).click();
-  await expect(page).toHaveURL(`${String(baseURL)}/`);
-  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
-  await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
-  const [cookie] = (await context.cookies(String(baseURL))).filter(
-    (entry) => entry.name === localeCookie,
-  );
-  expect(cookie).toMatchObject({ value: 'de', httpOnly: true, secure: true, sameSite: 'Lax' });
+test.describe('without JavaScript', () => {
+  // With JavaScript, picking is enough (language.spec.ts); the button is for browsers without it.
+  test.use({ javaScriptEnabled: false });
 
-  // It wins over the browser's languages (English here), and stays on the next page.
-  await page.reload();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await banner.getByLabel('Sprache').selectOption('en');
-  await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
-  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  test('the switcher and its button change the language, and back', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    await page.goto('/');
+    const banner = page.getByRole('banner');
+    await banner.getByLabel('Language').selectOption('de');
+    await banner.getByRole('button', { name: 'Change language' }).click();
+    await expect(page).toHaveURL(`${String(baseURL)}/`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
+    const [cookie] = (await context.cookies(String(baseURL))).filter(
+      (entry) => entry.name === localeCookie,
+    );
+    expect(cookie).toMatchObject({ value: 'de', httpOnly: true, secure: true, sameSite: 'Lax' });
+
+    // It wins over the browser's languages (English here), and stays on the next page.
+    await page.reload();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await banner.getByLabel('Sprache').selectOption('en');
+    await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  });
 });
 
 test('the language route refuses other sites and unknown languages, and returns only here', async ({
