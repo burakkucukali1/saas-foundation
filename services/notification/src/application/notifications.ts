@@ -1,15 +1,18 @@
 // Application layer: use cases. They depend on the domain and on ports (interfaces) that the
 // infrastructure implements; never on Express, pg, nodemailer or other adapters (docs/adr/0021).
-import { z } from 'zod';
 import {
-  afterFailure,
   PAGE_SIZE,
-  type DeliveryOutcome,
   type EmailSubscription,
   type Locale,
   type Notification,
 } from '../domain/notification.ts';
-import { renderEmail, type EmailContent } from '../domain/templates.ts';
+import { renderEmail } from '../domain/templates.ts';
+import {
+  dispatchQueue,
+  type DispatchReport,
+  type EmailQueue,
+  type EmailSender,
+} from './email-sender.ts';
 
 /** A subscription as the inbox keeps it: with the name its emails give the tenant. */
 export interface StoredSubscription extends EmailSubscription {
@@ -80,24 +83,10 @@ export interface DueDelivery extends DeliveryRef {
 }
 
 /**
- * Port for the emails waiting to be sent, across tenants. `attempt` locks the delivery for the time
- * of `work` and stores its outcome; it skips one that another dispatcher holds or that is no longer
- * due (sent meanwhile, or unsubscribed).
+ * Port for the notifications' emails waiting to be sent, across tenants. An email whose subscriber
+ * unsubscribed meanwhile is no longer due. Two implementations: PostgreSQL and in memory.
  */
-export interface DeliveryQueue {
-  due(limit: number, now: Date): Promise<DeliveryRef[]>;
-  attempt(
-    ref: DeliveryRef,
-    now: Date,
-    work: (delivery: DueDelivery) => Promise<DeliveryOutcome>,
-  ): Promise<DeliveryOutcome | 'skipped'>;
-}
-
-/** Port for an email channel. Two implementations: SMTP (nodemailer) and in memory (tests). */
-export interface EmailSender {
-  /** Resolves once the mail server accepted the message; throws otherwise. */
-  send(message: EmailContent & { readonly to: string }): Promise<void>;
-}
+export type DeliveryQueue = EmailQueue<DeliveryRef, DueDelivery>;
 
 /** The caller has no verified email address in their token (Keycloak's `email_verified`). */
 export class NoVerifiedEmailError extends Error {
@@ -213,73 +202,18 @@ export function notificationUseCases({
   };
 }
 
-/** How many due emails one round of the dispatcher takes at most. */
-export const DISPATCH_BATCH = 20;
-
-export interface DispatchDependencies {
+/** One round of the dispatcher over the notifications' emails. */
+export function dispatchDue(dependencies: {
   readonly queue: DeliveryQueue;
   readonly sender: EmailSender;
   readonly clock: () => Date;
-}
-
-export interface DispatchReport {
-  readonly sent: number;
-  readonly retrying: number;
-  readonly failed: number;
-  /** Deliveries whose attempt could not be made or stored (the database); tried in a later round. */
-  readonly errors: number;
-}
-
-/** Why a send failed, short and without the message: an error text is stored with the delivery. */
-const errorText = z
-  .object({ code: z.string().max(40).optional(), name: z.string().max(60) })
-  .transform(({ code, name }) => (code === undefined ? name : `${name} (${code})`));
-
-function describe(error: unknown): string {
-  const parsed = errorText.safeParse(error);
-  return parsed.success ? parsed.data : 'send failed';
-}
-
-/** The error text of an email that could not be written (a bug): it is not tried again. */
-export const RENDER_FAILED = 'render failed';
-
-/**
- * One round of the dispatcher: sends the emails that are due, each once at most, and stores what
- * became of each. An email the mail server accepted but whose outcome could not be stored is sent
- * again in a later round: delivery is at least once (docs/adr/0021). One delivery that cannot be
- * attempted never holds up the others of the round.
- */
-export async function dispatchDue({
-  queue,
-  sender,
-  clock,
-}: DispatchDependencies): Promise<DispatchReport> {
-  const counts = { sent: 0, retrying: 0, failed: 0, errors: 0 };
-  for (const ref of await queue.due(DISPATCH_BATCH, clock())) {
-    let outcome: DeliveryOutcome | 'skipped';
-    try {
-      outcome = await queue.attempt(ref, clock(), async (delivery) => {
-        let content: EmailContent;
-        try {
-          content = renderEmail(delivery.notification, delivery.locale, delivery.tenantName);
-        } catch {
-          return { status: 'failed', attempts: delivery.attempts, error: RENDER_FAILED };
-        }
-        try {
-          await sender.send({ to: delivery.address, ...content });
-          return { status: 'sent', attempts: delivery.attempts + 1, at: clock() };
-        } catch (error) {
-          return afterFailure(delivery.attempts, describe(error), clock());
-        }
-      });
-    } catch {
-      counts.errors += 1;
-      continue;
-    }
-    if (outcome === 'skipped') continue;
-    if (outcome.status === 'sent') counts.sent += 1;
-    else if (outcome.status === 'pending') counts.retrying += 1;
-    else counts.failed += 1;
-  }
-  return counts;
+}): Promise<DispatchReport> {
+  return dispatchQueue({
+    ...dependencies,
+    message: (delivery) => ({
+      to: delivery.address,
+      content: renderEmail(delivery.notification, delivery.locale, delivery.tenantName),
+      idempotencyKey: `notification/${delivery.tenantId}/${delivery.notificationId}/${delivery.subject}`,
+    }),
+  });
 }

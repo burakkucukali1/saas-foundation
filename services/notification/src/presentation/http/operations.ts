@@ -4,7 +4,8 @@
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
 // security, docs/adr/0010). Notifications are written from events, never over HTTP (docs/adr/0021).
 // The one exception, `serviceOperations`, names no permission: only the tenancy service's own token
-// may send an invitation or welcome email, which is stored nowhere (docs/adr/0034, 0035, 0039).
+// may send an invitation email, whose link is stored nowhere, or queue a welcome email
+// (docs/adr/0034, 0035, 0039, 0048).
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { LOCALES, PAGE_SIZE } from '../../domain/notification.ts';
@@ -140,7 +141,7 @@ export const serviceOperations = [
     method: 'post',
     path: '/tenants/:tenantId/invitation-emails',
     summary:
-      "Send an invitation's email now, without storing it (the tenancy service's own token only)",
+      "Send an invitation's email now, storing neither its address nor its link (the tenancy service's own token only)",
     params: tenantParams,
     body: invitationEmailBody,
     responses: { 204: { description: 'The mail server took the email' } },
@@ -151,10 +152,10 @@ export const serviceOperations = [
     method: 'post',
     path: '/tenants/:tenantId/welcome-emails',
     summary:
-      "Welcome the owner of a tenant they made for themselves, now, without storing it (the tenancy service's own token only)",
+      "Queue the email that welcomes the owner of a tenant they made for themselves (the tenancy service's own token only)",
     params: tenantParams,
     body: welcomeEmailBody,
-    responses: { 204: { description: 'The mail server took the email' } },
-    problems: [403, 503],
+    responses: { 204: { description: 'The email is queued' } },
+    problems: [403],
   },
 ] as const satisfies readonly ApiOperation[];

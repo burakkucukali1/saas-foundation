@@ -14,7 +14,8 @@ import {
   RABBITMQ_PROVISION_SCRIPT,
 } from './compose.ts';
 import { readEnvFile, stopOnlyPlaceholders } from './env-file.ts';
-import { applyRealmLook, applyServiceClients } from './keycloak-realm.ts';
+import { localEmailProvider } from './email-provider.ts';
+import { applyRealmEmail, applyRealmLook, applyServiceClients } from './keycloak-realm.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -31,6 +32,16 @@ function requireEnvFile(): void {
 function requireGrafanaCloudSetting(): void {
   try {
     assertGrafanaCloudStartable(context);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(1);
+  }
+}
+
+/** Before starting anything: half a Resend setting is a mistake (docs/adr/0048). */
+function requireEmailSetting(): void {
+  try {
+    localEmailProvider(readEnvFile(path.join(context.root, ENV_FILE)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(1);
@@ -66,6 +77,10 @@ function printEndpoints(): void {
     [
       'Mailpit SMTP / UI',
       `127.0.0.1:${p.MAILPIT_SMTP_PORT} / http://127.0.0.1:${p.MAILPIT_UI_PORT}`,
+    ],
+    [
+      'Email provider',
+      `${localEmailProvider(readEnvFile(path.join(context.root, ENV_FILE))).name} (docs/adr/0048)`,
     ],
     ['OTLP gRPC / HTTP', `127.0.0.1:${p.OTEL_GRPC_PORT} / http://127.0.0.1:${p.OTEL_HTTP_PORT}`],
     ['Grafana', `http://127.0.0.1:${p.GRAFANA_PORT}`],
@@ -112,6 +127,7 @@ switch (command) {
   case 'up': {
     requireEnvFile();
     requireGrafanaCloudSetting();
+    requireEmailSetting();
     const result = compose(context, ['up', '--detach', '--wait', '--wait-timeout', '300']);
     if (result.status !== 0) {
       console.error('infra:up failed. Inspect with `pnpm infra:logs`.');
@@ -121,15 +137,23 @@ switch (command) {
       console.error('RabbitMQ provisioning failed. Inspect with `pnpm infra:logs`.');
       process.exit(1);
     }
-    // The realm file's login theme and languages, also for a realm imported before (docs/adr/0026).
+    // The realm file's themes and languages, also for a realm imported before (docs/adr/0026).
     if (applyRealmLook(context) !== 0) {
       console.error(
         'Applying the login theme to the realm failed. Inspect with `pnpm infra:logs`.',
       );
       process.exit(1);
     }
+    const dotenv = readEnvFile(path.join(context.root, ENV_FILE));
+    // The mail server Keycloak sends its own emails through (docs/adr/0048).
+    if (applyRealmEmail(context, dotenv) !== 0) {
+      console.error(
+        'Applying the mail server to the realm failed. Inspect with `pnpm infra:logs`.',
+      );
+      process.exit(1);
+    }
     // The services' own clients and their secrets from .env, likewise (docs/adr/0034).
-    if (applyServiceClients(context, readEnvFile(path.join(context.root, ENV_FILE))) !== 0) {
+    if (applyServiceClients(context, dotenv) !== 0) {
       console.error(
         "Applying the services' clients to the realm failed. Inspect with `pnpm infra:logs`.",
       );

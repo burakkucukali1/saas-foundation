@@ -1,6 +1,6 @@
 # notification service
 
-The notification service tells a tenant's members what concerns the whole tenant, on the tenant page and by email to those who ask (docs/adr/0021). It was made from `tooling/service-template` with `pnpm service:new notification` (docs/adr/0007).
+The notification service tells a tenant's members what concerns the whole tenant, on the tenant page and by email to those who ask (docs/adr/0021). It is also the central email service for the platform's own emails (docs/adr/0048). It was made from `tooling/service-template` with `pnpm service:new notification` (docs/adr/0007).
 
 ## What it listens to
 
@@ -17,12 +17,16 @@ The notification service tells a tenant's members what concerns the whole tenant
 
 ## Email
 
+- Every email goes through the port `EmailSender` (docs/adr/0048): Resend when `RESEND_API_KEY` is set, SMTP otherwise. `emailProvider` in `src/config.ts` is the one place that decides. Another provider is a new adapter and a case in `src/infrastructure/email-provider.ts`.
+- All share the layout of `@workspace/email-layout`, as HTML and plain text, in the recipient's language.
+- System emails (`src/domain/system-email.ts`): `welcome`, `two-factor-enabled`, `two-factor-disabled`, `recovery-codes-regenerated`. They are queued in `system_emails`; the address is deleted once the email is sent.
+- Keycloak sends the password reset itself, through the same provider and layout.
 - A member subscribes on the tenant page; a member whose removal is recorded is refused (403) until a later `member.added`. The address is the verified one of their access token (`email_verified`), never a value of the request.
-- Queued emails are sent by the dispatcher (`src/presentation/jobs/email-dispatcher.ts`, every `EMAIL_DISPATCH_INTERVAL_MS`):
-  - each one in its tenant's transaction, locked while it is sent, so replicas never send it twice at once;
-  - a failed one is tried again after 30 s, then twice as long each time;
-  - after 5 attempts it is `failed`, and it is kept.
-- Delivery is at least once.
+- Queued emails are sent by a dispatcher per queue (`src/presentation/jobs/email-dispatcher.ts`, every `EMAIL_DISPATCH_INTERVAL_MS`):
+  - each one in its own transaction, locked while it is sent, so replicas never send it twice at once;
+  - a failed one is tried again after 30 s, then twice as long each time, or later if the provider asks;
+  - after 5 attempts (`exhausted`), or at once when the provider refuses the email (`permanent`), it is `failed`, and it is kept with its error kind.
+- Delivery is at least once. Resend drops a repeated email by its idempotency key; SMTP cannot.
 - Logs carry counts and error kinds only, never an address or an email's text.
 - Locally the mail server is Mailpit (`infra/compose.yaml`); open its UI to read the emails.
 
@@ -46,14 +50,15 @@ The notification service tells a tenant's members what concerns the whole tenant
 | `POST /tenants/{tenantId}/invitation-emails` | the tenancy service's own token (0034) |
 | `POST /tenants/{tenantId}/welcome-emails`    | the tenancy service's own token (0034) |
 
-- It sends one invitation email (docs/adr/0035) while the caller waits: `{ to, locale, tenantName, acceptUrl, expiresAt }`. It answers 204 once the mail server took it, 503 when it did not, and 403 for any other token, a user's included.
-- Nothing of it is stored or queued: the link holds the invitation's secret, which stays only in the email. Logs carry the tenant and the error kind only.
-- The welcome email (docs/adr/0039) works the same way: `{ to, locale, tenantName }`, plain text without a link, sent to the owner of a tenant they made for themselves.
+- It sends one invitation email (docs/adr/0035) while the caller waits: `{ to, locale, tenantName, acceptUrl, expiresAt }`. It answers 204 once the provider took it, 503 when it did not after up to three tries, none started later than ten seconds after the first, and 403 for any other token, a user's included.
+- It is never queued: the link holds the invitation's secret, which stays only in the email. `system_emails` records its state, without the address or the link. Logs carry the tenant and the error kind only.
+- The welcome email (docs/adr/0039) goes to the owner of a tenant they made for themselves: `{ to, locale, tenantName }`, without a link. It is queued, so the answer is 204 at once.
 
 ## Tenant data
 
 - Control-plane data: one database for every tenant, pool or silo. There is no placement consumer and no silo database.
 - `notifications`, `email_subscriptions` and `email_deliveries` have `tenant_id` leading their keys, and `ENABLE` and `FORCE ROW LEVEL SECURITY` with the tenant policy.
+- `system_emails` belongs to no tenant: only a transaction with `app.system_emails` set and no tenant can read or write it.
 - The dispatcher reads due deliveries of all tenants only in a transaction that sets `app.email_dispatcher`; that setting may read deliveries and change nothing.
 - The service refuses to start, and is not ready, if its runtime role could read past row-level security (`@workspace/db`).
 
@@ -63,9 +68,9 @@ Dependencies point inward only; `pnpm check:deps` enforces it.
 
 | Folder               | Holds                                                                                                       |
 | -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `src/domain`         | Notification kinds, retries, email templates                                                                |
+| `src/domain`         | Notification kinds, retries, email texts                                                                    |
 | `src/application`    | Use cases and `dispatchDue`; ports `NotificationInbox`, `NotificationStore`, `DeliveryQueue`, `EmailSender` |
-| `src/infrastructure` | The PostgreSQL adapters and the SMTP sender (nodemailer)                                                    |
+| `src/infrastructure` | The PostgreSQL adapters, the Resend sender and the SMTP sender (nodemailer)                                 |
 | `src/presentation`   | HTTP operations and handlers, the event handlers, the dispatcher loop                                       |
 | `src/main.ts`        | Composition root: configuration, consumer, dispatcher, server                                               |
 
@@ -80,20 +85,22 @@ Dependencies point inward only; `pnpm check:deps` enforces it.
 
 The image runs the service by default; the migration step uses the same image with `node src/migrate.ts`.
 
-| Variable                     | Used by   | Value                                                                  |
-| ---------------------------- | --------- | ---------------------------------------------------------------------- |
-| `DATABASE_URL`               | service   | `postgres://notification_app:<password>@<host>:5432/notification`      |
-| `MIGRATION_DATABASE_URL`     | migration | `postgres://notification_migrator:<password>@<host>:5432/notification` |
-| `PORT`, `HOST`               | service   | `3000`, `0.0.0.0` by default                                           |
-| `LOG_LEVEL`                  | both      | `info` by default                                                      |
-| `RABBITMQ_URL`               | service   | `amqp://notification:<password>@<host>:5672` (broker user)             |
-| `OIDC_ISSUER`                | service   | `<keycloak>/realms/<realm>`, as in the tokens                          |
-| `TOKEN_AUDIENCE`             | service   | `api` by default                                                       |
-| `ACCESS_URL`                 | service   | the access service, such as `http://access:3000`                       |
-| `SMTP_URL`                   | service   | `smtp://<host>:<port>` or `smtps://…`; a login in it makes it a secret |
-| `SMTP_REQUIRE_TLS`           | service   | `true` by default; `false` only for a local server without TLS         |
-| `EMAIL_FROM`                 | service   | the sender address, required                                           |
-| `EMAIL_DISPATCH_INTERVAL_MS` | service   | the pause between dispatcher rounds, `2000` by default                 |
-| `OTEL_*`                     | service   | standard OpenTelemetry variables (docs/adr/0006)                       |
+| Variable                     | Used by   | Value                                                                                                     |
+| ---------------------------- | --------- | --------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`               | service   | `postgres://notification_app:<password>@<host>:5432/notification`                                         |
+| `MIGRATION_DATABASE_URL`     | migration | `postgres://notification_migrator:<password>@<host>:5432/notification`                                    |
+| `PORT`, `HOST`               | service   | `3000`, `0.0.0.0` by default                                                                              |
+| `LOG_LEVEL`                  | both      | `info` by default                                                                                         |
+| `RABBITMQ_URL`               | service   | `amqp://notification:<password>@<host>:5672` (broker user)                                                |
+| `OIDC_ISSUER`                | service   | `<keycloak>/realms/<realm>`, as in the tokens                                                             |
+| `TOKEN_AUDIENCE`             | service   | `api` by default                                                                                          |
+| `ACCESS_URL`                 | service   | the access service, such as `http://access:3000`                                                          |
+| `RESEND_API_KEY`             | service   | a secret; set, every email goes through Resend                                                            |
+| `SMTP_URL`                   | service   | required without `RESEND_API_KEY`: `smtp://<host>:<port>` or `smtps://…`; a login in it makes it a secret |
+| `SMTP_REQUIRE_TLS`           | service   | `true` by default; `false` only for a local server without TLS                                            |
+| `EMAIL_FROM`                 | service   | the sender address, required; at Resend, of a verified domain                                             |
+| `EMAIL_PRODUCT_NAME`         | service   | the name in every email, the project's display name by default                                            |
+| `EMAIL_DISPATCH_INTERVAL_MS` | service   | the pause between dispatcher rounds, `2000` by default                                                    |
+| `OTEL_*`                     | service   | standard OpenTelemetry variables (docs/adr/0006)                                                          |
 
-The database, both roles and the broker user come from `infra/postgres/init/` and `infra/rabbitmq/provision.sh`, which list `notification`. `pnpm web:dev|web:e2e` start the service locally on port `portBase+405`, with `SMTP_URL` pointing at the local Mailpit (`SMTP_REQUIRE_TLS=false`).
+The database, both roles and the broker user come from `infra/postgres/init/` and `infra/rabbitmq/provision.sh`, which list `notification`. `pnpm web:dev|web:e2e` start the service locally on port `portBase+405`, sending to the local Mailpit (`SMTP_REQUIRE_TLS=false`), or through Resend when `.env` holds its key and sender.

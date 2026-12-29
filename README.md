@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 43 (tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with roles and members, dark and light mode, a language menu, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
+Status: Phase 1, through Stage 44 (tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with roles and members, dark and light mode, a language menu, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary. What to do later, when a product needs it, is in [future work](docs/future-work.md).
 
@@ -28,42 +28,42 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 
 ## Commands
 
-| Command                      | What it does                                                                                                              |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks                                    |
-| `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)                                             |
-| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules, Dockerfile rules (in `pnpm verify`)                                  |
-| `pnpm ui:test`               | After changes to `packages/ui` or `packages/design-tokens`: component tests in a browser, theme swap, accessibility (axe) |
-| `pnpm keycloak:theme`        | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                     |
-| `pnpm format`                | Format everything with Prettier                                                                                           |
-| `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                                                                   |
-| `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                                                           |
-| `pnpm check:secret-sources`  | No secret outside the generated `.env` and `GITHUB_TOKEN` (in `pnpm verify`)                                              |
-| `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)                                    |
-| `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                                                              |
-| `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                                                         |
-| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope] [--display-name "<Name>"] [--port-base <n>]`)               |
-| `pnpm check:names`           | Check package names against `project.config.json`                                                                         |
-| `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                                                     |
-| `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names                                             |
-| `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)                                             |
-| `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`                                                    |
-| `pnpm template:link`         | Once after install: let the editor resolve `tooling/service-template` (ADR 0022)                                          |
-| `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser                                         |
-| `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys                                            |
-| `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints                                                   |
-| `pnpm infra:check`           | Check that every container is running and healthy                                                                         |
-| `pnpm infra:test`            | Integration tests against the running infrastructure                                                                      |
-| `pnpm infra:provision`       | Re-run database and broker provisioning (idempotent; after adding a service or password)                                  |
-| `pnpm infra:logs`            | Last 200 log lines of every container; `--full [service ...]` for every line of some                                      |
-| `pnpm infra:down`            | Stop the infrastructure (data is kept)                                                                                    |
-| `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                                                                     |
-| `pnpm web:dev`               | Web app in development mode against the local infrastructure                                                              |
-| `pnpm web:start`             | Build the web app and start it in production mode                                                                         |
-| `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                                                   |
-| `pnpm sentry:check`          | Send one test error to the Sentry project of `.env`'s `SENTRY_DSN`; prints `sent` or why not, never the DSN               |
-| `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)                                             |
-| `pnpm cli <operator action>` | `tenants list`, `tenant show`, `members list`, `plan show`, `plan change`: audited, as `operator-service` (ADR 0038)      |
+| Command                      | What it does                                                                                                                                             |
+| ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks                                                                   |
+| `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)                                                                            |
+| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules, Dockerfile rules (in `pnpm verify`)                                                                 |
+| `pnpm ui:test`               | After changes to `packages/ui` or `packages/design-tokens`: component tests in a browser, theme swap, accessibility (axe)                                |
+| `pnpm keycloak:theme`        | After a change of `tokens.json` or the email layout: regenerate the login page's stylesheet and Keycloak's email templates (`verify` fails until you do) |
+| `pnpm format`                | Format everything with Prettier                                                                                                                          |
+| `pnpm secrets:scan`          | Scan the git history for secrets with gitleaks (Docker)                                                                                                  |
+| `pnpm secrets:selftest`      | Prove the scanner detects a planted fake secret                                                                                                          |
+| `pnpm check:secret-sources`  | No secret outside the generated `.env` and `GITHUB_TOKEN` (in `pnpm verify`)                                                                             |
+| `pnpm images:scan`           | Build the service images, write SBOMs, fail on a CRITICAL with a fix (Trivy in Docker)                                                                   |
+| `pnpm images:selftest`       | Prove the image vulnerability gate fails on a known CRITICAL                                                                                             |
+| `pnpm changeset`             | Record a change for the next version (see `.changeset/README.md`)                                                                                        |
+| `pnpm project:init`          | Rename this copy (`--name <kebab-name> [--scope @kebab-scope] [--display-name "<Name>"] [--port-base <n>]`)                                              |
+| `pnpm check:names`           | Check package names against `project.config.json`                                                                                                        |
+| `pnpm project:remove-sample` | Delete the deletable samples (`examples/sample`); then `pnpm install`                                                                                    |
+| `pnpm copy:drill`            | Copy, rename, remove the samples, install and verify; fails on leftover names                                                                            |
+| `pnpm service:new <name>`    | New service in `services/<name>` from the template (`--example`: `examples/`)                                                                            |
+| `pnpm check:template`        | Check that `examples/sample` equals the template rendered for `sample`                                                                                   |
+| `pnpm template:link`         | Once after install: let the editor resolve `tooling/service-template` (ADR 0022)                                                                         |
+| `pnpm check:deps`            | Check dependency rules (layers, no cross-service imports) with dependency-cruiser                                                                        |
+| `pnpm env:init`              | Create `.env` from `.env.example` with generated values; re-runs only add keys                                                                           |
+| `pnpm infra:up`              | Start the local infrastructure, wait until healthy, print the endpoints                                                                                  |
+| `pnpm infra:check`           | Check that every container is running and healthy                                                                                                        |
+| `pnpm infra:test`            | Integration tests against the running infrastructure                                                                                                     |
+| `pnpm infra:provision`       | Re-run database and broker provisioning (idempotent; after adding a service or password)                                                                 |
+| `pnpm infra:logs`            | Last 200 log lines of every container; `--full [service ...]` for every line of some                                                                     |
+| `pnpm infra:down`            | Stop the infrastructure (data is kept)                                                                                                                   |
+| `pnpm infra:reset --yes`     | Stop and **delete** this project's local data volumes                                                                                                    |
+| `pnpm web:dev`               | Web app in development mode against the local infrastructure                                                                                             |
+| `pnpm web:start`             | Build the web app and start it in production mode                                                                                                        |
+| `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                                                                                  |
+| `pnpm sentry:check`          | Send one test error to the Sentry project of `.env`'s `SENTRY_DSN`; prints `sent` or why not, never the DSN                                              |
+| `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)                                                                            |
+| `pnpm cli <operator action>` | `tenants list`, `tenant show`, `members list`, `plan show`, `plan change`: audited, as `operator-service` (ADR 0038)                                     |
 
 ## Repository layout
 
@@ -140,7 +140,7 @@ The audit service records every event of the foundation's services, per tenant, 
 
 ## Notifications
 
-The notification service turns the entitlement service's plan changes and reached limits into notifications of the tenant, shown on the tenant page to members with `notification.notifications.read`. A member can ask for them by email: the address is the verified one of their account, never typed in. Emails are queued with their state, sent over SMTP (locally to Mailpit, which catches them all), retried with backoff and kept as failed after the last attempt. Details: [ADR 0021](docs/adr/0021-notifications.md) and [services/notification](services/notification/README.md).
+The notification service turns the entitlement service's plan changes and reached limits into notifications of the tenant, shown on the tenant page to members with `notification.notifications.read`. A member can ask for them by email: the address is the verified one of their account, never typed in. Emails are queued with their state, sent through Resend when its key is set and otherwise over SMTP (locally to Mailpit, which catches them all), retried with backoff and kept as failed after the last attempt or a refusal. The service also sends the invitation, welcome and account-security emails, all in one layout. Details: [ADR 0021](docs/adr/0021-notifications.md), [ADR 0048](docs/adr/0048-email-provider-port-and-resend.md) and [services/notification](services/notification/README.md).
 
 ## Events
 

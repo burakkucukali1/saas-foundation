@@ -7,7 +7,7 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Today:** the realm has `registrationAllowed: false`, so a person without an account sees no "Register" link.
   Only users who can already sign in (created by an admin) can make a tenant through `POST /tenants`.
 - **Needed when:** the product opens sign-up to the public.
-- **Fix:** turn on `registrationAllowed` and `verifyEmail`, give Keycloak an SMTP server (Mailpit locally), apply the realm settings to an existing realm in `infra:up`, and add an e2e test that follows the verification email. Do it together with C, a per-email invitation limit (one address invited by many tenants), bot protection and a rate limit on registration, password reset, and a higher self-service concurrency bound (ADR 0039). Check that changing an email clears its verification. Medium; the Keycloak settings are unverified here.
+- **Fix:** turn on `registrationAllowed` and `verifyEmail` (Keycloak already has a mail server and an email theme, ADR 0048; the theme needs the verification email's templates), apply the realm settings to an existing realm in `infra:up`, and add an e2e test that follows the verification email. Do it together with C, a per-email invitation limit (one address invited by many tenants), bot protection and a rate limit on registration, password reset, and a higher self-service concurrency bound (ADR 0039). Check that changing an email clears its verification. Medium; the Keycloak settings are unverified here.
 - **See:** [ADR 0039](adr/0039-self-service-tenants.md), [Stage 34](stage-log.md#stage-34-self-service-onboarding-2026-12-28).
 
 ## B. Reserved slugs

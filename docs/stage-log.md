@@ -2439,3 +2439,57 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - Nothing of this stage's items. Stage 38's deferred error-boundary test and the busybox findings (Stage 11) are closed.
 - Recorded: future-work E, the root layout's error page, an older gap the reviews found.
+
+## Stage 44: email service (2026-12-30)
+
+First of seven stages of one task (email, toasts, settings, app shell, members, two-factor authentication, consistency). The task's reference screenshots did not reach the session, so the stages follow the written list.
+
+**Already there**
+
+- The notification service with its SMTP sender, the queue of notification emails with backoff and a `failed` state, en and de texts, and the invitation and welcome emails.
+
+**What changed**
+
+- The port `EmailSender` with two adapters, Resend (HTTP API) and SMTP. `emailProvider(config)` chooses: Resend only when `RESEND_API_KEY` is set.
+- `packages/email-layout`: one mobile-friendly layout, HTML and plain text, from `tokens.json`. Every email uses it.
+- Migrations `1767300000000` to `1767300000002`: the table `system_emails` and the column `email_deliveries.failure` (additive; its check is validated in a transaction of its own).
+- System emails queued with states: the welcome email, and the templates for two-factor enabled and disabled and recovery codes regenerated (used from the two-factor stage on).
+- The invitation is still sent at once, now with up to three tries and a recorded state.
+- Keycloak: an email theme (password reset, en and de) generated from the layout, and its mail server set to the same provider, on existing realms too.
+- Local choice in one place, `tooling/scripts/src/infra/email-provider.ts`, from `RESEND_API_KEY` and `RESEND_EMAIL_FROM` in `.env`.
+- Handbook: ADR 0048, notes in ADR 0021, 0026, 0035 and 0039, and the pages and READMEs that mention emails.
+
+**Decisions** (ADR 0048)
+
+- Keycloak sends the password reset itself through the same provider, because it hands its action link to nobody.
+- The invitation is not queued: its link is a secret (ADR 0035).
+- Resend with `fetch`, no SDK.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm infra:test`: 68 of 68. Keycloak sends the German reset email in the shared layout, read in Mailpit; its mail server is changed back from another provider.
+- `pnpm test:integration`: 14 of 14 tasks.
+- `pnpm web:e2e`: 61 of 61.
+- `pnpm images:scan`: OK, no CRITICAL vulnerability with a fix.
+- `pnpm copy:drill`: OK, run before the review fixes.
+- Not checked: sending through the real Resend, by HTTP or SMTP. It needs the owner's API key and a verified domain.
+
+**Reviews** (architecture, security, database, test: no critical)
+
+- Test, highs fixed:
+  - the welcome email's e2e test read Mailpit once, though the email is now queued: it polls;
+  - nothing proved on PostgreSQL that a failed system email waits: now it is neither listed nor taken before its time.
+- Test, mediums fixed: the HTML part and sender name in Mailpit, a refused login, a request without an answer, the time a slow attempt takes, the log of a failed invitation, and Keycloak's whole mail settings.
+- Database, mediums fixed:
+  - a missing column fails before the send, not after it;
+  - the new check on `email_deliveries` is added `NOT VALID` and validated in its own migration.
+- Architecture, mediums fixed: one SMTP send takes at most 20 seconds, and the web app waits longer than the tenancy service for an invitation.
+- Lows fixed: the real invitation limit with Resend, the comments on the notification contract, the architecture table, the notes on what Resend sees, and test cleanup.
+- Found by the tests: a mail server without TLS made emails fail for good; it is now a configuration error and retried.
+
+**Deferred**
+
+- Retention of `system_emails`, with the notifications and deliveries (ADR 0021).
+- A tool that sends a given-up email again.
+- The two-factor emails have no caller until the two-factor stage.

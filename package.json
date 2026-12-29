@@ -45,7 +45,7 @@
     "web:start": "node tooling/scripts/src/web/web-cli.ts start",
     "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e",
     "ui:test": "pnpm --filter @workspace/ui test:browser",
-    "keycloak:theme": "node packages/design-tokens/src/keycloak-cli.ts infra/keycloak/themes/app/login/resources/css/app.css",
+    "keycloak:theme": "node packages/design-tokens/src/keycloak-cli.ts infra/keycloak/themes/app/login/resources/css/app.css && node packages/email-layout/src/keycloak-cli.ts infra/keycloak/themes/app/email",
     "cli": "node tooling/scripts/src/operator/cli.ts"
   },
   "devDependencies": {

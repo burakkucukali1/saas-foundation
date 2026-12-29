@@ -6,6 +6,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import path from 'node:path';
 import type { ComposeContext } from '../infra/compose.ts';
+import { localEmailProvider, notificationEmailEnv } from '../infra/email-provider.ts';
 import type { PortName } from '../infra/ports.ts';
 
 export interface LocalService {
@@ -35,8 +36,9 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
       ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
       NOTIFICATION_URL: `http://127.0.0.1:${String(ports.NOTIFICATION_PORT)}`,
       INVITATION_URL: `http://localhost:${String(ports.WEB_PORT)}/invitations/accept`,
-      // The local database keeps the e2e tenants, and their invitations, from run to run.
-      INVITATIONS_PER_DAY: '10000',
+      // The local database keeps the e2e tenants, and their invitations, from run to run. Only while
+      // Mailpit catches the emails: real ones keep the product's own limit (docs/adr/0048).
+      ...(localEmailProvider(dotenv).name === 'mailpit' ? { INVITATIONS_PER_DAY: '10000' } : {}),
       SERVICE_CLIENT_SECRET: dotenv['TENANCY_CLIENT_SECRET'] ?? '',
     }),
   },
@@ -46,16 +48,13 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
   // Records every service's events, so it too starts before the e2e tenants are made.
   { name: 'audit', dir: 'services/audit', port: 'AUDIT_PORT' },
   // Hears of plan changes and members who leave from events, so it too starts first. Its emails go
-  // to Mailpit, which catches them all (infra/compose.yaml).
+  // to Mailpit, which catches them all (infra/compose.yaml), or to Resend (docs/adr/0048).
   {
     name: 'notification',
     dir: 'services/notification',
     port: 'NOTIFICATION_PORT',
-    env: ({ ports }) => ({
-      SMTP_URL: `smtp://127.0.0.1:${String(ports.MAILPIT_SMTP_PORT)}`,
-      // Mailpit, on this machine, offers no TLS.
-      SMTP_REQUIRE_TLS: 'false',
-      EMAIL_FROM: 'notifications@example.test',
+    env: ({ ports }, dotenv) => ({
+      ...notificationEmailEnv(localEmailProvider(dotenv), ports),
       EMAIL_DISPATCH_INTERVAL_MS: '500',
     }),
   },

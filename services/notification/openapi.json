@@ -572,7 +572,7 @@
     "/tenants/{tenantId}/invitation-emails": {
       "post": {
         "operationId": "sendInvitationEmail",
-        "summary": "Send an invitation's email now, without storing it (the tenancy service's own token only)",
+        "summary": "Send an invitation's email now, storing neither its address nor its link (the tenancy service's own token only)",
         "parameters": [
           {
             "name": "tenantId",
@@ -685,7 +685,7 @@
     "/tenants/{tenantId}/welcome-emails": {
       "post": {
         "operationId": "sendWelcomeEmail",
-        "summary": "Welcome the owner of a tenant they made for themselves, now, without storing it (the tenancy service's own token only)",
+        "summary": "Queue the email that welcomes the owner of a tenant they made for themselves (the tenancy service's own token only)",
         "parameters": [
           {
             "name": "tenantId",
@@ -730,7 +730,7 @@
         },
         "responses": {
           "204": {
-            "description": "The mail server took the email"
+            "description": "The email is queued"
           },
           "400": {
             "description": "Bad Request",
@@ -764,16 +764,6 @@
           },
           "500": {
             "description": "Internal Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {

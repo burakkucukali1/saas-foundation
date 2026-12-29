@@ -33,8 +33,8 @@ export interface WelcomeEmail {
 }
 
 /**
- * Port: the notification service sends the welcome email while this service waits (docs/adr/0034,
- * 0039). Throws when the email was not sent; the tenant stays.
+ * Port: the notification service takes the welcome email and sends it soon after (docs/adr/0034,
+ * 0039, 0048). Throws when it did not take it; the tenant stays.
  */
 export interface WelcomeMailer {
   send(tenantId: string, email: WelcomeEmail): Promise<void>;
@@ -57,7 +57,7 @@ export interface CreatedTenant {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
-  /** False when the welcome email was not sent; the tenant was made all the same. */
+  /** Whether the welcome email was accepted for sending; the tenant was made in any case. */
   readonly welcomed: boolean;
 }
 

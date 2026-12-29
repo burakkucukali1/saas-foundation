@@ -1,7 +1,7 @@
-// Domain: the email that invites someone to a tenant (docs/adr/0035). Like the notification emails,
-// its text is code in every language, plain text only, so no value can inject markup.
+// Domain: the email that invites someone to a tenant (docs/adr/0035). Like the other emails', its
+// text is code in every language.
+import { emailContent, oneLine, type EmailContent, type EmailText } from './email.ts';
 import type { Locale } from './notification.ts';
-import { oneLine, type EmailContent } from './templates.ts';
 
 export interface Invitation {
   /** How the email names the tenant. */
@@ -11,26 +11,38 @@ export interface Invitation {
   readonly expiresAt: Date;
 }
 
-type Template = (invitation: Invitation, tenant: string, expires: string) => EmailContent;
+type Template = (invitation: Invitation, tenant: string, expires: string) => EmailText;
 
 const TEMPLATES: Readonly<Record<Locale, Template>> = {
   en: ({ acceptUrl }, tenant, expires) => ({
     subject: `You are invited to ${tenant}`,
-    text: [
+    heading: `Join ${tenant}`,
+    paragraphs: [
       `You are invited to join ${tenant}.`,
-      `Sign in and accept the invitation here: ${acceptUrl}`,
-      `The link works once, until ${expires} (UTC).`,
-      'If you did not expect this invitation, ignore this email.',
-    ].join('\n\n'),
+      `Sign in and accept the invitation. The link works once, until ${expires} (UTC).`,
+    ],
+    action: {
+      label: 'Accept the invitation',
+      url: acceptUrl,
+      hint: 'If the button does not work, open this link:',
+    },
+    closing: ['If you did not expect this invitation, ignore this email.'],
+    footer: `You get this email because a member of ${tenant} invited this address.`,
   }),
   de: ({ acceptUrl }, tenant, expires) => ({
     subject: `Einladung zu ${tenant}`,
-    text: [
+    heading: `${tenant} beitreten`,
+    paragraphs: [
       `Sie sind eingeladen, ${tenant} beizutreten.`,
-      `Melden Sie sich an und nehmen Sie die Einladung hier an: ${acceptUrl}`,
-      `Der Link gilt einmal, bis ${expires} (UTC).`,
-      'Wenn Sie diese Einladung nicht erwartet haben, ignorieren Sie diese E-Mail.',
-    ].join('\n\n'),
+      `Melden Sie sich an und nehmen Sie die Einladung an. Der Link gilt einmal, bis ${expires} (UTC).`,
+    ],
+    action: {
+      label: 'Einladung annehmen',
+      url: acceptUrl,
+      hint: 'Falls die Schaltfläche nicht funktioniert, öffnen Sie diesen Link:',
+    },
+    closing: ['Wenn Sie diese Einladung nicht erwartet haben, ignorieren Sie diese E-Mail.'],
+    footer: `Sie erhalten diese E-Mail, weil ein Mitglied von ${tenant} diese Adresse eingeladen hat.`,
   }),
 };
 
@@ -41,10 +53,8 @@ function utcMinute(at: Date): string {
 
 /** The invitation email in a language. */
 export function renderInvitationEmail(invitation: Invitation, locale: Locale): EmailContent {
-  const content = TEMPLATES[locale](
-    invitation,
-    oneLine(invitation.tenantName),
-    utcMinute(invitation.expiresAt),
+  return emailContent(
+    locale,
+    TEMPLATES[locale](invitation, oneLine(invitation.tenantName), utcMinute(invitation.expiresAt)),
   );
-  return { subject: oneLine(content.subject), text: `${content.text}\n` };
 }

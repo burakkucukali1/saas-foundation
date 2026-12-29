@@ -1,17 +1,19 @@
 // Domain: the text of a notification's email, per kind and language. Templates are code, like the
 // notification kinds (docs/adr/0021): a new kind cannot ship without its text in every language, as
-// the type below requires. Plain text only, so no value can inject markup.
+// the type below requires.
+import { emailContent, oneLine, type EmailContent } from './email.ts';
 import type { Locale, Notification, NotificationKind, NotificationParams } from './notification.ts';
 
-export interface EmailContent {
+interface NotificationText {
   readonly subject: string;
+  readonly heading: string;
   readonly text: string;
 }
 
 type Template<K extends NotificationKind> = (
   params: NotificationParams[K],
   tenantName: string,
-) => EmailContent;
+) => NotificationText;
 
 type Templates = { readonly [K in NotificationKind]: Readonly<Record<Locale, Template<K>>> };
 
@@ -24,33 +26,28 @@ export const TEMPLATES: Templates = {
   'plan-changed': {
     en: ({ plan, previousPlan }, tenant) => ({
       subject: `${tenant}: plan changed to ${plan}`,
+      heading: 'The plan changed',
       text: `The plan of ${tenant} changed from ${previousPlan} to ${plan}.`,
     }),
     de: ({ plan, previousPlan }, tenant) => ({
       subject: `${tenant}: Tarif auf ${plan} geändert`,
+      heading: 'Der Tarif wurde geändert',
       text: `Der Tarif von ${tenant} wurde von ${previousPlan} auf ${plan} geändert.`,
     }),
   },
   'limit-reached': {
     en: ({ meter, limit }, tenant) => ({
       subject: `${tenant}: limit reached for ${meter}`,
+      heading: 'A limit is reached',
       text: `${tenant} reached the limit of its plan for ${meter} (${String(limit)}).`,
     }),
     de: ({ meter, limit }, tenant) => ({
       subject: `${tenant}: Grenze für ${meter} erreicht`,
+      heading: 'Eine Grenze ist erreicht',
       text: `${tenant} hat die Grenze seines Tarifs für ${meter} erreicht (${String(limit)}).`,
     }),
   },
 };
-
-/**
- * Line breaks would let a value start new mail headers in the subject; they never get there. Nor
- * do invisible format characters (\p{Cf}: bidirectional controls and marks, zero-width spaces), which
- * could make a subject read as something else.
- */
-export function oneLine(value: string): string {
-  return value.replace(/[\r\n\u2028\u2029]+/g, ' ').replace(/\p{Cf}/gu, '');
-}
 
 /**
  * The email of a notification in a language. `tenantName` is how the text names the tenant: the
@@ -61,14 +58,11 @@ export function renderEmail(
   locale: Locale,
   tenantName: string,
 ): EmailContent {
-  const content = render(notification, locale, oneLine(tenantName));
-  return {
-    subject: oneLine(content.subject),
-    text: `${content.text}\n\n${FOOTER[locale]}\n`,
-  };
+  const { subject, heading, text } = render(notification, locale, oneLine(tenantName));
+  return emailContent(locale, { subject, heading, paragraphs: [text], footer: FOOTER[locale] });
 }
 
-function render(notification: Notification, locale: Locale, tenant: string): EmailContent {
+function render(notification: Notification, locale: Locale, tenant: string): NotificationText {
   switch (notification.kind) {
     case 'plan-changed':
       return TEMPLATES['plan-changed'][locale](notification.params, tenant);

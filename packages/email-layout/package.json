@@ -1,0 +1,26 @@
+{
+  "name": "@workspace/email-layout",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The one layout of every email (header, card, button, footer) as HTML and plain text, in the theme's colours (docs/adr/0048).",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@workspace/design-tokens": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@workspace/eslint-config": "workspace:*",
+    "@workspace/tsconfig": "workspace:*",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "vitest": "5.1.2"
+  }
+}

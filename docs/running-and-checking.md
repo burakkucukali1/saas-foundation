@@ -76,8 +76,9 @@ Loki, Tempo and the collector have no container health check (the collector imag
 
 ### Mailpit — email
 
-- **For:** catching every email the notification service sends, invitations included: open one to follow its link to the web app's accept page. Nothing leaves your machine.
+- **For:** catching every email the notification service and Keycloak send, invitations included: open one to follow its link to the web app's accept page. Nothing leaves your machine.
 - **In this project:** SMTP on `127.0.0.1:15025` without TLS (the local services set `SMTP_REQUIRE_TLS=false`), sender `notifications@example.test`.
+- **Real emails instead:** set both `RESEND_API_KEY` and `RESEND_EMAIL_FROM` in your `.env`, then run `pnpm infra:up` and start the app again. The notification service and Keycloak then send through Resend, and `infra:up` shows the provider in its list. Use a key with sending access only, and keep click tracking off for the domain: the emails carry secret links. Empty both to go back. `pnpm web:e2e` always uses Mailpit, and leaves Keycloak on it until the next `infra:up`, `web:dev` or `web:start` ([ADR 0048](adr/0048-email-provider-port-and-resend.md)).
 - **URL:** <http://localhost:15026>. No login.
 - **Healthy:** <http://localhost:15026/readyz> answers 200.
 
@@ -234,14 +235,14 @@ Run them from the repository root. Docker means Docker Desktop must be running; 
 
 ### Copy, rename, generate
 
-| Command                                                                                         | When                                                                                                                                      |
-| ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| `pnpm project:init --name <kebab> [--scope @kebab] [--display-name "<Name>"] [--port-base <n>]` | Rename a fresh copy                                                                                                                       |
-| `pnpm project:remove-sample`                                                                    | Delete `examples/sample` from a copy; then `pnpm install`                                                                                 |
-| `pnpm service:new <name> [--example]`                                                           | New service from the template                                                                                                             |
-| `pnpm copy:drill`                                                                               | Prove the whole copy workflow in a temporary directory (CI runs it)                                                                       |
-| `pnpm template:link`                                                                            | Once after install: let the editor resolve `tooling/service-template` ([ADR 0022](adr/0022-editor-resolution-of-the-service-template.md)) |
-| `pnpm keycloak:theme`                                                                           | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                                     |
+| Command                                                                                         | When                                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm project:init --name <kebab> [--scope @kebab] [--display-name "<Name>"] [--port-base <n>]` | Rename a fresh copy                                                                                                                                      |
+| `pnpm project:remove-sample`                                                                    | Delete `examples/sample` from a copy; then `pnpm install`                                                                                                |
+| `pnpm service:new <name> [--example]`                                                           | New service from the template                                                                                                                            |
+| `pnpm copy:drill`                                                                               | Prove the whole copy workflow in a temporary directory (CI runs it)                                                                                      |
+| `pnpm template:link`                                                                            | Once after install: let the editor resolve `tooling/service-template` ([ADR 0022](adr/0022-editor-resolution-of-the-service-template.md))                |
+| `pnpm keycloak:theme`                                                                           | After a change of `tokens.json` or the email layout: regenerate the login page's stylesheet and Keycloak's email templates (`verify` fails until you do) |
 
 ### Checks that `verify` already runs
 

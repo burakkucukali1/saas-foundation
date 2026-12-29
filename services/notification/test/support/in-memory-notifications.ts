@@ -1,13 +1,13 @@
 import type {
   DeliveryQueue,
   DeliveryRef,
-  EmailSender,
   NotificationInbox,
   NotificationStore,
   StoredSubscription,
 } from '../../src/application/notifications.ts';
 import type { DeliveryOutcome, Locale, Notification } from '../../src/domain/notification.ts';
-import type { EmailContent } from '../../src/domain/templates.ts';
+import type { EmailSender } from '../../src/application/email-sender.ts';
+import { textOf } from './rendered.ts';
 
 /** An email delivery as the in-memory state keeps it. */
 export interface MemoryDelivery {
@@ -204,17 +204,29 @@ export function inMemoryNotifications(): {
   return { inboxFor, store, queue, notifications, subscriptions, deliveries, memberships };
 }
 
+/** An email as a reader gets it. */
+export interface RecordedEmail {
+  readonly to: string;
+  readonly subject: string;
+  readonly text: string;
+  readonly idempotencyKey: string;
+}
+
 /** An email channel that keeps what it was given; `fail` makes the next sends throw. */
 export function recordingSender(): EmailSender & {
-  readonly sent: (EmailContent & { readonly to: string })[];
+  readonly sent: RecordedEmail[];
+  /** The idempotency key of every attempt, the failed ones too. */
+  readonly keys: string[];
   fail: Error | undefined;
 } {
-  const sender = {
-    sent: [] as (EmailContent & { readonly to: string })[],
-    fail: undefined as Error | undefined,
-    send(message: EmailContent & { readonly to: string }): Promise<void> {
+  const sender: ReturnType<typeof recordingSender> = {
+    sent: [],
+    keys: [],
+    fail: undefined,
+    send({ to, content, idempotencyKey }) {
+      sender.keys.push(idempotencyKey);
       if (sender.fail !== undefined) return Promise.reject(sender.fail);
-      sender.sent.push(message);
+      sender.sent.push({ to, subject: content.subject, text: textOf(content), idempotencyKey });
       return Promise.resolve();
     },
   };
