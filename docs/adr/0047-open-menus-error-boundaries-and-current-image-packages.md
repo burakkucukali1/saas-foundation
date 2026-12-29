@@ -34,26 +34,33 @@ The installed Next.js 16.5.3 documents, in `node_modules/next/dist/docs/app/api-
     - the label's type;
     - the separator's colour;
     - the chosen item's `aria-checked`;
-    - a focused item's accent colours;
-    - axe.
+    - a focused item's accent colours, and an unfocused item without them;
+    - axe, once the menu is placed and has faded in.
   - Like the app's e2e test, axe leaves out `region` for the portalled menu. A menu cannot open without JavaScript, so there is no case without a class.
-  - The gallery's `SHOWN_IN_THE_APP` list is gone; the export test counts the menu page's parts instead.
+  - The menu's parts and their styles are a list (`MENU_PARTS`) of the gallery's `Expectation`s, with a `dark` value where a `dark:` class needs one:
+    - the style test checks each part by its `data-slot`, so a listed part must be rendered;
+    - the export test counts the parts;
+    - the check that the fixture theme differs from the theme file covers their values too.
+  - The gallery's `SHOWN_IN_THE_APP` list is gone.
   - Rejected:
     - a static render of the content outside its portal, because it would not be the component the app ships;
     - a dev server for the component tests, because it would be more moving parts for one page.
 - **Error boundaries.**
   - `apps/web/test/error-boundaries.test.tsx` checks the boundaries:
     - that every directory of `src/app` with a layout (the root and each frame) has an `error.tsx`, and that each frame's is the root one;
-    - each boundary rendered as Next.js does, in every language: the message as an alert, the retry button, the `<noscript>` link back to the same path and query, and no detail of the error;
+    - each boundary rendered with the props Next.js passes, in every language: the message as an alert, the retry button, the `<noscript>` link back to the same path and query, and neither the error's message nor its digest;
     - that retrying calls Next.js's `retry`, not `reset`.
   - Next.js puts each frame's boundary inside that frame's layout (the documentation above), so the message shows in the frame.
   - The boundary now calls `retry`.
   - Rejected: an e2e test with a route that fails on purpose. Such a route would ship in the production build, or need a switch that must never be on in production.
-- **The language form in the app area.** `e2e/layout.spec.ts` now also switches the language without JavaScript on a tenant page, the app's main frame, and back. The page stays the same and the frame speaks German. The invitation-page test (with its query) stays.
+- **The language form in the app area.** A test of its own in `e2e/layout.spec.ts` switches the language without JavaScript on a tenant page, the app's main frame, and back. The page stays the same and the frame speaks German. The invitation-page test (with its query) stays.
 - **Image packages.**
   - The final stage of every service image (the six services, `examples/sample` and `tooling/service-template`) runs `apk upgrade --no-cache` before anything else.
   - The base is refreshed to `node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33` and stays pinned by digest. Node and the image's file layout come only from that digest. The operating system packages take Alpine's security fixes released after it was built.
-  - The fix is in the image, so no scan finding is ignored and the gate is unchanged. ADR 0018's gate still fails only on a CRITICAL with a fix.
+  - The final stage is named `runtime`, and `pnpm images:scan` builds it with `--no-cache-filter runtime`. Docker keys a layer's cache on its instruction and its parent only, so a cached upgrade layer would keep old packages forever on a reused builder. The install stages stay cached.
+  - apk checks every package's signature against the Alpine keys in the pinned base image. So the new outside input of the build, Alpine's repository at build time, can bring newer packages but not unsigned ones.
+  - `pnpm check:workflows` (in `pnpm verify`) refuses a Dockerfile whose final stage is not named `runtime`, or is Alpine and does not first run `apk upgrade --no-cache`. So the fix cannot be dropped silently, though the gate does not fail on HIGH findings.
+  - The fix is in the image, so no scan finding is ignored and the gate is unchanged. ADR 0018's gate still fails only on a CRITICAL with a fix. A HIGH finding that comes back is reported, not gated.
   - Rejected:
     - **A time-boxed scan exception (a dated `.trivyignore` entry).** It would ship a known-vulnerable busybox while a fixed one is available.
     - **Pinning `busybox=1.38.0-r13`.** Alpine removes superseded package versions from its repository, so the pinned build would break on the next busybox release.
@@ -61,12 +68,15 @@ The installed Next.js 16.5.3 documents, in `node_modules/next/dist/docs/app/api-
 
 ## Consequences
 
-- A theme change that breaks an open menu, in either theme or mode, fails `pnpm ui:test`. A menu part exported later goes into `open-menu.tsx` with the styles it must take.
-- A new frame (a route group with its own layout) without an `error.tsx` fails the unit test. A boundary that shows the error's message or calls `reset` fails it too.
+- A theme change that breaks an open menu, in either theme and in the three modes with JavaScript, fails `pnpm ui:test`. A menu part exported later goes into `MENU_PARTS` with the styles it must take.
+- A new frame (a route group with its own layout) without an `error.tsx` fails the unit test. A boundary that shows the error's message or digest, or calls `reset`, fails it too.
+- An error in the root layout itself is not caught by these boundaries: Next.js shows its built-in page, which only a `global-error.tsx` would replace. Tracked in [docs/future-work.md](../future-work.md) (E), to be reviewed on 2027-03-31.
+- This ADR holds two test decisions and one image decision. ADR 0018 points to it for the image part.
 - An image build is no longer byte-for-byte repeatable from the Dockerfile alone. Two builds a week apart can differ in their Alpine packages. A release is built once in CI and pushed by digest (ADR 0018), so what ran is still known. `pnpm images:scan` runs on every pull request and shows the packages of the build it scanned.
 - Scanned on 2026-12-29 (`pnpm images:scan`): all six images on Alpine 3.25.1, with 0 CRITICAL and 0 HIGH (before: 3 HIGH each).
 - Verified by:
   - `packages/ui/test-browser/theme.spec.tsx`: the open-menu tests fail when the menu's surface class changes (`bg-popover` to `bg-card`; checked);
   - `apps/web/test/error-boundaries.test.tsx`: the retry test fails with `reset` (checked);
-  - `apps/web/e2e/layout.spec.ts`: the no-JavaScript test of the app area;
+  - `apps/web/e2e/layout.spec.ts`: the no-JavaScript language switch on a tenant page;
+  - `tooling/scripts/test/check-workflows.test.ts` and `images.test.ts`: the Dockerfile rule and the scan's build arguments;
   - `pnpm images:scan`.

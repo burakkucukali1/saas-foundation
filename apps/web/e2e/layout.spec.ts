@@ -309,17 +309,6 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
     await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
 
-    // The language form of the app's frame changes the language and stays on the tenant's page.
-    await banner.getByLabel('Language').selectOption('de');
-    await banner.getByRole('button', { name: 'Change language' }).click();
-    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
-    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
-    await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-    await banner.getByLabel('Sprache').selectOption('en');
-    await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-
     // The same on a phone, and in the device's dark mode: the frame's colours follow it.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.emulateMedia({ colorScheme: 'dark' });
@@ -331,6 +320,27 @@ test.describe('without JavaScript', () => {
     );
     await expect(nav).toHaveCSS('background-color', rgb(tokens.colorDark.muted));
     await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
+  });
+
+  test("the language form switches on a tenant page in the app's frame, and back", async ({
+    page,
+    baseURL,
+  }) => {
+    const tenantPage = `${String(baseURL)}/t/${NORTH.slug}`;
+    await signInAsAlice(page, `/t/${NORTH.slug}`);
+    await expect(page).toHaveURL(tenantPage);
+    const banner = page.getByRole('banner');
+    await banner.getByLabel('Language').selectOption('de');
+    await banner.getByRole('button', { name: 'Change language' }).click();
+    await expect(page).toHaveURL(tenantPage);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
+    await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+    await banner.getByLabel('Sprache').selectOption('en');
+    await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
+    await expect(page).toHaveURL(tenantPage);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
   });
 
   test('the switcher keeps the page and its query string: an invitation link keeps its token', async ({

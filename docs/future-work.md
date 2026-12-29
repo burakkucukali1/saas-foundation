@@ -33,3 +33,11 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Needed when:** more than one operator exists.
 - **Fix:** a token exchange from the operator's own sign-in (no shared secret), or one client per operator (keeps the service-client boundary). A spike and an ADR choose; the guards, the realm check and the clients' token-exchange setting match `operator-service` exactly today. The exchange brings back the leaked-session risk ADR 0038 rejected, so it would need: only an operator role may exchange, only to `operator-service`; MFA and a short session; a short-lived token that keeps the person's subject. Medium; token exchange in Keycloak is unverified here.
 - **See:** [ADR 0038](adr/0038-operator-actions-as-a-service-client.md), [Stage 33](stage-log.md#stage-33-operator-actions-in-pnpm-cli-2026-12-28).
+
+## E. An error page for the root layout
+
+- **Today:** the root `error.tsx` and each frame's catch errors in the pages and the frames' layouts. An error in the root layout itself (`src/app/layout.tsx`: the locale, the nonce, the providers) falls to Next.js's built-in page: unstyled, in English, without the `<noscript>` link.
+  Next.js handles it only with `global-error.tsx`, which replaces the root layout: it needs its own `<html>` and `<body>`, and has no message provider and no locale.
+- **Needed when:** before the product is public. Review on 2027-03-31.
+- **Fix:** `src/app/global-error.tsx` with the theme's stylesheet, `retry` and a link back. It shows the message in every locale of the message files, each marked with its `lang`, since it cannot know the visitor's. Add a unit test like `test/error-boundaries.test.tsx`. Small.
+- **See:** [ADR 0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md), [Stage 43](stage-log.md#stage-43-test-gaps-and-image-packages-2026-12-29).

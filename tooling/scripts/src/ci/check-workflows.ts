@@ -2,6 +2,7 @@
 // level; writes only in jobs of tag-push workflows, docs/adr/0018), every `uses:` pinned by SHA, and
 // every base image pinned by digest.
 import { parse } from 'yaml';
+import { RUNTIME_STAGE } from './images.ts';
 
 const SHA_PINNED_ACTION = /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}$/;
 const DIGEST_PINNED_DOCKER = /^docker:\/\/[^@\s]+@sha256:[0-9a-f]{64}$/;
@@ -123,21 +124,42 @@ export function checkWorkflow(fileName: string, text: string): string[] {
 
 const DIGEST_PINNED_IMAGE = /@sha256:[0-9a-f]{64}$/;
 
+const FROM_LINE = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i;
+const APK_UPGRADE = /^\s*RUN\s+apk\s+upgrade\s+--no-cache\s*$/;
+
 /**
- * Problems of a Dockerfile: every base image must be pinned by digest, except earlier build stages
- * and `scratch`. Line continuations are not expected in FROM lines.
+ * Problems of a Dockerfile:
+ * - every base image must be pinned by digest, except earlier build stages and `scratch`;
+ * - the final stage is named `runtime`, which the scan builds without the cache (docs/adr/0047);
+ * - an Alpine final stage first runs `apk upgrade --no-cache`, for Alpine's security fixes released
+ *   after its pinned base was built.
+ * Line continuations are not expected in FROM lines.
  */
 export function checkDockerfile(fileName: string, text: string): string[] {
   const stages = new Set<string>(['scratch']);
   const problems: string[] = [];
+  let final: { image: string; stage?: string; firstRun?: string } | undefined;
   for (const line of text.split(/\r?\n/)) {
-    const match = /^\s*FROM\s+(?:--\S+\s+)*(\S+)(?:\s+AS\s+(\S+))?\s*$/i.exec(line);
+    if (final !== undefined && final.firstRun === undefined && /^\s*RUN\s/.test(line)) {
+      final.firstRun = line;
+    }
+    const match = FROM_LINE.exec(line);
     if (match?.[1] === undefined) continue;
     const image = match[1];
     if (!stages.has(image.toLowerCase()) && !DIGEST_PINNED_IMAGE.test(image)) {
       problems.push(`${fileName}: base image "${image}" must be pinned by digest (@sha256:...)`);
     }
     if (match[2] !== undefined) stages.add(match[2].toLowerCase());
+    final = { image, ...(match[2] === undefined ? {} : { stage: match[2].toLowerCase() }) };
+  }
+  if (final === undefined) return problems;
+  if (final.stage !== RUNTIME_STAGE) {
+    problems.push(
+      `${fileName}: the final stage must be named "${RUNTIME_STAGE}" (FROM ... AS ${RUNTIME_STAGE})`,
+    );
+  }
+  if (/alpine/i.test(final.image) && !APK_UPGRADE.test(final.firstRun ?? '')) {
+    problems.push(`${fileName}: the final stage's first RUN must be "apk upgrade --no-cache"`);
   }
   return problems;
 }

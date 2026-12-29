@@ -11,7 +11,8 @@ import { describe, expect, it, vi } from 'vitest';
 // public pages' and the app area's. Next.js puts a segment's error.tsx inside that segment's
 // layout, so a frame's own boundary shows the message inside the frame. No page fails on a request
 // a test can make, and a route that fails on purpose would ship in the production build, so these
-// tests render each boundary as Next.js does, with the real messages of every language.
+// tests render each boundary with the props Next.js passes, and the real messages of every
+// language. A failure in the root layout itself is outside them: Next.js shows its own page then.
 
 const { fallbacks } = vi.hoisted(() => ({ fallbacks: [] as ErrorFallbackProps[] }));
 
@@ -86,7 +87,10 @@ function render(
   return renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} messages={messagesOf(locale)}>
       <Boundary
-        error={new Error('fictional internal detail: connection to tenancy refused')}
+        error={Object.assign(
+          new Error('fictional internal detail: connection to tenancy refused'),
+          { digest: 'fictional-digest-123' },
+        )}
         retry={props.retry ?? (() => undefined)}
         reset={props.reset ?? (() => undefined)}
       />
@@ -101,7 +105,7 @@ describe('the error boundaries', () => {
     for (const frame of frames) expect(existsSync(path.join(APP, frame, 'error.tsx'))).toBe(true);
   });
 
-  it("show the root boundary's message in each frame", async () => {
+  it("are the root one in each frame, so each frame shows the root's message", async () => {
     const root = await boundaryOf('');
     for (const frame of FRAMES) expect(await boundaryOf(frame), frame).toBe(root);
   });
@@ -116,6 +120,7 @@ describe('the error boundaries', () => {
         expect(/<button[^>]*>([^<]*)<\/button>/.exec(html)?.[1]).toBe(retry);
         expect(html).toContain(`<noscript><a href="/t/north?tab=members"`);
         expect(html).not.toContain('fictional internal detail');
+        expect(html).not.toContain('fictional-digest-123');
       });
     }
   }

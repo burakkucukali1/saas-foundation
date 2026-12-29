@@ -133,7 +133,7 @@ describe('checkDockerfile', () => {
       'FROM tools AS prune',
       `FROM --platform=linux/amd64 node:26-alpine@${DIGEST}`,
       'COPY --from=prune /out /app',
-      'FROM scratch',
+      'FROM scratch AS runtime',
     ].join('\n');
     expect(checkDockerfile('Dockerfile', text)).toEqual([]);
   });
@@ -141,10 +141,43 @@ describe('checkDockerfile', () => {
   it.each(['node:26-alpine', 'node@sha256:short', 'later'])(
     'refuses the unpinned base image %s',
     (image) => {
-      const text = `FROM ${image}\nFROM node:26@${DIGEST} AS later\n`;
+      const text = `FROM ${image}\nFROM node:26@${DIGEST} AS later\nFROM later AS runtime\n`;
       expect(checkDockerfile('Dockerfile', text)).toEqual([
         `Dockerfile: base image "${image}" must be pinned by digest (@sha256:...)`,
       ]);
     },
   );
+
+  // docs/adr/0047: the scan builds the `runtime` stage without the cache, and its `apk upgrade`
+  // brings the pinned Alpine base's packages up to date.
+  const runtime = (lines: readonly string[]): string =>
+    [`FROM node:26-alpine@${DIGEST} AS tools`, ...lines, 'USER node'].join('\n');
+
+  it('accepts an Alpine final stage named runtime that first upgrades its packages', () => {
+    const text = runtime([
+      `FROM node:26-alpine@${DIGEST} AS runtime`,
+      'ENV NODE_ENV=production',
+      'RUN apk upgrade --no-cache',
+      'RUN rm -rf /usr/local/lib/node_modules/npm',
+    ]);
+    expect(checkDockerfile('Dockerfile', text)).toEqual([]);
+  });
+
+  it('refuses a final stage with another name, which the scan would build from the cache', () => {
+    const text = runtime([`FROM node:26-alpine@${DIGEST} AS final`, 'RUN apk upgrade --no-cache']);
+    expect(checkDockerfile('Dockerfile', text)).toEqual([
+      'Dockerfile: the final stage must be named "runtime" (FROM ... AS runtime)',
+    ]);
+  });
+
+  it.each([
+    ['without an upgrade', ['RUN rm -rf /usr/local/lib/node_modules/npm']],
+    ['with the upgrade after another step', ['RUN rm -rf /opt/yarn', 'RUN apk upgrade --no-cache']],
+    ['with an upgrade that keeps a package cache', ['RUN apk upgrade']],
+  ])('refuses an Alpine final stage %s', (_case, steps) => {
+    const text = runtime([`FROM node:26-alpine@${DIGEST} AS runtime`, ...steps]);
+    expect(checkDockerfile('Dockerfile', text)).toEqual([
+      'Dockerfile: the final stage\'s first RUN must be "apk upgrade --no-cache"',
+    ]);
+  });
 });

@@ -18,6 +18,7 @@ import {
   publishedState,
   registryImage,
   releaseServices,
+  scanBuildArgs,
 } from './images.ts';
 import { releaseVersion, workspaceVersions } from './release.ts';
 import {
@@ -116,15 +117,10 @@ function scan(version: string): boolean {
   for (const service of services) {
     const image = localImage(project, service, version);
     console.log(`\n== ${image}`);
-    run('docker', [
-      'build',
-      '-f',
-      path.join('services', service, 'Dockerfile'),
-      '-t',
-      image,
-      ...ciLabels(version),
-      '.',
-    ]);
+    run(
+      'docker',
+      scanBuildArgs(path.join('services', service, 'Dockerfile'), image, ciLabels(version)),
+    );
     const archive = `${service}.tar`;
     run('docker', ['save', '-o', path.join(WORK_DIR, archive), image]);
     trivy([

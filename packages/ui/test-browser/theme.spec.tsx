@@ -86,7 +86,7 @@ test('the gallery shows every component the package exports', () => {
     .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
     .map(([name]) => name)
     .sort();
-  const shown = new Set([...SPECIMENS.flatMap((specimen) => specimen.components), ...MENU_PARTS]);
+  const shown = new Set([...SPECIMENS, ...MENU_PARTS].flatMap((specimen) => specimen.components));
   expect(exported.filter((name) => !shown.has(name))).toEqual([]);
 });
 
@@ -125,11 +125,15 @@ test('the fixture theme differs from the theme file in every value the component
   test.skip(swapped, 'the theme file holds the fixture in this run');
   await page.setContent(htmlPage('', ''));
   for (const mode of LOOKS) {
-    for (const specimen of SPECIMENS) {
-      for (const expectation of specimen.expect) {
+    const parts = [
+      ...SPECIMENS.map((specimen) => ({ id: specimen.id, expect: specimen.expect })),
+      ...MENU_PARTS.map((part) => ({ id: part.slot, expect: part.expect })),
+    ];
+    for (const part of parts) {
+      for (const expectation of part.expect) {
         expect(
           await computed(page, expectation.property, wanted(expectation, themeFile, mode)),
-          `${specimen.id} ${expectation.property} must change with the theme in ${mode} mode`,
+          `${part.id} ${expectation.property} must change with the theme in ${mode} mode`,
         ).not.toBe(await computed(page, expectation.property, wanted(expectation, fixture, mode)));
       }
     }
@@ -173,7 +177,9 @@ async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Loca
   await page.setContent(htmlPage(css, '<div id="root"></div>', htmlClass));
   await page.addScriptTag({ content: menuScript });
   const menu = page.getByRole('menu', { name: 'Theme' });
-  await expect(menu).toBeVisible();
+  // Until Radix has placed it, the menu is off screen and not animating yet.
+  await expect(menu).toBeInViewport();
+  await expect(menu).toHaveCSS('opacity', '1');
   await menu.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished));
   });
@@ -196,25 +202,26 @@ for (const theme of THEMES) {
       await page.emulateMedia({ colorScheme: mode.colorScheme });
       const menu = await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
       const t = mode.look === 'light' ? theme.tokens : inDark(theme.tokens);
-      await expectStyle(page, menu, 'background-color', t.color.popover);
-      await expectStyle(page, menu, 'color', t.color['popover-foreground']);
-      await expectStyle(page, menu, 'border-top-color', t.color.border);
-      await expectStyle(page, menu, 'border-top-left-radius', t.radius.md);
-      const label = menu.locator('[data-slot="dropdown-menu-label"]');
-      await expectStyle(page, label, 'font-weight', t.fontWeight.medium);
-      await expectStyle(page, label, 'font-size', t.text.sm.size);
-      const separator = menu.getByRole('separator');
-      await expectStyle(page, separator, 'background-color', t.color.border);
-      // The chosen item says so, and a focused item takes the accent colours.
+      // An item takes the accent colours only while it is focused; the chosen one says so.
+      const system = menu.getByRole('menuitemradio', { name: 'System' });
+      await expect(system).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expectStyle(page, system, 'color', t.color['popover-foreground']);
       await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
         'aria-checked',
         'true',
       );
-      const light = menu.getByRole('menuitemradio', { name: 'Light' });
-      await light.focus();
-      await expectStyle(page, light, 'background-color', t.color.accent);
-      await expectStyle(page, light, 'color', t.color['accent-foreground']);
-      await expectStyle(page, light, 'border-top-left-radius', t.radius.sm);
+      for (const part of MENU_PARTS) {
+        const element = page.locator(`[data-slot="${part.slot}"]`).first();
+        if (part.focus === true) await element.focus();
+        for (const expectation of part.expect) {
+          await expectStyle(
+            page,
+            element,
+            expectation.property,
+            wanted(expectation, theme.tokens, mode.look),
+          );
+        }
+      }
     });
 
     // Radix renders the menu into a portal at the end of the body, outside the landmarks, as a

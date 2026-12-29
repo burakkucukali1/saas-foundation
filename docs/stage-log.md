@@ -2372,10 +2372,13 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - each boundary in English and German: the alert, the retry button and the `<noscript>` link to the same path and query, with no detail of the error;
   - that retrying calls Next.js's `retry`.
 - The error pages retry with `retry` instead of `reset`. The installed Next.js 16.5.3 documentation says `reset` renders the boundary's children again without fetching, so after a failure in a server component "Try again" showed the same failure.
-- e2e `layout.spec.ts`: without JavaScript, the language form also switches on a tenant page in the app's frame and back.
+- e2e `layout.spec.ts`: a test of its own switches the language without JavaScript on a tenant page in the app's frame, and back.
 - Images:
   - every service image, `examples/sample` and `tooling/service-template` move to `node:26.15.1-alpine` (pinned by digest);
-  - their final stage runs `apk upgrade --no-cache`, which fixes busybox's CVE-2026-124747.
+  - their final stage, now named `runtime`, first runs `apk upgrade --no-cache`, which fixes busybox's CVE-2026-124747;
+  - `pnpm images:scan` builds that stage with `--no-cache-filter runtime`, so the upgrade is never an old cached layer;
+  - `pnpm check:workflows` refuses a Dockerfile without the `runtime` stage or, on Alpine, without the upgrade as its first step.
+- docs/future-work.md E: an error page for the root layout (`global-error.tsx`), to be reviewed on 2027-03-31. The reviews found that an error in the root layout falls to Next.js's built-in page. That gap is older than Stage 36, outside this stage's items.
 - Handbook:
   - ADR 0047;
   - amendment notes in ADR 0018, 0042, 0043 and 0046;
@@ -2398,14 +2401,41 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Checks**
 
 - `pnpm verify`: OK.
-- `pnpm ui:test`: 38 of 38, 12 of them new. With the menu's surface class changed (`bg-popover` to `bg-card`) the new style tests fail (checked).
+- `pnpm ui:test`: 38 of 38, 12 of them new, and 21 passed with 1 skipped with the fixture copied over `tokens.json` as CI does. With the menu's surface class changed (`bg-popover` to `bg-card`) the new style tests fail (checked).
 - The error-boundary unit tests: 9 of 9. With `reset` again, the retry test fails (checked).
 - `pnpm test:integration`: 14 of 14 tasks.
-- `pnpm web:e2e`: 60 of 60.
-- `pnpm images:scan`: six images on Alpine 3.25.1, with 0 CRITICAL and 0 HIGH (before: 3 HIGH each).
+- `pnpm web:e2e`: 61 of 61.
+- `pnpm images:scan`: six images on Alpine 3.25.1, with 0 CRITICAL and 0 HIGH (before: 3 HIGH each). The upgrade step ran fresh in every build.
 - `pnpm check:template`: OK.
 - `pnpm copy:drill`: OK.
 
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Database: none. Migrations still run from the same image.
+- Architecture, mediums fixed:
+  - a reused builder would keep the upgrade's cached layer, so the scan builds the final stage without the cache;
+  - the check that the fixture theme differs did not cover the menu's values, so the menu's checks are now `Expectation`s in `MENU_PARTS` and that check covers them.
+- Architecture, lows fixed:
+  - every listed menu part must be rendered;
+  - the menu parts can carry `dark` values;
+  - the root layout's gap is in future-work E;
+  - the ADR says "with the props Next.js passes", not "as Next.js does".
+- Architecture, low kept: ADR 0047 holds two test decisions and one image decision, which it says so; ADR 0018 points to it.
+- Security, lows fixed:
+  - the cached upgrade layer (as above);
+  - ADR 0047 says apk checks the packages' signatures with the pinned base's keys.
+- Test, mediums fixed:
+  - the open menu is waited for until placed and opaque before axe runs;
+  - `check:workflows` now guards the upgrade and the stage name, with unit tests, and so does the scan's build-argument function.
+- Test, lows fixed:
+  - an unfocused item has no accent;
+  - the fixture covers the menu's tokens;
+  - the parts must be rendered;
+  - the language switch has its own test;
+  - a clearer test name;
+  - the error's digest must not show.
+
 **Deferred**
 
-- Nothing new. Stage 38's deferred error-boundary test and the busybox findings (Stage 11) are closed.
+- Nothing of this stage's items. Stage 38's deferred error-boundary test and the busybox findings (Stage 11) are closed.
+- Recorded: future-work E, the root layout's error page, an older gap the reviews found.

@@ -32,7 +32,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks                                    |
 | `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)                                             |
-| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules (in `pnpm verify`)                                                    |
+| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules, Dockerfile rules (in `pnpm verify`)                                  |
 | `pnpm ui:test`               | After changes to `packages/ui` or `packages/design-tokens`: component tests in a browser, theme swap, accessibility (axe) |
 | `pnpm keycloak:theme`        | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                     |
 | `pnpm format`                | Format everything with Prettier                                                                                           |

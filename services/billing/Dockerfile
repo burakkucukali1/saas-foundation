@@ -26,10 +26,11 @@ COPY --from=prune /out/full/ .
 # test helpers); nothing at run time imports them.
 RUN rm -rf tooling packages/testing
 
-FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 ENV NODE_ENV=production
 # Alpine security fixes released after the base image was built (docs/adr/0047): the base stays
-# pinned by digest; its operating system packages are brought up to date.
+# pinned by digest; its operating system packages are brought up to date. `pnpm images:scan`
+# builds this stage without the build cache, so the upgrade is never an old layer.
 RUN apk upgrade --no-cache
 # The service never installs anything: package managers are only attack surface and scanner noise.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
