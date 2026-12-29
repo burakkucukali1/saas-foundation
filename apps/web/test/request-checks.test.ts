@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { requestNonce } from '../src/lib/request-nonce.ts';
 import { contentSecurityPolicy, newNonce } from '../src/server/csp.ts';
 import {
   hasSmallBody,
@@ -94,5 +95,17 @@ describe('the Content-Security-Policy', () => {
     const first = newNonce();
     expect(atob(first)).toHaveLength(16);
     expect(newNonce()).not.toBe(first);
+  });
+
+  // The layout passes the nonce to next-themes (docs/adr/0043). On a request the proxy skipped
+  // (prefetches), `x-nonce` is whatever the client sent; only the proxy's shape is taken.
+  it('takes a request nonce only in the shape the proxy makes', () => {
+    for (let round = 0; round < 50; round += 1) {
+      const nonce = newNonce();
+      expect(requestNonce(nonce)).toBe(nonce);
+    }
+    for (const sent of [null, '', 'n0nce', '"><script>', `${newNonce()}x`, 'A'.repeat(24)]) {
+      expect(requestNonce(sent)).toBeUndefined();
+    }
   });
 });

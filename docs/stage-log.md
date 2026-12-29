@@ -2106,3 +2106,92 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 - A test of the error boundaries inside each frame.
 - The switcher keeping the query (Stage 36's deferred item; it matters now for invitation links).
+
+## Stage 39: dark and light mode (2026-12-29)
+
+**What changed**
+
+- `tokens.json` gains `colorDark`, with the same keys as `color` (ADR 0043). `themeCss` writes it as `.dark { … }` after `:root`, so every colour class follows the `dark` class. The default dark set is zinc greys with a lighter blue; its pairs pass WCAG AA, including the ones shadcn's `dark:` classes make (`destructive/60`, `input/30`).
+- `next-themes` 0.4.6 (pinned), set up as in shadcn/ui's dark mode guide for Next.js:
+  - the root layout uses its provider directly, and passes `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange` and the request's CSP nonce;
+  - `<html>` has `suppressHydrationWarning`.
+  - Its inline script sets the class before the content is parsed, so there is no flash. The choice is kept in localStorage.
+- `_shell/theme-toggle.tsx` sits in the header of both layouts. It is shadcn's DropdownMenu with a sun or moon icon button labelled "Theme" and a radio group (Light, Dark, System), in English and German. `modal={false}`, because a modal menu's scroll lock adds a style element that the CSP refuses.
+- `packages/ui`: DropdownMenu from `shadcn@4.24.1 add dropdown-menu`, adapted to the theme rule:
+  - the `cn` import (the CLI had added an npm package `cn`, now removed);
+  - `min-w-32`;
+  - no shadows;
+  - no classes that read Radix's runtime variables.
+  - The index exports the parts the app uses.
+- The Keycloak login stylesheet takes the light colours only, so it is unchanged.
+- Tests:
+  - `design-tokens`: the `.dark` block; `colorDark`'s schema; the login stylesheet does not change with the dark set.
+  - `ui:test`:
+    - every component in both modes, with the default and the fixture theme, with dark values where a `dark:` class changes one;
+    - axe in both modes;
+    - the fixture's dark colours are distinct and differ from its light ones.
+  - `e2e/theme.spec.ts`:
+    - a dark system is dark before the header is parsed, with the dark colours, and passes axe;
+    - choosing Dark applies at once, survives a reload and follows into the app area; System follows the device again;
+    - Light wins over a dark system;
+    - the menu's colours in both modes, and axe on the open menu;
+    - the keyboard;
+    - German;
+    - no CSP violations.
+- Handbook:
+  - ADR 0043, with ADR 0041 amended and the ADR index row;
+  - `using-the-foundation.md` (Change the theme; the deferred row);
+  - `architecture.md`;
+  - the READMEs of `design-tokens` and `ui` (including the CLI's `hooks` alias).
+
+**Decisions**
+
+- The choice lives in localStorage, through next-themes, not in a cookie: the server never needs it. Rejected: a cookie, where the server would render the class and next-themes would fight it.
+- System is the default.
+- The toggle is a radio group, so the choice is announced. Rejected: plain items.
+- The Keycloak login page stays light: it cannot read the app's choice, and the task asked to keep it as it is.
+- Without JavaScript the page is light. Rejected: media queries in the generated CSS, because shadcn's `dark:` classes follow the class only, and the page would be half dark.
+- The menu's content renders only in the browser, into a portal, so the static gallery cannot show it. It is listed in `SHOWN_IN_THE_APP` and checked in `e2e/theme.spec.ts`. axe's `region` rule is left out only for the open menu, which a portal puts outside the landmarks.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: on the first run, 1 failure in a new check. The default theme's input grey is the same in both modes, which is allowed, so the check now covers the fixture only. Then OK.
+- `pnpm web:e2e`, first runs: 2 failures, then 1, all in the new spec.
+  - Four "Get started" links: the hero's is the first.
+  - axe's `region` on the portalled menu.
+  - Contrast measured during the menu's fade-in: the test waits for its animations to end.
+  - Then 52 of 52.
+- The checks can fail: a run without the nonce on next-themes failed 3 tests with CSP violations (`tenants.spec.ts` and both first-paint tests).
+- After the review fixes:
+  - `pnpm verify`: first failed on `check:deps`, because a layout may not import `src/server/`. `requestNonce` moved to `src/lib/request-nonce.ts`; then OK.
+  - `pnpm web:e2e`: 53 of 53.
+  - `pnpm ui:test`: OK.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Database: nothing to review; the choice never reaches the server.
+- Security, lows:
+  - fixed: the layout took any `x-nonce` header, and on prefetches, which the proxy skips, that is the client's. `requestNonce` takes only the proxy's shape, with a unit test;
+  - recorded: the nonce in the page's React data. ADR 0043 says why it is harmless while every page renders per request, and that a cached page must not carry one.
+- Test, mediums fixed:
+  - the no-flash check covered dark only: a light page must never get `dark` (after load, after a reload, with Light chosen on a dark device);
+  - System followed the device only at load: the test now changes the device's mode with the page open, both ways;
+  - the highlighted item in dark mode: its colours are the dark `accent` pair, and axe runs on it.
+- Test, lows fixed:
+  - contexts are the `page` fixture's (`test.use` per describe), so Playwright closes them;
+  - every console error and uncaught exception of the app's pages fails the tests, not only CSP violations;
+  - the icon follows the mode;
+  - `@theme inline` holds no dark value;
+  - a Keycloak assertion that could fail in a copy for no reason is gone.
+- Architecture, mediums fixed: ADR 0043 amends 0016 (the nonce reaches next-themes) and 0042 (the menu in both headers), with the links back.
+- Architecture, lows:
+  - fixed: the provider wrapper only passed props on (next-themes is a client module already), so the layout uses next-themes directly;
+  - fixed: two comments wrapped badly;
+  - noted: DropdownMenu's unexported parts. The index says that exporting one needs its specimen and `dark` values.
+
+**Deferred**
+
+- Dark mode without JavaScript (the page is light, and the toggle does nothing).
+- The Keycloak login page in dark mode: it cannot read the app's choice.
+- A test that the open menu's content follows a theme swap, too: CI's swap run covers `ui:test` only, and the menu's content is checked in the web app's e2e tests with the default theme.

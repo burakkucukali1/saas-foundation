@@ -21,6 +21,12 @@
     "section": {
       "features": "Features",
       "pricing": "Pricing"
+    },
+    "theme": {
+      "label": "Theme",
+      "light": "Light",
+      "dark": "Dark",
+      "system": "System"
     }
   },
   "locales": {

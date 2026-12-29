@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the frontend foundation), docs/adr/0025 (the page frame)
+- Amended by: docs/adr/0043 (dark and light mode)
 
 ## Context
 
@@ -49,7 +50,7 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
 - `themeCss` writes `:root { --background: #…; … }` and `@theme inline { --*: initial; --color-background: var(--background); …; other tokens as values }`. So shadcn's classes (`bg-background`, `ring-ring/50`) and its CSS variables both come from the file. Colours stay `#rrggbb`: the schema refuses anything that could inject CSS.
 - The Keycloak stylesheet uses the same variables, renamed (`--color-card`, `--color-destructive`), with the same values. `pnpm keycloak:theme` regenerated it.
 - No stylesheet in `packages/ui/src` declares variables or values. `shadcn add` writes a registry item's `cssVars` (sidebar, chart) into `styles/globals.css` as literal colours; they become keys of `tokens.json` instead, and `packages/ui/test/stylesheets.test.ts` fails until they do.
-- The theme file has no dark set. The `dark` variant (`.dark *`) only keeps the registry's `dark:` classes from following the system setting by themselves; a dark set, when it comes, is generated from the file like the rest.
+- The theme file has no dark set. The `dark` variant (`.dark *`) only keeps the registry's `dark:` classes from following the system setting by themselves; a dark set, when it comes, is generated from the file like the rest. (Amended by [0043](0043-dark-and-light-mode.md): `colorDark`, written to `.dark`.)
 
 **The lint rule allows arbitrary variants.** `theme/no-literal-styles` now reads a class as variants and a utility, keeping track of brackets. Variants such as `has-[>svg]:`, `[&_svg]:` and `data-[state=open]:` only choose an element, so they are allowed. The utility after the last variant must still be a token class. Literal colours and lengths are refused anywhere, so `ring-[3px]` and `max-[600px]:` still fail. Variants that carry a value are refused too: arbitrary breakpoints (`max-[var(--bp)]:`, `@min-[…]:`) and feature queries (`supports-[…]:`).
 

@@ -42,6 +42,16 @@ describe('the Keycloak login stylesheet', () => {
     expect(keycloakLoginCss(changed)).not.toContain(`--color-primary: ${tokens.color.primary};`);
   });
 
+  // The login page has one look, the light one (docs/adr/0043): the dark colours change only the app.
+  it('takes the light colours only, so the dark set leaves it alone', () => {
+    const tokens = readTokens();
+    const darker = parseTokens({
+      ...tokens,
+      colorDark: { ...tokens.colorDark, primary: '#0f766e' },
+    });
+    expect(keycloakLoginCss(darker)).toBe(keycloakLoginCss(tokens));
+  });
+
   it('is committed as generated from the theme file (run pnpm keycloak:theme after a change)', () => {
     expect(readFileSync(COMMITTED, 'utf8')).toBe(keycloakLoginCss(readTokens()));
   });

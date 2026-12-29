@@ -20,6 +20,27 @@
     "input": "#657b83",
     "ring": "#d33682"
   },
+  "colorDark": {
+    "background": "#002b36",
+    "foreground": "#eee8d5",
+    "card": "#073642",
+    "card-foreground": "#fdf6e3",
+    "popover": "#0a3a46",
+    "popover-foreground": "#fdf6e4",
+    "primary": "#a9a1f0",
+    "primary-foreground": "#001f27",
+    "secondary": "#0b4250",
+    "secondary-foreground": "#fdf6e5",
+    "muted": "#0d3f4b",
+    "muted-foreground": "#b5c2c4",
+    "accent": "#104654",
+    "accent-foreground": "#fdf6e6",
+    "destructive": "#f47d74",
+    "destructive-foreground": "#fffdf8",
+    "border": "#586e75",
+    "input": "#839496",
+    "ring": "#e070a8"
+  },
   "radius": {
     "sm": "0.125rem",
     "md": "0.75rem",

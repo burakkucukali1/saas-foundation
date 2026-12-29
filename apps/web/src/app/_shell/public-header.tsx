@@ -4,6 +4,7 @@ import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 import { LanguageSwitcher } from './language-switcher.tsx';
+import { ThemeToggle } from './theme-toggle.tsx';
 
 export const PUBLIC_CONTENT_ID = 'content';
 
@@ -12,8 +13,9 @@ export const SECTIONS = ['features', 'pricing'] as const;
 
 /**
  * The header of the public pages (docs/adr/0042): the product's name, links to the landing page's
- * sections, the language, and signing in. No sidebar: that is the signed-in app's. A signed-in
- * viewer on a public page (a page that does not exist) gets a link into the app instead.
+ * sections, the language, light or dark mode (docs/adr/0043), and signing in. No sidebar: that is
+ * the signed-in app's. A signed-in viewer on a public page (a page that does not exist) gets a link
+ * into the app instead.
  */
 export async function PublicHeader({
   signedIn,
@@ -37,6 +39,7 @@ export async function PublicHeader({
         </nav>
         <div className="flex flex-wrap items-center gap-3">
           <LanguageSwitcher />
+          <ThemeToggle />
           {signedIn ? (
             <Button asChild size="sm">
               <Link href={APP_HOME}>{t('openApp')}</Link>

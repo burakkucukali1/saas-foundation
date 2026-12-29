@@ -21,6 +21,12 @@
     "section": {
       "features": "Funktionen",
       "pricing": "Preise"
+    },
+    "theme": {
+      "label": "Farbschema",
+      "light": "Hell",
+      "dark": "Dunkel",
+      "system": "System"
     }
   },
   "locales": {
