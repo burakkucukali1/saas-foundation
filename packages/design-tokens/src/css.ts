@@ -42,7 +42,7 @@ export function themeVariables(tokens: Tokens): [name: string, value: string][] 
 /**
  * shadcn/ui's colour variables (docs/adr/0041): `--primary: #1d4ed8`, the names its components and
  * their CSS read, for one colour set of the theme file: the light one on `:root`, the dark one on
- * `.dark` (docs/adr/0043).
+ * `.dark` (docs/adr/0043) and on a dark system's root without `.light` (docs/adr/0046).
  */
 export function colorVariables(colors: Tokens['color']): [name: string, value: string][] {
   return Object.entries(colors).map(([name, value]): [string, string] => [`--${name}`, value]);
@@ -51,7 +51,8 @@ export function colorVariables(colors: Tokens['color']): [name: string, value: s
 /**
  * The selector that is dark when the system is, unless the page chose light (docs/adr/0046):
  * without JavaScript `<html>` has no class, so it follows the system; with it, next-themes sets
- * `light` or `dark`.
+ * `light` or `dark`. packages/ui/src/styles/globals.css's `dark` variant uses the same selector, so
+ * shadcn's `dark:` classes follow the same rule; change both together.
  */
 const SYSTEM_DARK_ROOT = ':root:not(.light)';
 

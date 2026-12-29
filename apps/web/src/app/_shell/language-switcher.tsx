@@ -14,10 +14,10 @@ import {
   NativeSelectOption,
 } from '@workspace/ui';
 import { Languages } from 'lucide-react';
-import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LOCALES } from '../../i18n/locales.ts';
+import { useCurrentPath } from '../../lib/current-path.ts';
 
 /**
  * The header's language choice (docs/adr/0044): shadcn/ui's DropdownMenu behind a button with the
@@ -42,7 +42,7 @@ export function LanguageSwitcher(): ReactNode {
   const t = useTranslations('layout');
   const names = useTranslations('locales');
   const locale = useLocale();
-  const returnTo = useReturnTo();
+  const returnTo = useCurrentPath();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const choice = useRef<HTMLInputElement>(null);
@@ -110,16 +110,4 @@ export function LanguageSwitcher(): ReactNode {
       </noscript>
     </>
   );
-}
-
-/**
- * This page's path with its query string: where the switch comes back to. The query is written
- * again by `URLSearchParams` (`%20` becomes `+`); its values are unchanged. No Suspense boundary:
- * every page is rendered per request (the root layout reads `headers()`); a static page would need
- * one.
- */
-function useReturnTo(): string {
-  const pathname = usePathname();
-  const query = useSearchParams().toString();
-  return query === '' ? pathname : `${pathname}?${query}`;
 }

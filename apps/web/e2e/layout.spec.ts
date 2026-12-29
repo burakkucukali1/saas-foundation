@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, signInAsAlice } from './support.ts';
+import { readTokens } from '@workspace/design-tokens';
+import { NORTH, signInAsAlice, SOUTH } from './support.ts';
 
 // The frames of the pages (docs/adr/0025, 0042), through the real web app: the public pages' header
 // with no sidebar, the landing page, and the signed-in app's header with its collapsible sidebar.
@@ -8,6 +9,13 @@ import { NORTH, signInAsAlice } from './support.ts';
 const project = process.env['PROJECT_NAME'] ?? '';
 const sidebarCookie = `__Host-${project}-sidebar`;
 const localeCookie = `__Host-${project}-locale`;
+const tokens = readTokens();
+
+/** `#1d4ed8` as the browser reports a computed colour: `rgb(29, 78, 216)`. */
+function rgb(hex: string): string {
+  const [r, g, b] = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+  return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
+}
 
 async function axeViolations(page: Page): Promise<string[]> {
   return (await new AxeBuilder({ page }).analyze()).violations.map(
@@ -275,10 +283,43 @@ test.describe('without JavaScript', () => {
       await expect(button, name).toHaveCount(1);
       await expect(button, name).toBeHidden();
     }
-    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+    const nav = page.getByRole('navigation', { name: 'Main navigation' });
+    await expect(nav).toBeVisible();
     await expect(banner.getByLabel('Language')).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Change language' })).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    // The page says that its forms need JavaScript. (Playwright's text matching skips <noscript>
+    // content, so the notice is found by its role there.)
+    const notice = page.locator('noscript [role="status"]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveText(
+      'Without JavaScript you can read these pages, move between them, change the language and sign out. The forms on the pages need JavaScript.',
+    );
+
+    // The tenant switcher's select needs a script; its tenants are links instead.
+    const select = page.getByRole('combobox', { name: 'Tenant', includeHidden: true });
+    await expect(select).toHaveCount(1);
+    await expect(select).toBeHidden();
+    const tenants = page.getByRole('navigation', { name: 'Tenant' });
+    await expect(tenants.getByRole('link', { name: NORTH.name })).toHaveAttribute(
+      'aria-current',
+      'page',
+    );
+    await tenants.getByRole('link', { name: SOUTH.name }).click();
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
+    await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+
+    // The same on a phone, and in the device's dark mode: the frame's colours follow it.
+    await page.setViewportSize({ width: 375, height: 800 });
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expect(nav).toBeVisible();
+    await expect(banner.getByRole('button', { name: 'Menu', includeHidden: true })).toBeHidden();
+    await expect(page.locator('body')).toHaveCSS(
+      'background-color',
+      rgb(tokens.colorDark.background),
+    );
+    await expect(nav).toHaveCSS('background-color', rgb(tokens.colorDark.muted));
+    await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
   });
 
   test('the switcher keeps the page and its query string: an invitation link keeps its token', async ({

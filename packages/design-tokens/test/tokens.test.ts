@@ -27,6 +27,10 @@ describe('the theme file', () => {
     expect(() =>
       parseTokens({ ...tokens, font: { ...tokens.font, sans: 'serif; } * { x: y' } }),
     ).toThrow('font.sans');
+    // Spaces only: a line break or tab has no place in a font list.
+    for (const mono of ['ui-monospace,\nmonospace', 'ui-monospace,\tmonospace']) {
+      expect(() => parseTokens({ ...tokens, font: { ...tokens.font, mono } })).toThrow('font.mono');
+    }
   });
 });
 

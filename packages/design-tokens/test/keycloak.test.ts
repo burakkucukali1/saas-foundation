@@ -65,9 +65,9 @@ describe('the Keycloak login stylesheet', () => {
     const css = keycloakLoginCss(darker);
     const dark = css.slice(css.indexOf('@media (prefers-color-scheme: dark) {'));
     expect(dark).toContain('--color-primary: #0f766e;');
-    expect(css.slice(0, css.indexOf('@media'))).toContain(
-      `--color-primary: ${tokens.color.primary};`,
-    );
+    const light = css.slice(0, css.indexOf('@media'));
+    expect(light).toContain(`--color-primary: ${tokens.color.primary};`);
+    expect(light).not.toContain('#0f766e');
   });
 
   it('is committed as generated from the theme file (run pnpm keycloak:theme after a change)', () => {

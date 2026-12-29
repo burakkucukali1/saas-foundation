@@ -29,6 +29,12 @@ export interface SidebarProps extends React.ComponentProps<'nav'> {
    * styles hide `[hidden]` with `!important`).
    */
   readonly collapsed?: boolean;
+  /**
+   * Extra classes. A display class that should change the collapsed state goes under a variant
+   * (`noscript:flex`): a plain `flex` or `block` would replace `hidden` and leave a sidebar shown
+   * that its toggle calls collapsed.
+   */
+  readonly className?: string;
 }
 
 /** The navigation: full width above the content on narrow screens, a column beside it from `md`. */

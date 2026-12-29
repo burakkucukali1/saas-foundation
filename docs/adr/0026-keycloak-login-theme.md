@@ -24,7 +24,7 @@ says "Realm 'saas-foundation' already exists. Import skipped").
 - **A login theme `app` that extends Keycloak's own** (`infra/keycloak/themes/app/login`):
   `parent=keycloak.v2`, its templates and translations unchanged. `styles=css/styles.css
 css/app.css` keeps the parent's stylesheet and adds ours after it (Keycloak's theme docs:
-  `styles` replaces the parent's list). `darkMode=false`: the theme file has one set of colours.
+  `styles` replaces the parent's list). `darkMode=false`: the theme file has one set of colours. (Since ADR 0046 the generated sheet has the dark set on a dark system; `darkMode=false` keeps PatternFly's own dark styles out.)
   No templates are copied, so a Keycloak upgrade brings its fixes to the login form.
 - **The stylesheet is generated from `packages/design-tokens/tokens.json`**:
   `keycloakLoginCss(tokens)` writes the theme's variables (the same names as in the app,

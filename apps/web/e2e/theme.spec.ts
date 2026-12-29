@@ -285,7 +285,7 @@ for (const scheme of ['dark', 'light'] as const) {
   test.describe(`without JavaScript, on a ${scheme} device`, () => {
     test.use({ javaScriptEnabled: false, colorScheme: scheme });
 
-    test('the page follows the device as a whole, and shows no theme button', async ({ page }) => {
+    test('the page follows the device as a whole, and shows no menu button', async ({ page }) => {
       const colors = scheme === 'dark' ? tokens.colorDark : tokens.color;
       await page.goto('/');
       expect(await page.locator('html').getAttribute('class')).toBeNull();
@@ -303,9 +303,16 @@ for (const scheme of ['dark', 'light'] as const) {
         rgb(scheme === 'dark' ? colors.input : colors.border),
       );
       await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
-      const button = banner.getByRole('button', { name: 'Theme', includeHidden: true });
-      await expect(button).toHaveCount(1);
-      await expect(button).toBeHidden();
+      // The page's own text: the hero's heading in the foreground colour.
+      await expect(page.getByRole('main').getByRole('heading', { level: 1 })).toHaveCSS(
+        'color',
+        rgb(colors.foreground),
+      );
+      for (const name of ['Theme', 'Language:']) {
+        const button = banner.getByRole('button', { name, includeHidden: true });
+        await expect(button, name).toHaveCount(1);
+        await expect(button, name).toBeHidden();
+      }
       // axe needs a script in the page; packages/ui's gallery runs it on the same case, a page
       // without a class on a dark or light system (pnpm ui:test).
     });

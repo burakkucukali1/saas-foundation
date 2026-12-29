@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only)
+- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only), docs/adr/0046 (without JavaScript the sidebar's toggle is hidden and the sidebar is always shown; it collapses with a class)
 
 ## Context
 
@@ -39,7 +39,9 @@ jump, and what "per viewer" means for a viewer who is not signed in.
   the menu button is pressed, and read by the server for the next page, so a collapsed sidebar
   renders collapsed: no jump, no script needed to show it right. A collapsed sidebar is `hidden`:
   out of the tab order and the accessibility tree. The menu button has `aria-expanded` and
-  `aria-controls`. Recommended over `localStorage`, which the server cannot read.
+  `aria-controls`. Recommended over `localStorage`, which the server cannot read. (Since ADR 0046
+  it collapses with the `hidden` class, to the same effect, and without JavaScript the toggle is
+  hidden and the sidebar always shown.)
 - **The language** is a plain form (`POST /preferences/locale`), so it works without JavaScript.
   The route accepts only our Origin (as logout) and only configured locales (422), sets an
   HttpOnly cookie and redirects (303) to the path it came from (the query and the fragment are not kept), checked by

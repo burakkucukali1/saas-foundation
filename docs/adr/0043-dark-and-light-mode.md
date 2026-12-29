@@ -54,7 +54,7 @@ What we checked in the current documentation:
 Rejected:
 
 - A cookie for the choice. The server would have to render the class itself, and next-themes would then fight it.
-- `prefers-color-scheme` media queries in the generated CSS for viewers without JavaScript. shadcn's `dark:` classes follow the `dark` class only (ADR 0041), so the page would be half dark.
+- `prefers-color-scheme` media queries in the generated CSS for viewers without JavaScript. shadcn's `dark:` classes follow the `dark` class only (ADR 0041), so the page would be half dark. (ADR 0046 adopts the queries, with a `dark` variant that follows them too.)
 - shadcn's ModeToggle with plain items. A radio group says which mode is on.
 
 ## Consequences
@@ -64,7 +64,7 @@ Rejected:
 - The nonce reaches the browser in the page's React data (next-themes needs it on the client for its style element). It is the request's own, so it is no use for another response, as long as every page renders per request. The root layout reads the request headers, so none is static. A page that a CDN or a cache serves to many viewers would share one nonce, and must not get one.
 - A menu's content renders only in the browser, into a portal, so the static gallery of `pnpm ui:test` cannot show it. `apps/web/e2e/theme.spec.ts` checks it instead: its colours in both modes, and axe on the open menu. axe's `region` rule is left out for the menu, which a portal puts outside the landmarks.
 - Verified by:
-  - `packages/design-tokens/test/*.test.ts`: the `.dark` block, the schema of `colorDark`, no dark value in `@theme inline`, and the login stylesheet unchanged by the dark set;
+  - `packages/design-tokens/test/*.test.ts`: the `.dark` block, the schema of `colorDark`, no dark value in `@theme inline`, and the login stylesheet unchanged by the dark set (since ADR 0046 it takes the dark set on a dark system);
   - `packages/ui/test-browser/theme.spec.tsx`: the components in both modes, with both themes; axe in both modes;
   - `apps/web/test/request-checks.test.ts`: `requestNonce` takes the proxy's nonces and refuses anything else;
   - `apps/web/e2e/theme.spec.ts`:

@@ -29,6 +29,13 @@ async function expectLoginTheme(page: Page, colors: Tokens['color']): Promise<vo
   const card = page.locator('.pf-v5-c-login__main');
   await expect(card).toHaveCSS('border-left-color', rgb(colors.border));
   await expect(card).toHaveCSS('background-color', rgb(colors.card));
+  // The form's fields and the language select take the theme's surface and text, not PatternFly's.
+  // PatternFly paints a field's surface on its wrapper; the field itself is transparent.
+  for (const field of ['#username', '#password', '#login-select-toggle']) {
+    const wrapper = page.locator('.pf-v5-c-form-control', { has: page.locator(field) });
+    await expect(wrapper, field).toHaveCSS('background-color', rgb(colors.card));
+    await expect(page.locator(field), field).toHaveCSS('color', rgb(colors.foreground));
+  }
   const font = await page
     .locator('#username')
     .evaluate((input) => getComputedStyle(input).fontFamily);
@@ -56,6 +63,8 @@ for (const scheme of ['light', 'dark'] as const) {
       page,
     }) => {
       await expectLoginTheme(page, scheme === 'dark' ? tokens.colorDark : tokens.color);
+      // axe skips empty fields: with text in one, its contrast is checked too.
+      await page.locator('#username').fill('fictional-user');
       const contrast = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
       const failing = contrast.violations.flatMap((violation) =>
         violation.nodes.map((node) => `${node.html}: ${node.failureSummary ?? ''}`),
