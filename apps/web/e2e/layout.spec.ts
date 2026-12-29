@@ -30,7 +30,7 @@ test('the landing page has a header without a sidebar, its sections and a footer
     'href',
     '/auth/login?returnTo=/app',
   );
-  await expect(banner.getByLabel('Language')).toHaveValue('en');
+  await expect(banner.getByRole('button', { name: 'Language: English' })).toBeVisible();
   // No sidebar and no menu button: those are the signed-in app's.
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
@@ -226,7 +226,8 @@ test('the sidebar collapses and opens by mouse and keyboard, and the browser rem
 });
 
 test.describe('without JavaScript', () => {
-  // With JavaScript, picking is enough (language.spec.ts); the button is for browsers without it.
+  // With JavaScript, the menu is enough (language.spec.ts); without it, the menu cannot open, and the
+  // same form with a select and a button, in <noscript>, changes the language (docs/adr/0044).
   test.use({ javaScriptEnabled: false });
 
   test('the switcher and its button change the language, and back', async ({

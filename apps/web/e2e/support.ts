@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import path from 'node:path';
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 import { z } from 'zod';
 
 // Shared by the end-to-end specs. `pnpm web:e2e` provisions the tenants first
@@ -31,6 +31,23 @@ export async function signInAs(page: Page, user: string, path: string): Promise<
 
 export async function signInAsAlice(page: Page, path: string): Promise<void> {
   await signInAs(page, 'alice', path);
+}
+
+/**
+ * The header's language button (docs/adr/0044), once React has attached its handlers. Its name is
+ * the word for "language" in the page's language and the current language's name.
+ */
+export async function languageButton(page: Page, word: string): Promise<Locator> {
+  const button = page.getByRole('banner').getByRole('button', { name: `${word}:` });
+  await expect(button).toHaveAttribute('data-ready', 'true');
+  return button;
+}
+
+/** Picks a language from the header's menu with the pointer, as a viewer does. */
+export async function pickLanguage(page: Page, word: string, language: string): Promise<void> {
+  await (await languageButton(page, word)).click();
+  const menu = page.getByRole('menu', { name: `${word}:` });
+  await menu.getByRole('menuitemradio', { name: language }).click();
 }
 
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..');

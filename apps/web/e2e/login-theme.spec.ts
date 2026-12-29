@@ -1,6 +1,6 @@
 import { readTokens } from '@workspace/design-tokens';
 import { expect, test } from '@playwright/test';
-import { password } from './support.ts';
+import { password, pickLanguage } from './support.ts';
 
 // Keycloak's login page with the app's login theme (docs/adr/0026), in the browser: the colours of
 // the theme file, the logo area, and the app's language. The password is still typed on Keycloak's
@@ -54,9 +54,7 @@ test("the login page follows the app's language, and signs in as before", async 
   expect(password, 'E2E_USER_PASSWORD (run with pnpm web:e2e)').not.toBe('');
   await page.goto('/');
   await expect(page.locator('input[type="password"]')).toHaveCount(0);
-  const banner = page.getByRole('banner');
-  await expect(banner.getByLabel('Language')).toHaveAttribute('data-ready', 'true');
-  await banner.getByLabel('Language').selectOption('de');
+  await pickLanguage(page, 'Language', 'Deutsch');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
 
   await page.goto('/auth/login?returnTo=/account');

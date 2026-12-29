@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (the theme menu in both headers)
+- Amended by: docs/adr/0043 (the theme menu in both headers), docs/adr/0044 (the language menu)
 
 ## Context
 
@@ -46,7 +46,7 @@ Rejected:
 - one "/" for both frames (the layout would depend on the session, and the landing page would vanish on sign-in);
 - sending the viewer straight to a tenant (a viewer may have several, or none and need the form).
 
-**The language switcher stays in both headers as it is** (ADR 0040). It is the working switcher of Stage 36, not a stub. Its rebuild with shadcn/ui's components, and the theme toggle, come with the stages that make them. (The theme menu sits next to it in both headers since [0043](0043-dark-and-light-mode.md).)
+**The language switcher stays in both headers as it is** (ADR 0040). It is the working switcher of Stage 36, not a stub. Its rebuild with shadcn/ui's components, and the theme toggle, come with the stages that make them. (The theme menu sits next to it in both headers since [0043](0043-dark-and-light-mode.md), and [0044](0044-language-menu.md) rebuilds it as a menu.)
 
 ## Consequences
 

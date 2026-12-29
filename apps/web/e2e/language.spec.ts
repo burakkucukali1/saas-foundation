@@ -1,17 +1,12 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, password } from './support.ts';
+import { languageButton, NORTH, password, pickLanguage } from './support.ts';
 
-// The language switcher as a viewer uses it (docs/adr/0040): they pick a language and that is all,
-// with no second click. The choice changes the visible text on a public page and in the app area,
-// lasts through a reload, and Keycloak's login page follows it. The earlier test clicked the
-// "Change language" button after picking, and ran only on the configured localhost origin.
-
-/** The header's language select, once React has attached its handlers. */
-async function languageSelect(page: Page, label: string): Promise<ReturnType<Page['getByLabel']>> {
-  const select = page.getByRole('banner').getByLabel(label);
-  await expect(select).toHaveAttribute('data-ready', 'true');
-  return select;
-}
+// The language switcher as a viewer uses it (docs/adr/0040, 0044): a menu in the header with the
+// current language's name; they pick a language and that is all. The choice changes the visible
+// text on a public page and in the app area, lasts through a reload, and Keycloak's login page
+// follows it. From the keyboard the menu opens, moves and closes without sending anything, and
+// Enter applies the language.
 
 /** Records every POST /preferences/locale the page sends. */
 function recordLanguagePosts(page: Page): string[] {
@@ -32,14 +27,26 @@ test('picking a language changes the text of a public page, the login page and t
   await page.goto('/');
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(await languageButton(page, 'Language')).toHaveAccessibleName('Language: English');
 
   // A public page: picking is enough.
-  await (await languageSelect(page, 'Language')).selectOption('de');
+  await pickLanguage(page, 'Language', 'Deutsch');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+  await expect(await languageButton(page, 'Sprache')).toHaveAccessibleName('Sprache: Deutsch');
+  await expect((await languageButton(page, 'Sprache')).locator('[lang]')).toHaveAttribute(
+    'lang',
+    'de',
+  );
   await expect(page).toHaveURL(`${String(baseURL)}/`);
   await page.reload();
   await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+  // On the German page, each language still has its own name.
+  await (await languageButton(page, 'Sprache')).click();
+  await expect(
+    page.getByRole('menu', { name: 'Sprache: Deutsch' }).getByRole('menuitemradio'),
+  ).toHaveText(['English', 'Deutsch']);
+  await page.keyboard.press('Escape');
 
   // Keycloak's login page follows, and signing in keeps the language.
   await banner.getByRole('link', { name: 'Anmelden' }).click();
@@ -54,7 +61,7 @@ test('picking a language changes the text of a public page, the login page and t
   await expect(page.getByLabel('Mandant', { exact: true })).toBeVisible();
 
   // The app area: back to English on the same page, and it lasts.
-  await (await languageSelect(page, 'Sprache')).selectOption('en');
+  await pickLanguage(page, 'Sprache', 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}`);
   await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
@@ -64,39 +71,95 @@ test('picking a language changes the text of a public page, the login page and t
   await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
 });
 
-test.describe('from the keyboard', () => {
-  // On macOS the arrow keys open a closed select's menu instead of moving its choice.
-  test.skip(process.platform === 'darwin', 'arrow keys open the menu on macOS');
-
-  test('the arrow keys move the choice without applying it, and Enter applies it', async ({
-    page,
-  }) => {
-    await page.goto('/');
-    const posts = recordLanguagePosts(page);
-    const select = await languageSelect(page, 'Language');
-    await select.focus();
-    // Several changes: each would have sent the form if the arrow keys applied the choice.
-    await page.keyboard.press('ArrowDown');
-    await page.keyboard.press('ArrowUp');
-    await page.keyboard.press('ArrowDown');
-    await expect(select).toHaveValue('de');
-    expect(posts).toEqual([]);
-    await page.keyboard.press('Enter');
-    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-    expect(posts).toHaveLength(1);
+test('the menu tells screen readers the languages, each in itself, and which one is on; no flags', async ({
+  page,
+}) => {
+  await page.goto('/');
+  const button = await languageButton(page, 'Language');
+  await expect(button).toHaveAttribute('aria-haspopup', 'menu');
+  await expect(button).toHaveAttribute('aria-expanded', 'false');
+  await button.click();
+  const menu = page.getByRole('menu', { name: 'Language: English' });
+  await expect(menu).toBeVisible();
+  await expect(button).toHaveAttribute('aria-expanded', 'true');
+  const items = menu.getByRole('menuitemradio');
+  await expect(items).toHaveText(['English', 'Deutsch']);
+  await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
+  await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveAttribute(
+    'aria-checked',
+    'false',
+  );
+  await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('lang', 'en');
+  await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveAttribute('lang', 'de');
+  await expect(button.locator('[lang]')).toHaveAttribute('lang', 'en');
+  // One icon, lucide's language icon, hidden from screen readers; no picture of a flag.
+  await expect(button.locator('svg')).toHaveCount(1);
+  await expect(button.locator('svg')).toHaveClass(/lucide-languages/);
+  await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  await expect(menu.locator('svg, img')).toHaveCount(1); // the chosen radio's dot
+  await expect(page.locator('header img, [data-slot="dropdown-menu-content"] img')).toHaveCount(0);
+  // With JavaScript, the <noscript> form is not there: one control, not two.
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('combobox')).toHaveCount(0);
+  await expect(banner.getByRole('button', { name: 'Change language' })).toHaveCount(0);
+  // axe on the open menu. Radix renders it into a portal outside the landmarks, as a popup of its
+  // button, so `region` does not apply to it.
+  await menu.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
   });
+  const results = await new AxeBuilder({ page })
+    .include('[data-slot="dropdown-menu-content"]')
+    .disableRules(['region'])
+    .analyze();
+  expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
+});
 
-  test('after the arrow keys, the button applies the choice', async ({ page }) => {
-    await page.goto('/');
-    const posts = recordLanguagePosts(page);
-    const select = await languageSelect(page, 'Language');
-    await select.focus();
-    await page.keyboard.press('ArrowDown');
-    await expect(select).toHaveValue('de');
-    await page.getByRole('banner').getByRole('button', { name: 'Change language' }).click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-    expect(posts).toHaveLength(1);
-  });
+test('from the keyboard, the menu opens, moves and closes without applying, and Enter applies', async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto('/');
+  const posts = recordLanguagePosts(page);
+  const button = await languageButton(page, 'Language');
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const menu = page.getByRole('menu', { name: 'Language: English' });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole('menuitemradio', { name: 'English' })).toBeFocused();
+  // Several moves: each would have sent the form if moving applied the choice.
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  // Nothing was sent: no form post settles later, and the page has not moved.
+  await page.waitForLoadState('networkidle');
+  expect(posts).toEqual([]);
+  await expect(page).toHaveURL(`${String(baseURL)}/`);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+  // Space opens it too; Enter on a language applies it.
+  await page.keyboard.press('Space');
+  await expect(menu).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  expect(posts).toHaveLength(1);
+});
+
+test('picking the current language sends nothing', async ({ page }) => {
+  await page.goto('/');
+  const posts = recordLanguagePosts(page);
+  await pickLanguage(page, 'Language', 'English');
+  await expect(page.getByRole('menu')).toBeHidden();
+  expect(posts).toEqual([]);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 });
 
 test('opened on 127.0.0.1, the app moves to its localhost origin, where switching works', async ({
@@ -112,7 +175,7 @@ test('opened on 127.0.0.1, the app moves to its localhost origin, where switchin
   expect(redirect.headers()['location']).toBe(`${base.origin}/t/x?from=loopback`);
   await page.goto(`http://127.0.0.1:${base.port}/`);
   await expect(page).toHaveURL(`${base.origin}/`);
-  await (await languageSelect(page, 'Language')).selectOption('de');
+  await pickLanguage(page, 'Language', 'Deutsch');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page).toHaveURL(`${base.origin}/`);
 });

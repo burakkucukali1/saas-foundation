@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the frontend foundation), docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (dark and light mode)
+- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript)
 
 ## Context
 
@@ -33,7 +33,7 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
 - `tw-animate-css` is part of shadcn's Tailwind v4 setup. No component uses its classes yet; the menus and overlays the next stages add do (a likely change). It is a dependency of `@workspace/ui`, because an app's stylesheet imports it through `styles/globals.css`.
 - Dependencies, pinned, each older than `minimumReleaseAge`: `radix-ui` 1.10.0 (1.10.1 was too new), `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.3, `lucide-react` 1.96.0, `tw-animate-css` 1.5.0.
 
-**Components.** `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect` come from the registry: the ones the app uses. A registry file is kept whole, so `CardAction`, `CardFooter` and `NativeSelectOptGroup` come with it. The old `Select` becomes `NativeSelect`: a real `<select>`, so the language and tenant switchers still work without JavaScript. Our changes to the registry's code:
+**Components.** `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect` come from the registry: the ones the app uses. A registry file is kept whole, so `CardAction`, `CardFooter` and `NativeSelectOptGroup` come with it. The old `Select` becomes `NativeSelect`: a real `<select>`, so the language and tenant switchers still work without JavaScript. (The language switcher is a menu since [0044](0044-language-menu.md); its `NativeSelect` form remains for browsers without JavaScript.) Our changes to the registry's code:
 
 - **Tokens only.** No shadow token exists, so `shadow-*` classes go. Arbitrary values become token classes or Tailwind's own utilities (`ring-[3px]` → `ring-3`). `tracking-*` and `leading-relaxed` go: the theme has no such tokens.
 - **Semantics.** `CardTitle` is an `h2`, not a `div`, so every card names a section and the axe check `heading-order` holds. `Button` defaults to `type="button"` unless `asChild`. `Alert` is a `status`, and an `alert` when destructive.
