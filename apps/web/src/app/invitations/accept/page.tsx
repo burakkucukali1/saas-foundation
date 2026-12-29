@@ -27,7 +27,7 @@ export default async function AcceptInvitationPage({
     return (
       <main className="flex flex-col gap-4">
         <h1 className="text-xl font-semibold">{t('title')}</h1>
-        <Alert variant="danger">{t('missing')}</Alert>
+        <Alert variant="destructive">{t('missing')}</Alert>
       </main>
     );
   }

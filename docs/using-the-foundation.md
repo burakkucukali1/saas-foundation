@@ -150,6 +150,8 @@ The locale comes from the language switcher's cookie, else the browser's `Accept
 
 Every component takes its values from the tokens, so one file restyles the app. Details: [ADR 0016](adr/0016-frontend-foundation.md).
 
+The components are shadcn/ui's; the colour keys are shadcn's variable names (`background`, `card`, `primary`, `destructive`, …), written to `:root` from the file. To add a component, run `pnpm dlx shadcn@4.24.1 add <name>` in `packages/ui`, point its `cn` import at `../lib/utils.ts`, and replace shadows and arbitrary values with token classes; lint and `pnpm ui:test` refuse what is missed ([ADR 0041](adr/0041-shadcn-components-from-the-theme-file.md)).
+
 ## Keep a copy in step
 
 A copy does not receive updates by itself ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).

@@ -1,0 +1,17 @@
+/* shadcn/ui's base styles for an app that uses these components (docs/adr/0041). The app's
+   stylesheet imports Tailwind CSS and the theme generated from packages/design-tokens first: the
+   colour variables shadcn/ui reads (--background, --primary, ...) come only from there. */
+@import 'tw-animate-css';
+
+/* `dark:` applies under an element with the `dark` class only, never from the system setting
+   alone: the theme decides (docs/adr/0041). */
+@custom-variant dark (&:is(.dark *));
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}

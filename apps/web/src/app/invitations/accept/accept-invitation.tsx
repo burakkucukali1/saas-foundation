@@ -39,7 +39,7 @@ export function AcceptInvitation({ token }: { readonly token: string }): ReactNo
           {accept.isPending ? t('submitting') : t('submit')}
         </Button>
       </div>
-      {accept.isError && <Alert variant="danger">{t(invitationRefusal(status))}</Alert>}
+      {accept.isError && <Alert variant="destructive">{t(invitationRefusal(status))}</Alert>}
     </div>
   );
 }

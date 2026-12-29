@@ -1,6 +1,6 @@
 'use client';
 
-import { Label, Select } from '@workspace/ui';
+import { Label, NativeSelect, NativeSelectOption } from '@workspace/ui';
 import { useRouter } from 'next/navigation';
 import { useId, type ReactNode } from 'react';
 
@@ -35,7 +35,7 @@ export function TenantSwitcher({
       <Label htmlFor={id} className="shrink-0">
         {label}
       </Label>
-      <Select
+      <NativeSelect
         id={id}
         value={current}
         onChange={(event) => {
@@ -46,11 +46,11 @@ export function TenantSwitcher({
         }}
       >
         {tenants.map((tenant) => (
-          <option key={tenant.slug} value={tenant.slug}>
+          <NativeSelectOption key={tenant.slug} value={tenant.slug}>
             {tenant.name}
-          </option>
+          </NativeSelectOption>
         ))}
-      </Select>
+      </NativeSelect>
     </div>
   );
 }

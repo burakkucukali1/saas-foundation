@@ -1,6 +1,6 @@
 'use client';
 
-import { Button, Label, Select } from '@workspace/ui';
+import { Button, Label, NativeSelect, NativeSelectOption } from '@workspace/ui';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -41,12 +41,12 @@ export function LanguageSwitcher(): ReactNode {
       <Label htmlFor={id} className="sr-only">
         {t('language')}
       </Label>
-      <Select
+      <NativeSelect
         id={id}
         name="locale"
+        size="sm"
         data-ready={ready ? 'true' : undefined}
         defaultValue={locale}
-        className="h-8 w-auto text-sm"
         onKeyDown={onKeyDown}
         onPointerDown={() => {
           fromKeyboard.current = false;
@@ -58,13 +58,13 @@ export function LanguageSwitcher(): ReactNode {
         }}
       >
         {LOCALES.map((each) => (
-          <option key={each} value={each} lang={each}>
+          <NativeSelectOption key={each} value={each} lang={each}>
             {names(each)}
-          </option>
+          </NativeSelectOption>
         ))}
-      </Select>
+      </NativeSelect>
       <input type="hidden" name="returnTo" value={pathname} />
-      <Button type="submit" variant="secondary" size="sm">
+      <Button type="submit" variant="outline" size="sm">
         {t('changeLanguage')}
       </Button>
     </form>

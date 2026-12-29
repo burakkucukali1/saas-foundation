@@ -74,7 +74,7 @@ export default async function RootLayout({
                       <span className="text-sm text-muted-foreground" data-testid="header-user">
                         {t('signedInAs', { username: user.username })}
                       </span>
-                      <Button type="submit" variant="secondary" size="sm">
+                      <Button type="submit" variant="outline" size="sm">
                         {t('signOut')}
                       </Button>
                     </form>

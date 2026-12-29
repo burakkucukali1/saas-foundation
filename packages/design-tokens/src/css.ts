@@ -39,14 +39,39 @@ export function themeVariables(tokens: Tokens): [name: string, value: string][] 
   ];
 }
 
-/** The `@theme` block for a stylesheet that imports Tailwind CSS. */
+/**
+ * shadcn/ui's colour variables (docs/adr/0041): `--primary: #1d4ed8`, the names its components and
+ * their CSS read. They sit on `:root`. The theme file has no dark set yet; one would be generated
+ * from it too, never written by hand.
+ */
+export function colorVariables(tokens: Tokens): [name: string, value: string][] {
+  return Object.entries(tokens.color).map(([name, value]): [string, string] => [
+    `--${name}`,
+    value,
+  ]);
+}
+
+/**
+ * The stylesheet block for a stylesheet that imports Tailwind CSS, as shadcn/ui lays it out for
+ * Tailwind CSS v4: the colours as variables on `:root`, then `@theme inline`, which makes each a
+ * class (`bg-primary` is `var(--primary)`) and holds the other tokens as they are.
+ */
 export function themeCss(tokens: Tokens): string {
-  const lines = themeVariables(tokens).map(([name, value]) => `  ${name}: ${value};`);
+  const colors = colorVariables(tokens).map(([name, value]) => `  ${name}: ${value};`);
+  const theme = themeVariables(tokens).map(([name, value]) =>
+    name.startsWith('--color-')
+      ? `  ${name}: var(--${name.slice('--color-'.length)});`
+      : `  ${name}: ${value};`,
+  );
   return [
     '/* Generated from the theme file by @workspace/design-tokens. Do not edit. */',
-    '@theme {',
+    ':root {',
+    ...colors,
+    '}',
+    '',
+    '@theme inline {',
     '  --*: initial;',
-    ...lines,
+    ...theme,
     '}',
     '',
   ].join('\n');

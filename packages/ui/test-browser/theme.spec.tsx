@@ -60,7 +60,9 @@ for (const theme of THEMES) {
   test(`every component takes its styles from ${theme.name}`, async ({ page }) => {
     await page.setContent(htmlPage(await compileCss(theme.tokens), markup));
     for (const specimen of SPECIMENS) {
-      const element = page.locator(`[data-specimen="${specimen.id}"] > *`).first();
+      const element = page
+        .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
+        .first();
       for (const { property, value } of specimen.expect) {
         const actual = await element.evaluate(
           (node, name) => getComputedStyle(node).getPropertyValue(name),
@@ -88,6 +90,12 @@ test('the fixture theme differs from the theme file in every value the component
   }
 });
 
+test('every colour of the fixture theme is distinct, so a wrong colour class shows', () => {
+  const colours = Object.values(fixture.color);
+  expect(new Set(colours).size).toBe(colours.length);
+});
+
+// Within one run this catches a test that edits src/; CI's clean git status catches the rest.
 test('no component file changed between the theme runs, and the markup is the same', () => {
   expect(hashSources()).toBe(sourcesBefore);
   expect(renderToStaticMarkup(<Gallery />)).toBe(markup);

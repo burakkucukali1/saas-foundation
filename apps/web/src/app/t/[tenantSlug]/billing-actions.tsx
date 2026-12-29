@@ -72,7 +72,7 @@ export function BillingActions({
         {current !== undefined && (
           <>
             <Button
-              variant="secondary"
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 renewal.mutate(!current.cancelAtPeriodEnd);
@@ -81,7 +81,7 @@ export function BillingActions({
               {current.cancelAtPeriodEnd ? t('resume') : t('cancel')}
             </Button>
             <Button
-              variant="secondary"
+              variant="outline"
               disabled={busy}
               onClick={() => {
                 leave.mutate({ page: 'portal' });
@@ -93,7 +93,7 @@ export function BillingActions({
         )}
       </div>
       {failed !== undefined && (
-        <Alert variant="danger">
+        <Alert variant="destructive">
           {failed instanceof ApiError && failed.status === 409 ? t('conflict') : t('failed')}
         </Alert>
       )}

@@ -14,28 +14,43 @@ const fontList = z
   .regex(/^[\w\s,"-]+$/, 'a font list holds names, quotes, commas and hyphens only');
 const textStyle = z.strictObject({ size: length, lineHeight: length });
 
+// The colours are shadcn/ui's (docs/adr/0041): its components read them by these names, as CSS
+// variables (`--primary`) and as Tailwind classes (`bg-primary`). `destructive-foreground` is the
+// text on `destructive`, which shadcn/ui's current set leaves out.
 export const tokensSchema = z.strictObject({
   color: z.strictObject({
     background: color,
     foreground: color,
+    card: color,
+    'card-foreground': color,
+    popover: color,
+    'popover-foreground': color,
+    primary: color,
+    'primary-foreground': color,
+    secondary: color,
+    'secondary-foreground': color,
     muted: color,
     'muted-foreground': color,
-    surface: color,
-    'surface-foreground': color,
+    accent: color,
+    'accent-foreground': color,
+    destructive: color,
+    'destructive-foreground': color,
     border: color,
     input: color,
     ring: color,
-    primary: color,
-    'primary-foreground': color,
-    danger: color,
-    'danger-foreground': color,
   }),
-  radius: z.strictObject({ sm: length, md: length, lg: length }),
+  radius: z.strictObject({ sm: length, md: length, lg: length, xl: length }),
   /** Tailwind's spacing unit: `p-4` is four of it. */
   spacing: length,
   font: z.strictObject({ sans: fontList, mono: fontList }),
   fontWeight: z.strictObject({ normal: weight, medium: weight, semibold: weight }),
-  text: z.strictObject({ sm: textStyle, base: textStyle, lg: textStyle, xl: textStyle }),
+  text: z.strictObject({
+    xs: textStyle,
+    sm: textStyle,
+    base: textStyle,
+    lg: textStyle,
+    xl: textStyle,
+  }),
   container: z.strictObject({ sm: length, md: length, lg: length }),
   breakpoint: z.strictObject({ sm: length, md: length }),
 });

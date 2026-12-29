@@ -95,7 +95,7 @@ export function CreateTenantForm(): ReactNode {
           {create.isPending ? t('submitting') : t('submit')}
         </Button>
       </div>
-      {create.isError && <Alert variant="danger">{t(newTenantRefusal(status))}</Alert>}
+      {create.isError && <Alert variant="destructive">{t(newTenantRefusal(status))}</Alert>}
     </form>
   );
 }

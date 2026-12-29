@@ -12,7 +12,8 @@ import {
   CardTitle,
   Input,
   Label,
-  Select,
+  NativeSelect,
+  NativeSelectOption,
 } from '@workspace/ui';
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
@@ -95,7 +96,7 @@ function MemberRow({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex flex-wrap items-center gap-2">
           <code className="text-sm">{member.subject}</code>
-          {isYou && <Badge>{t('you')}</Badge>}
+          {isYou && <Badge variant="secondary">{t('you')}</Badge>}
           <span className="text-sm text-muted-foreground">
             {member.roles.length === 0
               ? t('noRole')
@@ -106,22 +107,23 @@ function MemberRow({
           <Label htmlFor={roleId} className="sr-only">
             {t('roleOf', { subject: member.subject })}
           </Label>
-          <Select
+          <NativeSelect
             id={roleId}
+            size="sm"
             value={chosen}
             onChange={(event) => {
               setChosen(event.target.value);
             }}
           >
-            {chosen === '' && <option value="">{t('chooseRole')}</option>}
+            {chosen === '' && <NativeSelectOption value="">{t('chooseRole')}</NativeSelectOption>}
             {choices.map((choice) => (
-              <option key={choice.value} value={choice.value}>
+              <NativeSelectOption key={choice.value} value={choice.value}>
                 {choice.label}
-              </option>
+              </NativeSelectOption>
             ))}
-          </Select>
+          </NativeSelect>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
             disabled={change.isPending || chosen === '' || roleFromValue(chosen) === undefined}
             aria-label={t('change.label', { subject: member.subject })}
@@ -132,7 +134,7 @@ function MemberRow({
             {t('change.submit')}
           </Button>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
             disabled={remove.isPending}
             aria-label={t('remove.label', { subject: member.subject })}
@@ -145,7 +147,7 @@ function MemberRow({
         </span>
       </div>
       {failed !== undefined && (
-        <Alert variant="danger">
+        <Alert variant="destructive">
           {change.isError ? t(`change.${reason}`) : t(`remove.${reason}`)}
         </Alert>
       )}
@@ -186,7 +188,7 @@ function InvitationRow({
           </span>
         </span>
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
           disabled={withdraw.isPending}
           aria-label={t('withdraw.label', { email: invitation.email })}
@@ -198,7 +200,7 @@ function InvitationRow({
         </Button>
       </div>
       {withdraw.isError && (
-        <Alert variant="danger">{t(`withdraw.${refusal(statusOf(withdraw.error))}`)}</Alert>
+        <Alert variant="destructive">{t(`withdraw.${refusal(statusOf(withdraw.error))}`)}</Alert>
       )}
     </li>
   );
@@ -217,7 +219,7 @@ function Invitations({ tenantSlug }: { readonly tenantSlug: string }): ReactNode
       <h3 id={titleId} className="text-sm font-medium">
         {t('title')}
       </h3>
-      {invitations.isError && <Alert variant="danger">{t('loadFailed')}</Alert>}
+      {invitations.isError && <Alert variant="destructive">{t('loadFailed')}</Alert>}
       {invitations.data?.items.length === 0 && (
         <p className="text-sm text-muted-foreground">{t('empty')}</p>
       )}
@@ -290,7 +292,7 @@ function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNod
         </Button>
       </div>
       {invite.isSuccess && <Alert>{t('sent')}</Alert>}
-      {invite.isError && <Alert variant="danger">{t(refusal(statusOf(invite.error)))}</Alert>}
+      {invite.isError && <Alert variant="destructive">{t(refusal(statusOf(invite.error)))}</Alert>}
     </form>
   );
 }
@@ -323,7 +325,7 @@ export function MembersPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {members.isPending && <p className="text-muted-foreground">{t('loading')}</p>}
-        {members.isError && <Alert variant="danger">{t('loadFailed')}</Alert>}
+        {members.isError && <Alert variant="destructive">{t('loadFailed')}</Alert>}
         {members.data !== undefined && (
           <ul className="flex flex-col gap-3" data-testid="tenant-members">
             {members.data.items.map((member) => (
