@@ -163,6 +163,12 @@ test.describe('on a dark device', () => {
     await page.reload();
     await expectMode(page, 'light');
     await expectFirstPaint(page, 'light');
+    // `light` on <html> turns off the device's dark mode for the `dark:` styles too (docs/adr/0046).
+    await expect(page.locator('html')).toHaveClass(/(?:^|\s)light(?:\s|$)/);
+    await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toHaveCSS(
+      'border-left-color',
+      rgb(tokens.color.border),
+    );
     await expectAxeClean(page);
     expect(errors).toEqual([]);
   });
@@ -271,6 +277,40 @@ test.describe('on a light device', () => {
     await expect(trigger).toBeFocused();
   });
 });
+
+// Without JavaScript nothing sets a class on <html>: the page follows the device's colour scheme as
+// a whole, the theme's variables and shadcn/ui's `dark:` styles alike, and the menu button that
+// would need a script is not there (docs/adr/0046).
+for (const scheme of ['dark', 'light'] as const) {
+  test.describe(`without JavaScript, on a ${scheme} device`, () => {
+    test.use({ javaScriptEnabled: false, colorScheme: scheme });
+
+    test('the page follows the device as a whole, and shows no theme button', async ({ page }) => {
+      const colors = scheme === 'dark' ? tokens.colorDark : tokens.color;
+      await page.goto('/');
+      expect(await page.locator('html').getAttribute('class')).toBeNull();
+      await expect(page.locator('body')).toHaveCSS('background-color', rgb(colors.background));
+      await expect(page.locator('body')).toHaveCSS('color', rgb(colors.foreground));
+      const banner = page.getByRole('banner');
+      await expect(banner).toHaveCSS('background-color', rgb(colors.card));
+      await expect(
+        page.getByRole('main').getByRole('link', { name: 'Get started' }).first(),
+      ).toHaveCSS('background-color', rgb(colors.primary));
+      // An outline button's border is `dark:border-input` in dark mode: the `dark:` variant follows
+      // the device too, so the page is never half dark.
+      await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveCSS(
+        'border-left-color',
+        rgb(scheme === 'dark' ? colors.input : colors.border),
+      );
+      await expect(page.locator('html')).toHaveCSS('color-scheme', scheme);
+      const button = banner.getByRole('button', { name: 'Theme', includeHidden: true });
+      await expect(button).toHaveCount(1);
+      await expect(button).toBeHidden();
+      // axe needs a script in the page; packages/ui's gallery runs it on the same case, a page
+      // without a class on a dark or light system (pnpm ui:test).
+    });
+  });
+}
 
 test.describe('in German', () => {
   test.use({ colorScheme: 'light', locale: 'de-DE' });

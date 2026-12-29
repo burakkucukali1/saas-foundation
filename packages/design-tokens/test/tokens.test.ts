@@ -50,6 +50,24 @@ describe('the generated theme stylesheet', () => {
       expect(dark).toContain(`  --${name}: ${value};`);
     }
     expect(dark.match(/--[\w-]+:/g)).toHaveLength(Object.keys(tokens.color).length);
+    expect(dark).toContain('color-scheme: dark;');
+  });
+
+  // Without JavaScript nothing sets a class: a dark system gets the whole dark set, and a page that
+  // chose light (`.light`, set by next-themes) keeps the light one (docs/adr/0046).
+  it('sets the dark colours on a root without .light when the system is dark', () => {
+    const tokens = readTokens();
+    const css = themeCss(tokens);
+    const start = css.indexOf('@media (prefers-color-scheme: dark) {');
+    expect(start).toBeGreaterThan(css.indexOf('.dark {'));
+    const block = css.slice(start, css.indexOf('}', start));
+    expect(block).toContain(':root:not(.light) {');
+    for (const [name, value] of Object.entries(tokens.colorDark)) {
+      expect(block).toContain(`    --${name}: ${value};`);
+    }
+    expect(block.match(/--[\w-]+:/g)).toHaveLength(Object.keys(tokens.color).length);
+    expect(block).toContain('color-scheme: dark;');
+    expect(css.slice(0, css.indexOf('}'))).toContain('color-scheme: light;');
   });
 
   it('resets Tailwind defaults, then makes a class of every token', () => {
@@ -63,7 +81,7 @@ describe('the generated theme stylesheet', () => {
     expect(theme).toContain(`--text-base--line-height: ${tokens.text.base.lineHeight};`);
     expect(theme).toContain(`--spacing: ${tokens.spacing};`);
     expect(theme).not.toContain(tokens.color.primary);
-    // The dark values live on .dark only: the classes reach them through the variables.
+    // The dark values live in the dark blocks only: the classes reach them through the variables.
     for (const value of Object.values(tokens.colorDark)) expect(theme).not.toContain(value);
   });
 

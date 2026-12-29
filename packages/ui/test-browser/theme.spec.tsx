@@ -29,9 +29,26 @@ const THEMES: readonly { name: string; tokens: Tokens }[] = [
   ...(swapped ? [] : [{ name: 'a fixture theme', tokens: fixture }]),
 ];
 
-/** Light and dark mode (docs/adr/0043): the app sets the `dark` class on <html> for dark. */
-const MODES = ['light', 'dark'] as const;
-type Mode = (typeof MODES)[number];
+/** The two looks: the theme file's light colours and its dark ones (docs/adr/0043). */
+type Mode = 'light' | 'dark';
+const LOOKS: readonly Mode[] = ['light', 'dark'];
+
+/**
+ * How a page comes to a look (docs/adr/0043, 0046): next-themes' class on <html>, or no class
+ * without JavaScript, where the system's colour scheme decides, as a whole.
+ */
+const MODES: readonly {
+  name: string;
+  htmlClass?: Mode;
+  colorScheme: Mode;
+  look: Mode;
+}[] = [
+  { name: 'light mode', htmlClass: 'light', colorScheme: 'light', look: 'light' },
+  { name: 'dark mode', htmlClass: 'dark', colorScheme: 'light', look: 'dark' },
+  { name: 'light mode on a dark system', htmlClass: 'light', colorScheme: 'dark', look: 'light' },
+  { name: 'a light system without JavaScript', colorScheme: 'light', look: 'light' },
+  { name: 'a dark system without JavaScript', colorScheme: 'dark', look: 'dark' },
+];
 
 /** The value an expectation wants from a theme in a mode. */
 function wanted(expectation: Expectation, tokens: Tokens, mode: Mode): string {
@@ -71,10 +88,11 @@ test('the gallery shows every component the package exports', () => {
 
 for (const theme of THEMES) {
   for (const mode of MODES) {
-    test(`every component takes its styles from ${theme.name}, in ${mode} mode`, async ({
+    test(`every component takes its styles from ${theme.name}, in ${mode.name}`, async ({
       page,
     }) => {
-      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode));
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode.htmlClass));
       for (const specimen of SPECIMENS) {
         const element = page
           .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
@@ -85,7 +103,11 @@ for (const theme of THEMES) {
             (node, name) => getComputedStyle(node).getPropertyValue(name),
             property,
           );
-          const expected = await computed(page, property, wanted(expectation, theme.tokens, mode));
+          const expected = await computed(
+            page,
+            property,
+            wanted(expectation, theme.tokens, mode.look),
+          );
           expect(actual, `${specimen.id} ${property}`).toBe(expected);
         }
       }
@@ -98,7 +120,7 @@ test('the fixture theme differs from the theme file in every value the component
 }) => {
   test.skip(swapped, 'the theme file holds the fixture in this run');
   await page.setContent(htmlPage('', ''));
-  for (const mode of MODES) {
+  for (const mode of LOOKS) {
     for (const specimen of SPECIMENS) {
       for (const expectation of specimen.expect) {
         expect(
@@ -140,10 +162,11 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
 
 for (const theme of THEMES) {
   for (const mode of MODES) {
-    test(`the components pass the axe accessibility checks with ${theme.name}, in ${mode} mode`, async ({
+    test(`the components pass the axe accessibility checks with ${theme.name}, in ${mode.name}`, async ({
       page,
     }) => {
-      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode));
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode.htmlClass));
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
         [],

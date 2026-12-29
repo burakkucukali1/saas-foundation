@@ -2302,3 +2302,32 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Nothing new. Of Stage 40's items, the `<noscript>` form in the app area is tested here; the menu buttons without JavaScript are Stage 42's.
+
+## Stage 42: the system's colour scheme without JavaScript (2026-12-29)
+
+**What changed**
+
+- Without JavaScript the pages follow the system's colour scheme as a whole (ADR 0046):
+  - `themeCss` writes the dark set again inside `@media (prefers-color-scheme: dark)` on `:root:not(.light)`, and `color-scheme` with each set;
+  - the `dark` variant (`packages/ui/src/styles/globals.css`) has the same second branch, so shadcn's `dark:` styles follow too, never half dark;
+  - with JavaScript, next-themes' `light` or `dark` class decides, as before.
+- No control that needs a script is shown without one (Tailwind's `noscript:`):
+  - the theme menu's button, the language menu's button (the `<noscript>` form stays) and the sidebar's toggle are hidden;
+  - the sidebar stays open (`noscript:flex`). `Sidebar` collapses with the `hidden` class instead of the attribute, which Tailwind's base styles hide with `!important`.
+- The Keycloak login page takes the theme's dark colours on a dark system. PatternFly's text colour for light surfaces now points at the theme's foreground: the e2e contrast check found the language select's near-black text on the dark card.
+- Tests:
+  - `tokens.test.ts` and `keycloak.test.ts`: the dark blocks, every colour, `color-scheme`, a change to the dark set, the committed sheet;
+  - `theme.spec.tsx` (ui): every component and axe also for a page without a class on a light and a dark system, and for `light` on a dark system; with the old variant these fail (checked);
+  - `stylesheets.test.ts`: `:root` may name a selector, not a block;
+  - `app-shell.test.tsx`: the collapsed state as a class, and the `noscript:` classes;
+  - e2e `theme.spec.ts`: without JavaScript on a dark and a light device, the colours, an outline button's `dark:` border, `color-scheme`, and no theme button; with JavaScript, Light on a dark device turns `dark:` off;
+  - e2e `layout.spec.ts`: without JavaScript the app area hides the three buttons and shows the collapsed sidebar and the language form;
+  - e2e `login-theme.spec.ts`: the login page on a light and on a dark device, with axe's contrast check.
+- Handbook: ADR 0046, with ADR 0026, 0041, 0043 and 0044 amended and the ADR index row; `using-the-foundation.md` (the theme paragraph; "dark mode without JavaScript" leaves the deferred table), `architecture.md`, the READMEs of `design-tokens` and `ui`; the README's status line: through Stage 42.
+
+**Decisions**
+
+- Follow the system rather than a consistent light theme: one media query and one variant branch do it cleanly.
+- Hide the buttons with `@media (scripting: none)` rather than render them after mount, which would make the header jump.
+- Keep the sidebar open without JavaScript rather than give its toggle a server route.
+- The login page follows the system; the app's stored choice is out of its reach.

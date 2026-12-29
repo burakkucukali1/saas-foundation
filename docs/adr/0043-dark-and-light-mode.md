@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the CSP nonce also reaches next-themes), docs/adr/0041 (the theme file had no dark set), docs/adr/0042 (the theme menu in both headers)
+- Amended by: docs/adr/0046 (without JavaScript the pages follow the system's colour scheme, and the theme button is not shown; the login page follows the system too)
 
 ## Context
 
@@ -48,7 +49,7 @@ What we checked in the current documentation:
 - The two classes that read Radix's runtime variables (`max-h-(--radix-…)`, `origin-(--radix-…)`) are gone, because the theme rule refuses arbitrary values. The menus are short, and they zoom in from their centre.
 - The index exports the parts the app uses: the menu, its trigger and content, a label, a radio group and its items, and a separator.
 
-**The Keycloak login page keeps its one look, the light one.** `keycloakLoginCss` reads only the light colours, so its committed stylesheet does not change, and a test holds it to that. Keycloak's page cannot read the app's localStorage choice.
+**The Keycloak login page keeps its one look, the light one.** `keycloakLoginCss` reads only the light colours, so its committed stylesheet does not change, and a test holds it to that. Keycloak's page cannot read the app's localStorage choice. (Since ADR 0046 it follows the system's colour scheme.)
 
 Rejected:
 
@@ -59,7 +60,7 @@ Rejected:
 ## Consequences
 
 - A product changes both colour sets in `tokens.json`. `pnpm ui:test` checks every component against each set in its mode, then the fixture theme's, and runs axe in both modes.
-- Without JavaScript the page is in light mode, and the toggle does nothing.
+- Without JavaScript the page is in light mode, and the toggle does nothing. (Since ADR 0046 it follows the system, and the toggle is not shown.)
 - The nonce reaches the browser in the page's React data (next-themes needs it on the client for its style element). It is the request's own, so it is no use for another response, as long as every page renders per request. The root layout reads the request headers, so none is static. A page that a CDN or a cache serves to many viewers would share one nonce, and must not get one.
 - A menu's content renders only in the browser, into a portal, so the static gallery of `pnpm ui:test` cannot show it. `apps/web/e2e/theme.spec.ts` checks it instead: its colours in both modes, and axe on the open menu. axe's `region` rule is left out for the menu, which a portal puts outside the landmarks.
 - Verified by:

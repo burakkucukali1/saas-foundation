@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the frontend foundation), docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript)
+- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript), docs/adr/0046 (the `dark` variant also follows a dark system under a root without `.light`)
 
 ## Context
 

@@ -1,5 +1,6 @@
-import { readTokens } from '@workspace/design-tokens';
-import { expect, test } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { readTokens, type Tokens } from '@workspace/design-tokens';
+import { expect, test, type Page } from '@playwright/test';
 import { password, pickLanguage } from './support.ts';
 
 // Keycloak's login page with the app's login theme (docs/adr/0026), in the browser: the colours of
@@ -14,22 +15,20 @@ function rgb(hex: string): string {
   return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
-test("the login page has the app's colours and logo", async ({ page }) => {
+/** The login page in one colour set of the theme file: its colours, font and logo. */
+async function expectLoginTheme(page: Page, colors: Tokens['color']): Promise<void> {
   await page.goto('/auth/login?returnTo=/account');
   await expect(page.locator('#kc-form-login')).toBeVisible();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('#kc-page-title')).toHaveText('Sign in');
-  await expect(page.locator('body')).toHaveCSS('background-color', rgb(tokens.color.background));
-  await expect(page.locator('#kc-login')).toHaveCSS('background-color', rgb(tokens.color.primary));
-  await expect(page.locator('#kc-login')).toHaveCSS(
-    'color',
-    rgb(tokens.color['primary-foreground']),
-  );
-  // The card's border and the font are the theme file's; Keycloak's own has neither.
-  await expect(page.locator('.pf-v5-c-login__main')).toHaveCSS(
-    'border-left-color',
-    rgb(tokens.color.border),
-  );
+  await expect(page.locator('body')).toHaveCSS('background-color', rgb(colors.background));
+  await expect(page.locator('body')).toHaveCSS('color', rgb(colors.foreground));
+  await expect(page.locator('#kc-login')).toHaveCSS('background-color', rgb(colors.primary));
+  await expect(page.locator('#kc-login')).toHaveCSS('color', rgb(colors['primary-foreground']));
+  // The card's border, background and the font are the theme file's; Keycloak's own differ.
+  const card = page.locator('.pf-v5-c-login__main');
+  await expect(card).toHaveCSS('border-left-color', rgb(colors.border));
+  await expect(card).toHaveCSS('background-color', rgb(colors.card));
   const font = await page
     .locator('#username')
     .evaluate((input) => getComputedStyle(input).fontFamily);
@@ -43,9 +42,28 @@ test("the login page has the app's colours and logo", async ({ page }) => {
     };
   });
   expect(logo.mask).toContain('/login/app/img/logo.svg');
-  expect(logo.colour).toBe(rgb(tokens.color.primary));
+  expect(logo.colour).toBe(rgb(colors.primary));
   expect(logo.height).not.toBe('0px');
-});
+}
+
+// The login page cannot read the app's stored choice of light or dark, so it follows the device
+// (docs/adr/0046): the theme file's light colours on a light device, its dark ones on a dark one.
+for (const scheme of ['light', 'dark'] as const) {
+  test.describe(`on a ${scheme} device`, () => {
+    test.use({ colorScheme: scheme });
+
+    test("the login page has the app's colours and logo, and passes axe's contrast check", async ({
+      page,
+    }) => {
+      await expectLoginTheme(page, scheme === 'dark' ? tokens.colorDark : tokens.color);
+      const contrast = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+      const failing = contrast.violations.flatMap((violation) =>
+        violation.nodes.map((node) => `${node.html}: ${node.failureSummary ?? ''}`),
+      );
+      expect(failing).toEqual([]);
+    });
+  });
+}
 
 test("the login page follows the app's language, and signs in as before", async ({
   page,

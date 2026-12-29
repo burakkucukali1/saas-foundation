@@ -39,7 +39,8 @@ describe("the package's stylesheets", () => {
 
   it.each(files)('declare no variables of their own: %s', (file) => {
     const css = rules(file);
-    expect(css).not.toMatch(/:root|\.dark\s*\{|@theme/);
+    // `:root` may appear in a selector (the `dark` variant's), not as a block of its own.
+    expect(css).not.toMatch(/:root\s*\{|\.dark\s*\{|@theme/);
     expect(css).not.toMatch(/--[\w-]+\s*:/);
   });
 });

@@ -256,6 +256,31 @@ test.describe('without JavaScript', () => {
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
 
+  // A button that needs a script is not shown (docs/adr/0046): the theme and language menus and the
+  // sidebar's toggle. The sidebar stays open, even when this browser had collapsed it.
+  test('the app area shows no control that needs JavaScript, and its sidebar stays open', async ({
+    page,
+    context,
+    baseURL,
+  }) => {
+    const { hostname } = new URL(String(baseURL));
+    await context.addCookies([
+      { name: sidebarCookie, value: 'collapsed', domain: hostname, path: '/', secure: true },
+    ]);
+    await signInAsAlice(page, `/t/${NORTH.slug}`);
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}`);
+    const banner = page.getByRole('banner');
+    for (const name of ['Menu', 'Theme', 'Language:']) {
+      const button = banner.getByRole('button', { name, includeHidden: true });
+      await expect(button, name).toHaveCount(1);
+      await expect(button, name).toBeHidden();
+    }
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+    await expect(banner.getByLabel('Language')).toBeVisible();
+    await expect(banner.getByRole('button', { name: 'Change language' })).toBeVisible();
+    await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  });
+
   test('the switcher keeps the page and its query string: an invitation link keeps its token', async ({
     page,
     baseURL,

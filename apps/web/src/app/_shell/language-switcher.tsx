@@ -29,8 +29,8 @@ import { LOCALES } from '../../i18n/locales.ts';
  * renders it again in the new language. From the keyboard, Enter or Space opens the menu, the arrow
  * keys move without applying anything, Enter picks, and Escape closes.
  *
- * Without JavaScript the menu cannot open; the same form with a select and a button, inside
- * `<noscript>`, does the job there.
+ * Without JavaScript the menu cannot open, so its button is not shown (`noscript:`, docs/adr/0046);
+ * the same form with a select and a button, inside `<noscript>`, does the job there.
  *
  * Both forms send this page's path with its query string (docs/adr/0045), so an invitation link
  * keeps its token; the server accepts it only as a same-origin relative path.
@@ -67,7 +67,12 @@ export function LanguageSwitcher(): ReactNode {
       </form>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="sm" data-ready={ready ? 'true' : undefined}>
+          <Button
+            variant="ghost"
+            size="sm"
+            data-ready={ready ? 'true' : undefined}
+            className="noscript:hidden"
+          >
             <Languages aria-hidden="true" />
             <span className="sr-only">{t('language')}: </span>
             <span lang={locale}>{names(locale)}</span>
