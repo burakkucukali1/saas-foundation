@@ -6,9 +6,9 @@ import { ApiError, createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { newTenantRefusal } from '../lib/new-tenant.ts';
-import { emailLocaleOf } from '../lib/notification.ts';
-import { newTenantSchema, tenantSchema } from '../lib/tenant-schemas.ts';
+import { newTenantRefusal } from '../../../lib/new-tenant.ts';
+import { emailLocaleOf } from '../../../lib/notification.ts';
+import { newTenantSchema, tenantSchema } from '../../../lib/tenant-schemas.ts';
 
 // A user without a tenant makes one for themselves (docs/adr/0039), through the backend-for-
 // frontend, which adds the user's token on the server; then the tenant opens. Whether they may is

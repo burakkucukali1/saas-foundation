@@ -2,8 +2,8 @@ import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { NORTH, signInAsAlice } from './support.ts';
 
-// The frame of every page (docs/adr/0025): header, collapsible sidebar, language switcher and the
-// placeholder home page, through the real web app.
+// The frames of the pages (docs/adr/0025, 0042), through the real web app: the public pages' header
+// with no sidebar, the landing page, and the signed-in app's header with its collapsible sidebar.
 
 const project = process.env['PROJECT_NAME'] ?? '';
 const sidebarCookie = `__Host-${project}-sidebar`;
@@ -20,24 +20,51 @@ async function overflows(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
 
-test('the home page has a header, a sidebar and placeholder cards, and passes axe', async ({
+test('the landing page has a header without a sidebar, its sections and a footer, and passes axe', async ({
   page,
+  baseURL,
 }) => {
   await page.goto('/');
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
     'href',
-    '/auth/login?returnTo=/',
+    '/auth/login?returnTo=/app',
   );
   await expect(banner.getByLabel('Language')).toHaveValue('en');
-  const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
-  const cards = page.getByTestId('home-placeholders').getByRole('listitem');
-  await expect(cards).toHaveCount(3);
-  for (const card of await cards.all()) await expect(card).toContainText('Placeholder');
+  // No sidebar and no menu button: those are the signed-in app's.
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
+
+  // The hero: a heading, the call to action and signing in.
+  await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+  const hero = page.locator('section', { has: page.getByRole('heading', { level: 1 }) });
+  for (const name of ['Get started', 'Sign in']) {
+    await expect(hero.getByRole('link', { name })).toHaveAttribute(
+      'href',
+      '/auth/login?returnTo=/app',
+    );
+  }
+  await expect(page.getByTestId('landing-features').locator(':scope > li')).toHaveCount(6);
+  // Three tiers, each with its own list of three points.
+  const tiers = page.getByTestId('landing-pricing').locator(':scope > li');
+  await expect(tiers).toHaveCount(3);
+  for (const tier of await tiers.all()) {
+    await expect(tier.getByRole('heading', { level: 3 })).toBeVisible();
+    await expect(tier.getByRole('listitem')).toHaveCount(3);
+  }
+  await expect(page.getByRole('contentinfo')).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
 
-  // The first Tab reaches "Skip to content", which moves the focus past header and sidebar.
+  // The header's links lead to the sections.
+  const sections = banner.getByRole('navigation', { name: 'Sections' });
+  await sections.getByRole('link', { name: 'Pricing' }).click();
+  await expect(page).toHaveURL(`${String(baseURL)}/#pricing`);
+  await expect(page.locator('#pricing')).toBeInViewport();
+  await sections.getByRole('link', { name: 'Features' }).click();
+  await expect(page.locator('#features')).toBeInViewport();
+
+  // The first Tab reaches "Skip to content", which moves the focus past the header.
+  await page.goto('/');
   await page.keyboard.press('Tab');
   const skip = page.getByRole('link', { name: 'Skip to content' });
   await expect(skip).toBeFocused();
@@ -45,12 +72,45 @@ test('the home page has a header, a sidebar and placeholder cards, and passes ax
   await expect(page.locator('#content')).toBeFocused();
 });
 
+test('a page that does not exist is public: the public header, and the way back home', async ({
+  page,
+}) => {
+  const response = await page.goto('/no-such-page');
+  expect(response?.status()).toBe(404);
+  await expect(page.getByTestId('not-found')).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test("the app's home asks for a sign-in, and a signed-in viewer goes from / to it", async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto('/app');
+  await expect(page.locator('#kc-form-login')).toBeVisible();
+  await signInAsAlice(page, '/app');
+  await expect(page).toHaveURL(`${String(baseURL)}/app`);
+  await expect(page.getByTestId('tenant-list')).toContainText(NORTH.name);
+  const nav = page.getByRole('navigation', { name: 'Main navigation' });
+  await expect(nav.getByRole('link', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
+  const cards = page.getByTestId('home-placeholders').getByRole('listitem');
+  await expect(cards).toHaveCount(3);
+  for (const card of await cards.all()) await expect(card).toContainText('Placeholder');
+  expect(await axeViolations(page)).toEqual([]);
+
+  // "/" is the landing page for visitors only.
+  await page.goto('/');
+  await expect(page).toHaveURL(`${String(baseURL)}/app`);
+});
+
 test('the sidebar collapses and opens by mouse and keyboard, and the browser remembers it', async ({
   page,
   context,
   baseURL,
 }) => {
-  await page.goto('/');
+  await signInAsAlice(page, '/app');
+  await expect(page.getByTestId('header-user')).toContainText('alice');
   const menu = page.getByRole('button', { name: 'Menu' });
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
@@ -109,7 +169,7 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(`${String(baseURL)}/`);
     await expect(page.locator('html')).toHaveAttribute('lang', 'de');
     await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
+    await expect(banner.getByRole('navigation', { name: 'Bereiche' })).toBeVisible();
     const [cookie] = (await context.cookies(String(baseURL))).filter(
       (entry) => entry.name === localeCookie,
     );
@@ -166,10 +226,10 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
       bodies.push(response.text().catch(() => ''));
     }
   });
-  // The home page is public: a protected page starts the login.
+  // The landing page is public: a protected page starts the login.
   await signInAsAlice(page, '/account');
   await expect(page.getByTestId('username')).toHaveText('alice');
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByTestId('header-user')).toContainText('alice');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
   await expect(nav.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/account');
@@ -199,26 +259,33 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
     expect(body).not.toMatch(/access_token|refresh_token|id_token/);
   }
 
-  // The viewer's choices outlive the session: collapsed before signing out, collapsed after.
+  // The viewer's choices outlive the session: collapsed before signing out, collapsed after. Signing
+  // out ends on the landing page, which has no sidebar.
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(nav).toBeHidden();
   await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(`${String(baseURL)}/`);
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute(
-    'aria-expanded',
-    'false',
-  );
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
   expect(
     (await context.cookies(String(baseURL))).find((entry) => entry.name === sidebarCookie)?.value,
   ).toBe('collapsed');
+});
+
+test('the public pages fit a phone and pass axe there', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  for (const path of ['/', '/no-such-page']) {
+    await page.goto(path);
+    expect(await overflows(page), path).toBe(false);
+    expect(await axeViolations(page), path).toEqual([]);
+  }
 });
 
 test('the pages fit a phone, with the sidebar open or collapsed', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await signInAsAlice(page, `/t/${NORTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  for (const path of ['/', `/t/${NORTH.slug}`, '/account']) {
+  for (const path of ['/app', `/t/${NORTH.slug}`, '/account']) {
     await page.goto(path);
     expect(await overflows(page), path).toBe(false);
   }

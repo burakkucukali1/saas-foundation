@@ -1,20 +1,24 @@
-import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { currentUser } from '../server/session.ts';
+import { NotFoundContent } from './_shell/not-found-content.tsx';
+import { PublicFooter } from './_shell/public-footer.tsx';
+import { PUBLIC_CONTENT_ID, PublicHeader } from './_shell/public-header.tsx';
 
-// Also what a tenant page shows to someone who is not a member: it does not tell whether the tenant
-// exists.
+// An address that matches no page: a public page, in the public frame (docs/adr/0042). A tenant
+// page's notFound() is (app)/not-found.tsx, in the app's frame.
 export default async function NotFound(): Promise<ReactNode> {
-  const t = await getTranslations('errors');
+  const user = await currentUser();
   return (
-    <main className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold" data-testid="not-found">
-        {t('notFoundTitle')}
-      </h1>
-      <p>{t('notFoundBody')}</p>
-      <Link className="text-primary underline underline-offset-4" href="/">
-        {t('backHome')}
-      </Link>
-    </main>
+    <div className="flex min-h-screen flex-col">
+      <PublicHeader signedIn={user !== undefined} />
+      <div
+        id={PUBLIC_CONTENT_ID}
+        tabIndex={-1}
+        className="mx-auto w-full max-w-lg flex-1 px-4 py-12 focus:outline-none"
+      >
+        <NotFoundContent home="/" />
+      </div>
+      <PublicFooter />
+    </div>
   );
 }

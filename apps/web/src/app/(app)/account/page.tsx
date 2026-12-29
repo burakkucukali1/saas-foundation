@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { currentUser } from '../../server/session.ts';
+import { currentUser } from '../../../server/session.ts';
 
 // A protected page: the proxy redirects browsers without a session cookie; this check is the real one.
 export default async function AccountPage(): Promise<ReactNode> {

@@ -47,7 +47,7 @@ test('picking a language changes the text of a public page, the login page and t
   await page.locator('#username').fill('alice');
   await page.locator('#password').fill(password);
   await page.locator('#kc-login').click();
-  await expect(page).toHaveURL(`${String(baseURL)}/`);
+  await expect(page).toHaveURL(`${String(baseURL)}/app`);
   await page.goto(`/t/${NORTH.slug}`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(banner.getByRole('button', { name: 'Abmelden' })).toBeVisible();

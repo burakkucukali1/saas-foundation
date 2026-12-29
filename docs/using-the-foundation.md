@@ -5,7 +5,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 ## What a product gets
 
 - **Sign-in** through Keycloak, with a backend-for-frontend that keeps tokens out of the browser.
-- **Tenants**: a registry, memberships managed in the web app by users whose roles allow it (owners by default), pool or silo placement, and a provisioning saga. A signed-in user without a tenant makes one for themselves on the home page, starts on a one-member plan and gets a welcome email ([ADR 0039](adr/0039-self-service-tenants.md)).
+- **Tenants**: a registry, memberships managed in the web app by users whose roles allow it (owners by default), pool or silo placement, and a provisioning saga. A signed-in user without a tenant makes one for themselves on the app's home (`/app`), starts on a one-member plan and gets a welcome email ([ADR 0039](adr/0039-self-service-tenants.md)).
 - **Tenant isolation** down to PostgreSQL row-level security.
 - **Authorization**: a permission catalog in code, roles as data (several permissions each, editable in the web app), scoped assignments, cached decisions.
 - **Plans and usage limits** (entitlement), **audit records** and **notifications** by email.
@@ -13,7 +13,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **Operator actions** in `pnpm cli` (list and show tenants, list members, show and change a plan), as the operator's own Keycloak client, each one recorded in the tenant's audit trail ([ADR 0038](adr/0038-operator-actions-as-a-service-client.md)).
 - **Events** with an outbox, an inbox, retries and dead-letter queues.
 - **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
-- **A web app** with a design-token theme, components, a page frame (header, sidebar, language switcher), two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
+- **A web app** with a design-token theme, components, a public landing page with a header of its own, the signed-in app's frame (header, sidebar, language switcher), two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
 - **Observability**: traces, logs and metrics end to end, a dashboard and two alerts, error reports to Sentry when `SENTRY_DSN` is set, and an export to Grafana Cloud when its keys are set.
 - **CI**, image scanning with SBOMs, a secret scan, a release workflow, and a local stack with one command.
 
@@ -103,7 +103,7 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 
 ## Add a frontend page
 
-1. Pages live under `apps/web/src/app`. Tenant pages go under `src/app/t/[tenantSlug]/`.
+1. Pages live under `apps/web/src/app`, in two route groups ([ADR 0042](adr/0042-public-pages-and-the-app-area.md)): public pages (the landing page at `/`) under `(public)/`, with a header only; signed-in pages under `(app)/`, with the sidebar. Tenant pages go under `src/app/(app)/t/[tenantSlug]/`. A signed-in user's home is `/app`.
 2. A page gets data only through `src/server/session.ts` and `src/server/tenant-data.ts`, which never return tokens. `pages-get-no-tokens` (`pnpm check:deps`) enforces this.
 3. Resolve the tenant through the tenancy service (as `/t/[tenantSlug]/page.tsx` does); never trust a tenant id from the browser.
 4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts`, which adds the user's token and uses `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.

@@ -2026,3 +2026,54 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `images:scan` reports HIGH CVE-2026-124747 in alpine 3.25.0's `busybox`, fixed in 1.38.0-r12. It is in the base image, not from this stage.
 - The shadcn docs do not name Next.js 16; that the setup works with 16.5 rests on our own checks.
 - A Radix update that changes the hidden input's style needs a new hash in `apps/web/src/server/csp.ts`; the e2e tests name it.
+
+## Stage 38: public pages and the landing page (2026-12-29)
+
+**What changed**
+
+- Two frames, by Next.js route group (ADR 0042).
+  - `(public)/`: a header (the product's name, links to the landing page's sections, the language, signing in) and a footer. No sidebar.
+  - `(app)/`: the signed-in app's header and collapsible sidebar (ADR 0025).
+  - The root layout keeps only the document and its providers.
+- The landing page at `/`, with placeholder content in every locale:
+  - a hero with "Get started" and "Sign in";
+  - six features with lucide icons;
+  - three pricing tiers;
+  - the footer.
+- The app's home moved to `/app`: the viewer's tenants, or the form to make one, and the placeholder cards.
+  - "/" redirects a signed-in viewer there.
+  - The sign-in links return there, the sidebar's "Home" points there, and the proxy protects it.
+- A missing page answers in the public frame. A tenant the viewer may not see answers in the app's frame (`(app)/not-found.tsx`), with the same text. Each group has an `error.tsx`.
+- `CardTitle` takes `asChild`, for `h3` cards inside a section.
+- `lucide-react` 1.96.0 (as in `@workspace/ui`) is a dependency of the web app.
+- Changed tests:
+  - `layout.spec.ts`:
+    - the landing page: no sidebar, its sections, the hero's links, the footer, axe;
+    - a missing page;
+    - `/app` and the redirect from "/";
+    - the public pages on a phone;
+    - the sidebar tests run in the app area, and signing out ends on the landing page, which has no menu;
+  - `self-service.spec.ts` starts from the landing page's call to action;
+  - `language.spec.ts`, `login.spec.ts` and `tenants.spec.ts` follow `/app`, and scope "Sign in" to the header, now that the hero has one too;
+  - `navigation.test.ts`: "Home" is `/app`.
+- Handbook:
+  - ADR 0042, with ADR 0025 amended and the ADR index row;
+  - `using-the-foundation.md`;
+  - `getting-started.md`;
+  - `glossary.md`.
+
+**Decisions**
+
+- A signed-in user lands on `/app`. Rejected:
+  - one "/" for both frames, where the layout would depend on the session;
+  - straight to a tenant (several, or none and the form).
+- The existing language switcher stays in both headers, as it is: it is working code from Stage 36, not a stub, and its tests (a switch on a public page, followed by Keycloak) need it there. Its shadcn rebuild and the theme toggle come in Stages 39 and 40.
+- The pricing tiers are placeholder text, not the entitlement service's plans, and the page says so: no business logic in the frontend.
+- The hero's two links both start the sign-in: there is no self-registration yet (docs/future-work.md).
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm web:e2e`: 43 of 44 on the first run, then 44 of 44. The failure was the new landing test counting the tiers' own list items; it now counts the direct children.
+- `pnpm ui:test`: OK.
+- `pnpm test:integration`: OK.

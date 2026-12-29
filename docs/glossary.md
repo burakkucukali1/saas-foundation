@@ -102,7 +102,7 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **Scope.** What an assignment covers: the whole tenant, or one resource in it.
 
-**Self-service tenant.** A pool tenant a signed-in user with a verified address made for themselves on the home page, while a member of no tenant, through `POST /tenants` and the provisioning saga. They become its owner, it starts on the `solo` plan, and they get a welcome email (ADR 0039).
+**Self-service tenant.** A pool tenant a signed-in user with a verified address made for themselves on the app's home (`/app`), while a member of no tenant, through `POST /tenants` and the provisioning saga. They become its owner, it starts on the `solo` plan, and they get a welcome email (ADR 0039).
 
 **Silo.** A placement where a tenant gets its own database in each tenant-data service made from the template (the platform services keep all tenants in theirs), named `<service>_<tenant id as 32 hex digits>`. Its tables still have `tenant_id` and RLS.
 

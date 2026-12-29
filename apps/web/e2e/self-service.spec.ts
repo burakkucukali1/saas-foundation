@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
-import { NORTH, signInAs, signInAsAlice, SIGNUP_USER, unique } from './support.ts';
+import { NORTH, password, signInAsAlice, SIGNUP_USER, unique } from './support.ts';
 
 // A tenant of one's own through the whole stack (docs/adr/0039): a user with a verified address and
 // no tenant makes one on the home page. The tenancy service runs the provisioning saga, the access
@@ -17,8 +17,14 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   const slug = SIGNUP_USER;
   const name = `Studio of ${SIGNUP_USER}`;
 
-  // The home page lets anyone in, so the sign-in is asked for.
-  await signInAs(page, SIGNUP_USER, '/auth/login?returnTo=/');
+  // From the landing page's call to action, through the sign-in, to the app's home (docs/adr/0042).
+  await page.goto('/');
+  await page.getByRole('link', { name: 'Get started' }).first().click();
+  await expect(page.locator('#kc-form-login')).toBeVisible();
+  await page.locator('#username').fill(SIGNUP_USER);
+  await page.locator('#password').fill(password);
+  await page.locator('#kc-login').click();
+  await expect(page).toHaveURL(/\/app$/);
   const form = page.getByTestId('create-tenant');
   await expect(form).toBeVisible();
   await form.getByLabel('Name', { exact: true }).fill(name);
@@ -47,7 +53,7 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
 
   // A second tenant is refused: the form is gone, since the user has one now, and asking anyway is
   // refused by the service.
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByTestId('tenant-list')).toContainText(name);
   await expect(page.getByTestId('create-tenant')).toHaveCount(0);
   const second = await page.request.post('/api/tenants', {

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components)
+- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only)
 
 ## Context
 

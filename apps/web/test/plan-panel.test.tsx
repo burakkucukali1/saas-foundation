@@ -24,7 +24,7 @@ vi.mock('next-intl/server', () => ({
   getFormatter: () => Promise.resolve(createFormatter({ locale: 'en' })),
 }));
 
-const { PlanPanel } = await import('../src/app/t/[tenantSlug]/plan-panel.tsx');
+const { PlanPanel } = await import('../src/app/(app)/t/[tenantSlug]/plan-panel.tsx');
 
 async function render(entitlements: Entitlements | undefined): Promise<string> {
   return renderToStaticMarkup(await PlanPanel({ entitlements }));

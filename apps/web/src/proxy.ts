@@ -10,7 +10,7 @@ import { contentSecurityPolicy, newNonce } from './server/csp.ts';
 
 let settings: ProxyConfig | undefined;
 
-const PROTECTED = /^\/(?:account|t)(?:\/|$)/;
+const PROTECTED = /^\/(?:app|account|t)(?:\/|$)/;
 
 export function proxy(request: NextRequest): NextResponse {
   settings ??= readProxyConfig(process.env);

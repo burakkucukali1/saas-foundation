@@ -9,18 +9,26 @@ const tenants = [
 ];
 
 describe('the navigation', () => {
-  it('offers home only to a viewer who is not signed in', () => {
-    expect(navigationOf('/', [], false)).toEqual({
-      app: [{ key: 'home', href: '/', current: true }],
+  it("offers the app's home only to a viewer who is not signed in", () => {
+    expect(navigationOf('/app', [], false)).toEqual({
+      app: [{ key: 'home', href: '/app', current: true }],
     });
   });
 
   it('offers the account to a signed-in viewer and marks the page shown', () => {
     const { app } = navigationOf('/account', [], true);
     expect(app).toEqual([
-      { key: 'home', href: '/', current: false },
+      { key: 'home', href: '/app', current: false },
       { key: 'account', href: '/account', current: true },
     ]);
+  });
+
+  it("leads home to the app's home, not to the public landing page (docs/adr/0042)", () => {
+    expect(navigationOf('/', [], true).app[0]).toEqual({
+      key: 'home',
+      href: '/app',
+      current: false,
+    });
   });
 
   it("links to the shown tenant's page, roles and members", () => {

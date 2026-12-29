@@ -58,7 +58,8 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }));
 
-const { NotificationsPanel } = await import('../src/app/t/[tenantSlug]/notifications-panel.tsx');
+const { NotificationsPanel } =
+  await import('../src/app/(app)/t/[tenantSlug]/notifications-panel.tsx');
 
 async function render(data: NotificationPanelData | undefined): Promise<string> {
   const element: ReactNode = await NotificationsPanel({ tenantSlug: 'north', data });

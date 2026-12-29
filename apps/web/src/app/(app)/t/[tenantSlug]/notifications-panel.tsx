@@ -1,8 +1,8 @@
 import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { notificationText } from '../../../lib/notification.ts';
-import type { NotificationPanelData } from '../../../server/tenant-data.ts';
+import { notificationText } from '../../../../lib/notification.ts';
+import type { NotificationPanelData } from '../../../../server/tenant-data.ts';
 import { EmailSubscriptionSwitch } from './email-subscription-switch.tsx';
 
 // The tenant's latest notifications, rendered on the server from the notification service's answer,

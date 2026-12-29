@@ -177,7 +177,7 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
 }) => {
   await signInAsAlice(page, '/t/' + NORTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByTestId('tenant-list')).toContainText(SOUTH.name);
   await expect(page.getByTestId('tenant-list')).not.toContainText(WEST.name);
 
@@ -351,7 +351,7 @@ test('the pages pass the axe checks and carry the security headers', async ({ pa
   const tenantPage = await new AxeBuilder({ page }).analyze();
   expect(tenantPage.violations.map((violation) => violation.id)).toEqual([]);
 
-  const response = await page.goto('/');
+  const response = await page.goto('/app');
   const headers = response?.headers() ?? {};
   expect(headers['content-security-policy']).toMatch(
     /script-src 'self' 'nonce-[^']+' 'strict-dynamic'/,
@@ -367,6 +367,6 @@ test('the browser’s language picks the locale', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Anmelden' })).toBeVisible();
   await context.close();
 });

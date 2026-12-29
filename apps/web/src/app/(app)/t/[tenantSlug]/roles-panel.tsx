@@ -17,14 +17,14 @@ import {
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { canSubmit, editable, refusal, toggled } from '../../../lib/role-form.ts';
+import { canSubmit, editable, refusal, toggled } from '../../../../lib/role-form.ts';
 import {
   roleSchema,
   rolesQueryKey,
   rolesSchema,
   type NewRole,
   type Role,
-} from '../../../lib/tenant-schemas.ts';
+} from '../../../../lib/tenant-schemas.ts';
 
 // The roles of one tenant, read, created, edited and deleted through the backend-for-frontend
 // (/api/tenants/...), which adds the user's token on the server. The access service decides what

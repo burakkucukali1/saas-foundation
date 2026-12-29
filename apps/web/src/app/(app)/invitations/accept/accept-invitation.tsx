@@ -6,8 +6,8 @@ import { ApiError, createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { invitationRefusal } from '../../../lib/invitation.ts';
-import { tenantSchema } from '../../../lib/tenant-schemas.ts';
+import { invitationRefusal } from '../../../../lib/invitation.ts';
+import { tenantSchema } from '../../../../lib/tenant-schemas.ts';
 
 // Accepts the invitation through the backend-for-frontend, which adds the user's token on the
 // server, then opens the tenant the user now belongs to.

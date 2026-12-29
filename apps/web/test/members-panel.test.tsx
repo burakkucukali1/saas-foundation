@@ -5,7 +5,7 @@ import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { MembersPanel } from '../src/app/t/[tenantSlug]/members-panel.tsx';
+import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/members-panel.tsx';
 import {
   invitationsQueryKey,
   membersQueryKey,
