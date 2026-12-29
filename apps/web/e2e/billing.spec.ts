@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { assignPlan, EAST, NORTH, signInAs, toast, WEST } from './support.ts';
 
@@ -37,6 +38,10 @@ async function endSubscriptionIfAny(page: Page): Promise<boolean> {
 test('alice buys the team plan on the provider’s page, and the member limit rises', async ({
   page,
 }) => {
+  const violations: string[] = [];
+  page.on('console', (message) => {
+    if (message.text().includes('Content Security Policy')) violations.push(message.text());
+  });
   await signInAs(page, 'alice', `/t/${EAST.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(EAST.name);
   await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible();
@@ -63,9 +68,40 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
     await expect(page.getByRole('button', { name: /^Buy / })).toHaveCount(0);
 
-    // Cancelling keeps the plan until the period ends; resuming keeps it renewing.
-    await page.getByRole('button', { name: 'Cancel at period end' }).click();
+    // Ending it is in the settings' danger zone (docs/adr/0050), and asks first. The safe answer has
+    // the focus; it and Escape change nothing.
+    await page.getByRole('link', { name: 'End the subscription' }).click();
+    const end = page.getByRole('button', { name: 'End subscription' });
+    const dialog = page.getByRole('alertdialog', { name: 'End the subscription?' });
+    for (const leave of ['Enter', 'Escape']) {
+      await end.click();
+      await expect(dialog).toContainText(EAST.name);
+      await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
+      if (leave === 'Enter') {
+        // The page behind does not scroll: Radix's style element has the policy's nonce.
+        await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
+        // Half faded in, a text has less contrast than it will have.
+        await dialog.evaluate(async () => {
+          await Promise.all(document.getAnimations().map((animation) => animation.finished));
+        });
+        const results = await new AxeBuilder({ page }).analyze();
+        expect(results.violations.map((each) => `${each.id}: ${each.help}`)).toEqual([]);
+      }
+      await page.keyboard.press(leave);
+      await expect(dialog).toHaveCount(0);
+      await expect(end).toBeFocused();
+    }
+    await page.reload();
+    await expect(page.getByTestId('subscription-ending')).toHaveCount(0);
+    await end.click();
+    await dialog.getByRole('button', { name: 'End subscription' }).click();
     await expect(toast(page, 'success').filter({ hasText: 'ends at the end' })).toBeVisible();
+    await expect(page.getByTestId('subscription-ending')).toContainText('ends on');
+    await expect(end).toHaveCount(0);
+    expect(violations).toEqual([]);
+
+    // The plan stays until the period ends; resuming keeps it renewing.
+    await page.getByRole('banner').getByRole('link', { name: 'Back' }).click();
     await expect(page.getByTestId('billing-renewal')).toContainText('Ends on');
     await expect(page.getByTestId('tenant-plan')).toHaveText('Team');
     await page.getByRole('button', { name: 'Keep renewing' }).click();

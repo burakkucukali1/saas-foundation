@@ -21,6 +21,7 @@ import { SERVICE_NAME } from '../src/config.ts';
 import { FIRST_RETRY_DELAY_MS } from '../src/domain/notification.ts';
 import {
   postgresDirectEmailLog,
+  postgresPasswordResetLog,
   postgresSystemEmailQueue,
   SYSTEM_EMAILS_SETTING,
   UNREADABLE,
@@ -218,6 +219,58 @@ describe('the record of an email that is sent at once', () => {
     expect(await postgresSystemEmailQueue(app()).due(1000, farFuture)).not.toContain(id);
     await log.finish(id, { status: 'failed', attempts: 3, error: 'E', failure: 'exhausted' });
     expect(await rowOf(id)).toMatchObject({ status: 'failed', attempts: 3, failure: 'exhausted' });
+  });
+});
+
+describe('the record of the password reset emails', () => {
+  const entry = (subject: string, at = START) => ({
+    id: randomUUID(),
+    subject,
+    locale: 'de' as const,
+    at,
+    since: new Date(at.getTime() - 24 * 60 * 60 * 1000),
+  });
+
+  it("decides on the user's own earlier emails that did not fail, within the window", async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const old = entry(subject, new Date(START.getTime() - 25 * 60 * 60 * 1000));
+    const failed = entry(subject, new Date(START.getTime() - 60_000));
+    const sent = entry(subject, new Date(START.getTime() - 120_000));
+    for (const each of [old, failed, sent, entry(`reset-${randomUUID()}`)]) {
+      expect(await log.admit(each, () => 'admitted')).toBe('admitted');
+    }
+    await log.finish(failed.id, {
+      status: 'failed',
+      attempts: 1,
+      error: 'E',
+      failure: 'exhausted',
+    });
+    await log.finish(sent.id, { status: 'sent', attempts: 1, at: START });
+    let seen: readonly Date[] = [];
+    const refused = entry(subject);
+    const answer = await log.admit(refused, (earlier) => {
+      seen = earlier;
+      return 'too-soon';
+    });
+    expect(answer).toBe('too-soon');
+    expect(seen).toEqual([sent.at]);
+    // A refused request leaves no row, and a recorded one is never the dispatcher's.
+    expect(await rowOf(refused.id)).toBeUndefined();
+    expect(await rowOf(sent.id)).toMatchObject({ status: 'sent', address: null, params: {} });
+    const farFuture = new Date('2100-01-01T00:00:00.000Z');
+    expect(await postgresSystemEmailQueue(app()).due(1000, farFuture)).not.toContain(old.id);
+  });
+
+  it('decides two requests of one user at once one after the other', async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        log.admit(entry(subject), (earlier) => (earlier.length === 0 ? 'admitted' : 'too-soon')),
+      ),
+    );
+    expect(answers.filter((answer) => answer === 'admitted')).toHaveLength(1);
   });
 });
 

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- Amended by: docs/adr/0045 (the return path check)
+- Amended by: docs/adr/0045 (the return path check), docs/adr/0050 (a third server module for pages, `account-data.ts`: the user's own account in Keycloak)
 
 ## Context
 

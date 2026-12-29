@@ -3,9 +3,10 @@
 // Keycloak; docs/adr/0009) and names the permission it needs. The access service decides whether the
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
 // security, docs/adr/0010). Notifications are written from events, never over HTTP (docs/adr/0021).
-// The one exception, `serviceOperations`, names no permission: only the tenancy service's own token
+// The exceptions: `serviceOperations` names no permission: only the tenancy service's own token
 // may send an invitation email, whose link is stored nowhere, or queue a welcome email
-// (docs/adr/0034, 0035, 0039, 0048).
+// (docs/adr/0034, 0035, 0039, 0048). `accountOperations` name none either: a user asks for something
+// about their own account, which no role of a tenant decides (docs/adr/0050).
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
 import { LOCALES, PAGE_SIZE } from '../../domain/notification.ts';
@@ -105,6 +106,22 @@ export const notificationOperations = [
     params: tenantParams,
     responses: { 204: { description: 'Unsubscribed (also when there was no subscription)' } },
     permission: PERMISSION,
+  },
+] as const satisfies readonly ApiOperation[];
+
+/** What a signed-in user asks for about their own account: the token says whose. */
+export const accountOperations = [
+  {
+    operationId: 'requestPasswordResetEmail',
+    method: 'post',
+    path: '/me/password-reset-emails',
+    summary:
+      'Have the identity provider email the caller a link to choose a new password, at their verified address; at most one a minute and five a day',
+    body: z.strictObject({
+      locale: z.enum(LOCALES).describe('The language the caller uses the app in, for the record'),
+    }),
+    responses: { 204: { description: 'The email was sent' } },
+    problems: [403, 422, 429, 503],
   },
 ] as const satisfies readonly ApiOperation[];
 

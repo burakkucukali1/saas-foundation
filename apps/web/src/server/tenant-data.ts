@@ -1,5 +1,5 @@
 import 'server-only';
-import { ApiError, apiPath, createApiClient, type ApiClient } from '@workspace/web-core';
+import { ApiError, apiPath } from '@workspace/web-core';
 import { cache } from 'react';
 import { z } from 'zod';
 import {
@@ -34,8 +34,8 @@ import {
   type Roles,
   type Tenant,
 } from '../lib/tenant-schemas.ts';
-import { currentAccessToken } from './access-token.ts';
 import { webRuntime } from './runtime.ts';
+import { client } from './service-client.ts';
 
 export { NotSignedInError } from './access-token.ts';
 
@@ -43,25 +43,6 @@ export { NotSignedInError } from './access-token.ts';
 // never a token (.dependency-cruiser.mjs: pages-get-no-tokens). The tenant always comes from the
 // tenancy service, which checks the membership; a slug from the URL is only a name to look up
 // (docs/adr/0010).
-
-type Service = 'tenancy' | 'access' | 'entitlement' | 'audit' | 'notification' | 'billing';
-
-async function client(service: Service, timeoutMs?: number): Promise<ApiClient> {
-  const { config } = await webRuntime();
-  const baseUrl = {
-    tenancy: config.tenancyUrl,
-    access: config.accessUrl,
-    entitlement: config.entitlementUrl,
-    audit: config.auditUrl,
-    notification: config.notificationUrl,
-    billing: config.billingUrl,
-  }[service];
-  return createApiClient({
-    baseUrl,
-    headers: async () => ({ authorization: `Bearer ${await currentAccessToken()}` }),
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
-  });
-}
 
 /**
  * The signed-in user's tenants. Asked once per server render (React's cache): the layout's sidebar
@@ -75,9 +56,10 @@ export const myTenants = cache(async (): Promise<Tenant[]> => {
 
 /**
  * The tenant of a slug, when the signed-in user is a member; undefined otherwise. The tenancy
- * service answers 403 alike for a tenant that exists and one that does not.
+ * service answers 403 alike for a tenant that exists and one that does not. Asked once per server
+ * render, as a settings page and its layout both ask.
  */
-export async function tenantBySlug(slug: string): Promise<Tenant | undefined> {
+export const tenantBySlug = cache(async (slug: string): Promise<Tenant | undefined> => {
   if (!TENANT_SLUG.test(slug)) return undefined;
   const tenancy = await client('tenancy');
   try {
@@ -88,7 +70,7 @@ export async function tenantBySlug(slug: string): Promise<Tenant | undefined> {
     }
     throw error;
   }
-}
+});
 
 /** The system roles and the tenant's own roles (needs access.roles.read in the tenant). */
 export async function rolesOf(tenant: Tenant): Promise<Roles> {
@@ -188,30 +170,31 @@ export async function recentActivityOf(tenant: Tenant): Promise<AuditRecords | '
 /** How many of the latest notifications the tenant page shows. */
 export const RECENT_NOTIFICATIONS = 10;
 
-/** The notifications panel's data: the latest notifications, and the user's email subscription. */
-export interface NotificationPanelData {
-  readonly notifications: Notifications;
-  readonly subscription: EmailSubscription;
-}
-
 /**
- * The tenant's latest notifications and the user's email subscription. `'hidden'` when the user
- * may not see them (only roles with notification.notifications.read may): the page then leaves the
- * panel out.
+ * The tenant's latest notifications. `'hidden'` when the user may not see them (only roles with
+ * notification.notifications.read may): the page then leaves the panel out.
  */
-export async function notificationPanelOf(
-  tenant: Tenant,
-): Promise<NotificationPanelData | 'hidden'> {
+export async function notificationsOf(tenant: Tenant): Promise<Notifications | 'hidden'> {
   const notification = await client('notification');
   try {
-    const [notifications, subscription] = await Promise.all([
-      notification.get(
-        apiPath`/tenants/${tenant.id}/notifications?limit=${String(RECENT_NOTIFICATIONS)}`,
-        notificationsSchema,
-      ),
-      notification.get(apiPath`/tenants/${tenant.id}/email-subscription`, emailSubscriptionSchema),
-    ]);
-    return { notifications, subscription };
+    return await notification.get(
+      apiPath`/tenants/${tenant.id}/notifications?limit=${String(RECENT_NOTIFICATIONS)}`,
+      notificationsSchema,
+    );
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 403) return 'hidden';
+    throw error;
+  }
+}
+
+/** Whether the user gets those notifications by email; `'hidden'` as for the notifications. */
+export async function emailSubscriptionOf(tenant: Tenant): Promise<EmailSubscription | 'hidden'> {
+  const notification = await client('notification');
+  try {
+    return await notification.get(
+      apiPath`/tenants/${tenant.id}/email-subscription`,
+      emailSubscriptionSchema,
+    );
   } catch (error) {
     if (error instanceof ApiError && error.status === 403) return 'hidden';
     throw error;

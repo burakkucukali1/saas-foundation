@@ -3,15 +3,18 @@
 import { useMutation } from '@tanstack/react-query';
 import { Button } from '@workspace/ui';
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { hostedPageSchema, type HostedPageRequest } from '../../../../lib/tenant-schemas.ts';
+import { settingsHref } from '../../../../lib/settings.ts';
 import { useToasts } from '../../../_shell/use-toasts.ts';
+import { useRenewal } from './use-renewal.ts';
 
 // The billing panel's buttons, through the backend-for-frontend (/api/tenants/.../billing). Buying
 // and managing go to the payment provider's hosted pages: the browser leaves for the page the
-// billing service names, and the provider sends it back to the tenant's page (docs/adr/0037).
+// billing service names, and the provider sends it back to the tenant's page (docs/adr/0037). Ending the subscription
+// is in the settings' danger zone (docs/adr/0050).
 
 function bff(): ReturnType<typeof createApiClient> {
   return createApiClient({ baseUrl: window.location.origin });
@@ -29,7 +32,6 @@ export function BillingActions({
 }): ReactNode {
   const t = useTranslations('tenant.billing');
   const toasts = useToasts();
-  const router = useRouter();
 
   const leave = useMutation({
     mutationFn: async (request: HostedPageRequest): Promise<void> => {
@@ -46,22 +48,7 @@ export function BillingActions({
     },
   });
 
-  const renewal = useMutation({
-    mutationFn: async (cancelAtPeriodEnd: boolean): Promise<void> => {
-      await bff().request('PUT', apiPath`/api/tenants/${tenantSlug}/billing/subscription`, {
-        body: { cancelAtPeriodEnd },
-      });
-    },
-    // The page reads the subscription again on the server.
-    onSuccess: (_answer, cancelAtPeriodEnd) => {
-      toasts.success(cancelAtPeriodEnd ? t('ended') : t('resumed'));
-      router.refresh();
-    },
-    onError: (error) => {
-      toasts.failure(error, t('renewalFailed'), { conflict: t('conflict') });
-    },
-  });
-
+  const renewal = useRenewal(tenantSlug);
   const busy = leave.isPending || renewal.isPending;
   return (
     <section className="flex flex-col gap-2">
@@ -79,15 +66,17 @@ export function BillingActions({
         ))}
         {current !== undefined && (
           <>
-            <Button
-              variant="outline"
-              disabled={busy}
-              onClick={() => {
-                renewal.mutate(!current.cancelAtPeriodEnd);
-              }}
-            >
-              {current.cancelAtPeriodEnd ? t('resume') : t('cancel')}
-            </Button>
+            {current.cancelAtPeriodEnd && (
+              <Button
+                variant="outline"
+                disabled={busy}
+                onClick={() => {
+                  renewal.mutate(false);
+                }}
+              >
+                {t('resume')}
+              </Button>
+            )}
             <Button
               variant="outline"
               disabled={busy}
@@ -97,6 +86,11 @@ export function BillingActions({
             >
               {t('portal')}
             </Button>
+            {!current.cancelAtPeriodEnd && (
+              <Button asChild variant="link">
+                <Link href={settingsHref({ tenantSlug }, 'danger-zone')}>{t('toCancel')}</Link>
+              </Button>
+            )}
           </>
         )}
       </div>

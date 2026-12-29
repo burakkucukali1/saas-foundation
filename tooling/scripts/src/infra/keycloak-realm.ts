@@ -185,6 +185,118 @@ export function applyServiceClients(
   return 0;
 }
 
+const profileComponent = z.object({
+  components: z.object({
+    'org.keycloak.userprofile.UserProfileProvider': z.tuple([
+      z.looseObject({
+        config: z.object({ 'kc.user.profile.config': z.tuple([z.string()]) }),
+      }),
+    ]),
+  }),
+});
+
+const userProfile = z.looseObject({
+  attributes: z.array(
+    z.looseObject({
+      name: z.string(),
+      permissions: z.object({ view: z.array(z.string()), edit: z.array(z.string()) }),
+    }),
+  ),
+});
+
+/**
+ * The realm's user profile (docs/adr/0050): which attributes a user has, and who may change them.
+ * The realm file holds it as Keycloak exports it, JSON in a string. Fails when a user could change
+ * their own email address: the app says that they cannot.
+ */
+export function readUserProfile(realm: unknown): Readonly<Record<string, unknown>> {
+  const [component] =
+    profileComponent.parse(realm).components['org.keycloak.userprofile.UserProfileProvider'];
+  const [text] = component.config['kc.user.profile.config'];
+  const profile = userProfile.parse(JSON.parse(text) as unknown);
+  const email = profile.attributes.find((attribute) => attribute.name === 'email');
+  if (email === undefined || email.permissions.edit.includes('user')) {
+    throw new Error('The user profile must let only administrators change the email address.');
+  }
+  return profile;
+}
+
+/** Replaces the realm's user profile with the JSON on stdin. */
+export const APPLY_USER_PROFILE_SCRIPT = kcadmScript(
+  '/opt/keycloak/bin/kcadm.sh update users/profile -r "$1" --config "$cfg" -f - >/dev/null',
+);
+
+/** A name that is one word of a command line and no option. */
+const NAME = /^[a-z][a-z0-9-]{0,62}$/;
+
+const realmUsers = z.object({
+  users: z.array(
+    z.looseObject({
+      username: z.string().regex(NAME),
+      clientRoles: z.record(z.string().regex(NAME), z.array(z.string().regex(NAME))).default({}),
+    }),
+  ),
+});
+
+/** A role of the client `client` that a user of the realm file has. */
+export interface UserRole {
+  readonly username: string;
+  readonly client: string;
+  readonly role: string;
+}
+
+/**
+ * The client roles of the realm file's users: of the local users, and of the service accounts
+ * (`service-account-<client>`) of the services' own clients.
+ */
+export function readUserRoles(realm: unknown): readonly UserRole[] {
+  return realmUsers
+    .parse(realm)
+    .users.flatMap(({ username, clientRoles }) =>
+      Object.entries(clientRoles).flatMap(([client, roles]) =>
+        roles.map((role) => ({ username, client, role })),
+      ),
+    );
+}
+
+/** Gives the user $2 the role $4 of the client $3, if the user exists; again changes nothing. */
+export const APPLY_USER_ROLE_SCRIPT = kcadmScript(
+  [
+    'found=$(/opt/keycloak/bin/kcadm.sh get users -r "$1" --config "$cfg" -q username="$2" -q exact=true --fields id --format csv --noquotes)',
+    'if [ -n "$found" ]; then',
+    '  /opt/keycloak/bin/kcadm.sh add-roles -r "$1" --config "$cfg" --uusername "$2" --cclientid "$3" --rolename "$4"',
+    'fi',
+  ].join('\n'),
+);
+
+/**
+ * What the account settings need of the realm (docs/adr/0050), applied to the running one: the user
+ * profile, and the client roles of the realm file's users. The local users need the `account` roles
+ * to read and change their own account (Keycloak gives them to every user made in a realm, but not
+ * to imported ones); a service account needs what its service does at Keycloak. After
+ * applyServiceClients, which makes those accounts. Idempotent. Returns the exit status.
+ */
+export function applyRealmAccounts(
+  context: ComposeContext,
+  realmName = context.config.name,
+): number {
+  const realm: unknown = JSON.parse(
+    readFileSync(realmFile(context.root, context.config.name), 'utf8'),
+  );
+  const status =
+    runKcadm(context, APPLY_USER_PROFILE_SCRIPT, realmName, {
+      input: JSON.stringify(readUserProfile(realm)),
+    }).status ?? 1;
+  if (status !== 0) return status;
+  for (const { username, client, role } of readUserRoles(realm)) {
+    const given =
+      runKcadm(context, APPLY_USER_ROLE_SCRIPT, realmName, { args: [username, client, role] })
+        .status ?? 1;
+    if (given !== 0) return given;
+  }
+  return 0;
+}
+
 /**
  * The mail server Keycloak sends through, applied to the running realm: the provider the
  * notification service uses too (docs/adr/0048). Not in the realm file, because it depends on

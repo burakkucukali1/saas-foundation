@@ -1,3 +1,4 @@
+import type { PasswordResetLog } from '../../src/application/password-reset-emails.ts';
 import type {
   DirectEmailLog,
   SystemEmailQueue,
@@ -11,6 +12,9 @@ export interface MemorySystemEmail {
   readonly id: string;
   readonly tenantId: string | undefined;
   readonly kind: string;
+  /** Who asked for a password reset. */
+  readonly subject?: string;
+  readonly createdAt?: Date;
   readonly locale: Locale;
   /** The queued email; undefined for one that is only recorded, and once it was sent. */
   queued: { readonly to: string; readonly email: SystemEmail } | undefined;
@@ -28,6 +32,7 @@ export interface MemorySystemEmail {
 export function inMemorySystemEmails(): {
   readonly queue: SystemEmailQueue;
   readonly log: DirectEmailLog;
+  readonly resets: PasswordResetLog;
   readonly rows: MemorySystemEmail[];
 } {
   const rows: MemorySystemEmail[] = [];
@@ -41,7 +46,10 @@ export function inMemorySystemEmails(): {
     if (outcome.status === 'sent') row.queued = undefined;
   };
   const add = (
-    row: Pick<MemorySystemEmail, 'id' | 'tenantId' | 'kind' | 'locale' | 'queued'>,
+    row: Pick<
+      MemorySystemEmail,
+      'id' | 'tenantId' | 'kind' | 'locale' | 'queued' | 'subject' | 'createdAt'
+    >,
     at: Date,
   ): void => {
     rows.push({
@@ -56,8 +64,42 @@ export function inMemorySystemEmails(): {
   const isDue = (row: MemorySystemEmail, now: Date): boolean =>
     row.status === 'queued' && row.queued !== undefined && row.nextAttemptAt <= now;
 
+  const finish: DirectEmailLog['finish'] = (id, outcome) => {
+    const row = rows.find((candidate) => candidate.id === id);
+    if (row === undefined) return Promise.reject(new Error('no such email'));
+    store(row, outcome);
+    return Promise.resolve();
+  };
+
   return {
     rows,
+    resets: {
+      admit({ id, subject, locale, at, since }, decide) {
+        const earlier = rows
+          .filter((row) => row.kind === 'password-reset' && row.subject === subject)
+          .filter((row) => row.status !== 'failed')
+          .flatMap((row) =>
+            row.createdAt !== undefined && row.createdAt > since ? [row.createdAt] : [],
+          );
+        const admission = decide(earlier);
+        if (admission === 'admitted') {
+          add(
+            {
+              id,
+              tenantId: undefined,
+              kind: 'password-reset',
+              locale,
+              queued: undefined,
+              subject,
+              createdAt: at,
+            },
+            at,
+          );
+        }
+        return Promise.resolve(admission);
+      },
+      finish,
+    },
     queue: {
       add(id, request: SystemEmailRequest, at) {
         const { tenantId, locale, to, email } = request;
@@ -87,12 +129,7 @@ export function inMemorySystemEmails(): {
         add({ id, tenantId, kind, locale, queued: undefined }, new Date(0));
         return Promise.resolve();
       },
-      finish(id, outcome) {
-        const row = rows.find((candidate) => candidate.id === id);
-        if (row === undefined) return Promise.reject(new Error('no such email'));
-        store(row, outcome);
-        return Promise.resolve();
-      },
+      finish,
     },
   };
 }

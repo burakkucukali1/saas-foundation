@@ -5,7 +5,7 @@ import { NORTH, pickLanguage, signInAsAlice, toast } from './support.ts';
 
 // Toasts (docs/adr/0049) in the browser, under the production Content-Security-Policy: they close by
 // themselves, by their button and by the keyboard; they follow the language and the mode; they fit a
-// phone. The email switch of the notifications panel is the action. Its answers are given here, so no
+// phone. The email switch of the tenant's settings is the action. Its answers are given here, so no
 // test changes North's data, and a failure needs no broken service.
 
 const tokens = readTokens();
@@ -52,7 +52,7 @@ test('a toast closes by itself, by its button and by the keyboard, and breaks no
   page,
 }) => {
   const violations = watchViolations(page);
-  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
   await answer(page, 403);
   await press(page);
   const error = toast(page, 'error');
@@ -95,7 +95,7 @@ test('a toast closes by itself, by its button and by the keyboard, and breaks no
 test('the toast says why an action failed: a limit as a warning, no connection, too many requests', async ({
   page,
 }) => {
-  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
   await answer(page, 409, 'plan-limit');
   await press(page);
   await expect(toast(page, 'warning')).toContainText('The plan’s limit is reached.');
@@ -118,7 +118,7 @@ for (const mode of ['light', 'dark'] as const) {
     test('a toast takes the theme’s colours, passes axe, and fits a phone in German', async ({
       page,
     }) => {
-      await signInAsAlice(page, `/t/${NORTH.slug}`);
+      await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
       await pickLanguage(page, 'Language', 'Deutsch');
       await expect(page.locator('html')).toHaveAttribute('lang', 'de');
       await page.setViewportSize({ width: 360, height: 740 });

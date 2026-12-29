@@ -15,7 +15,12 @@ import {
 } from './compose.ts';
 import { readEnvFile, stopOnlyPlaceholders } from './env-file.ts';
 import { localEmailProvider } from './email-provider.ts';
-import { applyRealmEmail, applyRealmLook, applyServiceClients } from './keycloak-realm.ts';
+import {
+  applyRealmAccounts,
+  applyRealmEmail,
+  applyRealmLook,
+  applyServiceClients,
+} from './keycloak-realm.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -156,6 +161,13 @@ switch (command) {
     if (applyServiceClients(context, dotenv) !== 0) {
       console.error(
         "Applying the services' clients to the realm failed. Inspect with `pnpm infra:logs`.",
+      );
+      process.exit(1);
+    }
+    // The user profile and the users' client roles, likewise (docs/adr/0050).
+    if (applyRealmAccounts(context) !== 0) {
+      console.error(
+        'Applying the user profile to the realm failed. Inspect with `pnpm infra:logs`.',
       );
       process.exit(1);
     }

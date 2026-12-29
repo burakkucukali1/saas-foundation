@@ -6,6 +6,7 @@ import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { invitationEmails } from '../src/application/invitation-emails.ts';
+import { passwordResetEmails } from '../src/application/password-reset-emails.ts';
 import { systemEmails } from '../src/application/system-emails.ts';
 import { notificationUseCases } from '../src/application/notifications.ts';
 import type { Notification } from '../src/domain/notification.ts';
@@ -24,6 +25,8 @@ let memory = inMemoryNotifications();
 const sender = recordingSender();
 const system = inMemorySystemEmails();
 const NOW = new Date('2026-12-19T10:00:00.000Z');
+/** Whom Keycloak was asked to email a reset link, and whether it fails. */
+const resets: { asked: string[]; fail?: Error } = { asked: [] };
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
 // Fictional users: a member of both tenants, a member of TENANT only, a member without a verified
@@ -67,6 +70,18 @@ beforeAll(async () => {
       onLogFailure: () => undefined,
     }),
     systemEmails: systemEmails({ queue: system.queue, clock: () => NOW, newId: randomUUID }),
+    passwordResets: passwordResetEmails({
+      sender: {
+        send(subject) {
+          resets.asked.push(subject);
+          return resets.fail === undefined ? Promise.resolve() : Promise.reject(resets.fail);
+        },
+      },
+      log: system.resets,
+      clock: () => NOW,
+      newId: randomUUID,
+      onLogFailure: () => undefined,
+    }),
     verifier: fakeVerifier,
     access,
     readiness: { database: () => Promise.resolve() },
@@ -299,6 +314,62 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
     ['a field too many', { ...invitation, cc: 'other@example.test' }],
   ])('answers 400 for %s', async (_case, body) => {
     expect((await send(serviceBearer('tenancy'), body)).status).toBe(400);
+  });
+});
+
+describe('password reset emails over HTTP (docs/adr/0050)', () => {
+  const ask = (headers: Record<string, string>, body: unknown = { locale: 'en' }) =>
+    fetch(`${base}/me/password-reset-emails`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  beforeEach(() => {
+    resets.asked = [];
+    delete resets.fail;
+    system.rows.length = 0;
+  });
+
+  it("has Keycloak email the token's user, without asking for a tenant's permission", async () => {
+    const checks = access.checks.length;
+    expect((await ask(bearer(STRANGER))).status).toBe(204);
+    expect(resets.asked).toEqual([STRANGER]);
+    expect(access.checks.length).toBe(checks);
+  });
+
+  it('answers 429 to a second request at once, and names the daily limit', async () => {
+    expect((await ask(bearer(MEMBER))).status).toBe(204);
+    const soon = await ask(bearer(MEMBER));
+    expect(soon.status).toBe(429);
+    expect(await soon.json()).not.toHaveProperty('code');
+    const [row] = system.rows;
+    if (row === undefined) throw new Error('one row');
+    for (let index = 0; index < 4; index += 1) {
+      system.rows.push({ ...row, id: `earlier-${String(index)}` });
+    }
+    const daily = await ask(bearer(MEMBER));
+    expect(daily.status).toBe(429);
+    expect(await daily.json()).toMatchObject({ code: 'daily-limit' });
+    expect(resets.asked).toEqual([MEMBER]);
+  });
+
+  it('refuses a caller without a verified address, a service, a stranger to the realm, and a chosen user', async () => {
+    expect((await ask(bearer(UNVERIFIED))).status).toBe(422);
+    expect((await ask(serviceBearer('tenancy'))).status).toBe(403);
+    expect((await ask({})).status).toBe(401);
+    expect((await ask(bearer(MEMBER), { locale: 'en', subject: READER })).status).toBe(400);
+    expect((await ask(bearer(MEMBER), { locale: 'fr' })).status).toBe(400);
+    expect(resets.asked).toEqual([]);
+  });
+
+  it('answers 503 when Keycloak does not send it, and logs neither the user nor its words', async () => {
+    const before = logs.length;
+    resets.fail = new Error(`fictional refusal for ${MEMBER}`);
+    expect((await ask(bearer(MEMBER))).status).toBe(503);
+    const said = logs.slice(before).join('');
+    expect(said).toContain('password reset email not sent');
+    expect(said).not.toMatch(/fictional refusal/);
   });
 });
 

@@ -4,6 +4,7 @@
 import { withSettingsTransaction } from '@workspace/db';
 import type pg from 'pg';
 import { z } from 'zod';
+import type { PasswordResetLog } from '../application/password-reset-emails.ts';
 import type {
   DirectEmailLog,
   DueSystemEmail,
@@ -141,6 +142,39 @@ export function postgresDirectEmailLog(pool: pg.Pool): DirectEmailLog {
            VALUES ($1, $2, $3, $4, now())`,
           [entry.id, entry.tenantId, entry.kind, entry.locale],
         );
+      });
+    },
+    finish(id, outcome) {
+      return inTransaction(pool, (client) => store(client, id, outcome));
+    },
+  };
+}
+
+const createdRow = z.object({ created_at: z.date() });
+
+export function postgresPasswordResetLog(pool: pg.Pool): PasswordResetLog {
+  return {
+    admit({ id, subject, locale, at, since }, decide) {
+      return inTransaction(pool, async (client) => {
+        // One user's requests wait for each other here, so two at once cannot both be the last allowed.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `password-reset:${subject}`,
+        ]);
+        const result = await client.query(
+          `SELECT created_at FROM system_emails
+            WHERE subject = $1 AND kind = 'password-reset' AND status <> 'failed' AND created_at > $2
+            ORDER BY created_at DESC`,
+          [subject, since],
+        );
+        const admission = decide(result.rows.map((row) => createdRow.parse(row).created_at));
+        if (admission === 'admitted') {
+          await client.query(
+            `INSERT INTO system_emails (id, subject, kind, locale, next_attempt_at, created_at)
+             VALUES ($1, $2, 'password-reset', $3, $4, $4)`,
+            [id, subject, locale, at],
+          );
+        }
+        return admission;
       });
     },
     finish(id, outcome) {

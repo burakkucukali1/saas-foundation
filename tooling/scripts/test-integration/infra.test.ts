@@ -15,6 +15,7 @@ import {
 } from '../src/infra/compose.ts';
 import { readEnvFile } from '../src/infra/env-file.ts';
 import {
+  applyRealmAccounts,
   applyRealmEmail,
   applyRealmLook,
   kcadmScript,
@@ -427,6 +428,114 @@ describe('Keycloak', () => {
     } finally {
       expect(applyRealmLook(context)).toBe(0);
     }
+  });
+
+  it('infra:up gives an existing realm its user profile and account roles: nobody changes their own address (docs/adr/0050)', () => {
+    const realmName = context.config.name;
+    const kcadm = '/opt/keycloak/bin/kcadm.sh';
+    const profile = z.looseObject({
+      attributes: z.array(
+        z.looseObject({
+          name: z.string(),
+          permissions: z.object({ view: z.array(z.string()), edit: z.array(z.string()) }),
+        }),
+      ),
+    });
+    const readProfile = (): z.infer<typeof profile> => {
+      const result = runKcadm(
+        context,
+        kcadmScript(`${kcadm} get users/profile -r "$1" --config "$cfg"`),
+        realmName,
+        { capture: true },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return profile.parse(JSON.parse(result.stdout));
+    };
+    const readRoles = (): string[] => {
+      const result = runKcadm(
+        context,
+        kcadmScript(
+          `${kcadm} get-roles -r "$1" --config "$cfg" --uusername alice --cclientid account`,
+        ),
+        realmName,
+        { capture: true },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      return z
+        .array(z.looseObject({ name: z.string() }))
+        .parse(JSON.parse(result.stdout))
+        .map((role) => role.name)
+        .sort();
+    };
+    const mayEditEmail = (): boolean | undefined =>
+      readProfile()
+        .attributes.find((attribute) => attribute.name === 'email')
+        ?.permissions.edit.includes('user');
+
+    // The realm as a machine set up before Stage 46 has it.
+    const before = readProfile();
+    const drift = {
+      ...before,
+      attributes: before.attributes.map((attribute) =>
+        attribute.name === 'email'
+          ? { ...attribute, permissions: { ...attribute.permissions, edit: ['admin', 'user'] } }
+          : attribute,
+      ),
+    };
+    try {
+      const update = kcadmScript(`${kcadm} update users/profile -r "$1" --config "$cfg" -f -`);
+      expect(runKcadm(context, update, realmName, { input: JSON.stringify(drift) }).status).toBe(0);
+      const remove = kcadmScript(
+        `${kcadm} remove-roles -r "$1" --config "$cfg" --uusername alice --cclientid account --rolename manage-account`,
+      );
+      expect(runKcadm(context, remove, realmName).status).toBe(0);
+      expect(mayEditEmail()).toBe(true);
+      expect(readRoles()).not.toContain('manage-account');
+
+      expect(applyRealmAccounts(context)).toBe(0);
+      expect(mayEditEmail()).toBe(false);
+      expect(readRoles()).toEqual(expect.arrayContaining(['manage-account', 'view-profile']));
+      // Idempotent: a second run succeeds and changes nothing.
+      const [after, roles] = [readProfile(), readRoles()];
+      expect(applyRealmAccounts(context)).toBe(0);
+      expect(readProfile()).toEqual(after);
+      expect(readRoles()).toEqual(roles);
+      // A realm that does not exist fails the step (and so infra:up).
+      expect(applyRealmAccounts(context, 'no-such-realm')).not.toBe(0);
+    } finally {
+      expect(applyRealmAccounts(context)).toBe(0);
+    }
+  }, 120_000);
+
+  it('gives the notification service the right to have password emails sent, and no more (docs/adr/0050)', async () => {
+    // Its token reaches Keycloak's admin API only, not the services.
+    const base = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`;
+    const realm = `${base}/realms/${context.config.name}`;
+    const answer = await fetch(`${realm}/protocol/openid-connect/token`, {
+      method: 'POST',
+      body: new URLSearchParams({
+        grant_type: 'client_credentials',
+        client_id: 'notification-service',
+        client_secret: secret('NOTIFICATION_CLIENT_SECRET'),
+      }),
+    });
+    expect(answer.status).toBe(200);
+    const { access_token: token } = z
+      .object({ access_token: z.string() })
+      .parse(await answer.json());
+    const { aud } = z
+      .object({ aud: z.union([z.string(), z.array(z.string())]).optional() })
+      .parse(JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')));
+    expect([aud ?? []].flat()).not.toContain('api');
+    const admin = async (resource: string): Promise<number> =>
+      (
+        await fetch(`${base}/admin/realms/${context.config.name}${resource}`, {
+          headers: { authorization: `Bearer ${token}` },
+        })
+      ).status;
+    expect(await admin('/users?max=1')).toBe(200);
+    expect(await admin('/clients')).toBe(403);
+    expect(await admin('/events')).toBe(403);
   });
 
   it('sends its password email through the mail server of .env, in the app theme and the language of the reader (docs/adr/0048)', async () => {

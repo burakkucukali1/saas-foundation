@@ -1,6 +1,8 @@
 // The sidebar's links (docs/adr/0025), as plain data so that they can be tested without a browser.
-// They link to pages that exist: the app's home, the account, and a tenant's page with its roles and
-// members panels (anchors on that page).
+// They link to pages that exist: the app's home, the account, a tenant's page with its roles and
+// members panels (anchors on that page), and the tenant's settings (docs/adr/0050).
+
+import { settingsHref } from './settings.ts';
 
 /**
  * The signed-in app's home (docs/adr/0042): the viewer's tenants, or the form to make one. "/" is
@@ -24,7 +26,7 @@ export interface NavTenant {
 }
 
 export type AppItem = 'home' | 'account';
-export type TenantItem = 'overview' | 'roles' | 'members';
+export type TenantItem = 'overview' | 'roles' | 'members' | 'settings';
 
 export interface NavItem<K extends string> {
   readonly key: K;
@@ -39,7 +41,11 @@ export interface Navigation {
   readonly tenant?: { readonly name: string; readonly items: readonly NavItem<TenantItem>[] };
 }
 
-const TENANT_PATH = /^\/t\/([^/]+)\/?$/;
+/** A tenant's page, and those below it (its settings). */
+const TENANT_PATH = /^\/t\/([^/]+)(?:\/(.*))?$/;
+
+const SETTINGS_BELOW = /^settings(?:\/|$)/;
+const ACCOUNT_PATH = /^\/account(?:\/|$)/;
 
 export function navigationOf(
   pathname: string,
@@ -47,20 +53,26 @@ export function navigationOf(
   signedIn: boolean,
 ): Navigation {
   const app: NavItem<AppItem>[] = [{ key: 'home', href: APP_HOME, current: pathname === APP_HOME }];
-  if (signedIn) app.push({ key: 'account', href: '/account', current: pathname === '/account' });
-  const shown = TENANT_PATH.exec(pathname)?.[1];
+  if (signedIn)
+    app.push({ key: 'account', href: '/account', current: ACCOUNT_PATH.test(pathname) });
+  const [, shown, below = ''] = TENANT_PATH.exec(pathname) ?? [];
   const tenant = tenants.find((each) => each.slug === shown) ?? tenants[0];
   if (tenant === undefined) return { app };
   const page = `/t/${encodeURIComponent(tenant.slug)}`;
-  const onPage = shown === tenant.slug;
+  const onTenant = shown === tenant.slug;
   return {
     app,
     tenant: {
       name: tenant.name,
       items: [
-        { key: 'overview', href: page, current: onPage },
+        { key: 'overview', href: page, current: onTenant && below === '' },
         { key: 'roles', href: `${page}#roles`, current: false },
         { key: 'members', href: `${page}#members`, current: false },
+        {
+          key: 'settings',
+          href: settingsHref({ tenantSlug: tenant.slug }, 'general'),
+          current: onTenant && SETTINGS_BELOW.test(below),
+        },
       ],
     },
   };

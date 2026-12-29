@@ -32,7 +32,8 @@
     "toasts": {
       "region": "Messages (Alt+T)",
       "close": "Close message"
-    }
+    },
+    "settings": "Settings"
   },
   "locales": {
     "en": "English",
@@ -156,12 +157,6 @@
       "note": "{product}: placeholder text, for a product to replace."
     }
   },
-  "account": {
-    "title": "Your account",
-    "signedInAs": "Signed in as",
-    "userId": "Your user ID",
-    "userIdHint": "Members of a tenant see you by this ID in its members and activity."
-  },
   "tenant": {
     "switcher": "Tenant",
     "roles": {
@@ -232,7 +227,6 @@
       "renews": "Renews on {date}.",
       "ends": "Ends on {date}.",
       "buy": "Buy {plan}",
-      "cancel": "Cancel at period end",
       "resume": "Keep renewing",
       "portal": "Manage payment",
       "notConfigured": "No payment provider is set up, so nothing can be bought here.",
@@ -241,7 +235,8 @@
       "ended": "The subscription ends at the end of the period.",
       "resumed": "The subscription renews again.",
       "leaveFailed": "The payment page could not be opened.",
-      "renewalFailed": "The subscription could not be changed."
+      "renewalFailed": "The subscription could not be changed.",
+      "toCancel": "End the subscription"
     },
     "notifications": {
       "title": "Notifications",
@@ -261,8 +256,12 @@
         "noVerifiedEmail": "Your account has no verified email address.",
         "failed": "The choice could not be saved.",
         "started": "You now get these notifications by email.",
-        "stopped": "You no longer get these notifications by email."
-      }
+        "stopped": "You no longer get these notifications by email.",
+        "title": "Email notifications",
+        "description": "This tenant’s notifications, sent to your own address as well.",
+        "loadFailed": "The choice could not be loaded."
+      },
+      "toSettings": "Get them by email"
     },
     "activity": {
       "title": "Activity",
@@ -371,5 +370,83 @@
     "otherAddress": "This invitation went to another address. Sign in with the account of that address, which must be verified.",
     "failed": "The invitation could not be accepted. Please try again.",
     "accepted": "You joined {name}."
+  },
+  "settings": {
+    "navigation": "Settings",
+    "back": "Back",
+    "sections": {
+      "general": "General",
+      "profile": "Profile",
+      "security": "Security",
+      "danger-zone": "Danger zone"
+    },
+    "descriptions": {
+      "general": "The basics, and how the app looks for you.",
+      "profile": "Who you are in this app.",
+      "security": "How you sign in.",
+      "danger-zone": "Actions that end something. Each asks you to confirm."
+    },
+    "tenant": {
+      "title": "Tenant",
+      "description": "The tenant these settings belong to.",
+      "name": "Name",
+      "slug": "Address name"
+    },
+    "appearance": {
+      "title": "Language and theme",
+      "description": "For this browser only."
+    },
+    "profile": {
+      "title": "Personal information",
+      "description": "Your name as others see it, and the address we write to.",
+      "name": "Full name",
+      "email": "Email address",
+      "emailHint": "Your email address is how you sign in and where invitations go, so it cannot be changed here.",
+      "noEmail": "Your account has no email address. It cannot be added here.",
+      "save": "Save changes",
+      "saving": "Saving…",
+      "saved": "Your profile is saved.",
+      "failed": "Your profile could not be saved.",
+      "loadFailed": "Your profile could not be loaded. Try again later.",
+      "problems": {
+        "empty": "Enter your name.",
+        "long": "A name has at most {max} characters.",
+        "characters": "A name has no special characters such as < > & $ or %."
+      },
+      "account": "Account",
+      "accountHint": "Members of a tenant see you by your user ID in its members and activity.",
+      "username": "Username",
+      "userId": "User ID"
+    },
+    "password": {
+      "title": "Change password",
+      "description": "We email you a link. It opens a page where you choose a new password, and works for one hour.",
+      "goesTo": "The email goes to {email}.",
+      "submit": "Send reset email",
+      "sending": "Sending…",
+      "sent": "The email is on its way to {email}.",
+      "failed": "The email could not be sent.",
+      "tooSoon": "We sent you this email a moment ago. Wait a minute before you ask for another.",
+      "noVerifiedEmail": "Your account has no verified email address to send it to.",
+      "loadFailed": "Your account could not be loaded. Try again later."
+    },
+    "danger": {
+      "denied": "Your role does not allow any of the actions here.",
+      "tenantEmpty": "There is nothing to end: this tenant has no subscription.",
+      "accountEmpty": "There is nothing to end for your account.",
+      "subscription": {
+        "title": "End the subscription",
+        "description": "The tenant keeps its plan until the end of the period it is paid for, then moves to the plan and limits of a tenant without a subscription.",
+        "submit": "End subscription",
+        "submitting": "Ending…",
+        "confirmTitle": "End the subscription?",
+        "confirmBody": "{tenant} keeps its plan until the end of the paid period and is not charged again. Until then you can choose to keep renewing.",
+        "confirm": "End subscription",
+        "keep": "Keep it",
+        "ending": "The subscription ends at the end of the period.",
+        "endingOn": "The subscription ends on {date}.",
+        "loadFailed": "The subscription could not be loaded."
+      }
+    }
   }
 }

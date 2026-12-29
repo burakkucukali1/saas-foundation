@@ -13,7 +13,7 @@ import {
   entitlementsOf,
   membersOf,
   myTenants,
-  notificationPanelOf,
+  notificationsOf,
   recentActivityOf,
   reportFailure,
   rolesOf,
@@ -59,7 +59,7 @@ export default async function TenantPage({
         await reportFailure('activity failed', error);
         return 'failed' as const;
       }),
-      notificationPanelOf(tenant).catch(async (error: unknown) => {
+      notificationsOf(tenant).catch(async (error: unknown) => {
         await reportFailure('notifications failed', error);
         return 'failed' as const;
       }),
@@ -112,7 +112,9 @@ export default async function TenantPage({
           <MembersPanel tenantSlug={tenant.slug} you={user.subject} />
         )}
       </HydrationBoundary>
-      {notified.show && <NotificationsPanel tenantSlug={tenant.slug} data={notified.data} />}
+      {notified.show && (
+        <NotificationsPanel tenantSlug={tenant.slug} notifications={notified.data} />
+      )}
       {recent.show && <ActivityPanel records={recent.data} />}
     </main>
   );

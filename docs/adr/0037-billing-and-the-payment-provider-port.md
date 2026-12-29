@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
+- Amended by: docs/adr/0050 (ending the subscription is in the settings' danger zone, behind a confirmation)
 
 ## Context
 

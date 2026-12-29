@@ -99,6 +99,7 @@ beforeAll(async () => {
       // Fictional; no valid token reaches the service in this test, so neither is ever asked.
       OIDC_ISSUER: 'https://login.example.test/realms/fictional',
       ACCESS_URL: 'http://access.example.test:3000',
+      SERVICE_CLIENT_SECRET: 'fictional-notification-client-secret',
       SMTP_URL: mailpit.networkSmtpUrl(),
       SMTP_REQUIRE_TLS: 'false',
       EMAIL_FROM: 'notifications@example.test',

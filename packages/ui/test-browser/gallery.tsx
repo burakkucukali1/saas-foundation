@@ -51,7 +51,7 @@ export interface Expectation {
 }
 
 /** Tailwind's opacity modifier, as it writes `bg-input/30`. */
-const faded = (color: string, percent: number): string =>
+export const faded = (color: string, percent: number): string =>
   `color-mix(in oklab, ${color} ${String(percent)}%, transparent)`;
 
 /** The theme a specimen sees in dark mode: the dark colours in place of the light ones. */
@@ -69,7 +69,8 @@ export interface Specimen {
   readonly expect: readonly Expectation[];
 }
 
-const times = (length: string, factor: number): string =>
+/** A number of the theme's spacing steps. */
+export const times = (length: string, factor: number): string =>
   `${String(Number.parseFloat(length) * factor)}rem`;
 
 export const SPECIMENS: readonly Specimen[] = [

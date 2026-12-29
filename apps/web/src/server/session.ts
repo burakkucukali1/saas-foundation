@@ -3,8 +3,8 @@ import { cache } from 'react';
 import { isSidebarCollapsed, preferenceCookieNames } from '../lib/preferences.ts';
 import { webRuntime } from './runtime.ts';
 
-// One of the two parts of the backend-for-frontend that pages and layouts may use
-// (.dependency-cruiser.mjs, with tenant-data.ts): it gives them who is signed in and the viewer's
+// One of the three parts of the backend-for-frontend that pages and layouts may use
+// (.dependency-cruiser.mjs, with tenant-data.ts and account-data.ts): it gives them who is signed in and the viewer's
 // preferences, never a token, so no token can reach a client component.
 
 /** What pages may know about the signed-in user. */

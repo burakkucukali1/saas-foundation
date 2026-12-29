@@ -20,8 +20,8 @@ The notification service tells a tenant's members what concerns the whole tenant
 - Every email goes through the port `EmailSender` (docs/adr/0048): Resend when `RESEND_API_KEY` is set, SMTP otherwise. `emailProvider` in `src/config.ts` is the one place that decides. Another provider is a new adapter and a case in `src/infrastructure/email-provider.ts`.
 - All share the layout of `@workspace/email-layout`, as HTML and plain text, in the recipient's language.
 - System emails (`src/domain/system-email.ts`): `welcome`, `two-factor-enabled`, `two-factor-disabled`, `recovery-codes-regenerated`. They are queued in `system_emails`; the address is deleted once the email is sent.
-- Keycloak sends the password reset itself, through the same provider and layout.
-- A member subscribes on the tenant page; a member whose removal is recorded is refused (403) until a later `member.added`. The address is the verified one of their access token (`email_verified`), never a value of the request.
+- Keycloak sends the password reset itself, through the same provider and layout. This service asks it to (docs/adr/0050), at most once a minute and five times in 24 hours per user, and records the state in `system_emails` with the user's ID, no address and no link.
+- A member subscribes in the tenant's settings; a member whose removal is recorded is refused (403) until a later `member.added`. The address is the verified one of their access token (`email_verified`), never a value of the request.
 - Queued emails are sent by a dispatcher per queue (`src/presentation/jobs/email-dispatcher.ts`, every `EMAIL_DISPATCH_INTERVAL_MS`):
   - each one in its own transaction, locked while it is sent, so replicas never send it twice at once;
   - a failed one is tried again after 30 s, then twice as long each time, or later if the provider asks;
@@ -43,7 +43,14 @@ The notification service tells a tenant's members what concerns the whole tenant
 - `PUT` takes `{ locale: 'en' | 'de', tenantName }` and answers the subscription. It answers 422 for a caller without a verified address.
 - `DELETE` answers 204, also when there was no subscription, and drops the emails not sent yet.
 - There is no operation that writes a notification.
-- Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on the permission in the tenant of the path, except the service operation below.
+- Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on the permission in the tenant of the path, except the user and service operations below.
+
+| User operation                   | Caller                       |
+| -------------------------------- | ---------------------------- |
+| `POST /me/password-reset-emails` | a signed-in user, for itself |
+
+- It takes `{ locale: 'en' | 'de' }` and answers 204 once Keycloak took the request; 422 without a verified address; 429 when the user asks again within a minute, or for a sixth time in 24 hours (code `daily-limit`); 503 when Keycloak did not send it; 403 for a service's token.
+- The user is the token's, so nobody can have an email sent to someone else.
 
 | Service operation                            | Caller                                 |
 | -------------------------------------------- | -------------------------------------- |
@@ -66,13 +73,13 @@ The notification service tells a tenant's members what concerns the whole tenant
 
 Dependencies point inward only; `pnpm check:deps` enforces it.
 
-| Folder               | Holds                                                                                                       |
-| -------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `src/domain`         | Notification kinds, retries, email texts                                                                    |
-| `src/application`    | Use cases and `dispatchDue`; ports `NotificationInbox`, `NotificationStore`, `DeliveryQueue`, `EmailSender` |
-| `src/infrastructure` | The PostgreSQL adapters, the Resend sender and the SMTP sender (nodemailer)                                 |
-| `src/presentation`   | HTTP operations and handlers, the event handlers, the dispatcher loop                                       |
-| `src/main.ts`        | Composition root: configuration, consumer, dispatcher, server                                               |
+| Folder               | Holds                                                                                                                                                  |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `src/domain`         | Notification kinds, retries, email texts                                                                                                               |
+| `src/application`    | Use cases and `dispatchDue`; ports `NotificationInbox`, `NotificationStore`, `DeliveryQueue`, `EmailSender`, `PasswordResetSender`, `PasswordResetLog` |
+| `src/infrastructure` | The PostgreSQL adapters, the Resend sender, the SMTP sender (nodemailer) and Keycloak's admin API                                                      |
+| `src/presentation`   | HTTP operations and handlers, the event handlers, the dispatcher loop                                                                                  |
+| `src/main.ts`        | Composition root: configuration, consumer, dispatcher, server                                                                                          |
 
 ## Commands
 
@@ -95,6 +102,7 @@ The image runs the service by default; the migration step uses the same image wi
 | `OIDC_ISSUER`                | service   | `<keycloak>/realms/<realm>`, as in the tokens                                                             |
 | `TOKEN_AUDIENCE`             | service   | `api` by default                                                                                          |
 | `ACCESS_URL`                 | service   | the access service, such as `http://access:3000`                                                          |
+| `SERVICE_CLIENT_SECRET`      | service   | the secret of the Keycloak client `notification-service` (docs/adr/0050)                                  |
 | `RESEND_API_KEY`             | service   | a secret; set, every email goes through Resend                                                            |
 | `SMTP_URL`                   | service   | required without `RESEND_API_KEY`: `smtp://<host>:<port>` or `smtps://…`; a login in it makes it a secret |
 | `SMTP_REQUIRE_TLS`           | service   | `true` by default; `false` only for a local server without TLS                                            |
