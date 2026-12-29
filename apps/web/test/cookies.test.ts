@@ -4,6 +4,7 @@ import {
   cookieNames,
   EXPIRED_COOKIE,
   LOGIN_COOKIE,
+  MAX_RETURN_TO_LENGTH,
   safeReturnTo,
   SESSION_COOKIE,
 } from '../src/server/cookies.ts';
@@ -97,5 +98,11 @@ describe('return path after login or a language switch', () => {
     '/./%2e//evil.example.test',
   ])('falls back to / for %j', (value) => {
     expect(safeReturnTo(value)).toBe('/');
+  });
+
+  it('keeps a path of the longest length, and sends a longer one home', () => {
+    const longest = `/${'a'.repeat(MAX_RETURN_TO_LENGTH - 1)}`;
+    expect(safeReturnTo(longest)).toBe(longest);
+    expect(safeReturnTo(`${longest}a`)).toBe('/');
   });
 });

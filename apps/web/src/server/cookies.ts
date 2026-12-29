@@ -39,9 +39,13 @@ export const EXPIRED_COOKIE: CookieAttributes = { ...SESSION_COOKIE, maxAge: 0 }
 /** A base no request has: a value that resolves to another origin cannot be a path of this site. */
 const RETURN_BASE = new URL('http://return-to.invalid');
 
+/** The longest way back kept; a longer one goes home rather than failing the request. */
+export const MAX_RETURN_TO_LENGTH = 2048;
+
 /**
  * A path on this site, with its query and fragment, to return to after login or a language switch,
- * or `/` (docs/adr/0045). Only a same-origin relative path passes:
+ * or `/` (docs/adr/0045). Only a same-origin relative path of at most `MAX_RETURN_TO_LENGTH`
+ * characters passes:
  *   - it starts with one `/` and has no backslash (protocol-relative URLs, `/\host`);
  *   - it has no control characters, which URL parsers drop (`/\t/host` would become `//host`);
  *   - resolved, it stays on the same origin and its path does not start with `//`: dot segments
@@ -49,7 +53,7 @@ const RETURN_BASE = new URL('http://return-to.invalid');
  * The result is the resolved form, so what the caller redirects to is what was checked.
  */
 export function safeReturnTo(value: string | null | undefined): string {
-  if (value === null || value === undefined) return '/';
+  if (value === null || value === undefined || value.length > MAX_RETURN_TO_LENGTH) return '/';
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
   if (hasControlCharacter(value)) return '/';
   const resolved = new URL(value, RETURN_BASE);

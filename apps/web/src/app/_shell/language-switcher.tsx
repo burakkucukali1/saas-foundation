@@ -107,7 +107,12 @@ export function LanguageSwitcher(): ReactNode {
   );
 }
 
-/** This page's path with its query string: where the switch comes back to. */
+/**
+ * This page's path with its query string: where the switch comes back to. The query is written
+ * again by `URLSearchParams` (`%20` becomes `+`); its values are unchanged. No Suspense boundary:
+ * every page is rendered per request (the root layout reads `headers()`); a static page would need
+ * one.
+ */
 function useReturnTo(): string {
   const pathname = usePathname();
   const query = useSearchParams().toString();

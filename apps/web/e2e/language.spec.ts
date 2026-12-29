@@ -164,6 +164,7 @@ test('switching keeps the query string: an invitation link keeps its token', asy
   await expect(page).toHaveURL(`${String(baseURL)}/?from=mail&note=a+b`);
   await pickLanguage(page, 'Sprache', 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page).toHaveURL(`${String(baseURL)}/?from=mail&note=a+b`);
 
   const link = '/invitations/accept?token=fictional-invitation-token_123';
   await signInAsAlice(page, link);

@@ -255,6 +255,23 @@ test.describe('without JavaScript', () => {
     await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
+
+  test('the switcher keeps the page and its query string: an invitation link keeps its token', async ({
+    page,
+    baseURL,
+  }) => {
+    // Without a session the invitation page sends the viewer to login and back (docs/adr/0035),
+    // which needs no JavaScript either.
+    const link = '/invitations/accept?token=fictional-invitation-token_123';
+    await signInAsAlice(page, link);
+    await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+    const banner = page.getByRole('banner');
+    await banner.getByLabel('Language').selectOption('de');
+    await banner.getByRole('button', { name: 'Change language' }).click();
+    await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();
+  });
 });
 
 test('the language route refuses other sites and unknown languages, and returns only here', async ({
@@ -294,7 +311,13 @@ test('the language route refuses other sites and unknown languages, and returns 
   }
   // A header cannot be smuggled in: raw line breaks return home, encoded ones stay encoded.
   const split = await post(String(baseURL), { locale: 'en', returnTo: '/\r\nSet-Cookie: a=b' });
+  expect(split.status()).toBe(303);
   expect(split.headers()['location']).toBe(`${String(baseURL)}/`);
+  expect(split.headersArray().filter((header) => header.value.includes('a=b'))).toEqual([]);
+  // A way back that is too long still switches the language, and returns home.
+  const long = await post(String(baseURL), { locale: 'en', returnTo: `/${'a'.repeat(2048)}` });
+  expect(long.status()).toBe(303);
+  expect(long.headers()['location']).toBe(`${String(baseURL)}/`);
   const encoded = await post(String(baseURL), {
     locale: 'en',
     returnTo: '/x?next=%0d%0aSet-Cookie:%20a=b',

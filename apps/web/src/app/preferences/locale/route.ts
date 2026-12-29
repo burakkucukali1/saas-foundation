@@ -14,7 +14,9 @@ const FORM_TYPE = /^application\/x-www-form-urlencoded\s*(;|$)/i;
 
 const choice = z.object({
   locale: z.enum(LOCALES),
-  returnTo: z.string().max(2048).optional(),
+  // A way back that is too long or not ours still switches the language, and goes home
+  // (safeReturnTo); hasSmallBody bounds the body.
+  returnTo: z.string().optional(),
 });
 
 export async function POST(request: NextRequest): Promise<NextResponse> {

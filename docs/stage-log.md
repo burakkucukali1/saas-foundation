@@ -2264,10 +2264,31 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Tests:
   - `cookies.test.ts`: the accepted paths with query and fragment, the resolved form, and the attack cases (other schemes, protocol-relative URLs, backslashes, tabs, line breaks, NUL, DEL, dot segments);
   - `language.spec.ts`: switching on a public page with a query and on an invitation link keeps the URL;
-  - `layout.spec.ts`: the route answers the attack cases with `/`, keeps an encoded line break encoded and only in `Location`, and keeps a query and fragment.
-- Handbook: ADR 0045, with ADR 0040 and 0044 amended and the ADR index row; `using-the-foundation.md` describes the way back, and the deferred table loses the query-string row; the README's status line: through Stage 41.
+  - `layout.spec.ts`: the `<noscript>` form keeps an invitation link in the app area; the route answers the attack cases and an over-long path with a 303 home, keeps an encoded line break encoded and only in `Location`, and keeps a query and fragment;
+  - `bff.test.ts`: login returns to the resolved path, and home for dot segments, tabs and line breaks.
+- A `returnTo` over 2048 characters now switches the language and returns home; it was a 422.
+- Handbook: ADR 0045, with ADR 0009, 0040 and 0044 amended and the ADR index row; `using-the-foundation.md` describes the way back, and the deferred table loses the query-string row; the README's status line: through Stage 41.
 
 **Decisions**
 
 - One check for every return path, by origin, not an allowlist of pages that may keep their query.
 - The fragment is not sent; the browser keeps it.
+- No Suspense boundary around `useSearchParams`: every page is rendered per request. ADR 0045 says a static page would need one.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Database: none. Security: no critical, high or medium; no accepted value leaves the origin or splits a header.
+- Architecture, mediums fixed:
+  - an over-long `returnTo` broke the switch with a 422; `safeReturnTo` now sends it home;
+  - this entry gains its reviews and what is deferred.
+- Test, medium fixed: the `<noscript>` form is tested to keep an invitation link's token, in the app area.
+- Lows fixed:
+  - ADR 0009 is amended by 0045, for the login's check;
+  - ADR 0045 and the switcher say how the query is written again, and why no Suspense boundary is needed;
+  - ADR 0045 says a page should not take a secret in its query, now that the header repeats the query;
+  - the login integration test covers the new attack cases and the resolved form;
+  - the route test checks the status and headers of the raw line break and the over-long path, and the second switch's URL.
+
+**Deferred**
+
+- Nothing new. Of Stage 40's items, the `<noscript>` form in the app area is tested here; the menu buttons without JavaScript are Stage 42's.

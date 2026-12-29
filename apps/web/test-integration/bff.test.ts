@@ -139,8 +139,8 @@ beforeEach(async () => {
 });
 
 describe('login', () => {
-  it('creates a session for the user and returns to the requested page', async () => {
-    const { authorizationUrl, loginId } = await auth.startLogin('/account?tab=1');
+  it('creates a session for the user and returns to the requested page, as resolved', async () => {
+    const { authorizationUrl, loginId } = await auth.startLogin('/a/../account?tab=1');
     expect(authorizationUrl.searchParams.get('code_challenge_method')).toBe('S256');
     expect(authorizationUrl.searchParams.get('redirect_uri')).toBe(
       `http://localhost:${String(WEB_PORT)}/auth/callback`,
@@ -156,18 +156,22 @@ describe('login', () => {
     expect(session?.username).toBe('alice');
   });
 
-  it.each(['//evil.example.test/', 'https://evil.example.test/', '/\\evil.example.test'])(
-    'returns to the home page instead of %s',
-    async (returnTo) => {
-      const { authorizationUrl, loginId } = await auth.startLogin(returnTo);
-      const callback = await keycloak.authorize(
-        authorizationUrl.href,
-        { username: 'alice', password: keycloak.secrets.testUserPassword },
-        auth.redirectUri,
-      );
-      expect((await auth.finishLogin(callback, loginId, undefined)).returnTo).toBe('/');
-    },
-  );
+  it.each([
+    '//evil.example.test/',
+    'https://evil.example.test/',
+    '/\\evil.example.test',
+    '/.//evil.example.test',
+    '/\t/evil.example.test',
+    '/\r\nSet-Cookie: a=b',
+  ])('returns to the home page instead of %j', async (returnTo) => {
+    const { authorizationUrl, loginId } = await auth.startLogin(returnTo);
+    const callback = await keycloak.authorize(
+      authorizationUrl.href,
+      { username: 'alice', password: keycloak.secrets.testUserPassword },
+      auth.redirectUri,
+    );
+    expect((await auth.finishLogin(callback, loginId, undefined)).returnTo).toBe('/');
+  });
 
   it('stores the session encrypted, under a hash of its id, expiring with the refresh token', async () => {
     const sessionId = await signIn('alice');
