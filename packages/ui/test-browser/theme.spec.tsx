@@ -1,12 +1,19 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { parseTokens, readTokens, type Tokens } from '@workspace/design-tokens';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as ui from '../src/index.ts';
-import { Gallery, inDark, SHOWN_IN_THE_APP, SPECIMENS, type Expectation } from './gallery.tsx';
-import { compileCss, hashSources, page as htmlPage, PACKAGE_ROOT } from './support.ts';
+import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
+import { MENU_PARTS } from './open-menu.tsx';
+import {
+  bundleOpenMenu,
+  compileCss,
+  hashSources,
+  page as htmlPage,
+  PACKAGE_ROOT,
+} from './support.ts';
 
 // The theme acceptance criteria of docs/adr/0016: every component takes its styles from the theme
 // file, so swapping only that file restyles all of them, and no component file changes. The first
@@ -79,10 +86,7 @@ test('the gallery shows every component the package exports', () => {
     .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
     .map(([name]) => name)
     .sort();
-  const shown = new Set([
-    ...SPECIMENS.flatMap((specimen) => specimen.components),
-    ...SHOWN_IN_THE_APP,
-  ]);
+  const shown = new Set([...SPECIMENS.flatMap((specimen) => specimen.components), ...MENU_PARTS]);
   expect(exported.filter((name) => !shown.has(name))).toEqual([]);
 });
 
@@ -159,6 +163,77 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
   expect(css).not.toMatch(/--color-(?:blue|red|white|black)/);
   expect(css).toContain('.bg-primary');
 });
+
+// An open menu (docs/adr/0047). It opens only with JavaScript, so the modes are next-themes' classes.
+const MENU_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
+const menuScript = await bundleOpenMenu();
+
+/** Renders the open menu in a page and waits until it has faded and zoomed in. */
+async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
+  await page.setContent(htmlPage(css, '<div id="root"></div>', htmlClass));
+  await page.addScriptTag({ content: menuScript });
+  const menu = page.getByRole('menu', { name: 'Theme' });
+  await expect(menu).toBeVisible();
+  await menu.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
+  return menu;
+}
+
+/** Checks one computed style of an element against a theme value in the page. */
+async function expectStyle(
+  page: Page,
+  element: Locator,
+  property: Expectation['property'],
+  value: string,
+): Promise<void> {
+  await expect(element, property).toHaveCSS(property, await computed(page, property, value));
+}
+
+for (const theme of THEMES) {
+  for (const mode of MENU_MODES) {
+    test(`an open menu takes its styles from ${theme.name}, in ${mode.name}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const menu = await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
+      const t = mode.look === 'light' ? theme.tokens : inDark(theme.tokens);
+      await expectStyle(page, menu, 'background-color', t.color.popover);
+      await expectStyle(page, menu, 'color', t.color['popover-foreground']);
+      await expectStyle(page, menu, 'border-top-color', t.color.border);
+      await expectStyle(page, menu, 'border-top-left-radius', t.radius.md);
+      const label = menu.locator('[data-slot="dropdown-menu-label"]');
+      await expectStyle(page, label, 'font-weight', t.fontWeight.medium);
+      await expectStyle(page, label, 'font-size', t.text.sm.size);
+      const separator = menu.getByRole('separator');
+      await expectStyle(page, separator, 'background-color', t.color.border);
+      // The chosen item says so, and a focused item takes the accent colours.
+      await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      const light = menu.getByRole('menuitemradio', { name: 'Light' });
+      await light.focus();
+      await expectStyle(page, light, 'background-color', t.color.accent);
+      await expectStyle(page, light, 'color', t.color['accent-foreground']);
+      await expectStyle(page, light, 'border-top-left-radius', t.radius.sm);
+    });
+
+    // Radix renders the menu into a portal at the end of the body, outside the landmarks, as a
+    // popup of its button; so `region` (all content in landmarks) does not apply to it.
+    test(`an open menu passes the axe accessibility checks with ${theme.name}, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
+      const results = await new AxeBuilder({ page })
+        .include('[data-slot="dropdown-menu-content"]')
+        .disableRules(['region'])
+        .analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
+        [],
+      );
+    });
+  }
+}
 
 for (const theme of THEMES) {
   for (const mode of MODES) {

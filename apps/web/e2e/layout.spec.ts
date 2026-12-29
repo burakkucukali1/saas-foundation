@@ -309,6 +309,17 @@ test.describe('without JavaScript', () => {
     await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
     await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
 
+    // The language form of the app's frame changes the language and stays on the tenant's page.
+    await banner.getByLabel('Language').selectOption('de');
+    await banner.getByRole('button', { name: 'Change language' }).click();
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.getByRole('navigation', { name: 'Hauptnavigation' })).toBeVisible();
+    await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+    await banner.getByLabel('Sprache').selectOption('en');
+    await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
     // The same on a phone, and in the device's dark mode: the frame's colours follow it.
     await page.setViewportSize({ width: 375, height: 800 });
     await page.emulateMedia({ colorScheme: 'dark' });

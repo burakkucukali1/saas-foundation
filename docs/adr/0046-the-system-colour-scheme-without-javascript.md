@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0025 (the sidebar without JavaScript; it collapses with a class), docs/adr/0026 (the login page follows the system's colour scheme), docs/adr/0041 (the `dark` variant; the tenant switcher without JavaScript), docs/adr/0043 (pages without JavaScript; the login page's one look), docs/adr/0044 (the menu's button without JavaScript)
+- Amended by: docs/adr/0047 (the error page's retry button calls Next.js's `retry`)
 
 ## Context
 
@@ -24,7 +25,7 @@ Keycloak's login page cannot read the app's choice, which lives in the app's bro
 - the language menu's button: the `<noscript>` form with a select and a button does the job (ADR 0044);
 - the sidebar's toggle. The sidebar is then always shown (`noscript:flex`), even when this browser had collapsed it, so the navigation is never out of reach.
 - the tenant switcher's select, which navigates with a script. Inside `<noscript>` the same tenants are links to their pages, the current one marked (`aria-current`);
-- an error page's retry button, which calls Next.js's `reset`. Inside `<noscript>` a link loads the same page again.
+- an error page's retry button, which calls Next.js's `reset` (`retry` since ADR 0047). Inside `<noscript>` a link loads the same page again.
 - `Sidebar` (packages/ui) collapses with the `hidden` class instead of the `hidden` attribute. Tailwind's base styles hide `[hidden]` with `!important`, which no utility can undo. The class removes it from the tab order and the accessibility tree all the same.
 
 **The Keycloak login page follows the system's colour scheme.** `keycloakLoginCss` writes the dark colours inside `@media (prefers-color-scheme: dark)` on `:root`. PatternFly's text colour for light surfaces (`--pf-v5-global--Color--dark-100`, `-200`) now points at the theme's foreground colours, because its form select uses it. Keycloak's own dark mode stays off (`darkMode=false`), so PatternFly's dark styles never mix in.

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (the theme menu in both headers), docs/adr/0044 (the language menu)
+- Amended by: docs/adr/0043 (the theme menu in both headers), docs/adr/0044 (the language menu), docs/adr/0047 (the error boundaries retry with Next.js's `retry`, and are tested)
 
 ## Context
 
@@ -23,7 +23,7 @@ Every page had the same frame (ADR 0025): a header with a menu button, the sideb
   - `/invitations/accept` without a valid token, which says so before it asks for a session;
   - an error.
 - An address that matches no page is public: the root `not-found.tsx` draws the public frame. A tenant the viewer may not see calls `notFound()` inside the app, so `(app)/not-found.tsx` answers in the app's frame, with the way back to `/app`. Both show the same text, which does not tell whether the tenant exists.
-- Each group has an `error.tsx` that shows the root one inside its frame.
+- Each group has an `error.tsx` that shows the root one inside its frame. (ADR 0047: retrying calls Next.js's `retry`; `test/error-boundaries.test.tsx` checks every frame.)
 
 **The landing page** (`(public)/page.tsx`) is general and holds placeholder content only, for a product to replace. All of its text is in the message files, in every locale.
 

@@ -2357,3 +2357,55 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Nothing new.
+
+## Stage 43: test gaps and image packages (2026-12-29)
+
+**What changed**
+
+- Open menus in `pnpm ui:test` (ADR 0047):
+  - `test-browser/open-menu.tsx` holds a menu open (label, separator, radio group), shaped like the app's theme and language menus;
+  - the test bundles it with rolldown (1.4.0, a new development dependency of `packages/ui`, already in the lockfile) and runs it in the page;
+  - with the theme file and the fixture theme, in light mode, dark mode and light mode on a dark system, it checks the menu's surface, text, border, corners, label, separator, the chosen item and a focused item's accent colours, plus axe;
+  - `SHOWN_IN_THE_APP` is gone from the gallery.
+- Error boundaries: `apps/web/test/error-boundaries.test.tsx` checks:
+  - that every directory with a layout (the root, `(app)`, `(public)`) has an `error.tsx` and shows the root boundary;
+  - each boundary in English and German: the alert, the retry button and the `<noscript>` link to the same path and query, with no detail of the error;
+  - that retrying calls Next.js's `retry`.
+- The error pages retry with `retry` instead of `reset`. The installed Next.js 16.5.3 documentation says `reset` renders the boundary's children again without fetching, so after a failure in a server component "Try again" showed the same failure.
+- e2e `layout.spec.ts`: without JavaScript, the language form also switches on a tenant page in the app's frame and back.
+- Images:
+  - every service image, `examples/sample` and `tooling/service-template` move to `node:26.15.1-alpine` (pinned by digest);
+  - their final stage runs `apk upgrade --no-cache`, which fixes busybox's CVE-2026-124747.
+- Handbook:
+  - ADR 0047;
+  - amendment notes in ADR 0018, 0042, 0043 and 0046;
+  - the ADR index row;
+  - `using-the-foundation.md` (the theme steps);
+  - the `ui` README;
+  - the README's status line: through Stage 43.
+
+**Decisions**
+
+- busybox, re-checked on 2026-12-29: no fixed node image exists. `node:26.15.0-alpine` and the newest, `node:26.15.1-alpine` (Alpine 3.25.1), both ship busybox 1.38.0-r9, while Alpine 3.25's repository has 1.38.0-r13. So the images bring their Alpine packages up to date on the pinned base.
+  - Rejected: the time-boxed scan exception, which would ship a vulnerable busybox while a fixed one is available.
+  - Rejected: pinning the busybox version, because Alpine removes superseded versions.
+  - Rejected: upgrading busybox only.
+  - The scan gate is unchanged.
+- The error boundaries are tested as components, not with a failing route in e2e. No page fails on a request a test can make, and a route that fails on purpose would ship in the production build.
+- The open menu is rendered by the real components in a browser. Rejected: a static render outside the portal.
+- The no-JavaScript language form in the app area was already tested on the invitation page (Stage 41), and Stage 42 tested that it is shown. A switch on a tenant page now tests it in the main frame too.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: 38 of 38, 12 of them new. With the menu's surface class changed (`bg-popover` to `bg-card`) the new style tests fail (checked).
+- The error-boundary unit tests: 9 of 9. With `reset` again, the retry test fails (checked).
+- `pnpm test:integration`: 14 of 14 tasks.
+- `pnpm web:e2e`: 60 of 60.
+- `pnpm images:scan`: six images on Alpine 3.25.1, with 0 CRITICAL and 0 HIGH (before: 3 HIGH each).
+- `pnpm check:template`: OK.
+- `pnpm copy:drill`: OK.
+
+**Deferred**
+
+- Nothing new. Stage 38's deferred error-boundary test and the busybox findings (Stage 11) are closed.

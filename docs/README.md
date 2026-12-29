@@ -64,6 +64,7 @@ Read in this order if you are new to the repository:
 | [0044](adr/0044-language-menu.md)                                           | The language switcher is a menu                                                       |
 | [0045](adr/0045-return-path-keeps-the-query.md)                             | The language switch keeps the query string, for same-origin paths only                |
 | [0046](adr/0046-the-system-colour-scheme-without-javascript.md)             | Without JavaScript the pages follow the system's colour scheme                        |
+| [0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md)  | Open menus and error boundaries tested in place; image packages brought up to date    |
 
 ## History
 
