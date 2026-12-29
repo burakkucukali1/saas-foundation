@@ -1,4 +1,4 @@
-// How the home page explains a refused new tenant (docs/adr/0039), kept out of the component so it
+// How the app's home explains a refused new tenant (docs/adr/0039), kept out of the component so it
 // can be tested without a browser. The tenancy service decides: 403 when the user's address is not
 // verified, 409 when the slug is taken or the user has a tenant already.
 

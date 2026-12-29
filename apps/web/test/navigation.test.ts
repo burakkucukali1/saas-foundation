@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { navigationOf } from '../src/lib/navigation.ts';
+import { APP_HOME, navigationOf, PROTECTED_PATHS, SIGN_IN_HREF } from '../src/lib/navigation.ts';
+
+describe("the app's home", () => {
+  it('is protected by the proxy, with the account and the tenant pages', () => {
+    for (const path of [APP_HOME, `${APP_HOME}/x`, '/account', '/t/north', '/t/north/']) {
+      expect(PROTECTED_PATHS.test(path), path).toBe(true);
+    }
+  });
+
+  it('leaves the public pages and look-alike paths alone', () => {
+    for (const path of ['/', '/apple', '/application', '/accounts', '/team', '/no-such-page']) {
+      expect(PROTECTED_PATHS.test(path), path).toBe(false);
+    }
+  });
+
+  it('is where signing in returns to', () => {
+    expect(SIGN_IN_HREF).toBe(`/auth/login?returnTo=${APP_HOME}`);
+  });
+});
 
 // The sidebar's links (docs/adr/0025): pages that exist, and the one shown now marked.
 

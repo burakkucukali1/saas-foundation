@@ -2077,3 +2077,32 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm web:e2e`: 43 of 44 on the first run, then 44 of 44. The failure was the new landing test counting the tiers' own list items; it now counts the direct children.
 - `pnpm ui:test`: OK.
 - `pnpm test:integration`: OK.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Architecture, mediums fixed:
+  - the root `not-found.tsx` copied the public frame: both now use `_shell/public-frame.tsx`;
+  - the sign-in link and the proxy's protected paths repeated `/app` by hand: `SIGN_IN_HREF` and `PROTECTED_PATHS` live next to `APP_HOME` in `src/lib/navigation.ts`, and a unit test holds them to it.
+- Test, mediums fixed, with new e2e checks:
+  - a signed-in viewer on a missing page gets "Open the app";
+  - a tenant the viewer may not see, and one that does not exist, answer the same in the app's frame with the way back to `/app`;
+  - the landing page in German, on a phone, with axe;
+  - the section links from another public page.
+- Lows fixed:
+  - the proxy's 303 for `/app`;
+  - the `?login=failed` alert;
+  - the pricing buttons' links and the footer's text;
+  - `currentUser` is wrapped in React's `cache`, so a layout and its page read the session once;
+  - ADR 0042 names "Open the app", the app frame's two signed-out cases (an invitation link without a token, an error) and the extra hop of a refused `returnTo`;
+  - the comments of `app-shell.tsx`, `card.tsx`, the logout route and `new-tenant.ts`;
+  - ADR 0025's note on its frame;
+  - the pricing note says that the tiers are examples, not the product's plans.
+- After the fixes, `pnpm web:e2e` first failed 3 of 47, all in the new checks: the link's text is "Back to the start page", and Next.js's route announcer is an alert of its own, so the alert checks look inside `main`. Then 47 of 47.
+- Lows not changed:
+  - the error boundaries have no test of their own (they re-export the root one, which shows no detail);
+  - the language switcher still drops the query when it sends the viewer back, so a switch on an invitation link loses its token (deferred since Stage 36).
+
+**Deferred**
+
+- A test of the error boundaries inside each frame.
+- The switcher keeping the query (Stage 36's deferred item; it matters now for invitation links).

@@ -4,7 +4,7 @@ import { Button, Header, Sidebar, SkipLink } from '@workspace/ui';
 import { useState, type ReactNode } from 'react';
 import { sidebarCookie } from '../../lib/preferences.ts';
 
-// The frame of every page (docs/adr/0025): the header, the sidebar and the content. The sidebar's
+// The frame of the signed-in app area (docs/adr/0025, 0042): the header, the sidebar and the content. The sidebar's
 // state is this browser's: the toggle writes a cookie, which the server reads for the next page,
 // so a page never renders open and then jumps shut.
 

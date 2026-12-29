@@ -1,6 +1,6 @@
 // shadcn/ui's Card (shadcn add card), with the theme's tokens only (docs/adr/0041): no shadow
 // token, the header's rows and the action's column come from the grid's own auto tracks
-// instead of arbitrary track lists, and the title is an h2.
+// instead of arbitrary track lists, and the title is an h2 or the heading it is given.
 import { Slot } from 'radix-ui';
 import type * as React from 'react';
 import { cn } from '../lib/utils.ts';

@@ -2,7 +2,7 @@ import { Button, Header, SkipLink } from '@workspace/ui';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { APP_HOME } from '../../lib/navigation.ts';
+import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 import { LanguageSwitcher } from './language-switcher.tsx';
 
 export const PUBLIC_CONTENT_ID = 'content';
@@ -43,7 +43,7 @@ export async function PublicHeader({
             </Button>
           ) : (
             <Button asChild variant="outline" size="sm">
-              <a href={`/auth/login?returnTo=${APP_HOME}`}>{t('signIn')}</a>
+              <a href={SIGN_IN_HREF}>{t('signIn')}</a>
             </Button>
           )}
         </div>

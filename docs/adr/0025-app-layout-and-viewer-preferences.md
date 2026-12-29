@@ -63,7 +63,7 @@ jump, and what "per viewer" means for a viewer who is not signed in.
 
 ## Consequences
 
-- Every page has the same frame, and the language can be changed on every page.
+- Every page has the same frame, and the language can be changed on every page. (Since docs/adr/0042, this frame is the signed-in app area's, in `(app)/layout.tsx`; what follows about the root layout applies to it.)
 - The layout reads the session and the viewer's tenants on every full page load. The page and the
   layout share one answer per render (`myTenants` is wrapped in React's `cache`), so pages that
   asked already ask no more; other pages ask once (unverified: no test counts the requests). A

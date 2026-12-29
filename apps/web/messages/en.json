@@ -103,7 +103,7 @@
       "title": "Pricing",
       "lead": "Placeholder plans and prices: a product sets its own.",
       "choose": "Get started",
-      "note": "Prices are examples. The plans and their limits come from the product’s own settings.",
+      "note": "Example tiers and prices, not the product’s plans: a product replaces them with its own.",
       "tiers": {
         "starter": {
           "name": "Starter",

@@ -51,8 +51,14 @@ test('the landing page has a header without a sidebar, its sections and a footer
   for (const tier of await tiers.all()) {
     await expect(tier.getByRole('heading', { level: 3 })).toBeVisible();
     await expect(tier.getByRole('listitem')).toHaveCount(3);
+    await expect(tier.getByRole('link', { name: 'Get started' })).toHaveAttribute(
+      'href',
+      '/auth/login?returnTo=/app',
+    );
   }
-  await expect(page.getByRole('contentinfo')).toBeVisible();
+  await expect(page.getByRole('contentinfo')).toContainText('SaaS Foundation: placeholder text');
+  // Within the page: Next.js's route announcer is an alert of its own.
+  await expect(page.getByRole('main').getByRole('alert')).toHaveCount(0);
   expect(await axeViolations(page)).toEqual([]);
 
   // The header's links lead to the sections.
@@ -74,19 +80,85 @@ test('the landing page has a header without a sidebar, its sections and a footer
 
 test('a page that does not exist is public: the public header, and the way back home', async ({
   page,
+  baseURL,
 }) => {
   const response = await page.goto('/no-such-page');
   expect(response?.status()).toBe(404);
   await expect(page.getByTestId('not-found')).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Back to the start page' })).toHaveAttribute(
+    'href',
+    '/',
+  );
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  await expect(page.getByRole('contentinfo')).toBeVisible();
   expect(await axeViolations(page)).toEqual([]);
+
+  // The header's section links lead to the landing page's sections from any public page.
+  await page
+    .getByRole('banner')
+    .getByRole('navigation', { name: 'Sections' })
+    .getByRole('link', { name: 'Pricing' })
+    .click();
+  await expect(page).toHaveURL(`${String(baseURL)}/#pricing`);
+  await expect(page.locator('#pricing')).toBeInViewport();
+});
+
+test('a signed-in viewer on a page that does not exist gets the way into the app', async ({
+  page,
+}) => {
+  await signInAsAlice(page, '/app');
+  await expect(page.getByTestId('tenant-list')).toBeVisible();
+  expect((await page.goto('/no-such-page'))?.status()).toBe(404);
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('link', { name: 'Open the app' })).toHaveAttribute('href', '/app');
+  await expect(banner.getByRole('link', { name: 'Sign in' })).toHaveCount(0);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCount(0);
+  expect(await axeViolations(page)).toEqual([]);
+});
+
+test('a failed sign-in is said on the landing page, and only then', async ({ page }) => {
+  await page.goto('/?login=failed');
+  const alert = page.getByRole('main').getByRole('alert');
+  await expect(alert).toHaveText('Sign-in failed. Please try again.');
+  await page.goto('/');
+  await expect(alert).toHaveCount(0);
+});
+
+test('the landing page is in German for a German browser, and fits a phone there', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ locale: 'de-DE' });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Die Arbeit Ihres Teams an einem Ort',
+  );
+  const hero = page.locator('section', { has: page.getByRole('heading', { level: 1 }) });
+  await expect(hero.getByRole('link', { name: 'Jetzt starten' })).toBeVisible();
+  const sections = page.getByRole('banner').getByRole('navigation', { name: 'Bereiche' });
+  await expect(sections.getByRole('link', { name: 'Funktionen' })).toBeVisible();
+  await expect(sections.getByRole('link', { name: 'Preise' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Preise' })).toBeVisible();
+  for (const path of ['/', '/no-such-page']) {
+    await page.goto(path);
+    expect(await overflows(page), path).toBe(false);
+    expect(await axeViolations(page), path).toEqual([]);
+  }
+  await context.close();
 });
 
 test("the app's home asks for a sign-in, and a signed-in viewer goes from / to it", async ({
   page,
   baseURL,
 }) => {
+  // The proxy sends a browser without a session to the login before the page renders.
+  const early = await page.request.get('/app', { maxRedirects: 0 });
+  expect(early.status()).toBe(303);
+  expect(early.headers()['location']).toMatch(/\/auth\/login\?returnTo=%2Fapp$/);
+  expect(early.headers()['cache-control']).toBe('no-store');
   await page.goto('/app');
   await expect(page.locator('#kc-form-login')).toBeVisible();
   await signInAsAlice(page, '/app');

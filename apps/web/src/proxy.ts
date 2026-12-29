@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { PROTECTED_PATHS } from './lib/navigation.ts';
 import { readProxyConfig, type ProxyConfig } from './server/config.ts';
 import { cookieNames } from './server/cookies.ts';
 import { contentSecurityPolicy, newNonce } from './server/csp.ts';
@@ -10,12 +11,13 @@ import { contentSecurityPolicy, newNonce } from './server/csp.ts';
 
 let settings: ProxyConfig | undefined;
 
-const PROTECTED = /^\/(?:app|account|t)(?:\/|$)/;
-
 export function proxy(request: NextRequest): NextResponse {
   settings ??= readProxyConfig(process.env);
   const { pathname } = request.nextUrl;
-  if (PROTECTED.test(pathname) && !request.cookies.has(cookieNames(settings.projectName).session)) {
+  if (
+    PROTECTED_PATHS.test(pathname) &&
+    !request.cookies.has(cookieNames(settings.projectName).session)
+  ) {
     // The configured origin, never the Host header, is the base of the redirect.
     const login = new URL('/auth/login', settings.baseUrl);
     login.searchParams.set('returnTo', pathname);

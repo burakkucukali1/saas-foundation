@@ -8,6 +8,16 @@
  */
 export const APP_HOME = '/app';
 
+/** Where the sign-in buttons lead: Keycloak, then back to the app's home. */
+export const SIGN_IN_HREF = `/auth/login?returnTo=${APP_HOME}`;
+
+/**
+ * The pages the proxy sends to the login without a session cookie: the app's home, the account and
+ * the tenants' pages. An optimistic check only: each page checks the session itself. A test holds
+ * it to APP_HOME.
+ */
+export const PROTECTED_PATHS = /^\/(?:app|account|t)(?:\/|$)/;
+
 export interface NavTenant {
   readonly slug: string;
   readonly name: string;

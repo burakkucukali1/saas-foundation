@@ -11,7 +11,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { APP_HOME } from '../../../lib/navigation.ts';
+import { SIGN_IN_HREF } from '../../../lib/navigation.ts';
 import { currentUser } from '../../../server/session.ts';
 import { myTenants, reportFailure } from '../../../server/tenant-data.ts';
 import { CreateTenantForm } from './create-tenant-form.tsx';
@@ -26,7 +26,7 @@ const PLACEHOLDERS = ['start', 'team', 'usage'] as const;
 // check is the real one.
 export default async function AppHomePage(): Promise<ReactNode> {
   const user = await currentUser();
-  if (user === undefined) redirect(`/auth/login?returnTo=${APP_HOME}`);
+  if (user === undefined) redirect(SIGN_IN_HREF);
   const t = await getTranslations('home');
   // Without an answer from tenancy the card says so; the rest of the page still works.
   const tenants = await myTenants().catch(async (error: unknown) => {

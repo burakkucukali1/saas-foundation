@@ -103,7 +103,7 @@
       "title": "Preise",
       "lead": "Platzhalter für Tarife und Preise: Ein Produkt legt seine eigenen fest.",
       "choose": "Jetzt starten",
-      "note": "Die Preise sind Beispiele. Die Tarife und ihre Grenzen kommen aus den Einstellungen des Produkts.",
+      "note": "Beispielhafte Stufen und Preise, nicht die Tarife des Produkts: Ein Produkt ersetzt sie durch seine eigenen.",
       "tiers": {
         "starter": {
           "name": "Starter",

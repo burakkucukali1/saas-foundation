@@ -22,13 +22,13 @@ import {
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { APP_HOME } from '../../lib/navigation.ts';
+import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 import { currentUser } from '../../server/session.ts';
 
 // The public landing page (docs/adr/0042): a general SaaS page with placeholder content for a
 // product to replace. A signed-in viewer goes straight to the app's home.
 
-const SIGN_IN = `/auth/login?returnTo=${APP_HOME}`;
+const SIGN_IN = SIGN_IN_HREF;
 
 const FEATURES: readonly { readonly key: string; readonly icon: LucideIcon }[] = [
   { key: 'tenants', icon: Building2 },

@@ -14,10 +14,13 @@ Every page had the same frame (ADR 0025): a header with a menu button, the sideb
 
 - `src/app/layout.tsx`: the document only (language, providers, error reporting).
 - `src/app/(public)/layout.tsx`: the public pages.
-  - A header: skip link, the product's name, links to the landing page's sections (`/#features`, `/#pricing`), the language, and a sign-in button.
+  - A header: skip link, the product's name, links to the landing page's sections (`/#features`, `/#pricing`), the language, and a sign-in button. A signed-in viewer on a public page (a missing page) gets "Open the app" instead.
+  - `_shell/public-frame.tsx` draws it, for the group's layout and for the root `not-found.tsx`.
   - A footer.
   - No sidebar and no menu button.
-- `src/app/(app)/layout.tsx`: the signed-in app area. The frame of ADR 0025: header with signing out, collapsible sidebar. The pages there: `/app`, `/account`, `/t/<slug>`, `/invitations/accept`.
+- `src/app/(app)/layout.tsx`: the signed-in app area. The frame of ADR 0025: header with signing out, collapsible sidebar. The pages there: `/app`, `/account`, `/t/<slug>`, `/invitations/accept`. Two cases can render it signed out, and then its header offers signing in:
+  - `/invitations/accept` without a valid token, which says so before it asks for a session;
+  - an error.
 - An address that matches no page is public: the root `not-found.tsx` draws the public frame. A tenant the viewer may not see calls `notFound()` inside the app, so `(app)/not-found.tsx` answers in the app's frame, with the way back to `/app`. Both show the same text, which does not tell whether the tenant exists.
 - Each group has an `error.tsx` that shows the root one inside its frame.
 
@@ -32,8 +35,9 @@ Every page had the same frame (ADR 0025): a header with a menu button, the sideb
 
 - `/app` is the app's home: the viewer's tenants, or the form to make one (ADR 0039), and the placeholder cards.
 - "/" redirects a signed-in viewer there.
-- The sign-in links return there (`returnTo=/app`), and the sidebar's "Home" points there.
-- The proxy treats `/app` as protected, like `/account` and `/t/`.
+- The sign-in links return there (`SIGN_IN_HREF`, `returnTo=/app`), and the sidebar's "Home" points there.
+- The proxy treats `/app` as protected, like `/account` and `/t/` (`PROTECTED_PATHS`). Both live in `src/lib/navigation.ts` next to `APP_HOME`, and a unit test holds them to it.
+- A login whose `returnTo` is refused still ends on "/", which then redirects to `/app`: one more hop, kept so that the login's fallback stays the same for every product.
 - Signing out still ends on "/", now the landing page.
 
 Rejected:
@@ -54,8 +58,12 @@ Rejected:
   - a missing page is public;
   - `/app` asks for a sign-in, and "/" sends a signed-in viewer to it;
   - signing out ends on the landing page;
-  - the public pages fit a phone and pass axe there.
+  - the public pages fit a phone and pass axe there, in English and German;
+  - a signed-in viewer on a missing page gets "Open the app";
+  - the section links work from another public page;
+  - `?login=failed` shows the alert.
+- `tenants.spec.ts`: a tenant the viewer may not see, and one that does not exist, answer the same in the app's frame, with the way back to `/app`.
 - Also verified by:
   - `self-service.spec.ts`: from the landing page's call to action through the sign-in to the form;
-  - `navigation.test.ts`: "Home" leads to `/app`;
+  - `navigation.test.ts`: "Home" leads to `/app`, the proxy protects it, and signing in returns there;
   - `messages.test.ts`: every locale has every key.
