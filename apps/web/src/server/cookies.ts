@@ -36,17 +36,31 @@ export const LOGIN_COOKIE: CookieAttributes = { ...SESSION_COOKIE, maxAge: 10 * 
 /** Deletes a cookie: a `__Host-` cookie is only replaced by one with the same attributes. */
 export const EXPIRED_COOKIE: CookieAttributes = { ...SESSION_COOKIE, maxAge: 0 };
 
+/** A base no request has: a value that resolves to another origin cannot be a path of this site. */
+const RETURN_BASE = new URL('http://return-to.invalid');
+
 /**
- * A path on this site to return to after login, or `/`. Refuses absolute and protocol-relative URLs
- * and backslashes (open redirects).
+ * A path on this site, with its query and fragment, to return to after login or a language switch,
+ * or `/` (docs/adr/0045). Only a same-origin relative path passes:
+ *   - it starts with one `/` and has no backslash (protocol-relative URLs, `/\host`);
+ *   - it has no control characters, which URL parsers drop (`/\t/host` would become `//host`);
+ *   - resolved, it stays on the same origin and its path does not start with `//`: dot segments
+ *     can turn `/.//host` into `//host`, which a later resolution would read as a host.
+ * The result is the resolved form, so what the caller redirects to is what was checked.
  */
 export function safeReturnTo(value: string | null | undefined): string {
   if (value === null || value === undefined) return '/';
   if (!value.startsWith('/') || value.startsWith('//') || value.includes('\\')) return '/';
-  // Control characters (tab, newline) are dropped by URL parsers and could turn `/\t/` into `//`.
+  if (hasControlCharacter(value)) return '/';
+  const resolved = new URL(value, RETURN_BASE);
+  if (resolved.origin !== RETURN_BASE.origin || resolved.pathname.startsWith('//')) return '/';
+  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+}
+
+function hasControlCharacter(value: string): boolean {
   for (const character of value) {
     const code = character.charCodeAt(0);
-    if (code < 0x20 || code === 0x7f) return '/';
+    if (code < 0x20 || code === 0x7f) return true;
   }
-  return value;
+  return false;
 }

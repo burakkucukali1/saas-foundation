@@ -2254,3 +2254,20 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - The `<noscript>` fallback tested in the app area too (it is tested on the landing page).
 - The switcher keeping the query string, with a security review (since Stage 36).
 - The menu's button without JavaScript, which does nothing next to the `<noscript>` form.
+
+## Stage 41: the language switch keeps the query string (2026-12-29)
+
+**What changed**
+
+- The language switcher sends the page's path with its query string back, in the menu's form and in the `<noscript>` form (ADR 0045). Switching the language on an invitation link keeps its token.
+- `safeReturnTo` (`apps/web/src/server/cookies.ts`), used by the switch and by login, accepts only a same-origin relative path and returns its resolved form. Newly refused: control characters (`/\t/host` would become `//host`) and dot segments that leave `//host` as the path (`/.//host`).
+- Tests:
+  - `cookies.test.ts`: the accepted paths with query and fragment, the resolved form, and the attack cases (other schemes, protocol-relative URLs, backslashes, tabs, line breaks, NUL, DEL, dot segments);
+  - `language.spec.ts`: switching on a public page with a query and on an invitation link keeps the URL;
+  - `layout.spec.ts`: the route answers the attack cases with `/`, keeps an encoded line break encoded and only in `Location`, and keeps a query and fragment.
+- Handbook: ADR 0045, with ADR 0040 and 0044 amended and the ADR index row; `using-the-foundation.md` describes the way back, and the deferred table loses the query-string row; the README's status line: through Stage 41.
+
+**Decisions**
+
+- One check for every return path, by origin, not an allowlist of pages that may keep their query.
+- The fragment is not sent; the browser keeps it.

@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { languageButton, NORTH, password, pickLanguage } from './support.ts';
+import { languageButton, NORTH, password, pickLanguage, signInAsAlice } from './support.ts';
 
 // The language switcher as a viewer uses it (docs/adr/0040, 0044): a menu in the header with the
 // current language's name; they pick a language and that is all. The choice changes the visible
@@ -151,6 +151,29 @@ test('from the keyboard, the menu opens, moves and closes without applying, and 
   await page.keyboard.press('Enter');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   expect(posts).toHaveLength(1);
+});
+
+test('switching keeps the query string: an invitation link keeps its token', async ({
+  page,
+  baseURL,
+}) => {
+  // A public page with a query, then the page an invitation's link opens (docs/adr/0045).
+  await page.goto('/?from=mail&note=a%20b');
+  await pickLanguage(page, 'Language', 'Deutsch');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page).toHaveURL(`${String(baseURL)}/?from=mail&note=a+b`);
+  await pickLanguage(page, 'Sprache', 'English');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+  const link = '/invitations/accept?token=fictional-invitation-token_123';
+  await signInAsAlice(page, link);
+  await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+  await expect(page.getByRole('heading', { name: 'Accept the invitation' })).toBeVisible();
+  await pickLanguage(page, 'Language', 'Deutsch');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+  await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+  await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Einladung annehmen' })).toBeVisible();
 });
 
 test('picking the current language sends nothing', async ({ page }) => {

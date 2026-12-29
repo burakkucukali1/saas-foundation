@@ -14,7 +14,7 @@ import {
   NativeSelectOption,
 } from '@workspace/ui';
 import { Languages } from 'lucide-react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LOCALES } from '../../i18n/locales.ts';
@@ -32,6 +32,9 @@ import { LOCALES } from '../../i18n/locales.ts';
  * Without JavaScript the menu cannot open; the same form with a select and a button, inside
  * `<noscript>`, does the job there.
  *
+ * Both forms send this page's path with its query string (docs/adr/0045), so an invitation link
+ * keeps its token; the server accepts it only as a same-origin relative path.
+ *
  * `modal={false}`, as for the theme menu: a modal menu locks scrolling with a style element of its
  * own, which the Content-Security-Policy refuses.
  */
@@ -39,7 +42,7 @@ export function LanguageSwitcher(): ReactNode {
   const t = useTranslations('layout');
   const names = useTranslations('locales');
   const locale = useLocale();
-  const pathname = usePathname();
+  const returnTo = useReturnTo();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
   const choice = useRef<HTMLInputElement>(null);
@@ -60,7 +63,7 @@ export function LanguageSwitcher(): ReactNode {
     <>
       <form ref={form} method="post" action="/preferences/locale" hidden>
         <input ref={choice} type="hidden" name="locale" defaultValue={locale} />
-        <input type="hidden" name="returnTo" value={pathname} />
+        <input type="hidden" name="returnTo" value={returnTo} />
       </form>
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
@@ -94,7 +97,7 @@ export function LanguageSwitcher(): ReactNode {
               </NativeSelectOption>
             ))}
           </NativeSelect>
-          <input type="hidden" name="returnTo" value={pathname} />
+          <input type="hidden" name="returnTo" value={returnTo} />
           <Button type="submit" variant="outline" size="sm">
             {t('changeLanguage')}
           </Button>
@@ -102,4 +105,11 @@ export function LanguageSwitcher(): ReactNode {
       </noscript>
     </>
   );
+}
+
+/** This page's path with its query string: where the switch comes back to. */
+function useReturnTo(): string {
+  const pathname = usePathname();
+  const query = useSearchParams().toString();
+  return query === '' ? pathname : `${pathname}?${query}`;
 }
