@@ -1,17 +1,39 @@
 'use client';
 
-import { Button, Label, NativeSelect, NativeSelectOption } from '@workspace/ui';
+import {
+  Button,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+  Label,
+  NativeSelect,
+  NativeSelectOption,
+} from '@workspace/ui';
+import { Languages } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { LOCALES } from '../../i18n/locales.ts';
 
 /**
- * The header's language choice: a plain form to POST /preferences/locale, so it works without
- * JavaScript, and back to the page it was sent from. Each language is named in itself.
+ * The header's language choice (docs/adr/0044): shadcn/ui's DropdownMenu behind a button with the
+ * language icon and the current language's name, and a radio group of the languages, each named in
+ * itself and marked with its `lang`. No flags: a flag is a country, not a language.
  *
- * Picking a language applies it at once (docs/adr/0040). From the keyboard, the arrow keys only move
- * the choice (in some browsers each press is a change), and Enter or the button applies it.
+ * Picking a language applies it (docs/adr/0040): the menu submits a plain form to POST
+ * /preferences/locale, which sets the cookie and sends the viewer back to this page, so the server
+ * renders it again in the new language. From the keyboard, Enter or Space opens the menu, the arrow
+ * keys move without applying anything, Enter picks, and Escape closes.
+ *
+ * Without JavaScript the menu cannot open; the same form with a select and a button, inside
+ * `<noscript>`, does the job there.
+ *
+ * `modal={false}`, as for the theme menu: a modal menu locks scrolling with a style element of its
+ * own, which the Content-Security-Policy refuses.
  */
 export function LanguageSwitcher(): ReactNode {
   const t = useTranslations('layout');
@@ -19,54 +41,65 @@ export function LanguageSwitcher(): ReactNode {
   const locale = useLocale();
   const pathname = usePathname();
   const id = useId();
-  const fromKeyboard = useRef(false);
-  // Until React has attached the handlers below, picking does nothing; the button still works.
-  // `data-ready` says they are attached (the e2e tests wait for it).
+  const form = useRef<HTMLFormElement>(null);
+  const choice = useRef<HTMLInputElement>(null);
+  // Until React has attached the handlers, the button does nothing; `data-ready` says they are
+  // attached (the e2e tests wait for it).
   const [ready, setReady] = useState(false);
   useEffect(() => {
     setReady(true);
   }, []);
 
-  function onKeyDown(event: KeyboardEvent<HTMLSelectElement>): void {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      event.currentTarget.form?.requestSubmit();
-      return;
-    }
-    fromKeyboard.current = event.key !== 'Tab';
+  function apply(next: string): void {
+    if (next === locale || form.current === null || choice.current === null) return;
+    choice.current.value = next;
+    form.current.requestSubmit();
   }
 
   return (
-    <form method="post" action="/preferences/locale" className="flex items-center gap-2">
-      <Label htmlFor={id} className="sr-only">
-        {t('language')}
-      </Label>
-      <NativeSelect
-        id={id}
-        name="locale"
-        size="sm"
-        data-ready={ready ? 'true' : undefined}
-        defaultValue={locale}
-        onKeyDown={onKeyDown}
-        onPointerDown={() => {
-          fromKeyboard.current = false;
-        }}
-        onChange={(event) => {
-          if (!fromKeyboard.current && event.currentTarget.value !== locale) {
-            event.currentTarget.form?.requestSubmit();
-          }
-        }}
-      >
-        {LOCALES.map((each) => (
-          <NativeSelectOption key={each} value={each} lang={each}>
-            {names(each)}
-          </NativeSelectOption>
-        ))}
-      </NativeSelect>
-      <input type="hidden" name="returnTo" value={pathname} />
-      <Button type="submit" variant="outline" size="sm">
-        {t('changeLanguage')}
-      </Button>
-    </form>
+    <>
+      <form ref={form} method="post" action="/preferences/locale" hidden>
+        <input ref={choice} type="hidden" name="locale" defaultValue={locale} />
+        <input type="hidden" name="returnTo" value={pathname} />
+      </form>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="sm" data-ready={ready ? 'true' : undefined}>
+            <Languages aria-hidden="true" />
+            <span className="sr-only">{t('language')}: </span>
+            <span lang={locale}>{names(locale)}</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuLabel>{t('language')}</DropdownMenuLabel>
+          <DropdownMenuSeparator />
+          <DropdownMenuRadioGroup value={locale} onValueChange={apply}>
+            {LOCALES.map((each) => (
+              <DropdownMenuRadioItem key={each} value={each} lang={each}>
+                {names(each)}
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <noscript>
+        <form method="post" action="/preferences/locale" className="flex items-center gap-2">
+          <Label htmlFor={id} className="sr-only">
+            {t('language')}
+          </Label>
+          <NativeSelect id={id} name="locale" size="sm" defaultValue={locale}>
+            {LOCALES.map((each) => (
+              <NativeSelectOption key={each} value={each} lang={each}>
+                {names(each)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <input type="hidden" name="returnTo" value={pathname} />
+          <Button type="submit" variant="outline" size="sm">
+            {t('changeLanguage')}
+          </Button>
+        </form>
+      </noscript>
+    </>
   );
 }

@@ -2195,3 +2195,38 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - Dark mode without JavaScript (the page is light, and the toggle does nothing).
 - The Keycloak login page in dark mode: it cannot read the app's choice.
 - A test that the open menu's content follows a theme swap, too: CI's swap run covers `ui:test` only, and the menu's content is checked in the web app's e2e tests with the default theme.
+
+## Stage 40: the language menu (2026-12-29)
+
+**What changed**
+
+- The header's language switcher is shadcn/ui's DropdownMenu, in both layouts (ADR 0044):
+  - a ghost button with lucide's `Languages` icon and the current language's name, called "Language: English" for screen readers;
+  - a radio group of the locales, each named in itself and marked with its `lang`;
+  - no flags.
+- Picking applies the language through the same hidden form to `POST /preferences/locale`, so Stage 36's fix holds: the cookie, the 303 back, Keycloak's `ui_locales` and the `localhost` origin. Picking the current language sends nothing.
+- The keyboard is Radix's: Enter or Space opens, the arrows move without sending, Enter picks, Escape closes.
+- Without JavaScript, the old form (NativeSelect and "Change language") is inside `<noscript>`.
+- Tests:
+  - `language.spec.ts`, rewritten for the menu:
+    - picking on a public page, the login page and the app area;
+    - names, radios, `lang` and choice; no images; axe on the open menu;
+    - the keyboard;
+    - picking the current language;
+    - `127.0.0.1`;
+  - `layout.spec.ts` and `login-theme.spec.ts` use the menu; the no-JavaScript test is unchanged and passes with the `<noscript>` form;
+  - `support.ts`: `languageButton` and `pickLanguage`.
+- Handbook:
+  - ADR 0044, with ADR 0040, 0041 and 0042 amended and the ADR index row;
+  - `using-the-foundation.md`: the switcher, the web app line, and the deferred table, which now links [future work](future-work.md), in its introduction and in a row of its own;
+  - the README's status line: through Stage 40.
+
+**Decisions**
+
+- A DropdownMenu with a radio group, not shadcn's Select: picking a language is an action, and a listbox commits its value on every arrow key unless it is opened first.
+- The form stays the way the choice reaches the server. Rejected: switching on the client with `router.refresh()`, which would not work without JavaScript.
+- `<noscript>` keeps the switcher working without JavaScript, as `layout.spec.ts` requires.
+
+**Checks**
+
+- `pnpm web:e2e`: 54 of 54 on the first run.
