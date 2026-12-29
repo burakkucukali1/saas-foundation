@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { parseTokens, readTokens, type Tokens } from '@workspace/design-tokens';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as ui from '../src/index.ts';
-import { Gallery, SPECIMENS } from './gallery.tsx';
+import { Gallery, inDark, SHOWN_IN_THE_APP, SPECIMENS, type Expectation } from './gallery.tsx';
 import { compileCss, hashSources, page as htmlPage, PACKAGE_ROOT } from './support.ts';
 
 // The theme acceptance criteria of docs/adr/0016: every component takes its styles from the theme
@@ -28,6 +28,16 @@ const THEMES: readonly { name: string; tokens: Tokens }[] = [
   },
   ...(swapped ? [] : [{ name: 'a fixture theme', tokens: fixture }]),
 ];
+
+/** Light and dark mode (docs/adr/0043): the app sets the `dark` class on <html> for dark. */
+const MODES = ['light', 'dark'] as const;
+type Mode = (typeof MODES)[number];
+
+/** The value an expectation wants from a theme in a mode. */
+function wanted(expectation: Expectation, tokens: Tokens, mode: Mode): string {
+  if (mode === 'light') return expectation.value(tokens);
+  return (expectation.dark ?? expectation.value)(inDark(tokens));
+}
 
 const markup = renderToStaticMarkup(<Gallery />);
 const sourcesBefore = hashSources();
@@ -52,27 +62,35 @@ test('the gallery shows every component the package exports', () => {
     .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
     .map(([name]) => name)
     .sort();
-  const shown = new Set(SPECIMENS.flatMap((specimen) => specimen.components));
+  const shown = new Set([
+    ...SPECIMENS.flatMap((specimen) => specimen.components),
+    ...SHOWN_IN_THE_APP,
+  ]);
   expect(exported.filter((name) => !shown.has(name))).toEqual([]);
 });
 
 for (const theme of THEMES) {
-  test(`every component takes its styles from ${theme.name}`, async ({ page }) => {
-    await page.setContent(htmlPage(await compileCss(theme.tokens), markup));
-    for (const specimen of SPECIMENS) {
-      const element = page
-        .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
-        .first();
-      for (const { property, value } of specimen.expect) {
-        const actual = await element.evaluate(
-          (node, name) => getComputedStyle(node).getPropertyValue(name),
-          property,
-        );
-        const wanted = await computed(page, property, value(theme.tokens));
-        expect(actual, `${specimen.id} ${property}`).toBe(wanted);
+  for (const mode of MODES) {
+    test(`every component takes its styles from ${theme.name}, in ${mode} mode`, async ({
+      page,
+    }) => {
+      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode));
+      for (const specimen of SPECIMENS) {
+        const element = page
+          .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
+          .first();
+        for (const expectation of specimen.expect) {
+          const { property } = expectation;
+          const actual = await element.evaluate(
+            (node, name) => getComputedStyle(node).getPropertyValue(name),
+            property,
+          );
+          const expected = await computed(page, property, wanted(expectation, theme.tokens, mode));
+          expect(actual, `${specimen.id} ${property}`).toBe(expected);
+        }
       }
-    }
-  });
+    });
+  }
 }
 
 test('the fixture theme differs from the theme file in every value the components use', async ({
@@ -80,19 +98,30 @@ test('the fixture theme differs from the theme file in every value the component
 }) => {
   test.skip(swapped, 'the theme file holds the fixture in this run');
   await page.setContent(htmlPage('', ''));
-  for (const specimen of SPECIMENS) {
-    for (const { property, value } of specimen.expect) {
-      expect(
-        await computed(page, property, value(themeFile)),
-        `${specimen.id} ${property} must change with the theme`,
-      ).not.toBe(await computed(page, property, value(fixture)));
+  for (const mode of MODES) {
+    for (const specimen of SPECIMENS) {
+      for (const expectation of specimen.expect) {
+        expect(
+          await computed(page, expectation.property, wanted(expectation, themeFile, mode)),
+          `${specimen.id} ${expectation.property} must change with the theme in ${mode} mode`,
+        ).not.toBe(await computed(page, expectation.property, wanted(expectation, fixture, mode)));
+      }
     }
   }
 });
 
 test('every colour of the fixture theme is distinct, so a wrong colour class shows', () => {
-  const colours = Object.values(fixture.color);
-  expect(new Set(colours).size).toBe(colours.length);
+  for (const colours of [Object.values(fixture.color), Object.values(fixture.colorDark)]) {
+    expect(new Set(colours).size).toBe(colours.length);
+  }
+});
+
+// A dark colour equal to its light one would let a component that ignores dark mode pass. The
+// default theme may share one (its input border is the same grey in both); the fixture may not.
+test('every dark colour of the fixture theme differs from its light colour', () => {
+  for (const [name, value] of Object.entries(fixture.colorDark)) {
+    expect(value, name).not.toBe(fixture.color[name as keyof Tokens['color']]);
+  }
 });
 
 // Within one run this catches a test that edits src/; CI's clean git status catches the rest.
@@ -110,9 +139,15 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
 });
 
 for (const theme of THEMES) {
-  test(`the components pass the axe accessibility checks with ${theme.name}`, async ({ page }) => {
-    await page.setContent(htmlPage(await compileCss(theme.tokens), markup));
-    const results = await new AxeBuilder({ page }).analyze();
-    expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
-  });
+  for (const mode of MODES) {
+    test(`the components pass the axe accessibility checks with ${theme.name}, in ${mode} mode`, async ({
+      page,
+    }) => {
+      await page.setContent(htmlPage(await compileCss(theme.tokens), markup, mode));
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
+        [],
+      );
+    });
+  }
 }

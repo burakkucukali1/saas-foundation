@@ -12,6 +12,12 @@ describe('the theme file', () => {
     const colors: Partial<typeof tokens.color> = { ...tokens.color };
     delete colors.destructive;
     expect(() => parseTokens({ ...tokens, color: colors })).toThrow('color.destructive');
+    const dark: Partial<typeof tokens.colorDark> = { ...tokens.colorDark };
+    delete dark.ring;
+    expect(() => parseTokens({ ...tokens, colorDark: dark })).toThrow('colorDark.ring');
+    expect(() =>
+      parseTokens({ ...tokens, colorDark: { ...tokens.colorDark, primary: 'blue' } }),
+    ).toThrow('colorDark.primary');
     expect(() =>
       parseTokens({ ...tokens, color: { ...tokens.color, primary: 'red; } body { color: red' } }),
     ).toThrow('color.primary');
@@ -34,6 +40,18 @@ describe('the generated theme stylesheet', () => {
     }
   });
 
+  it('sets the dark colours on .dark, after :root, with the same names', () => {
+    const tokens = readTokens();
+    const css = themeCss(tokens);
+    const start = css.indexOf('.dark {');
+    expect(start).toBeGreaterThan(css.indexOf(':root {'));
+    const dark = css.slice(start, css.indexOf('}', start));
+    for (const [name, value] of Object.entries(tokens.colorDark)) {
+      expect(dark).toContain(`  --${name}: ${value};`);
+    }
+    expect(dark.match(/--[\w-]+:/g)).toHaveLength(Object.keys(tokens.color).length);
+  });
+
   it('resets Tailwind defaults, then makes a class of every token', () => {
     const tokens = readTokens();
     const css = themeCss(tokens);
@@ -47,14 +65,15 @@ describe('the generated theme stylesheet', () => {
     expect(theme).not.toContain(tokens.color.primary);
   });
 
-  it('has one variable per value of the theme file', () => {
+  // The dark colours are values of the same variables, so they add none of their own.
+  it('has one variable per value of the theme file, besides the dark colours', () => {
     const tokens = readTokens();
     const leaves = (value: unknown): number =>
       typeof value === 'string'
         ? 1
         : Object.values(value as object).reduce<number>((sum, item) => sum + leaves(item), 0);
     const names = themeVariables(tokens).map(([name]) => name);
-    expect(names).toHaveLength(leaves(tokens));
+    expect(names).toHaveLength(leaves(tokens) - leaves(tokens.colorDark));
     expect(new Set(names).size).toBe(names.length);
   });
 });

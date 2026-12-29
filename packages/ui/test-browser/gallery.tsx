@@ -14,6 +14,8 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  DropdownMenu,
+  DropdownMenuTrigger,
   Header,
   Input,
   Label,
@@ -42,7 +44,19 @@ export interface Expectation {
     | 'font-family'
     | 'height'
     | 'padding-left';
+  /** The value in light mode; in dark mode the same, from the dark colours (docs/adr/0043). */
   readonly value: (tokens: Tokens) => string;
+  /** Where a `dark:` class gives a component another value, the value in dark mode. */
+  readonly dark?: (tokens: Tokens) => string;
+}
+
+/** Tailwind's opacity modifier, as it writes `bg-input/30`. */
+const faded = (color: string, percent: number): string =>
+  `color-mix(in oklab, ${color} ${String(percent)}%, transparent)`;
+
+/** The theme a specimen sees in dark mode: the dark colours in place of the light ones. */
+export function inDark(tokens: Tokens): Tokens {
+  return { ...tokens, color: tokens.colorDark };
 }
 
 export interface Specimen {
@@ -93,8 +107,16 @@ export const SPECIMENS: readonly Specimen[] = [
     id: 'button-outline',
     element: <Button variant="outline">Back</Button>,
     expect: [
-      { property: 'background-color', value: (t) => t.color.background },
-      { property: 'border-top-color', value: (t) => t.color.border },
+      {
+        property: 'background-color',
+        value: (t) => t.color.background,
+        dark: (t) => faded(t.color.input, 30),
+      },
+      {
+        property: 'border-top-color',
+        value: (t) => t.color.border,
+        dark: (t) => t.color.input,
+      },
     ],
   },
   {
@@ -102,7 +124,11 @@ export const SPECIMENS: readonly Specimen[] = [
     id: 'button-destructive',
     element: <Button variant="destructive">Delete</Button>,
     expect: [
-      { property: 'background-color', value: (t) => t.color.destructive },
+      {
+        property: 'background-color',
+        value: (t) => t.color.destructive,
+        dark: (t) => faded(t.color.destructive, 60),
+      },
       { property: 'color', value: (t) => t.color['destructive-foreground'] },
     ],
   },
@@ -233,6 +259,22 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'border-top-color', value: (t) => t.color.primary },
       { property: 'border-top-left-radius', value: (t) => t.radius.sm },
       { property: 'height', value: (t) => times(t.spacing, 4) },
+    ],
+  },
+  {
+    components: ['DropdownMenu', 'DropdownMenuTrigger'],
+    id: 'dropdown-menu-trigger',
+    element: (
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost">Theme</Button>
+        </DropdownMenuTrigger>
+      </DropdownMenu>
+    ),
+    expect: [
+      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+      { property: 'border-top-left-radius', value: (t) => t.radius.md },
     ],
   },
   {
@@ -376,6 +418,19 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'color', value: (t) => t.color['primary-foreground'] },
     ],
   },
+];
+
+/**
+ * Components this static page cannot show: a menu's content renders only in the browser, into a
+ * portal, once the menu is open. apps/web/e2e/theme.spec.ts opens the app's theme menu and checks
+ * that its content takes the theme's colours in both modes and passes axe (docs/adr/0043).
+ */
+export const SHOWN_IN_THE_APP: readonly string[] = [
+  'DropdownMenuContent',
+  'DropdownMenuLabel',
+  'DropdownMenuRadioGroup',
+  'DropdownMenuRadioItem',
+  'DropdownMenuSeparator',
 ];
 
 /** The page the test renders: one landmark, one labelled region per specimen. */

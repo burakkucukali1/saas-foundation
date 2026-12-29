@@ -4,7 +4,8 @@
 @import 'tw-animate-css';
 
 /* `dark:` applies under an element with the `dark` class only, never from the system setting
-   alone: the theme decides (docs/adr/0041). */
+   alone (docs/adr/0041): the app's next-themes sets the class on <html> for Dark, or for System on
+   a dark device, and the theme's `.dark` colours come with it (docs/adr/0043). */
 @custom-variant dark (&:is(.dark *));
 
 @layer base {

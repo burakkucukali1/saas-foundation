@@ -60,6 +60,7 @@ Read in this order if you are new to the repository:
 | [0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)    | Picking a language applies it, and the local app has one origin                       |
 | [0041](adr/0041-shadcn-components-from-the-theme-file.md)                   | shadcn/ui components, themed from the theme file                                      |
 | [0042](adr/0042-public-pages-and-the-app-area.md)                           | Public pages and the signed-in app area                                               |
+| [0043](adr/0043-dark-and-light-mode.md)                                     | Dark and light mode                                                                   |
 
 ## History
 

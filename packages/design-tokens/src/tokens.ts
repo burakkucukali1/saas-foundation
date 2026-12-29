@@ -17,28 +17,36 @@ const textStyle = z.strictObject({ size: length, lineHeight: length });
 // The colours are shadcn/ui's (docs/adr/0041): its components read them by these names, as CSS
 // variables (`--primary`) and as Tailwind classes (`bg-primary`). `destructive-foreground` is the
 // text on `destructive`, which shadcn/ui's current set leaves out.
+const colorSet = z.strictObject({
+  background: color,
+  foreground: color,
+  card: color,
+  'card-foreground': color,
+  popover: color,
+  'popover-foreground': color,
+  primary: color,
+  'primary-foreground': color,
+  secondary: color,
+  'secondary-foreground': color,
+  muted: color,
+  'muted-foreground': color,
+  accent: color,
+  'accent-foreground': color,
+  destructive: color,
+  'destructive-foreground': color,
+  border: color,
+  input: color,
+  ring: color,
+});
+
 export const tokensSchema = z.strictObject({
-  color: z.strictObject({
-    background: color,
-    foreground: color,
-    card: color,
-    'card-foreground': color,
-    popover: color,
-    'popover-foreground': color,
-    primary: color,
-    'primary-foreground': color,
-    secondary: color,
-    'secondary-foreground': color,
-    muted: color,
-    'muted-foreground': color,
-    accent: color,
-    'accent-foreground': color,
-    destructive: color,
-    'destructive-foreground': color,
-    border: color,
-    input: color,
-    ring: color,
-  }),
+  /** The light colours: the default, on `:root`. */
+  color: colorSet,
+  /**
+   * The dark colours (docs/adr/0043), the same keys: they apply under the `dark` class, which the
+   * app sets on `<html>` for a viewer who chose dark or whose system is dark.
+   */
+  colorDark: colorSet,
   radius: z.strictObject({ sm: length, md: length, lg: length, xl: length }),
   /** Tailwind's spacing unit: `p-4` is four of it. */
   spacing: length,

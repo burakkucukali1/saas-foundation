@@ -7,10 +7,11 @@ import { myTenants, reportFailure } from '../../server/tenant-data.ts';
 import { AppNav } from '../_shell/app-nav.tsx';
 import { AppShell } from '../_shell/app-shell.tsx';
 import { LanguageSwitcher } from '../_shell/language-switcher.tsx';
+import { ThemeToggle } from '../_shell/theme-toggle.tsx';
 import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 
-// The frame of the signed-in app area (docs/adr/0025, 0042): header with the language and signing
-// out, the sidebar with the app's and the tenant's pages, and the page itself. Signed out, only
+// The frame of the signed-in app area (docs/adr/0025, 0042): header with the language, light or dark
+// mode (docs/adr/0043) and signing out, the sidebar with the app's and the tenant's pages, and the page itself. Signed out, only
 // /invitations/accept with a missing token, and an error, can render here; then the header offers
 // signing in. Signing in and
 // out stay the backend-for-frontend's OIDC flow (docs/adr/0009): a link to /auth/login and a form to
@@ -47,6 +48,7 @@ export default async function AppLayout({
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <LanguageSwitcher />
+          <ThemeToggle />
           {user === undefined ? (
             <Button asChild variant="outline" size="sm">
               <a href={SIGN_IN_HREF}>{t('signIn')}</a>

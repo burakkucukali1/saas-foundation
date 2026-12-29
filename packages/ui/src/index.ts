@@ -22,6 +22,17 @@ export {
   CardTitle,
 } from './components/card.tsx';
 export { Checkbox } from './components/checkbox.tsx';
+// The parts of shadcn/ui's DropdownMenu that the app's menus use (docs/adr/0043). The file holds
+// all of shadcn's; export another part here when a page needs it, with a specimen in the gallery.
+export {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from './components/dropdown-menu.tsx';
 export { Input } from './components/input.tsx';
 export { Label } from './components/label.tsx';
 export {
