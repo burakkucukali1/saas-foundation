@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 42 (tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with roles and members, dark and light mode, a language menu, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
+Status: Phase 1, through Stage 43 (tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with roles and members, dark and light mode, a language menu, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary. What to do later, when a product needs it, is in [future work](docs/future-work.md).
 
@@ -32,7 +32,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------- |
 | `pnpm verify`                | Format check, lint, typecheck, tests, name, workflow, template, deps and secret checks                                    |
 | `pnpm test:integration`      | Integration tests with throwaway containers (Testcontainers; Docker must run)                                             |
-| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules (in `pnpm verify`)                                                    |
+| `pnpm check:workflows`       | GitHub Actions pinned by commit SHA, workflow rules, Dockerfile rules (in `pnpm verify`)                                  |
 | `pnpm ui:test`               | After changes to `packages/ui` or `packages/design-tokens`: component tests in a browser, theme swap, accessibility (axe) |
 | `pnpm keycloak:theme`        | After a change of `tokens.json`: regenerate the login page's stylesheet (`verify` fails until you do)                     |
 | `pnpm format`                | Format everything with Prettier                                                                                           |

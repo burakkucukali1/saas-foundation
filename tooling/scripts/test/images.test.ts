@@ -18,6 +18,8 @@ import {
   publishedState,
   registryImage,
   releaseServices,
+  RUNTIME_STAGE,
+  scanBuildArgs,
 } from '../src/ci/images.ts';
 import { releaseVersion, workspaceVersions } from '../src/ci/release.ts';
 import { readConfig } from '../src/project/names.ts';
@@ -63,6 +65,29 @@ describe('image names', () => {
 
   it.each(['', 'owner/other', '-owner', 'owner name'])('refuses the owner %j', (owner) => {
     expect(() => registryImage(owner, 'example-product', 'access', '1.0.0')).toThrow();
+  });
+});
+
+describe('scanBuildArgs', () => {
+  // docs/adr/0047: a cached `apk upgrade` layer would keep the packages of the first build.
+  it('builds the runtime stage without the cache, from the repository root', () => {
+    const args = scanBuildArgs('services/tenancy/Dockerfile', 'example-product-tenancy:ci', [
+      '--label',
+      'org.opencontainers.image.version=ci',
+    ]);
+    expect(args).toEqual([
+      'build',
+      '-f',
+      'services/tenancy/Dockerfile',
+      '--no-cache-filter',
+      RUNTIME_STAGE,
+      '-t',
+      'example-product-tenancy:ci',
+      '--label',
+      'org.opencontainers.image.version=ci',
+      '.',
+    ]);
+    expect(RUNTIME_STAGE).toBe('runtime');
   });
 });
 

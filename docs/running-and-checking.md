@@ -245,13 +245,13 @@ Run them from the repository root. Docker means Docker Desktop must be running; 
 
 ### Checks that `verify` already runs
 
-| Command                     | Checks                                                         |
-| --------------------------- | -------------------------------------------------------------- |
-| `pnpm check:names`          | Package names match `project.config.json`                      |
-| `pnpm check:workflows`      | GitHub Actions pinned by commit SHA, workflow rules            |
-| `pnpm check:template`       | `examples/sample` equals the template rendered for `sample`    |
-| `pnpm check:deps`           | Layer and boundary rules (dependency-cruiser)                  |
-| `pnpm check:secret-sources` | Secrets come only from the generated `.env` and `GITHUB_TOKEN` |
+| Command                     | Checks                                                                                                                      |
+| --------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `pnpm check:names`          | Package names match `project.config.json`                                                                                   |
+| `pnpm check:workflows`      | GitHub Actions pinned by commit SHA, workflow rules, Dockerfiles (base by digest, final stage `runtime` with `apk upgrade`) |
+| `pnpm check:template`       | `examples/sample` equals the template rendered for `sample`                                                                 |
+| `pnpm check:deps`           | Layer and boundary rules (dependency-cruiser)                                                                               |
+| `pnpm check:secret-sources` | Secrets come only from the generated `.env` and `GITHUB_TOKEN`                                                              |
 
 ### Security and releases
 

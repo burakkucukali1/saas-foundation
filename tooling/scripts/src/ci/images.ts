@@ -43,6 +43,31 @@ export function publishedState(status: number | null, stderr: string): 'publishe
   throw new Error(`Could not ask the registry whether the image exists: ${stderr.trim()}`);
 }
 
+/**
+ * The name of every image's final stage (docs/adr/0047). The scan builds it without the build
+ * cache, so its `apk upgrade` always fetches Alpine's current packages.
+ */
+export const RUNTIME_STAGE = 'runtime';
+
+/** The `docker build` arguments of a service image for the scan, the earlier stages cached. */
+export function scanBuildArgs(
+  dockerfile: string,
+  image: string,
+  labels: readonly string[],
+): string[] {
+  return [
+    'build',
+    '-f',
+    dockerfile,
+    '--no-cache-filter',
+    RUNTIME_STAGE,
+    '-t',
+    image,
+    ...labels,
+    '.',
+  ];
+}
+
 /** Local image tag of a service, for the build and the scan. */
 export function localImage(project: string, service: string, version: string): string {
   return `${project}-${service}:${version}`;

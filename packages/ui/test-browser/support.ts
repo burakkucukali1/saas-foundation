@@ -4,6 +4,7 @@ import path from 'node:path';
 import tailwind from '@tailwindcss/postcss';
 import { themeCss, type Tokens } from '@workspace/design-tokens';
 import postcss from 'postcss';
+import { build } from 'rolldown';
 
 export const PACKAGE_ROOT = path.resolve(import.meta.dirname, '..');
 const SOURCES = path.join(PACKAGE_ROOT, 'src');
@@ -40,6 +41,27 @@ export function hashSources(): string {
     hash.update(readFileSync(file));
   }
   return hash.digest('hex');
+}
+
+/**
+ * Bundles test-browser/open-menu.tsx, with React and Radix, into one script for the page: a menu's
+ * content renders only in the browser (docs/adr/0047). Production React, as the app ships it.
+ */
+export async function bundleOpenMenu(): Promise<string> {
+  const result = await build({
+    input: path.join(PACKAGE_ROOT, 'test-browser/open-menu.tsx'),
+    platform: 'browser',
+    write: false,
+    transform: { define: { 'process.env.NODE_ENV': '"production"' } },
+    // Client modules start with "use client", which means nothing in one script.
+    onLog: (level, log, handler) => {
+      if (log.code !== 'MODULE_LEVEL_DIRECTIVE') handler(level, log);
+    },
+    output: { format: 'iife', name: 'openMenu' },
+  });
+  const [chunk, ...rest] = result.output;
+  if (rest.length > 0) throw new Error('the open-menu bundle must be one script');
+  return chunk.code;
 }
 
 /**

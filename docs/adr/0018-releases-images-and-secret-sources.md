@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0028 (external secrets such as `GRAFANA_CLOUD_API_TOKEN` cannot be generated: they stay empty in `.env.example`, and the person sets them in `.env`)
+- Amended by: docs/adr/0028 (external secrets such as `GRAFANA_CLOUD_API_TOKEN` cannot be generated: they stay empty in `.env.example`, and the person sets them in `.env`), docs/adr/0047 (the final stage of each image runs `apk upgrade` on its pinned base)
 
 ## Context
 
@@ -128,7 +128,7 @@ The owner decided the four open questions:
 - A product copy releases its own services to its own GHCR namespace under its own name. It needs no configuration, but it carries the foundation's version line (above).
 - A new GitHub secret needs this ADR changed first (`ALLOWED_GITHUB_SECRETS`). So does a write permission outside a tag workflow.
 - The gate can turn a pull request red without any change in it, when a new CRITICAL with a fix is published for the base image or a dependency. The fix is a base-image or dependency update; the job summary lists what to update. Under docs/adr/0014 such a red job counts as a failed attempt like any other: fix it in the stage (or a stage of its own), and stop after two failed attempts.
-- HIGH findings are not gated. At the time of writing, each image has three HIGH findings in the base image's busybox (CVE-2026-124747, fixed in a newer Alpine package). They go away with a refreshed `node:26.15.0-alpine` digest.
+- HIGH findings are not gated. At the time of writing, each image has three HIGH findings in the base image's busybox (CVE-2026-124747, fixed in a newer Alpine package). They go away with a refreshed `node:26.15.0-alpine` digest. (Since ADR 0047 the final stage runs `apk upgrade`, which fixed them while no node image had the fix: 0 HIGH on 2026-12-29.)
 - Not done, and unverified until the first tag:
   - the release workflow has not run: pushing a tag publishes images, which is the owner's call;
   - the first release is 0.1.0, waiting in `.changeset/`.

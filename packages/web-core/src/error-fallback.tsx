@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 export interface ErrorFallbackProps {
   readonly title: string;
   readonly retryLabel: string;
-  /** Next.js's `reset` (error.tsx) or the caller's own retry. */
+  /** Next.js's `retry` (error.tsx) or the caller's own retry. */
   readonly onRetry: () => void;
   /** This page's path and query: without JavaScript, retrying is loading it again. */
   readonly retryHref: string;

@@ -4,7 +4,7 @@
 # outside node_modules. So the image keeps the workspace layout and pnpm's symlinks: packages stay in
 # /app/packages and are linked into node_modules (docs/adr/0006, docs/adr/0007).
 
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS tools
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS tools
 ENV TURBO_TELEMETRY_DISABLED=1
 # Build tools only, at exact versions (the repository's own); not in the final image. They are not
 # checked against the lockfile's integrity hashes yet (docs/adr/0007, not done yet).
@@ -26,8 +26,12 @@ COPY --from=prune /out/full/ .
 # test helpers); nothing at run time imports them.
 RUN rm -rf tooling packages/testing
 
-FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e
+FROM node:26.15.1-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS runtime
 ENV NODE_ENV=production
+# Alpine security fixes released after the base image was built (docs/adr/0047): the base stays
+# pinned by digest; its operating system packages are brought up to date. `pnpm images:scan`
+# builds this stage without the build cache, so the upgrade is never an old layer.
+RUN apk upgrade --no-cache
 # The service never installs anything: package managers are only attack surface and scanner noise.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
       /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \

@@ -1,12 +1,19 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { parseTokens, readTokens, type Tokens } from '@workspace/design-tokens';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as ui from '../src/index.ts';
-import { Gallery, inDark, SHOWN_IN_THE_APP, SPECIMENS, type Expectation } from './gallery.tsx';
-import { compileCss, hashSources, page as htmlPage, PACKAGE_ROOT } from './support.ts';
+import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
+import { MENU_PARTS } from './open-menu.tsx';
+import {
+  bundleOpenMenu,
+  compileCss,
+  hashSources,
+  page as htmlPage,
+  PACKAGE_ROOT,
+} from './support.ts';
 
 // The theme acceptance criteria of docs/adr/0016: every component takes its styles from the theme
 // file, so swapping only that file restyles all of them, and no component file changes. The first
@@ -79,10 +86,7 @@ test('the gallery shows every component the package exports', () => {
     .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
     .map(([name]) => name)
     .sort();
-  const shown = new Set([
-    ...SPECIMENS.flatMap((specimen) => specimen.components),
-    ...SHOWN_IN_THE_APP,
-  ]);
+  const shown = new Set([...SPECIMENS, ...MENU_PARTS].flatMap((specimen) => specimen.components));
   expect(exported.filter((name) => !shown.has(name))).toEqual([]);
 });
 
@@ -121,11 +125,15 @@ test('the fixture theme differs from the theme file in every value the component
   test.skip(swapped, 'the theme file holds the fixture in this run');
   await page.setContent(htmlPage('', ''));
   for (const mode of LOOKS) {
-    for (const specimen of SPECIMENS) {
-      for (const expectation of specimen.expect) {
+    const parts = [
+      ...SPECIMENS.map((specimen) => ({ id: specimen.id, expect: specimen.expect })),
+      ...MENU_PARTS.map((part) => ({ id: part.slot, expect: part.expect })),
+    ];
+    for (const part of parts) {
+      for (const expectation of part.expect) {
         expect(
           await computed(page, expectation.property, wanted(expectation, themeFile, mode)),
-          `${specimen.id} ${expectation.property} must change with the theme in ${mode} mode`,
+          `${part.id} ${expectation.property} must change with the theme in ${mode} mode`,
         ).not.toBe(await computed(page, expectation.property, wanted(expectation, fixture, mode)));
       }
     }
@@ -159,6 +167,80 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
   expect(css).not.toMatch(/--color-(?:blue|red|white|black)/);
   expect(css).toContain('.bg-primary');
 });
+
+// An open menu (docs/adr/0047). It opens only with JavaScript, so the modes are next-themes' classes.
+const MENU_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
+const menuScript = await bundleOpenMenu();
+
+/** Renders the open menu in a page and waits until it has faded and zoomed in. */
+async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
+  await page.setContent(htmlPage(css, '<div id="root"></div>', htmlClass));
+  await page.addScriptTag({ content: menuScript });
+  const menu = page.getByRole('menu', { name: 'Theme' });
+  // Until Radix has placed it, the menu is off screen and not animating yet.
+  await expect(menu).toBeInViewport();
+  await expect(menu).toHaveCSS('opacity', '1');
+  await menu.evaluate(async (element) => {
+    await Promise.all(element.getAnimations().map((animation) => animation.finished));
+  });
+  return menu;
+}
+
+/** Checks one computed style of an element against a theme value in the page. */
+async function expectStyle(
+  page: Page,
+  element: Locator,
+  property: Expectation['property'],
+  value: string,
+): Promise<void> {
+  await expect(element, property).toHaveCSS(property, await computed(page, property, value));
+}
+
+for (const theme of THEMES) {
+  for (const mode of MENU_MODES) {
+    test(`an open menu takes its styles from ${theme.name}, in ${mode.name}`, async ({ page }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const menu = await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
+      const t = mode.look === 'light' ? theme.tokens : inDark(theme.tokens);
+      // An item takes the accent colours only while it is focused; the chosen one says so.
+      const system = menu.getByRole('menuitemradio', { name: 'System' });
+      await expect(system).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+      await expectStyle(page, system, 'color', t.color['popover-foreground']);
+      await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+        'aria-checked',
+        'true',
+      );
+      for (const part of MENU_PARTS) {
+        const element = page.locator(`[data-slot="${part.slot}"]`).first();
+        if (part.focus === true) await element.focus();
+        for (const expectation of part.expect) {
+          await expectStyle(
+            page,
+            element,
+            expectation.property,
+            wanted(expectation, theme.tokens, mode.look),
+          );
+        }
+      }
+    });
+
+    // Radix renders the menu into a portal at the end of the body, outside the landmarks, as a
+    // popup of its button; so `region` (all content in landmarks) does not apply to it.
+    test(`an open menu passes the axe accessibility checks with ${theme.name}, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
+      const results = await new AxeBuilder({ page })
+        .include('[data-slot="dropdown-menu-content"]')
+        .disableRules(['region'])
+        .analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
+        [],
+      );
+    });
+  }
+}
 
 for (const theme of THEMES) {
   for (const mode of MODES) {

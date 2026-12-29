@@ -420,19 +420,6 @@ export const SPECIMENS: readonly Specimen[] = [
   },
 ];
 
-/**
- * Components this static page cannot show: a menu's content renders only in the browser, into a
- * portal, once the menu is open. apps/web/e2e/theme.spec.ts opens the app's theme menu and checks
- * that its content takes the theme's colours in both modes and passes axe (docs/adr/0043).
- */
-export const SHOWN_IN_THE_APP: readonly string[] = [
-  'DropdownMenuContent',
-  'DropdownMenuLabel',
-  'DropdownMenuRadioGroup',
-  'DropdownMenuRadioItem',
-  'DropdownMenuSeparator',
-];
-
 /** The page the test renders: one landmark, one labelled region per specimen. */
 export function Gallery(): ReactNode {
   return (
