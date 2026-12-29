@@ -178,8 +178,8 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     // Alice is signed in with another address: the link is not hers, and stays open for bob.
     await alice.goto(link);
-    // The link's token leaves in no Referer header.
-    await expect(alice.locator('meta[name="referrer"]')).toHaveAttribute('content', 'no-referrer');
+    // The link's token leaves this site in no Referer header.
+    await expect(alice.locator('meta[name="referrer"]')).toHaveAttribute('content', 'same-origin');
     await alice.getByRole('button', { name: 'Accept invitation' }).click();
     await expect(alice.getByText('This invitation went to another address.')).toBeVisible();
 

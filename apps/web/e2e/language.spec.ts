@@ -170,7 +170,14 @@ test('switching keeps the query string: an invitation link keeps its token', asy
   await signInAsAlice(page, link);
   await expect(page).toHaveURL(`${String(baseURL)}${link}`);
   await expect(page.getByRole('heading', { name: 'Accept the invitation' })).toBeVisible();
+  // The page's referrer policy lets its forms send our Origin (docs/adr/0045).
+  const switched = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' && new URL(request.url()).pathname === '/preferences/locale',
+  );
   await pickLanguage(page, 'Language', 'Deutsch');
+  const headers = await (await switched).allHeaders();
+  expect(headers['origin']).toBe(new URL(String(baseURL)).origin);
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(page).toHaveURL(`${String(baseURL)}${link}`);
   await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();

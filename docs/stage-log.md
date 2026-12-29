@@ -2267,6 +2267,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - `layout.spec.ts`: the `<noscript>` form keeps an invitation link in the app area; the route answers the attack cases and an over-long path with a 303 home, keeps an encoded line break encoded and only in `Location`, and keeps a query and fragment;
   - `bff.test.ts`: login returns to the resolved path, and home for dot segments, tabs and line breaks.
 - A `returnTo` over 2048 characters now switches the language and returns home; it was a 422.
+- The invitation page's referrer policy is `same-origin` (ADR 0035 amended). Under `no-referrer` its forms posted with `Origin: null`, so the language switch there was refused with 403; the new e2e tests found it. The token still never reaches another site in a Referer.
 - Handbook: ADR 0045, with ADR 0009, 0040 and 0044 amended and the ADR index row; `using-the-foundation.md` describes the way back, and the deferred table loses the query-string row; the README's status line: through Stage 41.
 
 **Decisions**

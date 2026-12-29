@@ -12,8 +12,10 @@ import { AcceptInvitation } from './accept-invitation.tsx';
 // the query, so this page is not among its protected paths). Accepting is a button, not the visit:
 // a mail scanner that opens the link uses nothing up.
 
-// The link's token must not leave in a Referer header.
-export const metadata: Metadata = { referrer: 'no-referrer' };
+// The link's token must not leave this site in a Referer header. `same-origin`, not `no-referrer`:
+// under `no-referrer` a form on this page (the language switch) posts with `Origin: null`, which
+// the same-origin check refuses (docs/adr/0045).
+export const metadata: Metadata = { referrer: 'same-origin' };
 
 export default async function AcceptInvitationPage({
   searchParams,

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
-- Amends: docs/adr/0009 (the login's `returnTo` check), docs/adr/0040 (what the form sends back), docs/adr/0044 (the deferred query string)
+- Amends: docs/adr/0009 (the login's `returnTo` check), docs/adr/0035 (the invitation page's referrer policy), docs/adr/0040 (what the form sends back), docs/adr/0044 (the deferred query string)
 
 ## Context
 
@@ -23,7 +23,7 @@ The language switcher sent only the path back to `POST /preferences/locale` (ADR
 - **It returns the resolved form** (path, query, fragment), so the value the route redirects to is the value that was checked. Percent-encoded characters stay encoded, so `%0d%0a` in a query reaches the `Location` header as text, never as a line break.
 - **One function for both callers.** The login's `returnTo` (`auth-service.ts`) gets the same hardening.
 - **The token stays out of other places.**
-  - The invitation page keeps `referrer: no-referrer` (ADR 0035), so the form's POST and the redirect send no Referer with the token.
+  - The invitation page's referrer policy becomes `same-origin` (it was `no-referrer`, ADR 0035). Under `no-referrer` a browser posts a form with `Origin: null`, so the switch on that page was refused with 403, with or without the query. Under `same-origin` the token goes in a Referer only to this site, never to another one. Rejected: accepting `Origin: null` on the route, which would weaken its check against other sites.
   - The token travels in the POST body and in a same-origin `Location`; the route answers `cache-control: no-store`, request bodies are not logged, and span names carry no query (ADR 0017).
   - The page's query is written into the header's hidden fields. A page that receives a secret should not take it in its query at all: the URL already reaches history and the address bar, and now the page's HTML too. The invitation page renders its token anyway.
 
