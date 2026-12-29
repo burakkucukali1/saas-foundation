@@ -5,7 +5,7 @@ import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { RolesPanel } from '../src/app/t/[tenantSlug]/roles-panel.tsx';
+import { RolesPanel } from '../src/app/(app)/t/[tenantSlug]/roles-panel.tsx';
 import { rolesQueryKey, type Roles } from '../src/lib/tenant-schemas.ts';
 
 // The roles panel's first render, from roles already in the query cache (as the server's prefetch

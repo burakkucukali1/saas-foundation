@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { navigationOf } from '../src/lib/navigation.ts';
+import { APP_HOME, navigationOf, PROTECTED_PATHS, SIGN_IN_HREF } from '../src/lib/navigation.ts';
+
+describe("the app's home", () => {
+  it('is protected by the proxy, with the account and the tenant pages', () => {
+    for (const path of [APP_HOME, `${APP_HOME}/x`, '/account', '/t/north', '/t/north/']) {
+      expect(PROTECTED_PATHS.test(path), path).toBe(true);
+    }
+  });
+
+  it('leaves the public pages and look-alike paths alone', () => {
+    for (const path of ['/', '/apple', '/application', '/accounts', '/team', '/no-such-page']) {
+      expect(PROTECTED_PATHS.test(path), path).toBe(false);
+    }
+  });
+
+  it('is where signing in returns to', () => {
+    expect(SIGN_IN_HREF).toBe(`/auth/login?returnTo=${APP_HOME}`);
+  });
+});
 
 // The sidebar's links (docs/adr/0025): pages that exist, and the one shown now marked.
 
@@ -9,18 +27,26 @@ const tenants = [
 ];
 
 describe('the navigation', () => {
-  it('offers home only to a viewer who is not signed in', () => {
-    expect(navigationOf('/', [], false)).toEqual({
-      app: [{ key: 'home', href: '/', current: true }],
+  it("offers the app's home only to a viewer who is not signed in", () => {
+    expect(navigationOf('/app', [], false)).toEqual({
+      app: [{ key: 'home', href: '/app', current: true }],
     });
   });
 
   it('offers the account to a signed-in viewer and marks the page shown', () => {
     const { app } = navigationOf('/account', [], true);
     expect(app).toEqual([
-      { key: 'home', href: '/', current: false },
+      { key: 'home', href: '/app', current: false },
       { key: 'account', href: '/account', current: true },
     ]);
+  });
+
+  it("leads home to the app's home, not to the public landing page (docs/adr/0042)", () => {
+    expect(navigationOf('/', [], true).app[0]).toEqual({
+      key: 'home',
+      href: '/app',
+      current: false,
+    });
   });
 
   it("links to the shown tenant's page, roles and members", () => {

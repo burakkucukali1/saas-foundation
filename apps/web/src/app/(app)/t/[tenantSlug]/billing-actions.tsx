@@ -6,7 +6,7 @@ import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { hostedPageSchema, type HostedPageRequest } from '../../../lib/tenant-schemas.ts';
+import { hostedPageSchema, type HostedPageRequest } from '../../../../lib/tenant-schemas.ts';
 
 // The billing panel's buttons, through the backend-for-frontend (/api/tenants/.../billing). Buying
 // and managing go to the payment provider's hosted pages: the browser leaves for the page the

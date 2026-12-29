@@ -55,7 +55,7 @@ vi.mock('@tanstack/react-query', () => ({
   }),
 }));
 
-const { BillingPanel } = await import('../src/app/t/[tenantSlug]/billing-panel.tsx');
+const { BillingPanel } = await import('../src/app/(app)/t/[tenantSlug]/billing-panel.tsx');
 
 async function render(billing: Billing | undefined): Promise<string> {
   return renderToStaticMarkup(await BillingPanel({ tenantSlug: 'north', billing }));

@@ -24,9 +24,9 @@ import {
   roleLabel,
   roleValue,
   type RoleChoice,
-} from '../../../lib/member-form.ts';
-import { emailLocaleOf } from '../../../lib/notification.ts';
-import { refusal } from '../../../lib/role-form.ts';
+} from '../../../../lib/member-form.ts';
+import { emailLocaleOf } from '../../../../lib/notification.ts';
+import { refusal } from '../../../../lib/role-form.ts';
 import {
   invitationsQueryKey,
   invitationsSchema,
@@ -38,7 +38,7 @@ import {
   type Invitation,
   type Member,
   type Roles,
-} from '../../../lib/tenant-schemas.ts';
+} from '../../../../lib/tenant-schemas.ts';
 
 // The members of one tenant, read, invited, given another role and removed through the
 // backend-for-frontend (/api/tenants/...), which adds the user's token on the server. The tenancy

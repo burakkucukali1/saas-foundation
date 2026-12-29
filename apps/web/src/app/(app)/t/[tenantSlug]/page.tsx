@@ -5,9 +5,9 @@ import { TenantSwitcher } from '@workspace/web-core/tenant-switcher';
 import { notFound, redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { panelState } from '../../../lib/panel.ts';
-import { membersQueryKey, rolesQueryKey } from '../../../lib/tenant-schemas.ts';
-import { currentUser } from '../../../server/session.ts';
+import { panelState } from '../../../../lib/panel.ts';
+import { membersQueryKey, rolesQueryKey } from '../../../../lib/tenant-schemas.ts';
+import { currentUser } from '../../../../server/session.ts';
 import {
   billingOf,
   entitlementsOf,
@@ -18,7 +18,7 @@ import {
   reportFailure,
   rolesOf,
   tenantBySlug,
-} from '../../../server/tenant-data.ts';
+} from '../../../../server/tenant-data.ts';
 import { ActivityPanel } from './activity-panel.tsx';
 import { BillingPanel } from './billing-panel.tsx';
 import { MembersPanel } from './members-panel.tsx';

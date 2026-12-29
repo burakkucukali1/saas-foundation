@@ -177,17 +177,27 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
 }) => {
   await signInAsAlice(page, '/t/' + NORTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  await page.goto('/');
+  await page.goto('/app');
   await expect(page.getByTestId('tenant-list')).toContainText(SOUTH.name);
   await expect(page.getByTestId('tenant-list')).not.toContainText(WEST.name);
 
+  // In the app's frame (docs/adr/0042), with her own sidebar and the way back to the app's home.
   const response = await page.goto(`/t/${WEST.slug}`);
   expect(response?.status()).toBe(404);
   await expect(page.getByTestId('not-found')).toBeVisible();
   await expect(page.locator('body')).not.toContainText(WEST.name);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  await expect(page.getByTestId('header-user')).toContainText('alice');
+  await expect(page.getByRole('link', { name: 'Back to the start page' })).toHaveAttribute(
+    'href',
+    '/app',
+  );
+  const foreignPage = await page.locator('main').innerText();
 
   // The same answer as for a tenant that does not exist at all.
   expect((await page.goto('/t/no-such-tenant'))?.status()).toBe(404);
+  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeVisible();
+  expect(await page.locator('main').innerText()).toBe(foreignPage);
   const foreign = await page.request.get(`/api/tenants/${WEST.slug}/roles`);
   const missing = await page.request.get('/api/tenants/no-such-tenant/roles');
   expect(foreign.status()).toBe(404);
@@ -351,7 +361,7 @@ test('the pages pass the axe checks and carry the security headers', async ({ pa
   const tenantPage = await new AxeBuilder({ page }).analyze();
   expect(tenantPage.violations.map((violation) => violation.id)).toEqual([]);
 
-  const response = await page.goto('/');
+  const response = await page.goto('/app');
   const headers = response?.headers() ?? {};
   expect(headers['content-security-policy']).toMatch(
     /script-src 'self' 'nonce-[^']+' 'strict-dynamic'/,
@@ -367,6 +377,6 @@ test('the browser’s language picks the locale', async ({ browser }) => {
   const page = await context.newPage();
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await expect(page.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Anmelden' })).toBeVisible();
   await context.close();
 });

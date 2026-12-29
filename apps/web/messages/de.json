@@ -15,14 +15,19 @@
     "changeLanguage": "Sprache wechseln",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
-    "signedInAs": "Angemeldet als {username}"
+    "signedInAs": "Angemeldet als {username}",
+    "sections": "Bereiche",
+    "openApp": "Zur App",
+    "section": {
+      "features": "Funktionen",
+      "pricing": "Preise"
+    }
   },
   "locales": {
     "en": "English",
     "de": "Deutsch"
   },
   "home": {
-    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
     "tenants": "Ihre Mandanten",
     "noTenants": "Sie sind noch Mitglied keines Mandanten.",
     "create": {
@@ -38,7 +43,6 @@
       "failed": "Der Mandant konnte nicht angelegt werden. Bitte versuchen Sie es später erneut."
     },
     "welcome": "Willkommen",
-    "intro": "Ein Ausgangspunkt für ein Produkt: Melden Sie sich an, um Ihre Mandanten zu sehen.",
     "placeholder": "Platzhalter",
     "cards": {
       "start": {
@@ -55,6 +59,91 @@
       }
     },
     "tenantsFailed": "Ihre Mandanten konnten nicht geladen werden. Versuchen Sie es später erneut."
+  },
+  "landing": {
+    "placeholder": "Platzhalter",
+    "loginFailed": "Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.",
+    "hero": {
+      "title": "Die Arbeit Ihres Teams an einem Ort",
+      "lead": "Ein Ausgangspunkt für ein Produkt: eigene Bereiche für Teams, Mitglieder und Rollen, Tarife und Abrechnung. Ersetzen Sie diesen Text durch das, was Ihr Produkt tut.",
+      "cta": "Jetzt starten",
+      "signIn": "Anmelden"
+    },
+    "features": {
+      "title": "Funktionen",
+      "lead": "Womit jedes Produkt auf dieser Grundlage beginnt.",
+      "items": {
+        "tenants": {
+          "title": "Ein Bereich pro Team",
+          "body": "Jedes Team arbeitet in seinem eigenen Mandanten, getrennt von allen anderen."
+        },
+        "team": {
+          "title": "Mitglieder und Rollen",
+          "body": "Laden Sie Personen ein und legen Sie mit Rollen fest, was jede tun darf."
+        },
+        "security": {
+          "title": "Verlässliche Anmeldung",
+          "body": "Eine Anmeldung für alle Teile des Produkts, mit Ihren eigenen Regeln."
+        },
+        "billing": {
+          "title": "Tarife und Abrechnung",
+          "body": "Tarife mit Grenzen, gebucht und geändert auf der Seite des Zahlungsanbieters."
+        },
+        "notifications": {
+          "title": "Benachrichtigungen",
+          "body": "Neuigkeiten auf der Seite und per E-Mail, für alle, die sie wünschen."
+        },
+        "languages": {
+          "title": "In Ihrer Sprache",
+          "body": "Jede Seite in jeder Sprache, die das Produkt anbietet."
+        }
+      }
+    },
+    "pricing": {
+      "title": "Preise",
+      "lead": "Platzhalter für Tarife und Preise: Ein Produkt legt seine eigenen fest.",
+      "choose": "Jetzt starten",
+      "note": "Beispielhafte Stufen und Preise, nicht die Tarife des Produkts: Ein Produkt ersetzt sie durch seine eigenen.",
+      "tiers": {
+        "starter": {
+          "name": "Starter",
+          "description": "Für eine Person zum Ausprobieren.",
+          "price": "0 €",
+          "period": "pro Monat",
+          "points": {
+            "one": "Ein Mitglied",
+            "two": "Benachrichtigungen per E-Mail",
+            "three": "Hilfe aus der Community"
+          }
+        },
+        "team": {
+          "name": "Team",
+          "description": "Für ein Team, das zusammenarbeitet.",
+          "price": "29 €",
+          "period": "pro Monat",
+          "points": {
+            "one": "Bis zu 25 Mitglieder",
+            "two": "Eigene Rollen",
+            "three": "Hilfe per E-Mail"
+          }
+        },
+        "business": {
+          "name": "Business",
+          "description": "Für größere Organisationen.",
+          "price": "Auf Anfrage",
+          "period": "pro Jahr",
+          "points": {
+            "one": "Beliebig viele Mitglieder",
+            "two": "Ein Aktivitätsprotokoll",
+            "three": "Hilfe bei der Einrichtung"
+          }
+        }
+      }
+    },
+    "footer": {
+      "label": "Fußzeile",
+      "note": "{product}: Platzhaltertext, den ein Produkt ersetzt."
+    }
   },
   "account": {
     "title": "Ihr Konto",

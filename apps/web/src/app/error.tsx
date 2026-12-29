@@ -4,8 +4,9 @@ import { ErrorFallback } from '@workspace/web-core/error-fallback';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 
-// The error boundary of every page below the root layout. It shows no detail of the error: the
-// server logged it, under the digest Next.js gives it.
+// The error boundary of every page below the root layout; (app)/error.tsx and (public)/error.tsx
+// show it inside their frame (docs/adr/0042). It shows no detail of the error: the server logged
+// it, under the digest Next.js gives it.
 export default function PageError({ reset }: { readonly reset: () => void }): ReactNode {
   const t = useTranslations('errors');
   return (

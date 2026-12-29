@@ -15,14 +15,19 @@
     "changeLanguage": "Change language",
     "signIn": "Sign in",
     "signOut": "Sign out",
-    "signedInAs": "Signed in as {username}"
+    "signedInAs": "Signed in as {username}",
+    "sections": "Sections",
+    "openApp": "Open the app",
+    "section": {
+      "features": "Features",
+      "pricing": "Pricing"
+    }
   },
   "locales": {
     "en": "English",
     "de": "Deutsch"
   },
   "home": {
-    "loginFailed": "Sign-in failed. Please try again.",
     "tenants": "Your tenants",
     "noTenants": "You are not a member of any tenant yet.",
     "create": {
@@ -38,7 +43,6 @@
       "failed": "The tenant could not be made. Please try again later."
     },
     "welcome": "Welcome",
-    "intro": "A starting point for a product: sign in to see your tenants.",
     "placeholder": "Placeholder",
     "cards": {
       "start": {
@@ -55,6 +59,91 @@
       }
     },
     "tenantsFailed": "Your tenants could not be loaded. Try again later."
+  },
+  "landing": {
+    "placeholder": "Placeholder",
+    "loginFailed": "Sign-in failed. Please try again.",
+    "hero": {
+      "title": "Run your team’s work in one place",
+      "lead": "A starting point for a product: teams of their own, members and roles, plans and billing. Replace this text with what your product does.",
+      "cta": "Get started",
+      "signIn": "Sign in"
+    },
+    "features": {
+      "title": "Features",
+      "lead": "What every product built on this foundation starts with.",
+      "items": {
+        "tenants": {
+          "title": "A space per team",
+          "body": "Each team works in its own tenant, apart from every other."
+        },
+        "team": {
+          "title": "Members and roles",
+          "body": "Invite people, and decide with roles what each of them may do."
+        },
+        "security": {
+          "title": "Sign-in you can trust",
+          "body": "One sign-in for every part of the product, with your own rules."
+        },
+        "billing": {
+          "title": "Plans and billing",
+          "body": "Plans with limits, bought and changed on the payment provider’s page."
+        },
+        "notifications": {
+          "title": "Notifications",
+          "body": "News on the page and by email, for those who ask for it."
+        },
+        "languages": {
+          "title": "In your language",
+          "body": "Every page in each language the product offers."
+        }
+      }
+    },
+    "pricing": {
+      "title": "Pricing",
+      "lead": "Placeholder plans and prices: a product sets its own.",
+      "choose": "Get started",
+      "note": "Example tiers and prices, not the product’s plans: a product replaces them with its own.",
+      "tiers": {
+        "starter": {
+          "name": "Starter",
+          "description": "For one person trying it out.",
+          "price": "€0",
+          "period": "per month",
+          "points": {
+            "one": "One member",
+            "two": "Email notifications",
+            "three": "Community help"
+          }
+        },
+        "team": {
+          "name": "Team",
+          "description": "For a team that works together.",
+          "price": "€29",
+          "period": "per month",
+          "points": {
+            "one": "Up to 25 members",
+            "two": "Roles of your own",
+            "three": "Email help"
+          }
+        },
+        "business": {
+          "name": "Business",
+          "description": "For larger organisations.",
+          "price": "Ask us",
+          "period": "per year",
+          "points": {
+            "one": "Any number of members",
+            "two": "An activity log",
+            "three": "Help with setting up"
+          }
+        }
+      }
+    },
+    "footer": {
+      "label": "Footer",
+      "note": "{product}: placeholder text, for a product to replace."
+    }
   },
   "account": {
     "title": "Your account",

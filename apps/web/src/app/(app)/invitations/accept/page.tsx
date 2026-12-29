@@ -3,8 +3,8 @@ import { Alert } from '@workspace/ui';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { acceptInvitationSchema } from '../../../lib/tenant-schemas.ts';
-import { currentUser } from '../../../server/session.ts';
+import { acceptInvitationSchema } from '../../../../lib/tenant-schemas.ts';
+import { currentUser } from '../../../../server/session.ts';
 import { AcceptInvitation } from './accept-invitation.tsx';
 
 // The page an invitation's link opens: /invitations/accept?token=... (docs/adr/0035). It needs a

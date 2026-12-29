@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components)
+- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only)
 
 ## Context
 
@@ -63,7 +63,7 @@ jump, and what "per viewer" means for a viewer who is not signed in.
 
 ## Consequences
 
-- Every page has the same frame, and the language can be changed on every page.
+- Every page has the same frame, and the language can be changed on every page. (Since docs/adr/0042, this frame is the signed-in app area's, in `(app)/layout.tsx`; what follows about the root layout applies to it.)
 - The layout reads the session and the viewer's tenants on every full page load. The page and the
   layout share one answer per render (`myTenants` is wrapped in React's `cache`), so pages that
   asked already ask no more; other pages ask once (unverified: no test counts the requests). A

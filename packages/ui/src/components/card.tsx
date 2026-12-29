@@ -1,6 +1,7 @@
 // shadcn/ui's Card (shadcn add card), with the theme's tokens only (docs/adr/0041): no shadow
 // token, the header's rows and the action's column come from the grid's own auto tracks
-// instead of arbitrary track lists, and the title is an h2.
+// instead of arbitrary track lists, and the title is an h2 or the heading it is given.
+import { Slot } from 'radix-ui';
 import type * as React from 'react';
 import { cn } from '../lib/utils.ts';
 
@@ -30,10 +31,20 @@ function CardHeader({ className, ...props }: React.ComponentProps<'div'>): React
   );
 }
 
-// The title is a heading (shadcn's is a div), so every card names a section of the page.
-function CardTitle({ className, ...props }: React.ComponentProps<'h2'>): React.ReactNode {
+// The title is a heading (shadcn's is a div), so every card names a section of the page: an h2, or
+// the heading it is given (asChild), for cards inside a section of their own.
+function CardTitle({
+  className,
+  asChild = false,
+  ...props
+}: React.ComponentProps<'h2'> & { asChild?: boolean }): React.ReactNode {
+  const Comp = asChild ? Slot.Root : 'h2';
   return (
-    <h2 data-slot="card-title" className={cn('leading-none font-semibold', className)} {...props} />
+    <Comp
+      data-slot="card-title"
+      className={cn('leading-none font-semibold', className)}
+      {...props}
+    />
   );
 }
 

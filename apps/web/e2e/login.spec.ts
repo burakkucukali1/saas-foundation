@@ -42,7 +42,7 @@ test('signs in with Keycloak and signs out again', async ({ page, context, baseU
 
   await page.getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(`${String(baseURL)}/`);
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
   expect((await context.cookies(String(baseURL))).map((entry) => entry.name)).not.toContain(
     sessionCookie,
   );
@@ -50,7 +50,8 @@ test('signs in with Keycloak and signs out again', async ({ page, context, baseU
   // The old cookie is worthless: the server-side session ended at once.
   if (cookie !== undefined) await context.addCookies([cookie]);
   await page.goto('/');
-  await expect(page.getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await expect(page).toHaveURL(`${String(baseURL)}/`);
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
 
   // Keycloak's session ended too: the next login asks for the password again.
   await page.goto('/account');

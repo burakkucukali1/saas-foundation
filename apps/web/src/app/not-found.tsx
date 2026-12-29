@@ -1,20 +1,13 @@
-import Link from 'next/link';
-import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { NotFoundContent } from './_shell/not-found-content.tsx';
+import { PublicFrame } from './_shell/public-frame.tsx';
 
-// Also what a tenant page shows to someone who is not a member: it does not tell whether the tenant
-// exists.
-export default async function NotFound(): Promise<ReactNode> {
-  const t = await getTranslations('errors');
+// An address that matches no page: a public page, in the public frame (docs/adr/0042). A tenant
+// page's notFound() is (app)/not-found.tsx, in the app's frame.
+export default function NotFound(): ReactNode {
   return (
-    <main className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold" data-testid="not-found">
-        {t('notFoundTitle')}
-      </h1>
-      <p>{t('notFoundBody')}</p>
-      <Link className="text-primary underline underline-offset-4" href="/">
-        {t('backHome')}
-      </Link>
-    </main>
+    <PublicFrame contentClassName="mx-auto w-full max-w-lg px-4 py-12">
+      <NotFoundContent home="/" />
+    </PublicFrame>
   );
 }

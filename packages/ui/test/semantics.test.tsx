@@ -28,6 +28,15 @@ describe('CardTitle', () => {
   it('is a heading, so every card names a section of the page', () => {
     expect(renderToStaticMarkup(<CardTitle>Workspace</CardTitle>)).toMatch(/^<h2 /);
   });
+
+  it('is the heading it is given inside a section of its own (asChild)', () => {
+    const html = renderToStaticMarkup(
+      <CardTitle asChild>
+        <h3>Team plan</h3>
+      </CardTitle>,
+    );
+    expect(html).toMatch(/^<h3 data-slot="card-title" class="[^"]*font-semibold/);
+  });
 });
 
 describe('Alert', () => {

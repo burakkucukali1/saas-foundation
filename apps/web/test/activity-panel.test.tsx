@@ -31,7 +31,7 @@ vi.mock('next-intl/server', () => ({
   getFormatter: () => Promise.resolve(createFormatter({ locale: 'en', timeZone: 'UTC' })),
 }));
 
-const { ActivityPanel } = await import('../src/app/t/[tenantSlug]/activity-panel.tsx');
+const { ActivityPanel } = await import('../src/app/(app)/t/[tenantSlug]/activity-panel.tsx');
 
 async function render(records: AuditRecords | undefined): Promise<string> {
   return renderToStaticMarkup(await ActivityPanel({ records }));

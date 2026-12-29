@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { cache } from 'react';
 import { isSidebarCollapsed, preferenceCookieNames } from '../lib/preferences.ts';
 import { webRuntime } from './runtime.ts';
 
@@ -13,8 +14,11 @@ export interface SignedInUser {
   readonly username: string;
 }
 
-/** The signed-in user for a server component (refreshing the session when needed), or undefined. */
-export async function currentUser(): Promise<SignedInUser | undefined> {
+/**
+ * The signed-in user for a server component (refreshing the session when needed), or undefined.
+ * Once per request: a layout and its page both ask, and must not refresh the session twice.
+ */
+export const currentUser = cache(async (): Promise<SignedInUser | undefined> => {
   // cookies() first: it makes the page dynamic, so nothing here runs at build time.
   const jar = await cookies();
   const runtime = await webRuntime();
@@ -22,7 +26,7 @@ export async function currentUser(): Promise<SignedInUser | undefined> {
   return session === undefined
     ? undefined
     : { subject: session.subject, username: session.username };
-}
+});
 
 /** The viewer's sidebar choice of this browser (docs/adr/0025): no user data, so pages may have it. */
 export interface SidebarPreference {
