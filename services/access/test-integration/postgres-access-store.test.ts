@@ -168,7 +168,10 @@ describe('postgresAccessStore', () => {
   it('writes each change’s event to the outbox in the same transaction, and none for a refused one', async () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);
-    await expect(addRole(TENANT_A, role(2, 'readers'))).rejects.toThrow(AccessConflictError);
+    await expect(addRole(TENANT_A, role(2, 'readers'))).rejects.toMatchObject({
+      name: 'AccessConflictError',
+      reason: 'name-taken',
+    });
     const given = assignment(1, {
       role: { kind: 'tenant', roleId: readers.id },
       scope: { kind: 'tenant' },

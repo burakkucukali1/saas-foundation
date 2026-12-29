@@ -1,6 +1,6 @@
 import type { Request, Response, Router } from 'express';
 import { z } from 'zod';
-import { HttpProblem, PROBLEM_CONTENT_TYPE } from './problem.ts';
+import { HttpProblem, PROBLEM_CODE, PROBLEM_CONTENT_TYPE } from './problem.ts';
 import { bindRequestTenant, HEALTH_PATH_PREFIX, markTenantAuthorized } from './request-context.ts';
 import { parseBody, parseParams, parseQuery } from './validation.ts';
 
@@ -154,6 +154,7 @@ const PROBLEM_SCHEMA: JsonSchema = {
     title: { type: 'string' },
     status: { type: 'integer' },
     detail: { type: 'string' },
+    code: { type: 'string', pattern: PROBLEM_CODE.source },
     requestId: { type: 'string' },
     errors: {
       type: 'array',

@@ -42,4 +42,6 @@ export {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from './components/native-select.tsx';
+// Sonner's toasts (docs/adr/0049). The web app calls `toast` in one place, its useToasts.
+export { Toaster, toast, type ToasterLabels } from './components/sonner.tsx';
 export { cn } from './lib/utils.ts';

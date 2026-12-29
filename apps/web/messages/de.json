@@ -28,6 +28,10 @@
       "light": "Hell",
       "dark": "Dunkel",
       "system": "System"
+    },
+    "toasts": {
+      "region": "Meldungen (Alt+T)",
+      "close": "Meldung schließen"
     }
   },
   "locales": {
@@ -45,9 +49,9 @@
       "submit": "Mandanten anlegen",
       "submitting": "Der Mandant wird angelegt…",
       "unverified": "Nur ein Konto mit bestätigter E-Mail-Adresse kann einen Mandanten anlegen.",
-      "conflict": "Dieser Adressname ist vergeben, oder Sie sind bereits Mitglied eines Mandanten.",
       "invalid": "Der Name oder der Adressname wird nicht angenommen.",
-      "failed": "Der Mandant konnte nicht angelegt werden. Bitte versuchen Sie es später erneut."
+      "failed": "Der Mandant konnte nicht angelegt werden.",
+      "created": "{name} ist bereit."
     },
     "welcome": "Willkommen",
     "placeholder": "Platzhalter",
@@ -177,7 +181,6 @@
         "submitting": "Wird angelegt …",
         "created": "Rolle angelegt.",
         "failed": "Die Rolle konnte nicht angelegt werden.",
-        "exists": "Eine Rolle mit diesem Namen gibt es schon.",
         "permissions": "Berechtigungen",
         "permissionsHint": "Mindestens eine auswählen.",
         "denied": "Sie können nur Berechtigungen vergeben, die Sie selbst haben."
@@ -187,7 +190,8 @@
         "label": "Rolle {name} löschen",
         "denied": "Sie dürfen diese Rolle nicht löschen: Sie gewährt mehr, als Sie haben.",
         "conflict": "Die Rolle wurde inzwischen geändert. Sie wird jetzt so gezeigt, wie sie ist; prüfen Sie sie und versuchen Sie es erneut.",
-        "failed": "Die Rolle konnte nicht gelöscht werden."
+        "failed": "Die Rolle konnte nicht gelöscht werden.",
+        "done": "Rolle {name} gelöscht."
       },
       "edit": {
         "submit": "Bearbeiten",
@@ -198,7 +202,6 @@
         "cancel": "Abbrechen",
         "saved": "Rolle gespeichert.",
         "failed": "Die Rolle konnte nicht gespeichert werden.",
-        "conflict": "Eine andere Rolle hat diesen Namen, oder die Rolle wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
         "denied": "Sie können nur Rollen ändern, deren Berechtigungen Sie haben, und nur Berechtigungen vergeben, die Sie selbst haben."
       }
     },
@@ -235,7 +238,10 @@
       "notConfigured": "Kein Zahlungsanbieter ist eingerichtet, daher kann hier nichts gekauft werden.",
       "loadFailed": "Das Abonnement konnte nicht geladen werden.",
       "conflict": "Das Abonnement wurde inzwischen geändert. Laden Sie die Seite neu und versuchen Sie es noch einmal.",
-      "failed": "Der Zahlungsanbieter war nicht erreichbar. Versuchen Sie es noch einmal."
+      "ended": "Das Abonnement endet zum Ende des Zeitraums.",
+      "resumed": "Das Abonnement verlängert sich wieder.",
+      "leaveFailed": "Die Zahlungsseite konnte nicht geöffnet werden.",
+      "renewalFailed": "Das Abonnement konnte nicht geändert werden."
     },
     "notifications": {
       "title": "Benachrichtigungen",
@@ -253,7 +259,9 @@
         "start": "Diese Benachrichtigungen per E-Mail erhalten",
         "stop": "E-Mails abbestellen",
         "noVerifiedEmail": "Ihr Konto hat keine bestätigte E-Mail-Adresse.",
-        "failed": "Die Auswahl konnte nicht gespeichert werden. Bitte erneut versuchen."
+        "failed": "Die Auswahl konnte nicht gespeichert werden.",
+        "started": "Sie erhalten diese Benachrichtigungen jetzt per E-Mail.",
+        "stopped": "Sie erhalten diese Benachrichtigungen nicht mehr per E-Mail."
       }
     },
     "activity": {
@@ -291,15 +299,15 @@
         "submit": "Rolle ändern",
         "label": "Rolle ändern für {subject}",
         "denied": "Sie können nur Rollen vergeben und entziehen, deren Berechtigungen Sie haben.",
-        "conflict": "Der letzte Eigentümer des Mandanten muss die Eigentümerrolle behalten.",
-        "failed": "Die Rolle konnte nicht geändert werden."
+        "failed": "Die Rolle konnte nicht geändert werden.",
+        "done": "Rolle geändert."
       },
       "remove": {
         "submit": "Entfernen",
         "label": "Entfernen: Mitglied {subject}",
         "denied": "Sie können nur Mitglieder entfernen, deren Rollen Sie selbst entziehen könnten.",
-        "conflict": "Der letzte Eigentümer des Mandanten kann nicht entfernt werden.",
-        "failed": "Das Mitglied konnte nicht entfernt werden."
+        "failed": "Das Mitglied konnte nicht entfernt werden.",
+        "done": "Mitglied entfernt."
       },
       "invite": {
         "title": "Mitglied einladen",
@@ -309,8 +317,8 @@
         "submitting": "Wird gesendet …",
         "sent": "Einladung gesendet.",
         "denied": "Sie dürfen keine Mitglieder einladen.",
-        "conflict": "Für diese Adresse gibt es schon eine offene Einladung, oder der Tarif erlaubt keine weiteren Mitglieder.",
-        "failed": "Die Einladung konnte nicht gesendet werden."
+        "failed": "Die Einladung konnte nicht gesendet werden.",
+        "planLimit": "Ihr Tarif erlaubt keine weiteren Mitglieder. Entfernen Sie ein Mitglied, ziehen Sie eine Einladung zurück oder ändern Sie den Tarif."
       },
       "invitations": {
         "title": "Offene Einladungen",
@@ -321,8 +329,8 @@
           "submit": "Zurückziehen",
           "label": "Einladung an {email} zurückziehen",
           "denied": "Sie dürfen keine Einladungen zurückziehen.",
-          "conflict": "Die Einladung konnte nicht zurückgezogen werden.",
-          "failed": "Die Einladung konnte nicht zurückgezogen werden."
+          "failed": "Die Einladung konnte nicht zurückgezogen werden.",
+          "done": "Einladung zurückgezogen."
         }
       },
       "hidden": "Sie können die Mitglieder dieses Mandanten nicht sehen: Ihre Rolle erlaubt es nicht."
@@ -333,7 +341,25 @@
     "retry": "Erneut versuchen",
     "notFoundTitle": "Nicht gefunden",
     "notFoundBody": "Diese Seite gibt es nicht, oder Sie sind nicht Mitglied ihres Mandanten.",
-    "backHome": "Zur Startseite"
+    "backHome": "Zur Startseite",
+    "because": "{what} {reason}",
+    "reasons": {
+      "signedOut": "Sie sind abgemeldet. Melden Sie sich erneut an.",
+      "denied": "Ihre Rolle erlaubt es nicht.",
+      "notFound": "Das Ziel gibt es nicht mehr.",
+      "conflict": "Es gab inzwischen eine Änderung. Laden Sie die Seite neu und versuchen Sie es erneut.",
+      "invalid": "Die Angaben wurden nicht akzeptiert.",
+      "tooMany": "Zu viele Anfragen. Warten Sie einen Moment und versuchen Sie es erneut.",
+      "unavailable": "Ein Dienst hat nicht geantwortet. Versuchen Sie es später erneut.",
+      "offline": "Es besteht keine Verbindung. Prüfen Sie Ihr Netzwerk und versuchen Sie es erneut.",
+      "planLimit": "Die Grenze des Tarifs ist erreicht.",
+      "dailyLimit": "Die Grenze für heute ist erreicht. Versuchen Sie es morgen erneut.",
+      "alreadyInvited": "Für diese Adresse gibt es schon eine offene Einladung.",
+      "lastOwner": "Ein Mandant muss mindestens einen Eigentümer behalten.",
+      "nameTaken": "Eine Rolle mit diesem Namen gibt es schon.",
+      "slugTaken": "Dieser Adressname ist vergeben.",
+      "hasTenant": "Sie sind bereits Mitglied eines Mandanten."
+    }
   },
   "invitation": {
     "title": "Einladung annehmen",
@@ -343,6 +369,7 @@
     "missing": "Dieser Link enthält keine Einladung. Öffnen Sie den Link aus der E-Mail erneut.",
     "invalid": "Diese Einladung gilt nicht mehr: Sie wurde verwendet, zurückgezogen oder ist abgelaufen.",
     "otherAddress": "Diese Einladung ging an eine andere Adresse. Melden Sie sich mit dem Konto dieser Adresse an, die bestätigt sein muss.",
-    "failed": "Die Einladung konnte nicht angenommen werden. Bitte versuchen Sie es erneut."
+    "failed": "Die Einladung konnte nicht angenommen werden. Bitte versuchen Sie es erneut.",
+    "accepted": "Sie sind {name} beigetreten."
   }
 }

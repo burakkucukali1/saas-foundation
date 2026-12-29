@@ -113,6 +113,12 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).
 
+### Show the result of an action
+
+1. Call `useToasts()` (`apps/web/src/app/_shell/use-toasts.ts`) in the client component: `success` when it worked, `failure(error, what)` when it did not. `failure` adds the reason from the problem's code or status; give it your own words for a reason that means something special here.
+2. Keep what is wrong with a field at the field, and "could not be loaded" in the panel.
+3. When two problems share a status and the user must be told which, give the `HttpProblem` a `code` in the service, and add the code to `apps/web/src/lib/failure.ts` and its words to `errors.reasons` in every locale ([ADR 0049](adr/0049-toasts-and-problem-codes.md)).
+
 ## Switching the payment provider
 
 The billing service talks to providers through one port, `PaymentProvider` in `services/billing/src/application/provider.ts` ([ADR 0037](adr/0037-billing-and-the-payment-provider-port.md)). Choose one with `BILLING_PROVIDER`:
@@ -146,7 +152,7 @@ The locale comes from the language switcher's cookie, else the browser's `Accept
 
 1. Change values in `packages/design-tokens/tokens.json`. Keep its keys: they are fixed by the schema. Colors are lowercase `#rrggbb`, lengths `rem`. `color` holds the light colours, `colorDark` the dark ones, with the same keys ([ADR 0043](adr/0043-dark-and-light-mode.md)).
 2. The web app regenerates `src/app/theme.css` before `next dev` and `next build`. `pnpm keycloak:theme` regenerates the login page's stylesheet and Keycloak's email templates; forgetting it fails `pnpm verify` ([ADR 0026](adr/0026-keycloak-login-theme.md), [ADR 0048](adr/0048-email-provider-port-and-resend.md)).
-3. `pnpm ui:test` runs the component tests with a fixture theme and an accessibility check, in light and dark mode, an open menu included ([ADR 0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md)).
+3. `pnpm ui:test` runs the component tests with a fixture theme and an accessibility check, in light and dark mode, an open menu and toasts included ([ADR 0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md)).
 
 Viewers pick Light, Dark or System in the header of both layouts; the browser keeps the choice, and next-themes applies it before the page paints ([ADR 0043](adr/0043-dark-and-light-mode.md)). Without JavaScript the pages follow the system's colour scheme as a whole, and the header shows no button that needs a script: the theme and language menus and the sidebar's toggle are hidden, the sidebar stays open, the language form takes the menu's place, the tenant switcher shows links, and an error page's retry is a link. The signed-in area's forms need JavaScript, and a notice there says so. The Keycloak login page follows the system's colour scheme, since it cannot read the app's choice ([ADR 0046](adr/0046-the-system-colour-scheme-without-javascript.md)).
 

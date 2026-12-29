@@ -1,12 +1,13 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button } from '@workspace/ui';
+import { Button } from '@workspace/ui';
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { hostedPageSchema, type HostedPageRequest } from '../../../../lib/tenant-schemas.ts';
+import { useToasts } from '../../../_shell/use-toasts.ts';
 
 // The billing panel's buttons, through the backend-for-frontend (/api/tenants/.../billing). Buying
 // and managing go to the payment provider's hosted pages: the browser leaves for the page the
@@ -27,6 +28,7 @@ export function BillingActions({
   readonly current: { readonly cancelAtPeriodEnd: boolean } | undefined;
 }): ReactNode {
   const t = useTranslations('tenant.billing');
+  const toasts = useToasts();
   const router = useRouter();
 
   const leave = useMutation({
@@ -39,6 +41,9 @@ export function BillingActions({
       if (page === undefined) throw new ApiError(502);
       window.location.assign(page.url);
     },
+    onError: (error) => {
+      toasts.failure(error, t('leaveFailed'), { conflict: t('conflict') });
+    },
   });
 
   const renewal = useMutation({
@@ -48,13 +53,16 @@ export function BillingActions({
       });
     },
     // The page reads the subscription again on the server.
-    onSuccess: () => {
+    onSuccess: (_answer, cancelAtPeriodEnd) => {
+      toasts.success(cancelAtPeriodEnd ? t('ended') : t('resumed'));
       router.refresh();
+    },
+    onError: (error) => {
+      toasts.failure(error, t('renewalFailed'), { conflict: t('conflict') });
     },
   });
 
   const busy = leave.isPending || renewal.isPending;
-  const failed = leave.isError ? leave.error : renewal.isError ? renewal.error : undefined;
   return (
     <section className="flex flex-col gap-2">
       <div className="flex flex-wrap gap-2">
@@ -92,11 +100,6 @@ export function BillingActions({
           </>
         )}
       </div>
-      {failed !== undefined && (
-        <Alert variant="destructive">
-          {failed instanceof ApiError && failed.status === 409 ? t('conflict') : t('failed')}
-        </Alert>
-      )}
     </section>
   );
 }

@@ -2493,3 +2493,51 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Retention of `system_emails`, with the notifications and deliveries (ADR 0021).
 - A tool that sends a given-up email again.
 - The two-factor emails have no caller until the two-factor stage.
+
+## Stage 45: toasts (2026-12-30)
+
+**Already there**
+
+- Every form showed its own result in an alert, and mapped statuses to messages by itself. No toast library.
+
+**What changed**
+
+- `Toaster` and `toast` in `packages/ui`: Sonner 2.0.8 through shadcn/ui, styled only by token classes; success, warning and error, closed after six seconds, by a button or by the keyboard.
+- `tokens.json` gains `success` and `warning`, light and dark.
+- `useToasts()` in the web app: one helper that turns a failed request into "what did not happen, and why" in the user's language.
+- A `code` in problem details (additive). The tenancy service sends `already-invited`, `daily-limit`, `plan-limit`, `slug-taken` and `has-tenant`, the access service `last-owner` and `name-taken`; the web app's server passes the code on.
+- Wired: inviting and withdrawing, changing a member's role and removing, creating, editing and deleting roles, the billing buttons, the email switch, making a tenant, accepting an invitation.
+- Actions that said nothing when they worked now do: a withdrawn invitation, a removed member, a deleted role, a changed subscription.
+- A refused invitation, role change, role name or new tenant now says which cause it was; before, one text named two.
+- The member and invitation lists are read again after a refusal too.
+
+**Decisions** (ADR 0049)
+
+- Field problems stay at the field, load failures stay in the panel.
+- Sonner's one fixed stylesheet is allowed in the Content-Security-Policy by its hash, guarded by a unit test.
+- Profile, settings, password-reset and two-factor actions get their toasts in the stages that build them.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: 44 of 44, toasts with both themes, light and dark, axe included.
+- `pnpm test:integration`: 14 of 14 tasks.
+- `pnpm web:e2e`: 65 of 65.
+- `pnpm images:scan`: OK, no CRITICAL vulnerability with a fix. `pnpm copy:drill`: OK.
+
+**Reviews** (architecture, security, database, test: no critical or high; the fixes below were checked by the suites, not reviewed again)
+
+- Found by the e2e tests: Sonner adds its style element empty and fills it then, and the browser refused the empty one. The policy now allows the empty text by its hash too.
+- Architecture, mediums fixed:
+  - the web app's server passed the code of a 409 only: now of every refusal it maps;
+  - member and invitation lists were not read again after a refusal;
+  - some messages named a wrong cause, or two: `last-owner`, `name-taken`, `slug-taken` and `has-tenant` tell them apart.
+- Architecture, lows fixed: the shape of a code is checked where it is made and published in the API; the helper has no unused `warning`; a taken address name is said at its field; notes in older ADRs.
+- Test, mediums fixed: every success toast is asserted, a toast outlives a navigation, taken names stay at the field, the helper has a table test of every reason in both languages. A toast does not wait for focus that arrives by Tab alone; ADR 0049 now says so.
+- Test, lows fixed: the page's clock instead of a sleep, the uncoded conflict.
+- Database, low fixed: two invitations of one address at once.
+
+**Deferred**
+
+- Database, low: a connection or statement timeout under extreme load is a 500, not a 503 (older than this stage).
+- Test, low: more toasts than Sonner shows at once.

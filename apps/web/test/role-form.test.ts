@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { canSubmit, editable, refusal, toggled } from '../src/lib/role-form.ts';
+import { canSubmit, editable, toggled } from '../src/lib/role-form.ts';
 import { newRoleSchema } from '../src/lib/tenant-schemas.ts';
 
-// The rules of the role form: several permissions at once, edits that start from the role, and a
-// message for each kind of refusal.
+// The rules of the role form: several permissions at once, and edits that start from the
+// role.
 
 describe('the role form', () => {
   it('adds and takes away permissions, keeping them sorted and without repeats', () => {
@@ -27,16 +27,6 @@ describe('the role form', () => {
         ['demo.items.write', 'demo.legacy.purge', 'demo.items.read'],
       ),
     ).toEqual(['demo.items.read', 'demo.items.write']);
-  });
-
-  it.each([
-    [403, 'denied'],
-    [409, 'conflict'],
-    [422, 'failed'],
-    [502, 'failed'],
-    [undefined, 'failed'],
-  ] as const)('explains a refusal with status %s as %s', (status, message) => {
-    expect(refusal(status)).toBe(message);
   });
 
   it('accepts as many permissions as the access service allows, and no more', () => {

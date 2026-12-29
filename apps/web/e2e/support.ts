@@ -50,6 +50,11 @@ export async function pickLanguage(page: Page, word: string, language: string): 
   await menu.getByRole('menuitemradio', { name: language }).click();
 }
 
+/** The toasts on the page, by their kind (docs/adr/0049). */
+export function toast(page: Page, kind: 'success' | 'warning' | 'error'): Locator {
+  return page.locator(`[data-sonner-toast][data-type="${kind}"]`);
+}
+
 const REPO_ROOT = path.join(import.meta.dirname, '..', '..', '..');
 
 /** The e2e tenants' ids by slug, which `pnpm web:e2e` learns when it provisions them. */

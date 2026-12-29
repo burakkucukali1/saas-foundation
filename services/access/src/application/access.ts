@@ -138,10 +138,16 @@ export class NotFoundError extends Error {
   }
 }
 
+/** The conflicts a caller has to tell from "changed meanwhile": they do not go away by trying again. */
+export type AccessConflictReason = 'last-owner' | 'name-taken';
+
 export class AccessConflictError extends Error {
-  constructor(message: string) {
+  readonly reason: AccessConflictReason | undefined;
+
+  constructor(message: string, reason?: AccessConflictReason) {
     super(message);
     this.name = 'AccessConflictError';
+    this.reason = reason;
   }
 }
 
@@ -389,7 +395,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
         assignmentsChanged(assignment.subject, correlationId, dependencies.clock()),
       );
       if (result === 'last-owner') {
-        throw new AccessConflictError('The tenant’s last owner cannot be removed.');
+        throw new AccessConflictError('The tenant’s last owner cannot be removed.', 'last-owner');
       }
       if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
     },

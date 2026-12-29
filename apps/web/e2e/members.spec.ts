@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
 import { z } from 'zod';
-import { NORTH, signInAs, unique } from './support.ts';
+import { NORTH, signInAs, toast, unique } from './support.ts';
 
 // Members who are not the owner (docs/adr/0024, 0035): alice, North's owner, invites bob by email.
 // The link reaches Mailpit through the tenancy and notification services; bob signs in on the way
@@ -132,7 +132,7 @@ async function inviteBob(alice: Page): Promise<string> {
   const invite = alice.getByRole('form', { name: 'Invite a member' });
   await invite.getByLabel('Email address').fill(BOB_EMAIL);
   await invite.getByRole('button', { name: 'Send invitation' }).click();
-  await expect(invite.getByText('Invitation sent.')).toBeVisible();
+  await expect(toast(alice, 'success').filter({ hasText: 'Invitation sent.' })).toBeVisible();
   await expect(alice.getByTestId('tenant-invitations')).toContainText(BOB_EMAIL);
   return invitationLink(seen);
 }
@@ -143,6 +143,8 @@ async function bobAccepts(browser: Browser, link: string): Promise<{ bob: Page; 
   await expect(bob.getByRole('heading', { name: 'Accept the invitation' })).toBeVisible();
   await bob.getByRole('button', { name: 'Accept invitation' }).click();
   await expect(bob).toHaveURL(new RegExp(`/t/${NORTH.slug}$`));
+  // The toast of the page before outlives the navigation.
+  await expect(toast(bob, 'success')).toContainText(`You joined ${NORTH.name}.`);
   await expect(bob.getByTestId('tenant-name')).toHaveText(NORTH.name);
   await bob.goto('/account');
   const bobId = (await bob.getByTestId('user-id').textContent())?.trim() ?? '';
@@ -174,7 +176,10 @@ test('bob, invited to North and given a role of its own, can do what the role al
     const invite = alice.getByRole('form', { name: 'Invite a member' });
     await invite.getByLabel('Email address').fill(BOB_EMAIL);
     await invite.getByRole('button', { name: 'Send invitation' }).click();
+    // Said at the field, not in a toast: the address is what has to change.
     await expect(invite.getByRole('alert')).toContainText('open invitation already');
+    await expect(invite.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'true');
+    await expect(toast(alice, 'error')).toHaveCount(0);
 
     // Alice is signed in with another address: the link is not hers, and stays open for bob.
     await alice.goto(link);
@@ -199,6 +204,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await row.getByLabel(`Role of ${bobId}`, { exact: true }).selectOption({ label: readers });
     await row.getByRole('button', { name: `Change role of ${bobId}` }).click();
     await expect(row).toContainText(readers);
+    await expect(toast(alice, 'success').filter({ hasText: 'Role changed.' })).toBeVisible();
     // The running tenancy service published tenancy.member.added.v1: the gauge counts bob.
     await expect(async () => {
       await alice.reload();
@@ -263,9 +269,12 @@ test('bob, invited to North and given a role of its own, can do what the role al
     // The last owner stays; bob can be removed, and North no longer exists for him.
     const me = alice.getByTestId('tenant-member').filter({ hasText: 'you' });
     await me.getByRole('button', { name: /^Remove member / }).click();
-    await expect(me.getByRole('alert')).toContainText('last owner cannot be removed');
+    await expect(toast(alice, 'error')).toHaveText(
+      'The member could not be removed. A tenant must keep at least one owner.',
+    );
     await row.getByRole('button', { name: `Remove member ${bobId}` }).click();
     await expect(alice.getByTestId('tenant-members')).not.toContainText(bobId);
+    await expect(toast(alice, 'success').filter({ hasText: 'Member removed.' })).toBeVisible();
     expect((await bob.goto(`/t/${NORTH.slug}`))?.status()).toBe(404);
     await expect(async () => {
       await alice.reload();
@@ -362,12 +371,16 @@ test("North's plan allows three members, open invitations hold seats, and a four
     const fourth = `${unique('fictional-member')}@example.test`;
     await invite.getByLabel('Email address').fill(fourth);
     await invite.getByRole('button', { name: 'Send invitation' }).click();
-    await expect(invite.getByRole('alert')).toContainText('plan allows no more members');
+    // A limit is a warning, not an error, and names a way out.
+    await expect(toast(alice, 'warning')).toContainText('plan allows no more members');
     expect((await openInvitations(alice)).map((each) => each.email)).not.toContain(fourth);
 
     // Withdrawing one frees its seat.
     const pending = alice.getByTestId('tenant-invitation').first();
     await pending.getByRole('button', { name: /^Withdraw the invitation to / }).click();
+    await expect(
+      toast(alice, 'success').filter({ hasText: 'Invitation withdrawn.' }),
+    ).toBeVisible();
     await expect(async () => {
       await alice.reload();
       const seats = (await memberSubjects(alice)).length + (await openInvitations(alice)).length;

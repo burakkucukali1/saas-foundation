@@ -44,12 +44,12 @@ export function hashSources(): string {
 }
 
 /**
- * Bundles test-browser/open-menu.tsx, with React and Radix, into one script for the page: a menu's
- * content renders only in the browser (docs/adr/0047). Production React, as the app ships it.
+ * Bundles a live page of this folder (live.ts), with React and its libraries, into one script for the
+ * page (docs/adr/0047). Production React, as the app ships it.
  */
-export async function bundleOpenMenu(): Promise<string> {
+export async function bundleLivePage(file: string): Promise<string> {
   const result = await build({
-    input: path.join(PACKAGE_ROOT, 'test-browser/open-menu.tsx'),
+    input: path.join(PACKAGE_ROOT, 'test-browser', file),
     platform: 'browser',
     write: false,
     transform: { define: { 'process.env.NODE_ENV': '"production"' } },
@@ -57,10 +57,10 @@ export async function bundleOpenMenu(): Promise<string> {
     onLog: (level, log, handler) => {
       if (log.code !== 'MODULE_LEVEL_DIRECTIVE') handler(level, log);
     },
-    output: { format: 'iife', name: 'openMenu' },
+    output: { format: 'iife', name: 'livePage' },
   });
   const [chunk, ...rest] = result.output;
-  if (rest.length > 0) throw new Error('the open-menu bundle must be one script');
+  if (rest.length > 0) throw new Error(`the bundle of ${file} must be one script`);
   return chunk.code;
 }
 

@@ -16,6 +16,8 @@
     "accent-foreground": "#03323d",
     "destructive": "#9b2420",
     "destructive-foreground": "#fdf6e4",
+    "success": "#2f6b1f",
+    "warning": "#7a5a00",
     "border": "#93a1a1",
     "input": "#657b83",
     "ring": "#d33682"
@@ -37,6 +39,8 @@
     "accent-foreground": "#fdf6e6",
     "destructive": "#f47d74",
     "destructive-foreground": "#fffdf8",
+    "success": "#9fd356",
+    "warning": "#f0c24b",
     "border": "#586e75",
     "input": "#839496",
     "ring": "#e070a8"

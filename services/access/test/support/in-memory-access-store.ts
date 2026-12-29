@@ -86,7 +86,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     addRole(tenantId, role, event) {
       const { roles } = data(tenantId);
       if ([...roles.values()].some((other) => other.name === role.name)) {
-        return Promise.reject(new AccessConflictError(`duplicate role ${role.name}`));
+        return Promise.reject(new AccessConflictError(`duplicate role ${role.name}`, 'name-taken'));
       }
       roles.set(role.id, role);
       events.push({ ...event, tenantId });
@@ -112,7 +112,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       if (current === undefined) return Promise.resolve('missing');
       if (!sameState(current, previous)) return Promise.resolve('stale');
       if ([...roles.values()].some((other) => other.id !== next.id && other.name === next.name)) {
-        return Promise.reject(new AccessConflictError(`duplicate role ${next.name}`));
+        return Promise.reject(new AccessConflictError(`duplicate role ${next.name}`, 'name-taken'));
       }
       roles.set(next.id, next);
       for (const event of updated) events.push({ ...event, tenantId });

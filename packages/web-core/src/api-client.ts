@@ -8,6 +8,12 @@ import { z } from 'zod';
 const problemSchema = z.looseObject({
   title: z.string().max(200).optional(),
   detail: z.string().max(1000).optional(),
+  /** Which problem of several with this status (docs/adr/0049); one of another shape is dropped. */
+  code: z
+    .string()
+    .regex(/^[a-z][a-z0-9-]{0,62}$/)
+    .optional()
+    .catch(undefined),
 });
 
 export type Problem = z.infer<typeof problemSchema>;

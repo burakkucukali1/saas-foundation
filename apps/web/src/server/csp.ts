@@ -12,6 +12,19 @@
  */
 export const RADIX_FORM_INPUT_STYLE = "'sha256-2cnE1GtP/E924RqY1dke4GjgMTwo242VoJSnZn4Jdcw='";
 
+/**
+ * The one stylesheet a page may add without the nonce (docs/adr/0049): Sonner adds its own when it
+ * loads, always the same text, and has no way to pass a nonce. Its SHA-256, base64. A Sonner update
+ * that changes the text fails test/csp-toasts.test.ts, which names the new hash.
+ */
+export const SONNER_STYLESHEET = "'sha256-StEaX+se6YS7pqjzrzMIA0KaX9zF/8zAhvQXZAe5epY='";
+
+/**
+ * An empty style element, SHA-256, base64: Sonner puts its element into the page before the text, and
+ * the browser checks it both times. It styles nothing, and text put into it later is checked again.
+ */
+export const EMPTY_STYLESHEET = "'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='";
+
 export interface CspOptions {
   readonly nonce: string;
   readonly identityProvider: URL;
@@ -40,7 +53,13 @@ export function contentSecurityPolicy({
       "'strict-dynamic'",
       ...(development ? ["'unsafe-eval'"] : []),
     ],
-    ['style-src', "'self'", ...(development ? ["'unsafe-inline'"] : [`'nonce-${nonce}'`])],
+    [
+      'style-src',
+      "'self'",
+      ...(development
+        ? ["'unsafe-inline'"]
+        : [`'nonce-${nonce}'`, SONNER_STYLESHEET, EMPTY_STYLESHEET]),
+    ],
     ...attributeStyles,
     ['img-src', "'self'", 'data:'],
     ['font-src', "'self'"],

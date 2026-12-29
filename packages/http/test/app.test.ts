@@ -142,6 +142,9 @@ beforeAll(async () => {
       router.get('/conflict', () => {
         throw new HttpProblem(409, { detail: 'A project with this name exists.' });
       });
+      router.get('/limit', () => {
+        throw new HttpProblem(409, { detail: 'The plan is full.', code: 'plan-limit' });
+      });
       router.get('/broken', async () => {
         await Promise.resolve();
         throw new Error('database password fictional-secret was rejected');
@@ -361,10 +364,14 @@ describe('errors', () => {
 
   it('answers a thrown HttpProblem with its status and detail', async () => {
     const response = await fetch(`${baseUrl}/conflict`);
-    expect(await problem(response)).toMatchObject({
-      status: 409,
-      detail: 'A project with this name exists.',
-    });
+    const body = await problem(response);
+    expect(body).toMatchObject({ status: 409, detail: 'A project with this name exists.' });
+    expect(body).not.toHaveProperty('code');
+  });
+
+  it('sends the code that tells one problem from another with the same status', async () => {
+    const response = await fetch(`${baseUrl}/limit`);
+    expect(await problem(response)).toMatchObject({ status: 409, code: 'plan-limit' });
   });
 
   it('keeps a 5xx HttpProblem status and detail', async () => {
@@ -379,6 +386,13 @@ describe('errors', () => {
     'refuses to build an HttpProblem with status %s',
     (status) => {
       expect(() => new HttpProblem(status)).toThrow(RangeError);
+    },
+  );
+
+  it.each(['', 'Plan limit', 'plan_limit', '9-lives', 'x'.repeat(64)])(
+    'refuses to build an HttpProblem with the code %j',
+    (code) => {
+      expect(() => new HttpProblem(409, { code })).toThrow(RangeError);
     },
   );
 

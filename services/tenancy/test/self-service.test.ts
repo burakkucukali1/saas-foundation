@@ -420,17 +420,19 @@ describe('POST /tenants', () => {
     expect(store.sagas.size).toBe(0);
   });
 
-  it.each<[Error, number]>([
+  it.each<[Error, number, string?]>([
     [new ProvisioningRuleError('The slug is not allowed.'), 422],
     [new ProvisioningInProgressError(), 409],
-    [new ProvisioningConflictError('The slug is taken by another tenant.'), 409],
-    [new HasTenantError(), 409],
+    [new ProvisioningConflictError('The slug is taken by another tenant.'), 409, 'slug-taken'],
+    [new HasTenantError(), 409, 'has-tenant'],
     [new EmailNotVerifiedError(), 403],
     [new SelfServiceUnavailableError(new Error('ECONNREFUSED')), 503],
     [new ProvisioningFailedError('0d0d0d0d-0000-4000-8000-00000000000d', new Error('x')), 503],
     [new Error('unexpected'), 500],
-  ])('maps %s to %i', async (error, status) => {
+  ])('maps %s to %i', async (error, status, code) => {
     const base = await serve({ create: () => Promise.reject(error) });
-    expect((await post(base, CAROL, REQUEST)).status).toBe(status);
+    const response = await post(base, CAROL, REQUEST);
+    expect(response.status).toBe(status);
+    expect(((await response.json()) as { code?: string }).code).toBe(code);
   });
 });

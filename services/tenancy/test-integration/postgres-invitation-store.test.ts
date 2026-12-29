@@ -191,6 +191,17 @@ describe('postgresInvitationStore', () => {
     expect(await outbox()).toHaveLength(1);
   });
 
+  it('makes only one of two invitations of one address sent at once', async () => {
+    // Different secrets: the address alone must refuse the second, not the hash's unique key.
+    const results = await Promise.all(
+      ['one', 'two'].map((secret) =>
+        store().create(ATLAS.id, invitation(BOB_EMAIL, secret), null, secret),
+      ),
+    );
+    expect(results.map((result) => result.status).toSorted()).toEqual(['created', 'invited']);
+    expect(await outbox()).toHaveLength(1);
+  });
+
   it('lets two invitations for the last free seat not both pass the limit', async () => {
     const results = await Promise.all([
       invite('first@example.test', 2),

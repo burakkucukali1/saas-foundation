@@ -16,7 +16,8 @@ const textStyle = z.strictObject({ size: length, lineHeight: length });
 
 // The colours are shadcn/ui's (docs/adr/0041): its components read them by these names, as CSS
 // variables (`--primary`) and as Tailwind classes (`bg-primary`). `destructive-foreground` is the
-// text on `destructive`, which shadcn/ui's current set leaves out.
+// text on `destructive`, which shadcn/ui's current set leaves out. `success` and `warning` are this
+// foundation's own (docs/adr/0049), for icons and text on the page's surfaces.
 const colorSet = z.strictObject({
   background: color,
   foreground: color,
@@ -34,6 +35,8 @@ const colorSet = z.strictObject({
   'accent-foreground': color,
   destructive: color,
   'destructive-foreground': color,
+  success: color,
+  warning: color,
   border: color,
   input: color,
   ring: color,

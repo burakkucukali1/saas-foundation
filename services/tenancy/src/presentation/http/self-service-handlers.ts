@@ -21,11 +21,13 @@ import type { selfServiceOperations } from './operations.ts';
 function toHttpProblem(error: unknown, logger: Logger): unknown {
   if (error instanceof EmailNotVerifiedError)
     return new HttpProblem(403, { detail: error.message });
-  if (
-    error instanceof HasTenantError ||
-    error instanceof ProvisioningConflictError ||
-    error instanceof ProvisioningInProgressError
-  ) {
+  if (error instanceof HasTenantError) {
+    return new HttpProblem(409, { detail: error.message, code: 'has-tenant' });
+  }
+  if (error instanceof ProvisioningConflictError) {
+    return new HttpProblem(409, { detail: error.message, code: 'slug-taken' });
+  }
+  if (error instanceof ProvisioningInProgressError) {
     return new HttpProblem(409, { detail: error.message });
   }
   if (error instanceof ProvisioningRuleError) {

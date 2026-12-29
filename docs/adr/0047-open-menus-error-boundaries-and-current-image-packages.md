@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: [0018](0018-releases-images-and-secret-sources.md), [0042](0042-public-pages-and-the-app-area.md), [0043](0043-dark-and-light-mode.md), [0046](0046-the-system-colour-scheme-without-javascript.md)
+- Amended by: docs/adr/0049 (toasts are a second live page of `pnpm ui:test`)
 
 ## Context
 

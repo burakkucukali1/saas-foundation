@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { assignPlan, EAST, NORTH, signInAs, WEST } from './support.ts';
+import { assignPlan, EAST, NORTH, signInAs, toast, WEST } from './support.ts';
 
 // Billing through the whole stack with the fake payment provider (docs/adr/0037): alice buys the
 // team plan on the provider's hosted page; the provider's webhook reaches the billing service,
@@ -65,9 +65,11 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
 
     // Cancelling keeps the plan until the period ends; resuming keeps it renewing.
     await page.getByRole('button', { name: 'Cancel at period end' }).click();
+    await expect(toast(page, 'success').filter({ hasText: 'ends at the end' })).toBeVisible();
     await expect(page.getByTestId('billing-renewal')).toContainText('Ends on');
     await expect(page.getByTestId('tenant-plan')).toHaveText('Team');
     await page.getByRole('button', { name: 'Keep renewing' }).click();
+    await expect(toast(page, 'success').filter({ hasText: 'renews again' })).toBeVisible();
     await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
 
     // Ending it at once in the portal puts the tenant back on the default plan.

@@ -1,7 +1,12 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { requestNonce } from '../src/lib/request-nonce.ts';
-import { contentSecurityPolicy, newNonce } from '../src/server/csp.ts';
+import {
+  contentSecurityPolicy,
+  EMPTY_STYLESHEET,
+  newNonce,
+  SONNER_STYLESHEET,
+} from '../src/server/csp.ts';
 import {
   hasSmallBody,
   isSameOrigin,
@@ -78,8 +83,10 @@ describe('the Content-Security-Policy', () => {
       'position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)';
     const hash = createHash('sha256').update(style).digest('base64');
     expect(policy).toContain(`style-src-attr 'unsafe-hashes' 'sha256-${hash}';`);
-    // Style elements still need the nonce.
-    expect(policy).toContain("style-src 'self' 'nonce-n0nce';");
+    // Style elements still need the nonce, or a hash of csp-toasts.test.ts.
+    expect(policy).toContain(
+      `style-src 'self' 'nonce-n0nce' ${SONNER_STYLESHEET} ${EMPTY_STYLESHEET};`,
+    );
     expect(policy).not.toContain('style-src-elem');
   });
 

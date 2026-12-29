@@ -15,9 +15,10 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '@workspace/ui';
-import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
+import { apiPath, createApiClient } from '@workspace/web-core';
 import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
+import { failureReason } from '../../../../lib/failure.ts';
 import {
   roleChoices,
   roleFromValue,
@@ -26,7 +27,6 @@ import {
   type RoleChoice,
 } from '../../../../lib/member-form.ts';
 import { emailLocaleOf } from '../../../../lib/notification.ts';
-import { refusal } from '../../../../lib/role-form.ts';
 import {
   invitationsQueryKey,
   invitationsSchema,
@@ -39,6 +39,7 @@ import {
   type Member,
   type Roles,
 } from '../../../../lib/tenant-schemas.ts';
+import { useToasts } from '../../../_shell/use-toasts.ts';
 
 // The members of one tenant, read, invited, given another role and removed through the
 // backend-for-frontend (/api/tenants/...), which adds the user's token on the server. The tenancy
@@ -56,10 +57,6 @@ function bff(timeoutMs?: number): ReturnType<typeof createApiClient> {
 /** Longer than the server's own wait for the invitation's email (server/tenant-data.ts). */
 const INVITE_TIMEOUT_MS = 60_000;
 
-function statusOf(error: unknown): number | undefined {
-  return error instanceof ApiError ? error.status : undefined;
-}
-
 function MemberRow({
   tenantSlug,
   member,
@@ -74,28 +71,42 @@ function MemberRow({
   readonly isYou: boolean;
 }): ReactNode {
   const t = useTranslations('tenant.members');
+  const toasts = useToasts();
   const queryClient = useQueryClient();
   const roleId = useId();
   const current = member.roles[0];
   const [chosen, setChosen] = useState(current === undefined ? '' : roleValue(current));
 
-  const refresh = async (): Promise<void> => {
-    await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenantSlug) });
-  };
   const change = useMutation({
     mutationFn: (value: string) =>
       bff().request('PUT', apiPath`/api/tenants/${tenantSlug}/members/${member.subject}`, {
         body: { role: roleFromValue(value) },
       }),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toasts.success(t('change.done'));
+    },
+    onError: (error) => {
+      toasts.failure(error, t('change.failed'), { denied: t('change.denied') });
+    },
+    // Also after a refusal: a step before the refused one may have changed the roles.
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenantSlug) });
+    },
   });
   const remove = useMutation({
     mutationFn: () =>
       bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/members/${member.subject}`),
-    onSuccess: refresh,
+    onSuccess: () => {
+      toasts.success(t('remove.done'));
+    },
+    onError: (error) => {
+      toasts.failure(error, t('remove.failed'), { denied: t('remove.denied') });
+    },
+    // Also after a refusal: a step before the refused one may have changed the roles.
+    onSettled: async () => {
+      await queryClient.invalidateQueries({ queryKey: membersQueryKey(tenantSlug) });
+    },
   });
-  const failed = change.isError ? change.error : remove.isError ? remove.error : undefined;
-  const reason = refusal(statusOf(failed));
 
   return (
     <li className="flex flex-col gap-2" data-testid="tenant-member">
@@ -152,11 +163,6 @@ function MemberRow({
           </Button>
         </span>
       </div>
-      {failed !== undefined && (
-        <Alert variant="destructive">
-          {change.isError ? t(`change.${reason}`) : t(`remove.${reason}`)}
-        </Alert>
-      )}
     </li>
   );
 }
@@ -169,12 +175,20 @@ function InvitationRow({
   readonly invitation: Invitation;
 }): ReactNode {
   const t = useTranslations('tenant.members.invitations');
+  const toasts = useToasts();
   const format = useFormatter();
   const queryClient = useQueryClient();
   const withdraw = useMutation({
     mutationFn: () =>
       bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/invitations/${invitation.id}`),
-    onSuccess: async () => {
+    onSuccess: () => {
+      toasts.success(t('withdraw.done'));
+    },
+    onError: (error) => {
+      toasts.failure(error, t('withdraw.failed'), { denied: t('withdraw.denied') });
+    },
+    // Also after a refusal: an invitation used or withdrawn meanwhile leaves the list.
+    onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
     },
   });
@@ -205,9 +219,6 @@ function InvitationRow({
           {t('withdraw.submit')}
         </Button>
       </div>
-      {withdraw.isError && (
-        <Alert variant="destructive">{t(`withdraw.${refusal(statusOf(withdraw.error))}`)}</Alert>
-      )}
     </li>
   );
 }
@@ -242,12 +253,15 @@ function Invitations({ tenantSlug }: { readonly tenantSlug: string }): ReactNode
 
 function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
   const t = useTranslations('tenant.members.invite');
+  const reasons = useTranslations('errors.reasons');
+  const toasts = useToasts();
   const queryClient = useQueryClient();
   // The email is in the inviter's language: the one they use the app in.
   const locale = emailLocaleOf(useLocale());
   const titleId = useId();
   const emailId = useId();
   const hintId = useId();
+  const problemId = useId();
   const [email, setEmail] = useState('');
 
   const invite = useMutation({
@@ -256,10 +270,17 @@ function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNod
         body: { email: email.trim(), locale },
       }),
     onSuccess: async () => {
+      toasts.success(t('sent'));
       setEmail('');
       await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
     },
+    onError: (error) => {
+      // An address that is invited already is said at the field.
+      if (failureReason(error) === 'alreadyInvited') return;
+      toasts.failure(error, t('failed'), { denied: t('denied'), planLimit: t('planLimit') });
+    },
   });
+  const invited = invite.isError && failureReason(invite.error) === 'alreadyInvited';
   const ready = newInvitationSchema.safeParse({ email: email.trim(), locale }).success;
 
   function submit(event: SyntheticEvent<HTMLFormElement>): void {
@@ -283,22 +304,27 @@ function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNod
           maxLength={254}
           autoComplete="off"
           spellCheck={false}
-          aria-describedby={hintId}
+          aria-describedby={invited ? `${hintId} ${problemId}` : hintId}
+          aria-invalid={invited}
           onChange={(event) => {
+            if (invite.isError) invite.reset();
             setEmail(event.target.value);
           }}
         />
         <p id={hintId} className="text-sm text-muted-foreground">
           {t('emailHint')}
         </p>
+        {invited && (
+          <p id={problemId} role="alert" className="text-sm text-destructive">
+            {reasons('alreadyInvited')}
+          </p>
+        )}
       </div>
       <div>
         <Button type="submit" disabled={invite.isPending || !ready}>
           {invite.isPending ? t('submitting') : t('submit')}
         </Button>
       </div>
-      {invite.isSuccess && <Alert>{t('sent')}</Alert>}
-      {invite.isError && <Alert variant="destructive">{t(refusal(statusOf(invite.error)))}</Alert>}
     </form>
   );
 }
