@@ -4,6 +4,7 @@ import {
   cookieNames,
   EXPIRED_COOKIE,
   LOGIN_COOKIE,
+  MAX_RETURN_TO_LENGTH,
   safeReturnTo,
   SESSION_COOKIE,
 } from '../src/server/cookies.ts';
@@ -54,9 +55,23 @@ describe('session cookie', () => {
   });
 });
 
-describe('return path after login', () => {
-  it.each(['/', '/account', '/account?tab=1#top'])('keeps a local path: %s', (path) => {
+describe('return path after login or a language switch', () => {
+  it.each([
+    '/',
+    '/account',
+    '/account?tab=1#top',
+    '/invitations/accept?token=fictional-token_123-abc',
+    '/t/north?from=a&to=b',
+    // Encoded characters stay encoded: no header can be split, no host can appear.
+    '/x?next=%0d%0aSet-Cookie:%20a=b',
+    '/%2F%2Fevil.example.test',
+  ])('keeps a local path with its query: %s', (path) => {
     expect(safeReturnTo(path)).toBe(path);
+  });
+
+  it('returns the resolved path, so what is redirected to is what was checked', () => {
+    expect(safeReturnTo('/a/../account?tab=1')).toBe('/account?tab=1');
+    expect(safeReturnTo('/a b')).toBe('/a%20b');
   });
 
   it.each([
@@ -64,12 +79,36 @@ describe('return path after login', () => {
     undefined,
     '',
     'account',
+    '?token=x',
     'https://evil.example.test/',
+    'javascript:alert(1)',
+    'data:text/html,x',
     '//evil.example.test/',
+    '///evil.example.test/',
     '/\\evil.example.test',
+    '/\\/evil.example.test',
     '/\t/evil.example.test',
     '/\n/evil.example.test',
+    '/\r\nSet-Cookie: a=b',
+    '/\u0000evil',
+    '/\u007f/evil.example.test',
+    // Dot segments that resolve to a protocol-relative path.
+    '/.//evil.example.test',
+    '/a/..//evil.example.test',
+    '/./%2e//evil.example.test',
   ])('falls back to / for %j', (value) => {
     expect(safeReturnTo(value)).toBe('/');
+  });
+
+  it('keeps a path of the longest length, and sends a longer one home', () => {
+    const longest = `/${'a'.repeat(MAX_RETURN_TO_LENGTH - 1)}`;
+    expect(safeReturnTo(longest)).toBe(longest);
+    expect(safeReturnTo(`${longest}a`)).toBe('/');
+  });
+
+  it('measures the length once encoded: a short value that encodes long goes home', () => {
+    const wide = `/${'é'.repeat(MAX_RETURN_TO_LENGTH / 4)}`;
+    expect(wide.length).toBeLessThan(MAX_RETURN_TO_LENGTH);
+    expect(safeReturnTo(wide)).toBe('/');
   });
 });

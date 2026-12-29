@@ -255,6 +255,23 @@ test.describe('without JavaScript', () => {
     await banner.getByRole('button', { name: 'Sprache wechseln' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   });
+
+  test('the switcher keeps the page and its query string: an invitation link keeps its token', async ({
+    page,
+    baseURL,
+  }) => {
+    // Without a session the invitation page sends the viewer to login and back (docs/adr/0035),
+    // which needs no JavaScript either.
+    const link = '/invitations/accept?token=fictional-invitation-token_123';
+    await signInAsAlice(page, link);
+    await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+    const banner = page.getByRole('banner');
+    await banner.getByLabel('Language').selectOption('de');
+    await banner.getByRole('button', { name: 'Change language' }).click();
+    await expect(page).toHaveURL(`${String(baseURL)}${link}`);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await expect(page.getByRole('heading', { name: 'Einladung annehmen' })).toBeVisible();
+  });
 });
 
 test('the language route refuses other sites and unknown languages, and returns only here', async ({
@@ -278,11 +295,46 @@ test('the language route refuses other sites and unknown languages, and returns 
   expect(asJson.status()).toBe(403);
   expect((await post(String(baseURL), { locale: 'fr' })).status()).toBe(422);
   expect((await post(String(baseURL), { returnTo: '/' })).status()).toBe(422);
-  const away = await post(String(baseURL), { locale: 'de', returnTo: '//evil.example.test/x' });
-  expect(away.status()).toBe(303);
-  expect(away.headers()['location']).toBe(`${String(baseURL)}/`);
-  const back = await post(String(baseURL), { locale: 'en', returnTo: '/account' });
-  expect(back.headers()['location']).toBe(`${String(baseURL)}/account`);
+  // Anything but a same-origin relative path returns home (docs/adr/0045).
+  for (const returnTo of [
+    '//evil.example.test/x',
+    'https://evil.example.test/x',
+    'javascript:alert(1)',
+    '/\\evil.example.test',
+    '/\t/evil.example.test',
+    '/.//evil.example.test',
+    '/a/..//evil.example.test',
+  ]) {
+    const away = await post(String(baseURL), { locale: 'de', returnTo });
+    expect(away.status(), returnTo).toBe(303);
+    expect(away.headers()['location'], returnTo).toBe(`${String(baseURL)}/`);
+  }
+  // A header cannot be smuggled in: raw line breaks return home, encoded ones stay encoded.
+  const split = await post(String(baseURL), { locale: 'en', returnTo: '/\r\nSet-Cookie: a=b' });
+  expect(split.status()).toBe(303);
+  expect(split.headers()['location']).toBe(`${String(baseURL)}/`);
+  expect(split.headersArray().filter((header) => header.value.includes('a=b'))).toEqual([]);
+  // A way back that is too long still switches the language, and returns home.
+  const long = await post(String(baseURL), { locale: 'en', returnTo: `/${'a'.repeat(2048)}` });
+  expect(long.status()).toBe(303);
+  expect(long.headers()['location']).toBe(`${String(baseURL)}/`);
+  const encoded = await post(String(baseURL), {
+    locale: 'en',
+    returnTo: '/x?next=%0d%0aSet-Cookie:%20a=b',
+  });
+  expect(encoded.headers()['location']).toBe(`${String(baseURL)}/x?next=%0d%0aSet-Cookie:%20a=b`);
+  const carriers = encoded
+    .headersArray()
+    .filter((header) => header.value.includes('a=b'))
+    .map((header) => header.name.toLowerCase());
+  expect(carriers).toEqual(['location']);
+  const back = await post(String(baseURL), {
+    locale: 'en',
+    returnTo: '/invitations/accept?token=fictional-token#top',
+  });
+  expect(back.headers()['location']).toBe(
+    `${String(baseURL)}/invitations/accept?token=fictional-token#top`,
+  );
 });
 
 test("alice's sidebar leads to her tenant, its roles and its members, and she signs out in the header", async ({

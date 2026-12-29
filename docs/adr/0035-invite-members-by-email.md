@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred)
+- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred), docs/adr/0045 (the page's referrer policy is `same-origin`)
 
 ## Context
 
@@ -70,7 +70,8 @@ revokedBy, reason: 'withdrawn' | 'not-sent' }`, each in the outbox with the chan
   `/invitations/accept` sends a user without a session to login and back, the query kept
   (`safeReturnTo` accepts it; the proxy, which drops queries, does not guard the page). Accepting is
   a button, not the visit, so a mail scanner that opens the link uses nothing up. The page sends no
-  `Referer` (`referrer: no-referrer`). Query strings are not exported in traces
+  `Referer` to another site (`referrer: same-origin`, ADR 0045; it was `no-referrer`, under which
+  its own forms posted with `Origin: null`). Query strings are not exported in traces
   (`packages/telemetry` redacts `url.query` and queries in span names); the web app's own log lines carry no URLs (checked in `apps/web/src`).
 
 ## Consequences

@@ -62,6 +62,7 @@ Read in this order if you are new to the repository:
 | [0042](adr/0042-public-pages-and-the-app-area.md)                           | Public pages and the signed-in app area                                               |
 | [0043](adr/0043-dark-and-light-mode.md)                                     | Dark and light mode                                                                   |
 | [0044](adr/0044-language-menu.md)                                           | The language switcher is a menu                                                       |
+| [0045](adr/0045-return-path-keeps-the-query.md)                             | The language switch keeps the query string, for same-origin paths only                |
 
 ## History
 

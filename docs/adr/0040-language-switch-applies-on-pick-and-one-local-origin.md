@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0025 (the language switcher)
-- Amended by: docs/adr/0044 (the switcher becomes a menu; the form and the local origin stay)
+- Amended by: docs/adr/0044 (the switcher becomes a menu; the form and the local origin stay), docs/adr/0045 (the form sends the query string back too)
 
 ## Context
 
