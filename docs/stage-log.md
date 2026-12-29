@@ -1956,7 +1956,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **What changed**
 
 - shadcn/ui through its CLI (4.24.1) in the monorepo setup: `components.json` in `packages/ui` and `apps/web` (ADR 0041).
-- `packages/ui/src/components/`: `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect`, `Separator` from the registry, and the page frame composed from them (`app-frame.tsx`). `src/lib/utils.ts` holds `cn`, and `src/styles/globals.css` the base layer. The hand-written `button`, `card`, `feedback`, `form`, `layout` and `cn` files are gone.
+- `packages/ui/src/components/`: `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect` from the registry, and the page frame composed from them (`app-frame.tsx`). `src/lib/utils.ts` holds `cn`, and `src/styles/globals.css` the base layer. The hand-written `button`, `card`, `feedback`, `form`, `layout` and `cn` files are gone.
 - The theme file generates shadcn's variables.
   - The colour keys are shadcn's names: `card` and `popover` (was `surface`), `destructive` (was `danger`), and new `secondary`, `accent`, `destructive-foreground`. `radius.xl` and `text.xs` are new.
   - `themeCss` writes `:root` and `@theme inline`.
@@ -1996,8 +1996,33 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `pnpm images:scan`: OK (no CRITICAL with a fix).
 - `pnpm audit --audit-level high`: no known vulnerabilities.
 
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Architecture, medium fixed: `shadcn add` writes a registry item's `cssVars` into `styles/globals.css` as literal colours, and ESLint does not read CSS. `packages/ui/test/stylesheets.test.ts` now refuses literal values and own variables in the package's CSS.
+- Test, mediums fixed:
+  - the fixture's `primary-foreground` equalled its `background`, so a wrong class could pass: changed, and a test asserts all fixture colours differ;
+  - the destructive alert's description colour: a gallery specimen;
+  - `Button`'s default type, `CardTitle` as `h2`, `Alert`'s roles: `packages/ui/test/semantics.test.tsx`;
+  - value-carrying variants (`max-[var(--bp)]:`, `supports-[…]:`) passed the rule: refused now, with valid cases for every form the components use.
+- Lows fixed:
+  - the unused `Separator` and the empty `./hooks/*` export are removed;
+  - `tw-animate-css` is a dependency, not a dev dependency, and ADR 0041 says why it stays;
+  - ADR 0041 now states that the CLI runs in `packages/ui` only, that there is no dark set yet, and that the frame's names would clash with shadcn's `Sidebar`;
+  - `csp-checkbox.test.tsx` renders the real checkbox and checks the hash;
+  - the CSP tests check that style elements still need the nonce and that `next dev` has no `style-src-attr`;
+  - ADR 0041 notes browsers without `style-src-attr` (display only);
+  - ADR 0016's Radix item is marked done, and `architecture.md` names the `:root` variables and the hashed attribute;
+  - the rule tests no longer use the retired names `text-danger` and `bg-surface`.
+- Lows not changed:
+  - the hashed style could hide an injected element, which needs an HTML injection first;
+  - the gallery leaves out some states (unchecked checkbox, `size="sm"`, focus rings, line heights): deferred;
+  - the source-hash test catches only edits made during the run, and CI's clean git status covers the rest: now said in a comment.
+
 **Deferred**
 
+- More gallery states: the unchecked checkbox, `NativeSelect size="sm"`, focus rings (`ring`), hover (`accent`), line heights.
+- The frame's names `Sidebar` and `SidebarHeading` clash with shadcn's `Sidebar`: for the stage that reworks the layouts.
+- After the reviews' fixes, the first `pnpm verify` timed out in three `tooling/scripts` tests (5-second limit; the install had cleared the cache, so every package ran at once). This stage does not touch them, and the second run passed. `pnpm ui:test` and `pnpm web:e2e` passed again too.
 - `images:scan` reports HIGH CVE-2026-124747 in alpine 3.25.0's `busybox`, fixed in 1.38.0-r12. It is in the base image, not from this stage.
 - The shadcn docs do not name Next.js 16; that the setup works with 16.5 rests on our own checks.
 - A Radix update that changes the hidden input's style needs a new hash in `apps/web/src/server/csp.ts`; the e2e tests name it.

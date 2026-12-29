@@ -965,6 +965,9 @@ importers:
       tailwind-merge:
         specifier: 3.7.3
         version: 3.7.3
+      tw-animate-css:
+        specifier: 1.5.0
+        version: 1.5.0
     devDependencies:
       '@axe-core/playwright':
         specifier: 4.14.1
@@ -1008,9 +1011,6 @@ importers:
       tailwindcss:
         specifier: 4.3.5
         version: 4.3.5
-      tw-animate-css:
-        specifier: 1.5.0
-        version: 1.5.0
       typescript:
         specifier: 6.0.3
         version: 6.0.3

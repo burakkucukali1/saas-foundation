@@ -11,6 +11,7 @@
 // Arbitrary variants are allowed (docs/adr/0041): `has-[>svg]:`, `[&_svg]:`,
 // `data-[state=open]:` choose which element a class applies to, and carry no value. shadcn/ui's
 // components use them. Only the class's utility, after its last variant, must be a token class.
+// Variants that carry a value (`max-[40rem]:`, `supports-[display:grid]:`) are refused.
 
 /**
  * The first class in `text` whose utility (after its variants) is an arbitrary value or
@@ -20,17 +21,33 @@
 export function arbitraryUtility(text) {
   for (const candidate of text.split(/\s+/)) {
     let depth = 0;
-    let utilityStart = 0;
+    let segmentStart = 0;
+    const variants = [];
     for (let index = 0; index < candidate.length; index += 1) {
       const character = candidate[index];
       if (character === '[' || character === '(') depth += 1;
       else if (character === ']' || character === ')') depth = Math.max(0, depth - 1);
-      else if (character === ':' && depth === 0) utilityStart = index + 1;
+      else if (character === ':' && depth === 0) {
+        variants.push(candidate.slice(segmentStart, index));
+        segmentStart = index + 1;
+      }
     }
-    const utility = candidate.slice(utilityStart);
+    const utility = candidate.slice(segmentStart);
     if (/[[(]/.test(utility)) return candidate;
+    if (variants.some(carriesValue)) return candidate;
   }
   return undefined;
+}
+
+/**
+ * Whether a variant carries a value: an arbitrary breakpoint (`max-[40rem]:`, `@min-[20rem]:`) or
+ * feature query (`supports-[display:grid]:`). Breakpoints are tokens; selector variants are not
+ * values.
+ */
+function carriesValue(variant) {
+  const bracket = variant.search(/[[(]/);
+  if (bracket === -1) return false;
+  return /(?:^|[-@])(?:min|max|supports)-$/.test(variant.slice(0, bracket));
 }
 
 const CHECKS = [

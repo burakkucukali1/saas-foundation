@@ -41,7 +41,8 @@ export function themeVariables(tokens: Tokens): [name: string, value: string][] 
 
 /**
  * shadcn/ui's colour variables (docs/adr/0041): `--primary: #1d4ed8`, the names its components and
- * their CSS read. They sit on `:root`, so a later block (a dark theme) can set them again.
+ * their CSS read. They sit on `:root`. The theme file has no dark set yet; one would be generated
+ * from it too, never written by hand.
  */
 export function colorVariables(tokens: Tokens): [name: string, value: string][] {
   return Object.entries(tokens.color).map(([name, value]): [string, string] => [

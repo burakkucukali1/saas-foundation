@@ -28,9 +28,11 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
 - `shadcn` 4.24.1, run with `pnpm dlx`. `packages/ui/components.json` and `apps/web/components.json`: style `new-york`, base colour `neutral`, icons `lucide`, CSS `packages/ui/src/styles/globals.css`, aliases `@workspace/ui/components`, `@workspace/ui/lib/utils`.
 - Components live in `packages/ui/src/components/`, `cn` in `src/lib/utils.ts` (clsx and tailwind-merge), and the base layer in `src/styles/globals.css` (`tw-animate-css`, the `dark` variant, shadcn's `@layer base`). The package exports `./components/*`, `./lib/*` and `./styles/*`, and its index re-exports them.
 - The CLI wrote `import { cn } from "cn"` and added the `cn` and `radix-ui` packages to the app. We point the imports at `../lib/utils.ts` and keep the dependencies in `@workspace/ui` only.
+- The CLI runs in `packages/ui` only. `apps/web/components.json` exists for the monorepo setup, which points the app's components at `@workspace/ui`; its own `@/…` aliases are not resolvable (the app has no `paths`), and the app keeps no components of its own.
+- `tw-animate-css` is part of shadcn's Tailwind v4 setup. No component uses its classes yet; the menus and overlays the next stages add do (a likely change). It is a dependency of `@workspace/ui`, because an app's stylesheet imports it through `styles/globals.css`.
 - Dependencies, pinned, each older than `minimumReleaseAge`: `radix-ui` 1.10.0 (1.10.1 was too new), `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.3, `lucide-react` 1.96.0, `tw-animate-css` 1.5.0.
 
-**Components.** `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect`, `Separator` come from the registry. The old `Select` becomes `NativeSelect`: a real `<select>`, so the language and tenant switchers still work without JavaScript. Our changes to the registry's code:
+**Components.** `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect` come from the registry: the ones the app uses. A registry file is kept whole, so `CardAction`, `CardFooter` and `NativeSelectOptGroup` come with it. The old `Select` becomes `NativeSelect`: a real `<select>`, so the language and tenant switchers still work without JavaScript. Our changes to the registry's code:
 
 - **Tokens only.** No shadow token exists, so `shadow-*` classes go. Arbitrary values become token classes or Tailwind's own utilities (`ring-[3px]` → `ring-3`). `tracking-*` and `leading-relaxed` go: the theme has no such tokens.
 - **Semantics.** `CardTitle` is an `h2`, not a `div`, so every card names a section and the axe check `heading-order` holds. `Button` defaults to `type="button"` unless `asChild`. `Alert` is a `status`, and an `alert` when destructive.
@@ -39,15 +41,17 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
   - uses arbitrary `calc()` widths;
   - writes its own cookie.
 
-  Whether the frame changes when public pages lose the sidebar is left to the stage that does that.
+  Whether the frame changes when public pages lose the sidebar is left to the stage that does that. Its names `Sidebar` and `SidebarHeading` would clash with shadcn's `Sidebar` if a product added that one; that stage decides the names too.
 
 **The theme file generates shadcn's variables.**
 
 - The colour keys of `tokens.json` are shadcn's names: `surface` became `card` (plus `popover`), `danger` became `destructive`, and `secondary`, `accent`, `destructive-foreground` are new. `radius` gains `xl`, `text` gains `xs`.
 - `themeCss` writes `:root { --background: #…; … }` and `@theme inline { --*: initial; --color-background: var(--background); …; other tokens as values }`. So shadcn's classes (`bg-background`, `ring-ring/50`) and its CSS variables both come from the file. Colours stay `#rrggbb`: the schema refuses anything that could inject CSS.
 - The Keycloak stylesheet uses the same variables, renamed (`--color-card`, `--color-destructive`), with the same values. `pnpm keycloak:theme` regenerated it.
+- No stylesheet in `packages/ui/src` declares variables or values. `shadcn add` writes a registry item's `cssVars` (sidebar, chart) into `styles/globals.css` as literal colours; they become keys of `tokens.json` instead, and `packages/ui/test/stylesheets.test.ts` fails until they do.
+- The theme file has no dark set. The `dark` variant (`.dark *`) only keeps the registry's `dark:` classes from following the system setting by themselves; a dark set, when it comes, is generated from the file like the rest.
 
-**The lint rule allows arbitrary variants.** `theme/no-literal-styles` now reads a class as variants and a utility, keeping track of brackets. Variants such as `has-[>svg]:`, `[&_svg]:` and `data-[state=open]:` only choose an element, so they are allowed. The utility after the last variant must still be a token class. Literal colours and lengths are refused anywhere, so `ring-[3px]` and `max-[600px]:` still fail.
+**The lint rule allows arbitrary variants.** `theme/no-literal-styles` now reads a class as variants and a utility, keeping track of brackets. Variants such as `has-[>svg]:`, `[&_svg]:` and `data-[state=open]:` only choose an element, so they are allowed. The utility after the last variant must still be a token class. Literal colours and lengths are refused anywhere, so `ring-[3px]` and `max-[600px]:` still fail. Variants that carry a value are refused too: arbitrary breakpoints (`max-[var(--bp)]:`, `@min-[…]:`) and feature queries (`supports-[…]:`).
 
 **One style attribute is allowed, by its hash.**
 
@@ -58,12 +62,17 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
 
 ## Consequences
 
-- Products add components with `pnpm dlx shadcn@4.24.1 add <name>` in `packages/ui`. They then fix the `cn` import and replace any arbitrary values or shadows with tokens. Lint and `pnpm ui:test` refuse what was missed.
-- A Radix update that changes the hidden input's style fails the e2e tests that collect CSP violations; their message names the new hash to put in `apps/web/src/server/csp.ts`.
+- Products add components with `pnpm dlx shadcn@4.24.1 add <name>` in `packages/ui`. They then fix the `cn` import, replace any arbitrary values or shadows with tokens, and turn its `cssVars` into keys of `tokens.json`. Lint, `packages/ui`'s unit tests and `pnpm ui:test` refuse what was missed.
+- A Radix update that changes the hidden input's style fails `apps/web/test/csp-checkbox.test.tsx`, which renders the checkbox in a form and hashes its style attribute. The e2e tests that collect CSP violations name the new hash too. Put it in `apps/web/src/server/csp.ts`.
+- Browsers without `style-src-attr` (CSP Level 3) fall back to `style-src` and refuse the attribute, so the hidden input shows next to each checkbox. This affects display only, not security (not checked here in other browsers than Chromium: unverified).
+- An injected element could carry that exact style (invisible, click-through). That needs an HTML injection first, which the policy otherwise contains.
 - Colour tokens have new names. A product that already renamed classes in its own code follows the rename (`bg-surface` → `bg-card`, `text-danger` → `text-destructive`).
 - Verified by:
-  - `pnpm ui:test`: every component, with the theme file and a fixture theme, takes exactly each theme's values, and axe passes in both;
+  - `pnpm ui:test`: every component, with the theme file and a fixture theme whose colours are all distinct, takes exactly each theme's values, and axe passes in both;
+  - `packages/ui/test/semantics.test.tsx`: `Button`'s default type, `CardTitle` as `h2`, `Alert`'s roles;
+  - `packages/ui/test/stylesheets.test.ts`: no literal values or own variables in the package's CSS;
   - `packages/design-tokens/test/tokens.test.ts`: the `:root` variables, the `@theme inline` mapping, and the Keycloak stylesheet being up to date;
-  - `tooling/eslint-config/test/theme-rule.test.js`: allowed variants, refused utilities;
-  - `apps/web/test/request-checks.test.ts`: the hash is the SHA-256 of that style;
+  - `tooling/eslint-config/test/theme-rule.test.js`: the variants shadcn's components use are allowed; arbitrary utilities and value-carrying variants are refused;
+  - `apps/web/test/request-checks.test.ts`: the hash is the SHA-256 of that style, style elements still need the nonce, and `next dev` has no `style-src-attr`;
+  - `apps/web/test/csp-checkbox.test.tsx`: the checkbox in a form renders exactly that one style attribute;
   - `pnpm web:e2e`: no CSP violations, axe on every page.

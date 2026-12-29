@@ -1,8 +1,8 @@
 import { defineConfig } from 'vitest/config';
 
-// Unit tests only; tests that need Docker live in test-integration/.
+// Unit tests only; the browser tests live in test-browser/ (pnpm ui:test).
 export default defineConfig({
   test: {
-    include: ['test/**/*.test.ts'],
+    include: ['test/**/*.test.ts', 'test/**/*.test.tsx'],
   },
 });

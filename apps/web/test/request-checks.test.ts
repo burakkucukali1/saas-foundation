@@ -77,12 +77,17 @@ describe('the Content-Security-Policy', () => {
       'position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)';
     const hash = createHash('sha256').update(style).digest('base64');
     expect(policy).toContain(`style-src-attr 'unsafe-hashes' 'sha256-${hash}';`);
+    // Style elements still need the nonce.
+    expect(policy).toContain("style-src 'self' 'nonce-n0nce';");
+    expect(policy).not.toContain('style-src-elem');
   });
 
   it('relaxes eval and inline styles only for next dev', () => {
     const policy = contentSecurityPolicy({ nonce: 'n0nce', identityProvider, development: true });
     expect(policy).toContain("'unsafe-eval'");
     expect(policy).toContain("style-src 'self' 'unsafe-inline'");
+    // style-src-attr would take precedence over 'unsafe-inline' for attributes and break the overlay.
+    expect(policy).not.toContain('style-src-attr');
   });
 
   it('uses a new 128-bit nonce every time', () => {

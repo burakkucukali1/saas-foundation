@@ -21,7 +21,6 @@ import {
   NativeSelectOptGroup,
   NativeSelectOption,
   NavLink,
-  Separator,
   Sidebar,
   SidebarHeading,
   SkipLink,
@@ -252,6 +251,17 @@ export const SPECIMENS: readonly Specimen[] = [
     ],
   },
   {
+    components: ['AlertDescription'],
+    id: 'alert-destructive-description',
+    element: (
+      <Alert variant="destructive">
+        <AlertDescription>The role could not be saved.</AlertDescription>
+      </Alert>
+    ),
+    target: '[data-slot=alert-description]',
+    expect: [{ property: 'color', value: (t) => t.color.destructive }],
+  },
+  {
     components: ['Alert'],
     id: 'alert-default',
     element: <Alert>Saved.</Alert>,
@@ -293,12 +303,6 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'background-color', value: (t) => t.color.secondary },
       { property: 'color', value: (t) => t.color['secondary-foreground'] },
     ],
-  },
-  {
-    components: ['Separator'],
-    id: 'separator',
-    element: <Separator />,
-    expect: [{ property: 'background-color', value: (t) => t.color.border }],
   },
   {
     components: ['Header'],

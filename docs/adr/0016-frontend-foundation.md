@@ -113,7 +113,7 @@ Stage 9 adds the frontend foundation the products build on (docs/adr/0004). It c
 - **Not decided here:**
   - The administrative revocation route (docs/adr/0013) waits for platform administration.
   - A locale switcher (a cookie overriding `Accept-Language`) comes when a product needs one. **Done in Stage 18** (docs/adr/0025).
-  - Radix primitives come with the first component that needs one.
+  - Radix primitives come with the first component that needs one. **Done in Stage 37** (docs/adr/0041).
   - `Strict-Transport-Security` is left to the hosting's TLS terminator, which knows the domain; local development is plain HTTP.
   - The theme script of the web app runs `packages/design-tokens/src/generate-cli.ts` by relative path; a bin entry comes if a second app needs it.
 - **Accepted:** the end-to-end tests add roles with unique names and do not delete them (the web app has no delete yet), so the local e2e tenants collect roles. `pnpm infra:down` with its volumes resets them. **Done in Stage 10:** the web app deletes roles, and the tests delete theirs (docs/adr/0017).

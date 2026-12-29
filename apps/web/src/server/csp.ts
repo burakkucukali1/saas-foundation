@@ -7,8 +7,8 @@
  * The one style attribute a page may carry (docs/adr/0041): the hidden input that Radix renders next
  * to shadcn's Checkbox so a form posts its value, written
  * `position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)`.
- * Its SHA-256, base64. A Radix update that changes the style breaks the e2e checks for CSP
- * violations, which then name the new hash.
+ * Its SHA-256, base64. A Radix update that changes the style fails test/csp-checkbox.test.tsx, and
+ * the e2e checks for CSP violations name the new hash.
  */
 export const RADIX_FORM_INPUT_STYLE = "'sha256-2cnE1GtP/E924RqY1dke4GjgMTwo242VoJSnZn4Jdcw='";
 

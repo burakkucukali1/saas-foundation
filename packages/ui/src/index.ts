@@ -29,5 +29,4 @@ export {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from './components/native-select.tsx';
-export { Separator } from './components/separator.tsx';
 export { cn } from './lib/utils.ts';
