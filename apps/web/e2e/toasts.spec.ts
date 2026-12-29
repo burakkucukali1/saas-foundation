@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { readTokens } from '@workspace/design-tokens';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, pickLanguage, signInAsAlice, toast } from './support.ts';
+import { languageButton, NORTH, pickLanguage, signInAsAlice, toast } from './support.ts';
 
 // Toasts (docs/adr/0049) in the browser, under the production Content-Security-Policy: they close by
 // themselves, by their button and by the keyboard; they follow the language and the mode; they fit a
@@ -34,6 +34,25 @@ async function answer(page: Page, status: number, code?: string): Promise<void> 
   );
 }
 
+/**
+ * Signs alice in on the page with the switch, which stands off. The page is loaded and its buttons work
+ * before a test gives answers of its own: an answer set up while the login still leads here can miss
+ * the new page, and the press would reach the service.
+ */
+async function openSwitch(page: Page): Promise<void> {
+  await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
+  await languageButton(page, 'Language');
+  const off = await page.request.delete(`/api/tenants/${NORTH.slug}/email-subscription`, {
+    headers: { origin: new URL(page.url()).origin },
+  });
+  expect(off.status()).toBe(204);
+  await page.reload();
+  await languageButton(page, 'Language');
+  await expect(
+    page.getByTestId('email-subscription').locator('[data-subscribed="false"]'),
+  ).toBeVisible();
+}
+
 /** Presses the switch, whichever way it stands. */
 async function press(page: Page): Promise<void> {
   await page.getByTestId('email-subscription').getByRole('button').click();
@@ -52,7 +71,7 @@ test('a toast closes by itself, by its button and by the keyboard, and breaks no
   page,
 }) => {
   const violations = watchViolations(page);
-  await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
+  await openSwitch(page);
   await answer(page, 403);
   await press(page);
   const error = toast(page, 'error');
@@ -95,7 +114,7 @@ test('a toast closes by itself, by its button and by the keyboard, and breaks no
 test('the toast says why an action failed: a limit as a warning, no connection, too many requests', async ({
   page,
 }) => {
-  await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
+  await openSwitch(page);
   await answer(page, 409, 'plan-limit');
   await press(page);
   await expect(toast(page, 'warning')).toContainText('The plan’s limit is reached.');
@@ -118,9 +137,10 @@ for (const mode of ['light', 'dark'] as const) {
     test('a toast takes the theme’s colours, passes axe, and fits a phone in German', async ({
       page,
     }) => {
-      await signInAsAlice(page, `/t/${NORTH.slug}/settings/general`);
+      await openSwitch(page);
       await pickLanguage(page, 'Language', 'Deutsch');
       await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+      await languageButton(page, 'Sprache');
       await page.setViewportSize({ width: 360, height: 740 });
       await answer(page, 200);
       await press(page);
