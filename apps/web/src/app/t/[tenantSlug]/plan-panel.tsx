@@ -34,11 +34,14 @@ export async function PlanPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {entitlements === undefined ? (
-          <Alert variant="danger">{t('loadFailed')}</Alert>
+          <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : (
           <>
             <p className="flex items-center gap-2 text-sm">
-              {t('current')} <Badge data-testid="tenant-plan">{entitlements.plan.name}</Badge>
+              {t('current')}{' '}
+              <Badge variant="secondary" data-testid="tenant-plan">
+                {entitlements.plan.name}
+              </Badge>
             </p>
             <section className="flex flex-col gap-1">
               <h3 className="text-sm font-medium">{t('usage')}</h3>

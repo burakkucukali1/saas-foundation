@@ -40,7 +40,7 @@ export default async function HomePage({
   return (
     <main className="flex flex-col gap-6">
       <h1 className="text-xl font-semibold">{t('welcome')}</h1>
-      {login === 'failed' && <Alert variant="danger">{t('loginFailed')}</Alert>}
+      {login === 'failed' && <Alert variant="destructive">{t('loginFailed')}</Alert>}
       {user === undefined ? (
         <p className="text-muted-foreground">{t('intro')}</p>
       ) : (
@@ -50,7 +50,7 @@ export default async function HomePage({
           </CardHeader>
           <CardContent>
             {tenants === 'failed' ? (
-              <Alert variant="danger">{t('tenantsFailed')}</Alert>
+              <Alert variant="destructive">{t('tenantsFailed')}</Alert>
             ) : tenants.length === 0 ? (
               <div className="flex flex-col gap-4">
                 <p className="text-muted-foreground">{t('noTenants')}</p>
@@ -75,7 +75,9 @@ export default async function HomePage({
           <li key={card}>
             <Card className="h-full">
               <CardHeader>
-                <Badge className="self-start">{t('placeholder')}</Badge>
+                <Badge variant="secondary" className="self-start">
+                  {t('placeholder')}
+                </Badge>
                 <CardTitle>{t(`cards.${card}.title`)}</CardTitle>
                 <CardDescription>{t(`cards.${card}.body`)}</CardDescription>
               </CardHeader>

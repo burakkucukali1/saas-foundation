@@ -53,7 +53,7 @@ export function EmailSubscriptionSwitch({
       </p>
       <div>
         <Button
-          variant={subscription.subscribed ? 'secondary' : 'primary'}
+          variant={subscription.subscribed ? 'outline' : 'default'}
           disabled={change.isPending}
           onClick={() => {
             change.mutate(!subscription.subscribed);
@@ -63,7 +63,7 @@ export function EmailSubscriptionSwitch({
         </Button>
       </div>
       {change.isError && (
-        <Alert variant="danger">
+        <Alert variant="destructive">
           {change.error instanceof ApiError && change.error.status === 422
             ? t('noVerifiedEmail')
             : t('failed')}

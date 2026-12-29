@@ -28,7 +28,7 @@ export async function ActivityPanel({
       </CardHeader>
       <CardContent>
         {records === undefined ? (
-          <Alert variant="danger">{t('loadFailed')}</Alert>
+          <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : records.items.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t('empty')}</p>
         ) : (

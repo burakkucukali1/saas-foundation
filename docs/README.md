@@ -58,6 +58,7 @@ Read in this order if you are new to the repository:
 | [0038](adr/0038-operator-actions-as-a-service-client.md)                    | Operator actions in `pnpm cli`, as a service client of their own, each one audited    |
 | [0039](adr/0039-self-service-tenants.md)                                    | A user without a tenant makes one through `POST /tenants`, over the provisioning saga |
 | [0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)    | Picking a language applies it, and the local app has one origin                       |
+| [0041](adr/0041-shadcn-components-from-the-theme-file.md)                   | shadcn/ui components, themed from the theme file                                      |
 
 ## History
 

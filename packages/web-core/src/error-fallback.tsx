@@ -17,8 +17,8 @@ export interface ErrorFallbackProps {
 export function ErrorFallback({ title, retryLabel, onRetry }: ErrorFallbackProps): ReactNode {
   return (
     <div className="flex flex-col items-start gap-4">
-      <Alert variant="danger">{title}</Alert>
-      <Button variant="secondary" onClick={onRetry}>
+      <Alert variant="destructive">{title}</Alert>
+      <Button variant="outline" onClick={onRetry}>
         {retryLabel}
       </Button>
     </div>

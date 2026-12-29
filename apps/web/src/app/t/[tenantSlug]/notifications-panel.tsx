@@ -26,7 +26,7 @@ export async function NotificationsPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {data === undefined ? (
-          <Alert variant="danger">{t('loadFailed')}</Alert>
+          <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : (
           <>
             {data.notifications.items.length === 0 ? (

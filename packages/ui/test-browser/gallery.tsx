@@ -2,31 +2,38 @@ import type { Tokens } from '@workspace/design-tokens';
 import type { ReactNode } from 'react';
 import {
   Alert,
+  AlertDescription,
+  AlertTitle,
   Badge,
   Button,
   Card,
+  CardAction,
   CardContent,
   CardDescription,
+  CardFooter,
   CardHeader,
   CardTitle,
   Checkbox,
   Header,
   Input,
   Label,
+  NativeSelect,
+  NativeSelectOptGroup,
+  NativeSelectOption,
   NavLink,
-  Select,
+  Separator,
   Sidebar,
   SidebarHeading,
   SkipLink,
 } from '../src/index.ts';
 
-// Every component of the package, with the computed styles each one must take from the theme file.
-// The theme test renders this page once per theme file and compares each style with that file.
+// Every component of the package (shadcn/ui, docs/adr/0041), with the computed styles each one must
+// take from the theme file. The theme test renders this page once per theme file and compares
+// each style with that file.
 
 /** A CSS property and the theme value it must have. */
 export interface Expectation {
   readonly property:
-    | 'accent-color'
     | 'background-color'
     | 'color'
     | 'border-top-color'
@@ -44,6 +51,8 @@ export interface Specimen {
   readonly components: readonly string[];
   readonly id: string;
   readonly element: ReactNode;
+  /** The element the expectations apply to, inside the specimen: its first child by default. */
+  readonly target?: string;
   readonly expect: readonly Expectation[];
 }
 
@@ -53,16 +62,16 @@ const times = (length: string, factor: number): string =>
 export const SPECIMENS: readonly Specimen[] = [
   {
     components: ['Button'],
-    id: 'button-primary',
+    id: 'button-default',
     element: <Button>Save</Button>,
     expect: [
       { property: 'background-color', value: (t) => t.color.primary },
       { property: 'color', value: (t) => t.color['primary-foreground'] },
       { property: 'border-top-left-radius', value: (t) => t.radius.md },
-      { property: 'font-size', value: (t) => t.text.base.size },
+      { property: 'font-size', value: (t) => t.text.sm.size },
       { property: 'font-weight', value: (t) => t.fontWeight.medium },
       { property: 'font-family', value: (t) => t.font.sans },
-      { property: 'height', value: (t) => times(t.spacing, 10) },
+      { property: 'height', value: (t) => times(t.spacing, 9) },
       { property: 'padding-left', value: (t) => times(t.spacing, 4) },
     ],
   },
@@ -75,38 +84,58 @@ export const SPECIMENS: readonly Specimen[] = [
       </Button>
     ),
     expect: [
-      { property: 'background-color', value: (t) => t.color.surface },
-      { property: 'border-top-color', value: (t) => t.color.border },
-      { property: 'font-size', value: (t) => t.text.sm.size },
+      { property: 'background-color', value: (t) => t.color.secondary },
+      { property: 'color', value: (t) => t.color['secondary-foreground'] },
       { property: 'height', value: (t) => times(t.spacing, 8) },
     ],
   },
   {
     components: ['Button'],
-    id: 'button-danger',
-    element: <Button variant="danger">Delete</Button>,
+    id: 'button-outline',
+    element: <Button variant="outline">Back</Button>,
     expect: [
-      { property: 'background-color', value: (t) => t.color.danger },
-      { property: 'color', value: (t) => t.color['danger-foreground'] },
+      { property: 'background-color', value: (t) => t.color.background },
+      { property: 'border-top-color', value: (t) => t.color.border },
     ],
   },
   {
-    components: ['Card', 'CardHeader', 'CardTitle', 'CardDescription', 'CardContent'],
+    components: ['Button'],
+    id: 'button-destructive',
+    element: <Button variant="destructive">Delete</Button>,
+    expect: [
+      { property: 'background-color', value: (t) => t.color.destructive },
+      { property: 'color', value: (t) => t.color['destructive-foreground'] },
+    ],
+  },
+  {
+    components: [
+      'Card',
+      'CardHeader',
+      'CardTitle',
+      'CardDescription',
+      'CardAction',
+      'CardContent',
+      'CardFooter',
+    ],
     id: 'card',
     element: (
       <Card>
         <CardHeader>
           <CardTitle>Workspace</CardTitle>
           <CardDescription>Shared by the team.</CardDescription>
+          <CardAction>
+            <Badge>New</Badge>
+          </CardAction>
         </CardHeader>
         <CardContent>Three people work here.</CardContent>
+        <CardFooter>Updated today.</CardFooter>
       </Card>
     ),
     expect: [
-      { property: 'background-color', value: (t) => t.color.surface },
-      { property: 'color', value: (t) => t.color['surface-foreground'] },
+      { property: 'background-color', value: (t) => t.color.card },
+      { property: 'color', value: (t) => t.color['card-foreground'] },
       { property: 'border-top-color', value: (t) => t.color.border },
-      { property: 'border-top-left-radius', value: (t) => t.radius.lg },
+      { property: 'border-top-left-radius', value: (t) => t.radius.xl },
     ],
   },
   {
@@ -122,6 +151,12 @@ export const SPECIMENS: readonly Specimen[] = [
     expect: [{ property: 'padding-left', value: (t) => times(t.spacing, 6) }],
   },
   {
+    components: ['CardFooter'],
+    id: 'card-footer',
+    element: <CardFooter>Footer</CardFooter>,
+    expect: [{ property: 'padding-left', value: (t) => times(t.spacing, 6) }],
+  },
+  {
     components: ['CardDescription'],
     id: 'card-description',
     element: <CardDescription>Shared by the team.</CardDescription>,
@@ -134,17 +169,14 @@ export const SPECIMENS: readonly Specimen[] = [
     components: ['CardTitle'],
     id: 'card-title',
     element: <CardTitle>Workspace</CardTitle>,
-    expect: [
-      { property: 'font-size', value: (t) => t.text.lg.size },
-      { property: 'font-weight', value: (t) => t.fontWeight.semibold },
-    ],
+    expect: [{ property: 'font-weight', value: (t) => t.fontWeight.semibold }],
   },
   {
     components: ['Label'],
     id: 'label',
     element: <Label htmlFor="specimen-name">Name</Label>,
     expect: [
-      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'font-size', value: (t) => t.text.sm.size },
       { property: 'font-weight', value: (t) => t.fontWeight.medium },
     ],
   },
@@ -154,24 +186,43 @@ export const SPECIMENS: readonly Specimen[] = [
     element: <Input id="specimen-name" defaultValue="North team" />,
     expect: [
       { property: 'border-top-color', value: (t) => t.color.input },
-      { property: 'background-color', value: (t) => t.color.background },
       { property: 'border-top-left-radius', value: (t) => t.radius.md },
-      { property: 'font-size', value: (t) => t.text.base.size },
-      { property: 'height', value: (t) => times(t.spacing, 10) },
+      // `md:text-sm`: the test's window is wider than the theme's `md` breakpoint.
+      { property: 'font-size', value: (t) => t.text.sm.size },
+      { property: 'height', value: (t) => times(t.spacing, 9) },
     ],
   },
   {
-    components: ['Select'],
-    id: 'select',
+    components: ['NativeSelect', 'NativeSelectOptGroup', 'NativeSelectOption'],
+    id: 'native-select',
     element: (
-      <Select aria-label="Workspace" defaultValue="north">
-        <option value="north">North</option>
-        <option value="south">South</option>
-      </Select>
+      <NativeSelect aria-label="Workspace" defaultValue="north">
+        <NativeSelectOptGroup label="Teams">
+          <NativeSelectOption value="north">North</NativeSelectOption>
+          <NativeSelectOption value="south">South</NativeSelectOption>
+        </NativeSelectOptGroup>
+      </NativeSelect>
     ),
+    target: 'select',
     expect: [
       { property: 'border-top-color', value: (t) => t.color.input },
-      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'border-top-left-radius', value: (t) => t.radius.md },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+      { property: 'height', value: (t) => times(t.spacing, 9) },
+    ],
+  },
+  {
+    components: ['NativeSelectOption'],
+    id: 'native-select-option',
+    element: (
+      <NativeSelect aria-label="Region" defaultValue="east">
+        <NativeSelectOption value="east">East</NativeSelectOption>
+      </NativeSelect>
+    ),
+    target: 'option',
+    expect: [
+      { property: 'background-color', value: (t) => t.color.popover },
+      { property: 'color', value: (t) => t.color['popover-foreground'] },
     ],
   },
   {
@@ -179,42 +230,84 @@ export const SPECIMENS: readonly Specimen[] = [
     id: 'checkbox',
     element: <Checkbox aria-label="Can read items" defaultChecked />,
     expect: [
-      { property: 'accent-color', value: (t) => t.color.primary },
+      { property: 'background-color', value: (t) => t.color.primary },
+      { property: 'border-top-color', value: (t) => t.color.primary },
+      { property: 'border-top-left-radius', value: (t) => t.radius.sm },
       { property: 'height', value: (t) => times(t.spacing, 4) },
     ],
   },
   {
-    components: ['Alert'],
-    id: 'alert-danger',
-    element: <Alert variant="danger">The role could not be saved.</Alert>,
+    components: ['Alert', 'AlertTitle', 'AlertDescription'],
+    id: 'alert-destructive',
+    element: (
+      <Alert variant="destructive">
+        <AlertTitle>Not saved</AlertTitle>
+        <AlertDescription>The role could not be saved.</AlertDescription>
+      </Alert>
+    ),
     expect: [
-      { property: 'color', value: (t) => t.color.danger },
-      { property: 'border-top-color', value: (t) => t.color.danger },
+      { property: 'color', value: (t) => t.color.destructive },
+      { property: 'border-top-color', value: (t) => t.color.destructive },
+      { property: 'border-top-left-radius', value: (t) => t.radius.lg },
     ],
   },
   {
     components: ['Alert'],
-    id: 'alert-info',
+    id: 'alert-default',
     element: <Alert>Saved.</Alert>,
-    expect: [{ property: 'background-color', value: (t) => t.color.muted }],
+    expect: [
+      { property: 'background-color', value: (t) => t.color.card },
+      { property: 'color', value: (t) => t.color['card-foreground'] },
+    ],
+  },
+  {
+    components: ['AlertTitle'],
+    id: 'alert-title',
+    element: <AlertTitle>Saved</AlertTitle>,
+    expect: [{ property: 'font-weight', value: (t) => t.fontWeight.medium }],
+  },
+  {
+    components: ['AlertDescription'],
+    id: 'alert-description',
+    element: <AlertDescription>The role was saved.</AlertDescription>,
+    expect: [
+      { property: 'color', value: (t) => t.color['muted-foreground'] },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
   },
   {
     components: ['Badge'],
     id: 'badge',
     element: <Badge>Owner</Badge>,
     expect: [
-      { property: 'background-color', value: (t) => t.color.muted },
-      { property: 'color', value: (t) => t.color['muted-foreground'] },
-      { property: 'border-top-left-radius', value: (t) => t.radius.sm },
+      { property: 'background-color', value: (t) => t.color.primary },
+      { property: 'color', value: (t) => t.color['primary-foreground'] },
+      { property: 'font-size', value: (t) => t.text.xs.size },
     ],
+  },
+  {
+    components: ['Badge'],
+    id: 'badge-secondary',
+    element: <Badge variant="secondary">Member</Badge>,
+    expect: [
+      { property: 'background-color', value: (t) => t.color.secondary },
+      { property: 'color', value: (t) => t.color['secondary-foreground'] },
+    ],
+  },
+  {
+    components: ['Separator'],
+    id: 'separator',
+    element: <Separator />,
+    expect: [{ property: 'background-color', value: (t) => t.color.border }],
   },
   {
     components: ['Header'],
     id: 'header',
     element: <Header>North team</Header>,
     expect: [
-      { property: 'background-color', value: (t) => t.color.surface },
-      { property: 'color', value: (t) => t.color['surface-foreground'] },
+      { property: 'background-color', value: (t) => t.color.card },
+      { property: 'color', value: (t) => t.color['card-foreground'] },
+      { property: 'border-top-color', value: (t) => t.color.border },
       { property: 'padding-left', value: (t) => times(t.spacing, 4) },
     ],
   },

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { contentSecurityPolicy, newNonce } from '../src/server/csp.ts';
 import {
@@ -68,6 +69,14 @@ describe('the Content-Security-Policy', () => {
     expect(policy).toContain("object-src 'none'");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain("form-action 'self' http://localhost:15080;");
+  });
+
+  it('allows one style attribute, the hidden form input of the checkbox, by its hash only', () => {
+    const policy = contentSecurityPolicy({ nonce: 'n0nce', identityProvider, development: false });
+    const style =
+      'position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)';
+    const hash = createHash('sha256').update(style).digest('base64');
+    expect(policy).toContain(`style-src-attr 'unsafe-hashes' 'sha256-${hash}';`);
   });
 
   it('relaxes eval and inline styles only for next dev', () => {

@@ -3,6 +3,15 @@
 // Styles come from the app's own stylesheet. The logout form ends at Keycloak, so form targets
 // include the identity provider's origin.
 
+/**
+ * The one style attribute a page may carry (docs/adr/0041): the hidden input that Radix renders next
+ * to shadcn's Checkbox so a form posts its value, written
+ * `position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)`.
+ * Its SHA-256, base64. A Radix update that changes the style breaks the e2e checks for CSP
+ * violations, which then name the new hash.
+ */
+export const RADIX_FORM_INPUT_STYLE = "'sha256-2cnE1GtP/E924RqY1dke4GjgMTwo242VoJSnZn4Jdcw='";
+
 export interface CspOptions {
   readonly nonce: string;
   readonly identityProvider: URL;
@@ -18,6 +27,10 @@ export function contentSecurityPolicy({
   errorReporting,
   development,
 }: CspOptions): string {
+  // In next dev, style-src's 'unsafe-inline' already covers style attributes.
+  const attributeStyles: [string, ...string[]][] = development
+    ? []
+    : [['style-src-attr', "'unsafe-hashes'", RADIX_FORM_INPUT_STYLE]];
   const directives: [string, ...string[]][] = [
     ['default-src', "'self'"],
     [
@@ -28,6 +41,7 @@ export function contentSecurityPolicy({
       ...(development ? ["'unsafe-eval'"] : []),
     ],
     ['style-src', "'self'", ...(development ? ["'unsafe-inline'"] : [`'nonce-${nonce}'`])],
+    ...attributeStyles,
     ['img-src', "'self'", 'data:'],
     ['font-src', "'self'"],
     ['connect-src', "'self'", ...(errorReporting === undefined ? [] : [errorReporting])],

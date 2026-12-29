@@ -9,13 +9,15 @@ export const PACKAGE_ROOT = path.resolve(import.meta.dirname, '..');
 const SOURCES = path.join(PACKAGE_ROOT, 'src');
 
 /**
- * Compiles the stylesheet an app would build: Tailwind CSS, the theme's `@theme` block, and the
- * classes found in the component sources (plus `extra`, to check a class that is not there).
+ * Compiles the stylesheet an app would build: Tailwind CSS, the theme's variables and `@theme`
+ * block, the package's base styles (src/styles/globals.css), and the classes found in the component
+ * sources (plus `extra`, to check a class that is not there).
  */
 export async function compileCss(tokens: Tokens, extra: readonly string[] = []): Promise<string> {
   const input = [
     '@import "tailwindcss" source(none);',
     themeCss(tokens),
+    '@import "./src/styles/globals.css";',
     '@source "./src";',
     '@source "./test-browser";',
     ...extra.map((candidate) => `@source inline("${candidate}");`),

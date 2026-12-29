@@ -37,7 +37,7 @@ export async function BillingPanel({
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {view === undefined ? (
-          <Alert variant="danger">{t('loadFailed')}</Alert>
+          <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : (
           <>
             {view.current === undefined ? (
@@ -48,7 +48,9 @@ export async function BillingPanel({
               <div className="flex flex-col gap-1 text-sm">
                 <p className="flex items-center gap-2" data-testid="billing-subscription">
                   {t('subscribed', { plan: view.current.planName ?? t('unknownPlan') })}
-                  <Badge data-testid="billing-status">{status(view.current.status)}</Badge>
+                  <Badge variant="secondary" data-testid="billing-status">
+                    {status(view.current.status)}
+                  </Badge>
                 </p>
                 {view.current.periodEnd !== undefined && (
                   <p data-testid="billing-renewal">

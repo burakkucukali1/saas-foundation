@@ -1950,3 +1950,54 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - `[::1]` is not redirected: Next.js's host match cannot read a bracketed address.
 - The switcher keeps the path only, not the query, when it sends the viewer back (as before).
 - Editing `next.config.ts` stopped a running `pnpm web:dev`: Next.js restarts on a config change, and the wrapper ended with it. Start it again after pulling.
+
+## Stage 37: shadcn/ui (2026-12-29)
+
+**What changed**
+
+- shadcn/ui through its CLI (4.24.1) in the monorepo setup: `components.json` in `packages/ui` and `apps/web` (ADR 0041).
+- `packages/ui/src/components/`: `Button`, `Card`, `Alert`, `Badge`, `Input`, `Label`, `Checkbox` (Radix), `NativeSelect`, `Separator` from the registry, and the page frame composed from them (`app-frame.tsx`). `src/lib/utils.ts` holds `cn`, and `src/styles/globals.css` the base layer. The hand-written `button`, `card`, `feedback`, `form`, `layout` and `cn` files are gone.
+- The theme file generates shadcn's variables.
+  - The colour keys are shadcn's names: `card` and `popover` (was `surface`), `destructive` (was `danger`), and new `secondary`, `accent`, `destructive-foreground`. `radius.xl` and `text.xs` are new.
+  - `themeCss` writes `:root` and `@theme inline`.
+  - The Keycloak stylesheet was regenerated: same values, renamed variables.
+- `theme/no-literal-styles` allows arbitrary variants (`[&_svg]:`, `data-[state=open]:`). The utility after them must still be a token class.
+- `apps/web` and `web-core` use the new components and variants:
+  - `danger` → `destructive`, `primary` → `default`, `secondary` → `outline`;
+  - `Select` → `NativeSelect`;
+  - the checkbox reports through `onCheckedChange`;
+  - badges are `secondary`, the old neutral look.
+- The production CSP allows one style attribute by its hash (`style-src-attr 'unsafe-hashes'`): the hidden form input that Radix renders next to the checkbox.
+- New dependencies, pinned: `radix-ui` 1.10.0, `class-variance-authority` 0.7.1, `clsx` 2.1.1, `tailwind-merge` 3.7.3, `lucide-react` 1.96.0, `tw-animate-css` 1.5.0.
+- Handbook:
+  - ADR 0041, with ADR 0016 and 0025 amended and the ADR index row;
+  - `using-the-foundation.md` (the theme section);
+  - `architecture.md`;
+  - the `ui` and `design-tokens` READMEs.
+
+**Decisions**
+
+- `NativeSelect`, not Radix's `Select`: a real `<select>`, so the switchers work without JavaScript (ADR 0025, 0040).
+- `CardTitle` is an `h2`: shadcn's `div` broke the page's headings, and the e2e tests that look for them.
+- The frame is not shadcn's `Sidebar`. That component sets `--sidebar-width` in a style attribute, uses arbitrary `calc()` widths and writes its own cookie (read with `shadcn view sidebar`).
+- No shadow token, so no shadows: the ui test asserts that Tailwind's defaults are gone.
+- The CLI's `import { cn } from "cn"` and the `cn` and `radix-ui` packages it added to the app were removed. `radix-ui` 1.10.1 was younger than the 3-day release age.
+- Allow the checkbox's style attribute by hash rather than give up Radix's checkbox: the hash allows that one attribute and nothing else.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: 8 of 8 (theme swap, axe).
+- `pnpm web:e2e`, first run: 9 failures, from two causes.
+  - `CardTitle` was a `div`, so the headings were missing.
+  - The CSP refused the checkbox's hidden input.
+  - After both fixes: 41 of 41.
+- `pnpm test:integration`: OK.
+- `pnpm images:scan`: OK (no CRITICAL with a fix).
+- `pnpm audit --audit-level high`: no known vulnerabilities.
+
+**Deferred**
+
+- `images:scan` reports HIGH CVE-2026-124747 in alpine 3.25.0's `busybox`, fixed in 1.38.0-r12. It is in the base image, not from this stage.
+- The shadcn docs do not name Next.js 16; that the setup works with 16.5 rests on our own checks.
+- A Radix update that changes the hidden input's style needs a new hash in `apps/web/src/server/csp.ts`; the e2e tests name it.

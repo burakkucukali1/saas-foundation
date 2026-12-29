@@ -60,7 +60,9 @@ for (const theme of THEMES) {
   test(`every component takes its styles from ${theme.name}`, async ({ page }) => {
     await page.setContent(htmlPage(await compileCss(theme.tokens), markup));
     for (const specimen of SPECIMENS) {
-      const element = page.locator(`[data-specimen="${specimen.id}"] > *`).first();
+      const element = page
+        .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
+        .first();
       for (const { property, value } of specimen.expect) {
         const actual = await element.evaluate(
           (node, name) => getComputedStyle(node).getPropertyValue(name),

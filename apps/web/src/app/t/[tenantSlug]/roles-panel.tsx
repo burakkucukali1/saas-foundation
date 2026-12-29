@@ -90,8 +90,8 @@ function RoleFields({
                   name="permissions"
                   value={key}
                   checked={chosen.includes(key)}
-                  onChange={(event) => {
-                    onChosen(toggled(chosen, key, event.target.checked));
+                  onCheckedChange={(checked) => {
+                    onChosen(toggled(chosen, key, checked === true));
                   }}
                 />
                 <code className="text-sm">{key}</code>
@@ -156,7 +156,7 @@ function CreateRole({
       </div>
       {create.isSuccess && <Alert>{t('created')}</Alert>}
       {create.isError && (
-        <Alert variant="danger">
+        <Alert variant="destructive">
           {refused === 'conflict' ? t('exists') : refused === 'denied' ? t('denied') : t('failed')}
         </Alert>
       )}
@@ -222,11 +222,11 @@ function EditRole({
         <Button type="submit" disabled={update.isPending || !canSubmit(name, chosen)}>
           {update.isPending ? t('saving') : t('save')}
         </Button>
-        <Button type="button" variant="secondary" onClick={onCancel}>
+        <Button type="button" variant="outline" onClick={onCancel}>
           {t('cancel')}
         </Button>
       </div>
-      {update.isError && <Alert variant="danger">{t(refusal(statusOf(update.error)))}</Alert>}
+      {update.isError && <Alert variant="destructive">{t(refusal(statusOf(update.error)))}</Alert>}
     </form>
   );
 }
@@ -260,7 +260,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         {roles.isPending && <p className="text-muted-foreground">{t('loading')}</p>}
-        {roles.isError && <Alert variant="danger">{t('loadFailed')}</Alert>}
+        {roles.isError && <Alert variant="destructive">{t('loadFailed')}</Alert>}
         {roles.data !== undefined && (
           <>
             <section className="flex flex-col gap-2" aria-labelledby={`${sectionId}-system`}>
@@ -270,7 +270,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
               <ul className="flex flex-wrap gap-2">
                 {roles.data.systemRoles.map((role) => (
                   <li key={role.key}>
-                    <Badge>{role.key}</Badge>
+                    <Badge variant="secondary">{role.key}</Badge>
                   </li>
                 ))}
               </ul>
@@ -292,7 +292,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                             {t('permissionCount', { count: role.permissions.length })}
                           </span>
                           <Button
-                            variant="secondary"
+                            variant="outline"
                             size="sm"
                             aria-label={t('edit.label', { name: role.name })}
                             aria-expanded={editing === role.id}
@@ -304,7 +304,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                             {t('edit.submit')}
                           </Button>
                           <Button
-                            variant="secondary"
+                            variant="outline"
                             size="sm"
                             disabled={remove.isPending}
                             aria-label={t('delete.label', { name: role.name })}
@@ -337,7 +337,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
             </section>
             {saved && <Alert>{t('edit.saved')}</Alert>}
             {remove.isError && (
-              <Alert variant="danger">{t(`delete.${refusal(statusOf(remove.error))}`)}</Alert>
+              <Alert variant="destructive">{t(`delete.${refusal(statusOf(remove.error))}`)}</Alert>
             )}
             <CreateRole tenantSlug={tenantSlug} permissions={roles.data.permissions} />
           </>

@@ -23,6 +23,10 @@ tester.run('theme/no-literal-styles', noLiteralStyles, {
     { code: `const label = 'Saved 3 roles';` },
     { code: `const el = <div className="bg-surface text-surface-foreground" />;` },
     { code: `const href = '/t/north#roles';` },
+    // Arbitrary variants choose the element; the utility after them is a token class.
+    { code: `const c = 'has-[>svg]:px-3 [&_svg]:size-4 data-[state=checked]:bg-primary';` },
+    { code: `const c = "[&_svg:not([class*='size-'])]:size-4 [a&]:hover:bg-accent";` },
+    { code: `const c = 'aria-invalid:border-destructive group-data-[disabled=true]:opacity-50';` },
   ],
   invalid: [
     { code: `const c = 'bg-[#ff0000]';`, errors: [{ messageId: 'color' }] },
@@ -34,6 +38,14 @@ tester.run('theme/no-literal-styles', noLiteralStyles, {
     { code: `const c = 'w-[13ch] p-2';`, errors: [{ messageId: 'length' }] },
     { code: `const c = 'p-2 w-[var(--x)]';`, errors: [{ messageId: 'arbitrary' }] },
     { code: `const c = 'hover:[mask-type:alpha]';`, errors: [{ messageId: 'arbitrary' }] },
+    { code: `const c = '[&_svg]:w-[var(--x)]';`, errors: [{ messageId: 'arbitrary' }] },
+    { code: `const c = 'has-[>svg]:grid-cols-[auto_1fr]';`, errors: [{ messageId: 'arbitrary' }] },
+    {
+      code: `const c = 'max-h-(--radix-select-content-available-height)';`,
+      errors: [{ messageId: 'arbitrary' }],
+    },
+    { code: `const c = 'focus-visible:ring-[3px]';`, errors: [{ messageId: 'length' }] },
+    { code: `const c = 'max-[600px]:hidden';`, errors: [{ messageId: 'length' }] },
     { code: `const c = 'bg-blue-500';`, errors: [{ messageId: 'palette' }] },
     { code: `const c = 'hover:text-white';`, errors: [{ messageId: 'palette' }] },
     { code: `const el = <div style={{ margin: 0 }} />;`, errors: [{ messageId: 'style' }] },

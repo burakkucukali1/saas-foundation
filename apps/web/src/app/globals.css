@@ -3,6 +3,8 @@
    app and the shared component packages only. */
 @import 'tailwindcss' source(none);
 @import './theme.css';
+/* shadcn's base layer, animations and dark variant (docs/adr/0041). */
+@import '@workspace/ui/styles/globals.css';
 
 @source '../';
 @source '../../../../packages/ui/src';

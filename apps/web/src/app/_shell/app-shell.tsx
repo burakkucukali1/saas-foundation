@@ -51,7 +51,7 @@ export function AppShell({
       <SkipLink href={`#${CONTENT_ID}`}>{labels.skipToContent}</SkipLink>
       <Header>
         <Button
-          variant="secondary"
+          variant="outline"
           size="sm"
           aria-expanded={!collapsed}
           aria-controls={SIDEBAR_ID}
