@@ -6,7 +6,8 @@ import { sidebarCookie } from '../../lib/preferences.ts';
 
 // The frame of the signed-in app area (docs/adr/0025, 0042): the header, the sidebar and the content. The sidebar's
 // state is this browser's: the toggle writes a cookie, which the server reads for the next page,
-// so a page never renders open and then jumps shut.
+// so a page never renders open and then jumps shut. Without JavaScript the toggle cannot work, so
+// it is not shown, and the sidebar is always open (`noscript:`, docs/adr/0046).
 
 export const SIDEBAR_ID = 'app-sidebar';
 export const CONTENT_ID = 'content';
@@ -56,6 +57,7 @@ export function AppShell({
           aria-expanded={!collapsed}
           aria-controls={SIDEBAR_ID}
           onClick={toggle}
+          className="noscript:hidden"
         >
           {labels.menu}
         </Button>
@@ -63,7 +65,12 @@ export function AppShell({
         {actions}
       </Header>
       <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar id={SIDEBAR_ID} label={labels.navigation} collapsed={collapsed}>
+        <Sidebar
+          id={SIDEBAR_ID}
+          label={labels.navigation}
+          collapsed={collapsed}
+          className="noscript:flex"
+        >
           {navigation}
         </Sidebar>
         <div id={CONTENT_ID} tabIndex={-1} className="flex-1 p-4 focus:outline-none md:p-8">

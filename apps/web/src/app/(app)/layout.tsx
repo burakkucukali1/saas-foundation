@@ -1,4 +1,4 @@
-import { Button } from '@workspace/ui';
+import { Alert, Button } from '@workspace/ui';
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -72,6 +72,11 @@ export default async function AppLayout({
         />
       }
     >
+      {/* The app area's own forms call the backend-for-frontend's API from the browser
+          (docs/adr/0046): without JavaScript a viewer can read and move around, and is told so. */}
+      <noscript>
+        <Alert>{t('noScript')}</Alert>
+      </noscript>
       {children}
     </AppShell>
   );

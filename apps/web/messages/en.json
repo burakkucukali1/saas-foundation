@@ -13,6 +13,7 @@
     "members": "Members",
     "language": "Language",
     "changeLanguage": "Change language",
+    "noScript": "Without JavaScript you can read these pages, move between them, change the language and sign out. The forms on the pages need JavaScript.",
     "signIn": "Sign in",
     "signOut": "Sign out",
     "signedInAs": "Signed in as {username}",

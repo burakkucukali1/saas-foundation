@@ -13,6 +13,9 @@ const PATTERNFLY_GLOBALS: readonly [patternfly: string, theme: string][] = [
   ['--pf-v5-global--FontFamily--monospace', '--font-mono'],
   ['--pf-v5-global--Color--100', '--color-foreground'],
   ['--pf-v5-global--Color--200', '--color-muted-foreground'],
+  // PatternFly's text for light surfaces (form selects use it); the surfaces follow the theme.
+  ['--pf-v5-global--Color--dark-100', '--color-foreground'],
+  ['--pf-v5-global--Color--dark-200', '--color-muted-foreground'],
   ['--pf-v5-global--BackgroundColor--100', '--color-card'],
   ['--pf-v5-global--BackgroundColor--200', '--color-muted'],
   ['--pf-v5-global--BackgroundColor--light-100', '--color-card'],
@@ -83,16 +86,32 @@ const RULES = `.login-pf body {
 }
 `;
 
-/** The login theme's stylesheet for a theme file. */
+/**
+ * The login theme's stylesheet for a theme file: the light colours, and the dark ones on a dark
+ * system (docs/adr/0046). The app's own choice of light or dark lives in its browser storage, which
+ * Keycloak's page cannot read, so the login page follows the system. Keycloak's own dark mode stays
+ * off (`darkMode=false`), so PatternFly's dark styles never mix in.
+ */
 export function keycloakLoginCss(tokens: Tokens): string {
   const variables = themeVariables(tokens).map(([name, value]) => `  ${name}: ${value};`);
+  const dark = Object.entries(tokens.colorDark).map(
+    ([name, value]) => `    --color-${name}: ${value};`,
+  );
   const globals = PATTERNFLY_GLOBALS.map(([name, theme]) => `  ${name}: var(${theme});`);
   return [
     '/* Generated from the theme file by @workspace/design-tokens (pnpm keycloak:theme). Do not edit. */',
     ':root {',
     ...variables,
+    '  color-scheme: light;',
     '',
     ...globals,
+    '}',
+    '',
+    '@media (prefers-color-scheme: dark) {',
+    '  :root {',
+    ...dark,
+    '    color-scheme: dark;',
+    '  }',
     '}',
     '',
     RULES,

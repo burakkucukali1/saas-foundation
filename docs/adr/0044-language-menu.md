@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0040 (how the switcher looks and is used; the form and the local origin stay), docs/adr/0041 (the language switcher's NativeSelect), docs/adr/0042 (the headers)
-- Amended by: docs/adr/0045 (the switcher keeps the query string)
+- Amended by: docs/adr/0045 (the switcher keeps the query string), docs/adr/0046 (without JavaScript the menu's button is not shown)
 
 ## Context
 
@@ -35,7 +35,7 @@ Rejected:
 ## Consequences
 
 - A new locale appears in the menu by itself: from `LOCALES`, with its name in `locales.<code>` in every message file. `messages.test.ts` refuses a missing key.
-- Without JavaScript the menu's button does nothing, next to the working `<noscript>` form. The same holds for the theme menu (ADR 0043).
+- Without JavaScript the menu's button does nothing, next to the working `<noscript>` form. The same holds for the theme menu (ADR 0043). (Since ADR 0046 neither button is shown without JavaScript.)
 - The switcher still sends only the path back, not the query. An invitation link loses its token when the viewer switches the language on it (deferred since Stage 36; done in ADR 0045).
 - Verified by:
   - `apps/web/e2e/language.spec.ts`:

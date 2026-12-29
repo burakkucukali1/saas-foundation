@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Alert, Button, CardTitle } from '../src/index.ts';
+import { Alert, Button, CardTitle, Sidebar } from '../src/index.ts';
 
 // Where the components differ from shadcn/ui's registry in their markup (docs/adr/0041).
 
@@ -52,5 +52,27 @@ describe('Alert', () => {
 
   it('keeps a role the caller passes', () => {
     expect(renderToStaticMarkup(<Alert role="note">A note.</Alert>)).toContain('role="note"');
+  });
+});
+
+describe('Sidebar', () => {
+  const nav = (html: string): string => /<nav[^>]*>/.exec(html)?.[0] ?? '';
+
+  it('is a named navigation, shown unless collapsed', () => {
+    const open = nav(renderToStaticMarkup(<Sidebar label="Main navigation" />));
+    expect(open).toContain('aria-label="Main navigation"');
+    expect(open).not.toMatch(/(?<![\w:-])hidden/);
+  });
+
+  // A class, not the attribute (docs/adr/0046): Tailwind hides `[hidden]` with `!important`, so an
+  // app could not show it again under a variant.
+  it('collapses with the hidden class, which a class under a variant can still override', () => {
+    const collapsed = nav(
+      renderToStaticMarkup(<Sidebar label="Main navigation" collapsed className="noscript:flex" />),
+    );
+    expect(collapsed).toMatch(/class="[^"]*(?<![\w:-])hidden(?![\w-])/);
+    expect(collapsed).toContain('noscript:flex');
+    expect(collapsed).toContain('data-collapsed="true"');
+    expect(collapsed).not.toMatch(/\shidden=/);
   });
 });

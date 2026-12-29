@@ -13,6 +13,7 @@
     "members": "Mitglieder",
     "language": "Sprache",
     "changeLanguage": "Sprache wechseln",
+    "noScript": "Ohne JavaScript können Sie diese Seiten lesen, zwischen ihnen wechseln, die Sprache ändern und sich abmelden. Die Formulare auf den Seiten brauchen JavaScript.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
     "signedInAs": "Angemeldet als {username}",

@@ -11,7 +11,7 @@ const weight = z.string().regex(/^[1-9]00$/, 'a font weight is 100 to 900');
 const fontList = z
   .string()
   .min(1)
-  .regex(/^[\w\s,"-]+$/, 'a font list holds names, quotes, commas and hyphens only');
+  .regex(/^[\w ,"-]+$/, 'a font list holds names, spaces, quotes, commas and hyphens only');
 const textStyle = z.strictObject({ size: length, lineHeight: length });
 
 // The colours are shadcn/ui's (docs/adr/0041): its components read them by these names, as CSS

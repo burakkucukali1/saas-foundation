@@ -44,12 +44,15 @@
   --container-lg: 48rem;
   --breakpoint-sm: 40rem;
   --breakpoint-md: 48rem;
+  color-scheme: light;
 
   --pf-v5-global--FontFamily--text: var(--font-sans);
   --pf-v5-global--FontFamily--heading: var(--font-sans);
   --pf-v5-global--FontFamily--monospace: var(--font-mono);
   --pf-v5-global--Color--100: var(--color-foreground);
   --pf-v5-global--Color--200: var(--color-muted-foreground);
+  --pf-v5-global--Color--dark-100: var(--color-foreground);
+  --pf-v5-global--Color--dark-200: var(--color-muted-foreground);
   --pf-v5-global--BackgroundColor--100: var(--color-card);
   --pf-v5-global--BackgroundColor--200: var(--color-muted);
   --pf-v5-global--BackgroundColor--light-100: var(--color-card);
@@ -68,6 +71,31 @@
   --pf-v5-global--FontWeight--normal: var(--font-weight-normal);
   --pf-v5-global--FontWeight--bold: var(--font-weight-semibold);
   --keycloak-card-top-color: var(--color-primary);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-background: #09090b;
+    --color-foreground: #fafafa;
+    --color-card: #18181b;
+    --color-card-foreground: #fafafa;
+    --color-popover: #18181b;
+    --color-popover-foreground: #fafafa;
+    --color-primary: #60a5fa;
+    --color-primary-foreground: #09090b;
+    --color-secondary: #27272a;
+    --color-secondary-foreground: #fafafa;
+    --color-muted: #27272a;
+    --color-muted-foreground: #a1a1aa;
+    --color-accent: #27272a;
+    --color-accent-foreground: #fafafa;
+    --color-destructive: #f87171;
+    --color-destructive-foreground: #fafafa;
+    --color-border: #3f3f46;
+    --color-input: #71717a;
+    --color-ring: #93c5fd;
+    color-scheme: dark;
+  }
 }
 
 .login-pf body {

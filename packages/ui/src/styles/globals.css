@@ -3,10 +3,21 @@
    colour variables shadcn/ui reads (--background, --primary, ...) come only from there. */
 @import 'tw-animate-css';
 
-/* `dark:` applies under an element with the `dark` class only, never from the system setting
-   alone (docs/adr/0041): the app's next-themes sets the class on <html> for Dark, or for System on
-   a dark device, and the theme's `.dark` colours come with it (docs/adr/0043). */
-@custom-variant dark (&:is(.dark *));
+/* `dark:` applies where the theme's dark colours do (docs/adr/0043, 0046): under an element with
+   the `dark` class, which the app's next-themes sets on <html> for Dark, or for System on a dark
+   device; and, on a dark system, under a root without the `light` class. Without JavaScript <html>
+   has no class, so the page follows the system as a whole, never half dark. The selector is the
+   one packages/design-tokens/src/css.ts writes the dark colours on; change both together. */
+@custom-variant dark {
+  &:is(.dark *) {
+    @slot;
+  }
+  @media (prefers-color-scheme: dark) {
+    &:is(:root:not(.light) *) {
+      @slot;
+    }
+  }
+}
 
 @layer base {
   * {

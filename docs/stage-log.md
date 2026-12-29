@@ -2302,3 +2302,58 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 **Deferred**
 
 - Nothing new. Of Stage 40's items, the `<noscript>` form in the app area is tested here; the menu buttons without JavaScript are Stage 42's.
+
+## Stage 42: the system's colour scheme without JavaScript (2026-12-29)
+
+**What changed**
+
+- Without JavaScript the pages follow the system's colour scheme as a whole (ADR 0046):
+  - `themeCss` writes the dark set again inside `@media (prefers-color-scheme: dark)` on `:root:not(.light)`, and `color-scheme` with each set;
+  - the `dark` variant (`packages/ui/src/styles/globals.css`) has the same second branch, so shadcn's `dark:` styles follow too, never half dark;
+  - with JavaScript, next-themes' `light` or `dark` class decides, as before.
+- No control that needs a script is shown without one (Tailwind's `noscript:`):
+  - the theme menu's button, the language menu's button (the `<noscript>` form stays) and the sidebar's toggle are hidden;
+  - the sidebar stays open (`noscript:flex`). `Sidebar` collapses with the `hidden` class instead of the attribute, which Tailwind's base styles hide with `!important`.
+- The Keycloak login page takes the theme's dark colours on a dark system. PatternFly's text colour for light surfaces now points at the theme's foreground: the e2e contrast check found the language select's near-black text on the dark card.
+- Without JavaScript the tenant switcher's select is hidden and its tenants are links; an error page's retry button is hidden and a link loads the page again (`ErrorFallback`'s new `retryHref`, from `useCurrentPath`, now shared with the language switch); the signed-in area shows a `<noscript>` notice that its forms need JavaScript.
+- The font lists of the theme file allow spaces, not line breaks or tabs.
+- Tests:
+  - `tokens.test.ts` and `keycloak.test.ts`: the dark blocks, every colour, `color-scheme`, a change to the dark set, the committed sheet;
+  - `theme.spec.tsx` (ui): every component and axe also for a page without a class on a light and a dark system, and for `light` on a dark system; with the old variant these fail (checked);
+  - `stylesheets.test.ts`: `:root` may name a selector, not a block;
+  - `app-shell.test.tsx`: the collapsed state as a class, and the `noscript:` classes;
+  - e2e `theme.spec.ts`: without JavaScript on a dark and a light device, the colours, an outline button's `dark:` border, `color-scheme`, and no theme button; with JavaScript, Light on a dark device turns `dark:` off;
+  - e2e `layout.spec.ts`: without JavaScript the app area hides the three buttons and shows the collapsed sidebar and the language form;
+  - e2e `login-theme.spec.ts`: the login page on a light and on a dark device, with axe's contrast check.
+- Handbook: ADR 0046, with ADR 0026, 0041, 0043 and 0044 amended and the ADR index row; `using-the-foundation.md` (the theme paragraph; "dark mode without JavaScript" leaves the deferred table), `architecture.md`, the READMEs of `design-tokens` and `ui`; the README's status line: through Stage 42.
+
+**Decisions**
+
+- Follow the system rather than a consistent light theme: one media query and one variant branch do it cleanly.
+- Hide the buttons with `@media (scripting: none)` rather than render them after mount, which would make the header jump.
+- Keep the sidebar open without JavaScript rather than give its toggle a server route.
+- The login page follows the system; the app's stored choice is out of its reach.
+- The signed-in area's forms keep calling the JSON API from the browser and need JavaScript; a notice says so. Rejected: a second, plain-form write path for every action.
+
+**Checks**
+
+- `pnpm web:e2e`: 60 of 60 after the review fixes. The first runs found the Keycloak select's contrast in dark mode, that `page.evaluate` and axe cannot run without JavaScript, and that Playwright's text matching skips `<noscript>` content.
+- `pnpm ui:test`: 26 of 26; with the variant's media branch removed, the 4 no-class dark runs fail.
+- `pnpm verify`, `pnpm test:integration`: OK.
+
+**Reviews** (architecture, security, test, database: no critical or high)
+
+- Database: none. Security: no critical, high or medium.
+- Architecture, mediums fixed:
+  - the tenant switcher did nothing without JavaScript, and ADR 0041 said it worked: it now shows links there, and ADR 0041 says so;
+  - ADR 0025 is amended by 0046, both ways;
+  - this entry gains its checks, reviews and Deferred section;
+  - ADR 0046 no longer cites ADR 0016 for the forms; it records the decision and the notice itself.
+- Architecture, lows fixed: the error page's retry without JavaScript; notes in ADR 0043 and 0026 where 0046 changed them; the two copies of the dark selector name each other; a stale comment in `css.ts`.
+- Test, mediums fixed: the login page's fields and select are checked for the theme's surface and text, and axe runs with a filled field; the no-JS landing page also checks its heading's colour, and the gallery's axe runs cover the components (the app's own markup has no `dark:` classes besides the hidden theme icons).
+- Test, lows fixed: the app area without JavaScript on a phone and on a dark device; the language button hidden on the landing page too; the light block keeps a changed dark colour out; a `Sidebar` unit test in packages/ui.
+- Security, lows fixed: `Sidebar`'s `className` says that a display class must go under a variant; font lists refuse line breaks and tabs.
+
+**Deferred**
+
+- Nothing new.

@@ -24,6 +24,9 @@ export const THEME_CHOICES = ['light', 'dark', 'system'] as const;
  * (localStorage) and applies it on the next page before it paints. The button shows a sun in light
  * mode and a moon in dark mode, by CSS, so it renders the same on the server.
  *
+ * Without JavaScript the menu cannot open and nothing could store a choice, so the button is not
+ * shown (`noscript:`), and the page follows the system's colour scheme (docs/adr/0046).
+ *
  * `modal={false}`: a modal menu locks page scrolling with a style element of its own, which the
  * Content-Security-Policy refuses.
  */
@@ -40,7 +43,12 @@ export function ThemeToggle(): ReactNode {
   return (
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="icon" data-ready={ready ? 'true' : undefined}>
+        <Button
+          variant="ghost"
+          size="icon"
+          data-ready={ready ? 'true' : undefined}
+          className="noscript:hidden"
+        >
           <Sun aria-hidden="true" className="dark:hidden" />
           <Moon aria-hidden="true" className="hidden dark:block" />
           <span className="sr-only">{t('label')}</span>

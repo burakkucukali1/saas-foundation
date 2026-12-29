@@ -42,8 +42,11 @@ export function hashSources(): string {
   return hash.digest('hex');
 }
 
-/** A page with the stylesheet and markup; `dark` puts the `dark` class on <html>, as the app does. */
-export function page(css: string, body: string, mode: 'light' | 'dark' = 'light'): string {
-  const htmlClass = mode === 'dark' ? ' class="dark"' : '';
-  return `<!doctype html><html lang="en"${htmlClass}><head><meta charset="utf-8"><title>Components</title><style>${css}</style></head><body>${body}</body></html>`;
+/**
+ * A page with the stylesheet and markup. `htmlClass` is the class next-themes puts on <html>
+ * (`light` or `dark`); none is a page without JavaScript, which follows the system.
+ */
+export function page(css: string, body: string, htmlClass?: 'light' | 'dark'): string {
+  const attribute = htmlClass === undefined ? '' : ` class="${htmlClass}"`;
+  return `<!doctype html><html lang="en"${attribute}><head><meta charset="utf-8"><title>Components</title><style>${css}</style></head><body>${body}</body></html>`;
 }

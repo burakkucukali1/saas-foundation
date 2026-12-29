@@ -23,8 +23,18 @@ function Header({ className, ...props }: React.ComponentProps<'header'>): React.
 export interface SidebarProps extends React.ComponentProps<'nav'> {
   /** The navigation landmark's name, as screen readers announce it. */
   readonly label: string;
-  /** Collapsed: not shown, and out of the tab order and the accessibility tree. */
+  /**
+   * Collapsed: not shown (`display: none`), so out of the tab order and the accessibility tree. A
+   * class, not the `hidden` attribute, so the app's `className` can still show it (Tailwind's base
+   * styles hide `[hidden]` with `!important`).
+   */
   readonly collapsed?: boolean;
+  /**
+   * Extra classes. A display class that should change the collapsed state goes under a variant
+   * (`noscript:flex`): a plain `flex` or `block` would replace `hidden` and leave a sidebar shown
+   * that its toggle calls collapsed.
+   */
+  readonly className?: string;
 }
 
 /** The navigation: full width above the content on narrow screens, a column beside it from `md`. */
@@ -32,11 +42,12 @@ function Sidebar({ label, collapsed = false, className, ...props }: SidebarProps
   return (
     <nav
       data-slot="sidebar"
+      data-collapsed={collapsed ? 'true' : undefined}
       aria-label={label}
-      hidden={collapsed}
       className={cn(
         'flex flex-col gap-1 border-b bg-muted p-3 text-foreground',
         'md:w-56 md:shrink-0 md:border-r md:border-b-0',
+        collapsed && 'hidden',
         className,
       )}
       {...props}
