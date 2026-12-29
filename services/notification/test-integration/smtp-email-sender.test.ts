@@ -1,10 +1,24 @@
 import { createServer, type Server } from 'node:net';
 import { startTestMailpit, type TestMailpit } from '@workspace/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { EmailMessage } from '../src/application/email-sender.ts';
 import { renderEmail } from '../src/domain/templates.ts';
 import { smtpEmailSender } from '../src/infrastructure/smtp-email-sender.ts';
+import { TEST_BRAND } from '../test/support/rendered.ts';
 
 // The SMTP channel against Mailpit, the mail catcher of the local infrastructure (same image).
+
+const HELLO: EmailMessage = {
+  to: 'alice@example.test',
+  idempotencyKey: 'hello',
+  content: {
+    locale: 'en',
+    subject: 'Hello',
+    heading: 'Hello',
+    paragraphs: ['Hello'],
+    footer: 'Hi',
+  },
+};
 
 let mailpit: TestMailpit | undefined;
 
@@ -22,13 +36,14 @@ afterAll(async () => {
 });
 
 describe('smtpEmailSender', () => {
-  it('delivers a plain-text email from the configured sender', async () => {
+  it('delivers the email as HTML and plain text from the configured sender', async () => {
     await catcher().clear();
     // Mailpit offers no TLS, as the local scripts configure it.
     const sender = smtpEmailSender({
       url: catcher().smtpUrl,
       requireTls: false,
       from: 'notifications@example.test',
+      brand: TEST_BRAND,
     });
     try {
       const content = renderEmail(
@@ -41,7 +56,7 @@ describe('smtpEmailSender', () => {
         'de',
         'Nördlich GmbH',
       );
-      await sender.send({ to: 'alice@example.test', ...content });
+      await sender.send({ to: 'alice@example.test', content, idempotencyKey: 'test' });
     } finally {
       sender.close();
     }
@@ -49,13 +64,15 @@ describe('smtpEmailSender', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({
       from: 'notifications@example.test',
+      fromName: TEST_BRAND.productName,
       to: ['alice@example.test'],
       // Non-ASCII text survives the way through SMTP.
       subject: 'Nördlich GmbH: Tarif auf standard geändert',
     });
-    expect(messages[0]?.text).toContain(
-      'Der Tarif von Nördlich GmbH wurde von free auf standard geändert.',
-    );
+    const sentence = 'Der Tarif von Nördlich GmbH wurde von free auf standard geändert.';
+    expect(messages[0]?.text).toContain(sentence);
+    expect(messages[0]?.html).toContain('<html lang="de">');
+    expect(messages[0]?.html).toContain(sentence);
   });
 
   it('refuses to send in clear text to a server without TLS when TLS is required', async () => {
@@ -64,12 +81,15 @@ describe('smtpEmailSender', () => {
       url: catcher().smtpUrl,
       requireTls: true,
       from: 'notifications@example.test',
+      brand: TEST_BRAND,
     });
     try {
       // Mailpit answers but offers no STARTTLS: nodemailer refuses before it sends anything.
-      await expect(
-        sender.send({ to: 'alice@example.test', subject: 'Hello', text: 'Hello' }),
-      ).rejects.toMatchObject({ code: 'ETLS' });
+      await expect(sender.send(HELLO)).rejects.toMatchObject({
+        code: expect.stringMatching(/^ETLS/) as string,
+        // The configuration is wrong, not the email: it must not be given up.
+        retryable: true,
+      });
     } finally {
       sender.close();
     }
@@ -86,13 +106,12 @@ describe('smtpEmailSender', () => {
       url: `smtp://127.0.0.1:${String(port)}`,
       requireTls: true,
       from: 'notifications@example.test',
+      brand: TEST_BRAND,
       timeoutMs: 500,
     });
     try {
       // The code is what the delivery keeps (application/notifications.ts describe).
-      await expect(
-        sender.send({ to: 'alice@example.test', subject: 'Hello', text: 'Hello' }),
-      ).rejects.toMatchObject({ code: 'ETIMEDOUT' });
+      await expect(sender.send(HELLO)).rejects.toMatchObject({ code: 'ETIMEDOUT' });
     } finally {
       sender.close();
       silent.close();

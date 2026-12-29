@@ -12,8 +12,9 @@ import {
   type Notification,
 } from '../src/domain/notification.ts';
 import { renderInvitationEmail } from '../src/domain/invitation-email.ts';
-import { renderWelcomeEmail } from '../src/domain/welcome-email.ts';
+import { renderSystemEmail } from '../src/domain/system-email.ts';
 import { renderEmail, TEMPLATES } from '../src/domain/templates.ts';
+import { textOf } from './support/rendered.ts';
 
 const NOW = new Date('2026-12-19T10:00:00.000Z');
 
@@ -56,6 +57,16 @@ describe('retries', () => {
       status: 'failed',
       attempts: MAX_ATTEMPTS,
       error: 'timeout',
+      failure: 'exhausted',
+    });
+  });
+
+  it('gives up at once after an error that will not pass', () => {
+    expect(afterFailure(0, 'refused', NOW, { retryable: false })).toEqual({
+      status: 'failed',
+      attempts: 1,
+      error: 'refused',
+      failure: 'permanent',
     });
   });
 
@@ -76,18 +87,18 @@ describe('email templates', () => {
   it('writes a plan change in English and German, with the tenant and both plans', () => {
     const en = renderEmail(planChanged, 'en', 'North');
     expect(en.subject).toBe('North: plan changed to standard');
-    expect(en.text).toContain('The plan of North changed from free to standard.');
-    expect(en.text).toContain('You can stop them on the tenant’s page.');
+    expect(textOf(en)).toContain('The plan of North changed from free to standard.');
+    expect(textOf(en)).toContain('You can stop them on the tenant’s page.');
     const de = renderEmail(planChanged, 'de', 'North');
     expect(de.subject).toBe('North: Tarif auf standard geändert');
-    expect(de.text).toContain('Der Tarif von North wurde von free auf standard geändert.');
+    expect(textOf(de)).toContain('Der Tarif von North wurde von free auf standard geändert.');
   });
 
   it('writes a reached limit with the meter and the limit', () => {
     expect(renderEmail(limitReached, 'en', 'North')).toMatchObject({
       subject: 'North: limit reached for members',
     });
-    expect(renderEmail(limitReached, 'en', 'North').text).toContain(
+    expect(textOf(renderEmail(limitReached, 'en', 'North'))).toContain(
       'North reached the limit of its plan for members (3).',
     );
     expect(renderEmail(limitReached, 'de', 'North').subject).toBe(
@@ -120,9 +131,9 @@ describe('email templates', () => {
     );
     // U+202E (right-to-left override) and U+2066 (left-to-right isolate).
     const name = `North${String.fromCharCode(0x202e)}gpj.exe${String.fromCharCode(0x2066)}`;
-    const { subject, text } = renderEmail(planChanged, 'en', name);
-    expect(subject).toBe('Northgpj.exe: plan changed to standard');
-    expect(text).toContain('The plan of Northgpj.exe changed');
+    const content = renderEmail(planChanged, 'en', name);
+    expect(content.subject).toBe('Northgpj.exe: plan changed to standard');
+    expect(textOf(content)).toContain('The plan of Northgpj.exe changed');
   });
 });
 
@@ -136,12 +147,12 @@ describe('the invitation email (docs/adr/0035)', () => {
   it('carries the link and when it expires, in each language', () => {
     const en = renderInvitationEmail(invitation, 'en');
     expect(en.subject).toBe('You are invited to North');
-    expect(en.text).toContain(invitation.acceptUrl);
-    expect(en.text).toContain('until 2027-01-04 10:00 (UTC)');
+    expect(textOf(en)).toContain(invitation.acceptUrl);
+    expect(textOf(en)).toContain('until 2027-01-04 10:00 (UTC)');
     const de = renderInvitationEmail(invitation, 'de');
     expect(de.subject).toBe('Einladung zu North');
-    expect(de.text).toContain(invitation.acceptUrl);
-    expect(de.text).toContain('bis 2027-01-04 10:00 (UTC)');
+    expect(textOf(de)).toContain(invitation.acceptUrl);
+    expect(textOf(de)).toContain('bis 2027-01-04 10:00 (UTC)');
   });
 
   it('keeps the subject on one line, without invisible format characters', () => {
@@ -154,21 +165,21 @@ describe('the invitation email (docs/adr/0035)', () => {
 });
 
 describe('the welcome email (docs/adr/0039)', () => {
+  const welcome = (tenantName: string, locale: 'en' | 'de') =>
+    renderSystemEmail({ kind: 'welcome', params: { tenantName } }, locale);
+
   it('names the tenant and its owner, in each language, without a link', () => {
-    const en = renderWelcomeEmail('North', 'en');
+    const en = welcome('North', 'en');
     expect(en.subject).toBe('Welcome to North');
-    expect(en.text).toContain('North is ready, and you are its owner.');
-    const de = renderWelcomeEmail('North', 'de');
+    expect(textOf(en)).toContain('North is ready, and you are its owner.');
+    const de = welcome('North', 'de');
     expect(de.subject).toBe('Willkommen bei North');
-    expect(de.text).toContain('North ist bereit');
-    expect(`${en.text}${de.text}`).not.toMatch(/https?:/);
+    expect(textOf(de)).toContain('North ist bereit');
+    expect(`${textOf(en)}${textOf(de)}`).not.toMatch(/https?:/);
   });
 
   it('keeps the subject on one line, without invisible format characters', () => {
-    const { subject } = renderWelcomeEmail(
-      `North\r\nBcc: x@example.test${String.fromCharCode(0x202e)}`,
-      'en',
-    );
+    const { subject } = welcome(`North\r\nBcc: x@example.test${String.fromCharCode(0x202e)}`, 'en');
     expect(subject).toBe('Welcome to North Bcc: x@example.test');
   });
 });

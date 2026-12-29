@@ -381,12 +381,18 @@ export async function invitationsOf(tenant: Tenant): Promise<Invitations> {
 }
 
 /**
+ * The tenancy service waits up to 35 s while the invitation's email is sent, retries included
+ * (docs/adr/0048). Giving up sooner would show a failure for an invitation that goes out.
+ */
+const INVITE_TIMEOUT_MS = 45_000;
+
+/**
  * Invites an address (tenancy service, within the plan's member limit; needs
  * tenancy.members.manage). The tenancy service has the notification service email the link before
  * it answers; the invited user joins without a role, which a member then gives in the panel.
  */
 export async function invite(tenant: Tenant, invitation: NewInvitation): Promise<void> {
-  const tenancy = await client('tenancy');
+  const tenancy = await client('tenancy', INVITE_TIMEOUT_MS);
   await tenancy.request('POST', apiPath`/tenants/${tenant.id}/invitations`, {
     body: { email: invitation.email, locale: invitation.locale },
     schema: z.object({ id: z.uuid() }),
@@ -401,7 +407,7 @@ export async function withdrawInvitation(tenant: Tenant, invitationId: string): 
 
 /**
  * The tenancy service waits for the provisioning saga, which waits up to 20 s for the access
- * service's answer, then up to 10 s for the welcome email (docs/adr/0039).
+ * service's answer, then up to 10 s for the notification service to take the welcome email (docs/adr/0039).
  */
 const CREATE_TENANT_TIMEOUT_MS = 45_000;
 

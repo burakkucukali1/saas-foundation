@@ -265,7 +265,9 @@ export function postgresDeliveryQueue(pool: pg.Pool): DeliveryQueue {
       return withTenantTransaction(pool, ref.tenantId, async (client) => {
         // Locked for the time of the send: another dispatcher skips it rather than sending it too.
         const result = await client.query(
-          `SELECT d.address, d.locale, d.tenant_name, d.attempts,
+          // `failure` is read so that a database without the column fails here, before the send:
+          // failing after it would send the same email again every round.
+          `SELECT d.address, d.locale, d.tenant_name, d.attempts, d.failure,
                   n.id, n.kind, n.params, n.occurred_at,
                   EXISTS (SELECT 1 FROM email_subscriptions s
                            WHERE s.tenant_id = d.tenant_id AND s.subject = d.subject) AS subscribed
@@ -303,11 +305,12 @@ export function postgresDeliveryQueue(pool: pg.Pool): DeliveryQueue {
                 status: 'failed',
                 attempts: parsed.success ? parsed.data.attempts : 0,
                 error: UNREADABLE,
+                failure: 'permanent',
               };
         await client.query(
           `UPDATE email_deliveries
               SET status = $4, attempts = $5, sent_at = $6, next_attempt_at = COALESCE($7, next_attempt_at),
-                  last_error = $8
+                  last_error = $8, failure = $9
             WHERE tenant_id = $1 AND notification_id = $2 AND subject = $3`,
           [
             ref.tenantId,
@@ -318,6 +321,7 @@ export function postgresDeliveryQueue(pool: pg.Pool): DeliveryQueue {
             outcome.status === 'sent' ? outcome.at : null,
             outcome.status === 'pending' ? outcome.nextAttemptAt : null,
             outcome.status === 'sent' ? null : outcome.error,
+            outcome.status === 'failed' ? outcome.failure : null,
           ],
         );
         return outcome;

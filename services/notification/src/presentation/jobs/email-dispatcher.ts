@@ -1,8 +1,8 @@
-// Presentation for time: runs the dispatcher's rounds (application/notifications.ts dispatchDue) one
+// Presentation for time: runs one queue's rounds (application/email-sender.ts dispatchQueue) one
 // after another, with a pause between them, until it is stopped. A failed round is logged and the
 // next one runs after the pause; nothing it does is lost (the deliveries stay due).
 import type { Logger } from '@workspace/logger';
-import type { DispatchReport } from '../../application/notifications.ts';
+import type { DispatchReport } from '../../application/email-sender.ts';
 
 export interface EmailDispatcher {
   /** Waits for the round in progress, then stops. */
@@ -29,8 +29,7 @@ export function startEmailDispatcher(options: EmailDispatcherOptions): EmailDisp
         if (report.sent + report.retrying + report.failed + report.errors > 0) {
           options.logger.info(report, 'email dispatch round');
         }
-        if (report.failed > 0)
-          options.logger.warn(report, 'emails given up after the last attempt');
+        if (report.failed > 0) options.logger.warn(report, 'emails given up');
         if (report.errors > 0) options.logger.warn(report, 'emails that could not be attempted');
       } catch (error) {
         options.logger.error(

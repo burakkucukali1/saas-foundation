@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Amends: docs/adr/0015 (an HTTP route runs the saga, for self-service), docs/adr/0035 (the abuse controls it named as a prerequisite of self-service), docs/adr/0019 (a self-service tenant starts on the self-service plan), docs/adr/0021 (a second service email: the welcome email)
+- Amended by: docs/adr/0048 (the welcome email is queued and retried)
 
 ## Context
 

@@ -19,6 +19,8 @@
     "@workspace/config": "workspace:*",
     "@workspace/contracts": "workspace:*",
     "@workspace/db": "workspace:*",
+    "@workspace/design-tokens": "workspace:*",
+    "@workspace/email-layout": "workspace:*",
     "@workspace/http": "workspace:*",
     "@workspace/logger": "workspace:*",
     "@workspace/messaging": "workspace:*",

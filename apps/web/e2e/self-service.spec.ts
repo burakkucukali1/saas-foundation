@@ -43,13 +43,16 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   }).toPass({ timeout: 30_000 });
   await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 1');
 
-  const welcome = await listMailpit(MAILPIT);
-  expect(
-    welcome.some(
-      (mail) =>
-        mail.subject === `Welcome to ${name}` && mail.to.includes(`${SIGNUP_USER}@example.test`),
-    ),
-  ).toBe(true);
+  // Queued, and sent by the notification service's dispatcher soon after (docs/adr/0048).
+  await expect(async () => {
+    const mails = await listMailpit(MAILPIT);
+    expect(
+      mails.some(
+        (mail) =>
+          mail.subject === `Welcome to ${name}` && mail.to.includes(`${SIGNUP_USER}@example.test`),
+      ),
+    ).toBe(true);
+  }).toPass({ timeout: 30_000 });
 
   // A second tenant is refused: the form is gone, since the user has one now, and asking anyway is
   // refused by the service.

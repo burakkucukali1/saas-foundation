@@ -4,6 +4,8 @@
 // Notifications are control-plane data: one database for every tenant, pool or silo, so the service
 // has no placement consumer and no silo pools. It publishes no events, so it has no outbox relay
 // (docs/adr/0021).
+import { randomUUID } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createAccessTokenVerifier } from '@workspace/auth';
 import { createAccessClient, startDecisionCacheInvalidation } from '@workspace/authz';
 import { loadConfigOrExit } from '@workspace/config';
@@ -13,20 +15,25 @@ import {
   rowSecurityHoldsAtStartup,
   rowSecurityReadiness,
 } from '@workspace/db';
+import { readTokens } from '@workspace/design-tokens';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
 import { startConsumer } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { invitationEmails } from './application/invitation-emails.ts';
-import { welcomeEmails } from './application/welcome-emails.ts';
 import { dispatchDue, notificationUseCases } from './application/notifications.ts';
-import { SERVICE_NAME, serviceConfig } from './config.ts';
+import { dispatchSystemEmails, systemEmails } from './application/system-emails.ts';
+import { emailProvider, SERVICE_NAME, serviceConfig } from './config.ts';
+import { createEmailSender } from './infrastructure/email-provider.ts';
 import {
   postgresDeliveryQueue,
   postgresNotificationInbox,
   postgresNotificationStore,
 } from './infrastructure/postgres-notifications.ts';
-import { smtpEmailSender } from './infrastructure/smtp-email-sender.ts';
+import {
+  postgresDirectEmailLog,
+  postgresSystemEmailQueue,
+} from './infrastructure/postgres-system-emails.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 import { startEmailDispatcher } from './presentation/jobs/email-dispatcher.ts';
 import {
@@ -63,19 +70,25 @@ const consumer = startConsumer({
   handlers: notificationHandlers(notifications, postgresNotificationInbox),
 });
 
-// Sends the queued emails and keeps their state. Without the mail server the emails are tried again
-// later and, after the last attempt, kept as failed (docs/adr/0021).
-const sender = smtpEmailSender({
-  url: config.SMTP_URL,
-  requireTls: config.SMTP_REQUIRE_TLS,
+// The email provider: Resend when its key is set, SMTP otherwise (docs/adr/0048).
+const provider = emailProvider(config);
+logger.info({ emailProvider: provider.name }, 'email provider');
+const sender = createEmailSender(provider, {
   from: config.EMAIL_FROM,
+  brand: { productName: config.EMAIL_PRODUCT_NAME, tokens: readTokens() },
 });
-const queue = postgresDeliveryQueue(pool);
-const dispatcher = startEmailDispatcher({
-  round: () => dispatchDue({ queue, sender, clock }),
-  intervalMs: config.EMAIL_DISPATCH_INTERVAL_MS,
-  logger,
-});
+
+// Sends the queued emails and keeps their state: one loop per queue, so neither holds up the
+// other. Without the provider the emails are tried again later and, after the last attempt, kept as
+// failed (docs/adr/0021).
+const deliveries = postgresDeliveryQueue(pool);
+const systemQueue = postgresSystemEmailQueue(pool);
+const dispatchers = [
+  () => dispatchDue({ queue: deliveries, sender, clock }),
+  () => dispatchSystemEmails({ queue: systemQueue, sender, clock }),
+].map((round) =>
+  startEmailDispatcher({ round, intervalMs: config.EMAIL_DISPATCH_INTERVAL_MS, logger }),
+);
 
 // Decisions of the access service, cached briefly and forgotten when its events say they changed
 // (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
@@ -90,9 +103,21 @@ const invalidation = startDecisionCacheInvalidation({
 const app = createServiceApp({
   logger,
   notifications,
-  // Sent while the tenancy service waits, never stored (docs/adr/0035).
-  invitationEmails: invitationEmails({ sender }),
-  welcomeEmails: welcomeEmails({ sender }),
+  // Sent while the tenancy service waits; its link is never stored (docs/adr/0035).
+  invitationEmails: invitationEmails({
+    sender,
+    log: postgresDirectEmailLog(pool),
+    clock,
+    newId: randomUUID,
+    sleep: (ms) => sleep(ms),
+    onLogFailure: (error) => {
+      logger.warn(
+        { error: error instanceof Error ? error.name : 'unknown' },
+        'the outcome of an invitation email could not be recorded',
+      );
+    },
+  }),
+  systemEmails: systemEmails({ queue: systemQueue, clock, newId: randomUUID }),
   verifier: createAccessTokenVerifier({
     issuer: config.OIDC_ISSUER,
     audience: config.TOKEN_AUDIENCE,
@@ -110,7 +135,7 @@ await startServer({
   onShutdown: async () => {
     await invalidation.stop();
     await consumer.stop();
-    await dispatcher.stop();
+    await Promise.all(dispatchers.map((dispatcher) => dispatcher.stop()));
     sender.close();
     await pool.end();
     await shutdownTelemetry();

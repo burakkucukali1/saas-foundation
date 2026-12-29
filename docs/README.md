@@ -65,6 +65,7 @@ Read in this order if you are new to the repository:
 | [0045](adr/0045-return-path-keeps-the-query.md)                             | The language switch keeps the query string, for same-origin paths only                |
 | [0046](adr/0046-the-system-colour-scheme-without-javascript.md)             | Without JavaScript the pages follow the system's colour scheme                        |
 | [0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md)  | Open menus and error boundaries tested in place; image packages brought up to date    |
+| [0048](adr/0048-email-provider-port-and-resend.md)                          | Every email through one provider port, Resend or SMTP, in one layout                  |
 
 ## History
 

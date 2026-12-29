@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import { DISPATCH_BATCH, RENDER_FAILED } from '../src/application/email-sender.ts';
 import {
   dispatchDue,
-  DISPATCH_BATCH,
   NotAMemberError,
   NoVerifiedEmailError,
   notificationUseCases,
-  RENDER_FAILED,
   type DeliveryQueue,
   PageSizeError,
   type StoredSubscription,

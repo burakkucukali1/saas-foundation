@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -5,20 +6,23 @@ import path from 'node:path';
 import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { invitationEmails } from '../src/application/invitation-emails.ts';
-import { welcomeEmails } from '../src/application/welcome-emails.ts';
+import { systemEmails } from '../src/application/system-emails.ts';
 import { notificationUseCases } from '../src/application/notifications.ts';
 import type { Notification } from '../src/domain/notification.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
 import { bearer, fakeAccessClient, fakeVerifier, serviceBearer } from './support/fake-access.ts';
 import { inMemoryNotifications, recordingSender } from './support/in-memory-notifications.ts';
+import { inMemorySystemEmails } from './support/in-memory-system-emails.ts';
 
 // The HTTP layer with the in-memory ports, a fake token verifier and a fake access service; the
 // PostgreSQL adapters are covered in test-integration/.
 
 let server: Server;
 let base: string;
+const logs: string[] = [];
 let memory = inMemoryNotifications();
 const sender = recordingSender();
+const system = inMemorySystemEmails();
 const NOW = new Date('2026-12-19T10:00:00.000Z');
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
@@ -39,7 +43,11 @@ const access = fakeAccessClient((check) => {
 
 beforeAll(async () => {
   const app = createServiceApp({
-    logger: createLogger({ name: 'notification-test', level: 'silent' }),
+    logger: createLogger({
+      name: 'notification-test',
+      level: 'info',
+      destination: { write: (line: string) => void logs.push(line) },
+    }),
     // The ports read the current state of `memory`, which each test replaces.
     notifications: notificationUseCases({
       store: {
@@ -50,8 +58,15 @@ beforeAll(async () => {
       },
       clock: () => NOW,
     }),
-    invitationEmails: invitationEmails({ sender }),
-    welcomeEmails: welcomeEmails({ sender }),
+    invitationEmails: invitationEmails({
+      sender,
+      log: system.log,
+      clock: () => NOW,
+      newId: randomUUID,
+      sleep: () => Promise.resolve(),
+      onLogFailure: () => undefined,
+    }),
+    systemEmails: systemEmails({ queue: system.queue, clock: () => NOW, newId: randomUUID }),
     verifier: fakeVerifier,
     access,
     readiness: { database: () => Promise.resolve() },
@@ -231,7 +246,7 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
       body: JSON.stringify(body),
     });
 
-  it("sends the email at once for the tenancy service's own token, and stores nothing", async () => {
+  it("sends the email at once for the tenancy service's own token, and records no secret", async () => {
     const before = sender.sent.length;
     const checks = access.checks.length;
     const response = await send(serviceBearer('tenancy'));
@@ -245,7 +260,12 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
     ]);
     // A service-only operation: the access service is not asked.
     expect(access.checks.length).toBe(checks);
-    expect(memory.deliveries).toEqual([]);
+    expect(system.rows.at(-1)).toMatchObject({
+      kind: 'invitation',
+      tenantId: TENANT,
+      status: 'sent',
+    });
+    expect(JSON.stringify(system.rows)).not.toMatch(/fictional-secret|invitee@/);
   });
 
   it("refuses every other caller with 403: a member, a stranger, another service's token", async () => {
@@ -258,9 +278,13 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
   });
 
   it('answers 503 when the mail server does not take the email', async () => {
-    sender.fail = new Error('fictional outage');
+    sender.fail = new Error('fictional outage: refused invitee@example.test');
     try {
       expect((await send(serviceBearer('tenancy'))).status).toBe(503);
+      // The log says so, without the address, the link or the provider's words.
+      const said = logs.join('');
+      expect(said).toContain('invitation email not sent');
+      expect(said).not.toMatch(/invitee@|fictional-secret|fictional outage/);
     } finally {
       sender.fail = undefined;
     }
@@ -287,30 +311,38 @@ describe('welcome emails over HTTP (docs/adr/0039)', () => {
       body: JSON.stringify(body),
     });
 
-  it("sends the email at once for the tenancy service's own token, and stores nothing", async () => {
-    const before = sender.sent.length;
+  it("queues the email for the tenancy service's own token", async () => {
+    const before = system.rows.length;
     const checks = access.checks.length;
     expect((await send(serviceBearer('tenancy'))).status).toBe(204);
-    expect(sender.sent.slice(before)).toEqual([
-      expect.objectContaining({ to: 'owner@example.test', subject: 'Willkommen bei North' }),
+    expect(system.rows.slice(before)).toMatchObject([
+      {
+        kind: 'welcome',
+        tenantId: TENANT,
+        locale: 'de',
+        status: 'queued',
+        queued: {
+          to: 'owner@example.test',
+          email: { kind: 'welcome', params: { tenantName: 'North' } },
+        },
+      },
     ]);
     expect(access.checks.length).toBe(checks);
-    expect(memory.deliveries).toEqual([]);
   });
 
   it('refuses every other caller: 403 with a token, 401 without', async () => {
-    const before = sender.sent.length;
+    const before = system.rows.length;
     for (const headers of [bearer(MEMBER), bearer(STRANGER), serviceBearer('access')]) {
       expect((await send(headers)).status).toBe(403);
     }
     expect((await send({})).status).toBe(401);
-    expect(sender.sent.length).toBe(before);
+    expect(system.rows.length).toBe(before);
   });
 
-  it('answers 503 when the mail server does not take the email', async () => {
+  it('answers 204 while the mail server is down: the email waits in the queue', async () => {
     sender.fail = new Error('fictional outage');
     try {
-      expect((await send(serviceBearer('tenancy'))).status).toBe(503);
+      expect((await send(serviceBearer('tenancy'))).status).toBe(204);
     } finally {
       sender.fail = undefined;
     }

@@ -97,6 +97,7 @@ interface DeliveryRow {
   status: string;
   attempts: number;
   last_error: string | null;
+  failure: string | null;
   sent_at: Date | null;
   next_attempt_at: Date;
 }
@@ -104,7 +105,7 @@ interface DeliveryRow {
 function deliveriesOf(tenantId: string): Promise<DeliveryRow[]> {
   return withTenantTransaction(app(), tenantId, async (client) => {
     const result = await client.query<DeliveryRow>(
-      `SELECT subject, status, attempts, last_error, sent_at, next_attempt_at
+      `SELECT subject, status, attempts, last_error, failure, sent_at, next_attempt_at
          FROM email_deliveries ORDER BY subject`,
     );
     return result.rows;
@@ -321,6 +322,7 @@ describe('notifications from events', () => {
         status: 'pending',
         attempts: 0,
         last_error: null,
+        failure: null,
         sent_at: null,
         next_attempt_at: START,
       },
@@ -329,6 +331,7 @@ describe('notifications from events', () => {
         status: 'pending',
         attempts: 0,
         last_error: null,
+        failure: null,
         sent_at: null,
         next_attempt_at: START,
       },
@@ -611,6 +614,9 @@ describe('the delivery queue', () => {
         to: 'alice@example.test',
         subject: 'North: plan changed to standard',
         text: expect.stringContaining('The plan of North changed from free to standard.') as string,
+        idempotencyKey: expect.stringMatching(
+          new RegExp(`^notification/${tenant}/.+/user-alice$`),
+        ) as string,
       },
     ]);
     expect(await deliveriesOf(tenant)).toMatchObject([
@@ -642,7 +648,7 @@ describe('the delivery queue', () => {
       await dispatchDue({ queue, sender, clock: () => now });
     }
     expect(await deliveriesOf(tenant)).toMatchObject([
-      { status: 'failed', attempts: MAX_ATTEMPTS, sent_at: null },
+      { status: 'failed', attempts: MAX_ATTEMPTS, sent_at: null, failure: 'exhausted' },
     ]);
     expect(await dueOf([tenant], new Date(now.getTime() + 86_400_000))).toEqual([]);
   });
@@ -732,7 +738,13 @@ describe('the delivery queue', () => {
     });
     expect(await deliveriesOf(tenant)).toMatchObject([
       { subject: 'user-alice', status: 'sent' },
-      { subject: 'user-bob', status: 'failed', attempts: 0, last_error: UNREADABLE },
+      {
+        subject: 'user-bob',
+        status: 'failed',
+        attempts: 0,
+        last_error: UNREADABLE,
+        failure: 'permanent',
+      },
     ]);
     expect(await dueOf([tenant], START)).toEqual([]);
   });

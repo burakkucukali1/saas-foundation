@@ -57,6 +57,12 @@ export function retryDelayMs(attempts: number): number {
   return FIRST_RETRY_DELAY_MS * 2 ** exponent;
 }
 
+/**
+ * Why an email was given up: `permanent`, the provider refused it for good (or it cannot be written);
+ * `exhausted`, every attempt failed for a reason that might have passed.
+ */
+export type Failure = 'permanent' | 'exhausted';
+
 /** What one attempt left of a delivery. */
 export type DeliveryOutcome =
   | { readonly status: 'sent'; readonly attempts: number; readonly at: Date }
@@ -66,20 +72,48 @@ export type DeliveryOutcome =
       readonly nextAttemptAt: Date;
       readonly error: string;
     }
-  | { readonly status: 'failed'; readonly attempts: number; readonly error: string };
+  | {
+      readonly status: 'failed';
+      readonly attempts: number;
+      readonly error: string;
+      readonly failure: Failure;
+    };
 
 /** The longest error text a delivery keeps. */
 export const ERROR_MAX_LENGTH = 500;
 
-/** The state after a failed attempt: tried again later, or given up after the last attempt. */
-export function afterFailure(previousAttempts: number, error: string, now: Date): DeliveryOutcome {
+/** The longest pause before a retry, whatever the provider asks for. */
+export const MAX_RETRY_DELAY_MS = 3_600_000;
+
+/**
+ * The state after a failed attempt: tried again later, or given up, at once after an error that
+ * will not pass, and otherwise after the last attempt. A longer pause the provider asked for is
+ * kept, up to MAX_RETRY_DELAY_MS.
+ */
+export function afterFailure(
+  previousAttempts: number,
+  error: string,
+  now: Date,
+  options: { readonly retryable: boolean; readonly retryAfterMs?: number | undefined } = {
+    retryable: true,
+  },
+): DeliveryOutcome {
   const attempts = previousAttempts + 1;
   const text = error.slice(0, ERROR_MAX_LENGTH);
-  if (attempts >= MAX_ATTEMPTS) return { status: 'failed', attempts, error: text };
+  if (!options.retryable) {
+    return { status: 'failed', attempts, error: text, failure: 'permanent' };
+  }
+  if (attempts >= MAX_ATTEMPTS) {
+    return { status: 'failed', attempts, error: text, failure: 'exhausted' };
+  }
+  const delay = Math.min(
+    Math.max(retryDelayMs(attempts), options.retryAfterMs ?? 0),
+    MAX_RETRY_DELAY_MS,
+  );
   return {
     status: 'pending',
     attempts,
-    nextAttemptAt: new Date(now.getTime() + retryDelayMs(attempts)),
+    nextAttemptAt: new Date(now.getTime() + delay),
     error: text,
   };
 }

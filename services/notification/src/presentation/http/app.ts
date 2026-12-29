@@ -10,7 +10,7 @@ import type { Logger } from '@workspace/logger';
 import type { Express } from 'express';
 import type { InvitationEmails } from '../../application/invitation-emails.ts';
 import type { NotificationUseCases } from '../../application/notifications.ts';
-import type { WelcomeEmails } from '../../application/welcome-emails.ts';
+import type { SystemEmails } from '../../application/system-emails.ts';
 import { notificationHandlers } from './handlers.ts';
 import { API_INFO, notificationOperations, serviceOperations } from './operations.ts';
 import { serviceHandlers } from './service-handlers.ts';
@@ -19,7 +19,7 @@ export interface ServiceAppOptions {
   readonly logger: Logger;
   readonly notifications: NotificationUseCases;
   readonly invitationEmails: InvitationEmails;
-  readonly welcomeEmails: WelcomeEmails;
+  readonly systemEmails: SystemEmails;
   readonly verifier: AccessTokenVerifier;
   readonly access: AccessClient;
   readonly readiness: Readonly<Record<string, ReadinessCheck>>;
@@ -46,7 +46,7 @@ export function createServiceApp(options: ServiceAppOptions): Express {
         app,
         serviceOperations,
         serviceHandlers(
-          { invitations: options.invitationEmails, welcomes: options.welcomeEmails },
+          { invitations: options.invitationEmails, system: options.systemEmails },
           options.logger,
         ),
       );

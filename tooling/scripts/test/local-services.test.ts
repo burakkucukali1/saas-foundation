@@ -72,6 +72,11 @@ describe('the local services', () => {
     expect(env['INVITATION_URL']).toBe('http://localhost:15000/invitations/accept');
     // Local runs keep their tenants, so a day's invitations add up over many runs (docs/adr/0039).
     expect(env['INVITATIONS_PER_DAY']).toBe('10000');
+    // Through Resend the invitations are real, so the product's own limit holds (docs/adr/0048).
+    const real = { RESEND_API_KEY: 'fictional', RESEND_EMAIL_FROM: 'mail@example.test' };
+    expect(
+      localServiceEnv(tenancy, context, { ...dotenv, ...real })['INVITATIONS_PER_DAY'],
+    ).toBeUndefined();
     // Tenancy's own identity reserves a member's removal (docs/adr/0034); no other service has one.
     expect(env['SERVICE_CLIENT_SECRET']).toBe('fictional-tenancy-client-secret');
     expect(localServiceEnv(access, context, dotenv)['SERVICE_CLIENT_SECRET']).toBeUndefined();

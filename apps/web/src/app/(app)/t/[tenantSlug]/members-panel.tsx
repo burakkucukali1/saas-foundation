@@ -46,9 +46,15 @@ import {
 // roles: each decides what the user may do, and the access service keeps its rules (no escalation,
 // the last owner stays). An invited user joins without a role; a member gives one here.
 
-function bff(): ReturnType<typeof createApiClient> {
-  return createApiClient({ baseUrl: window.location.origin });
+function bff(timeoutMs?: number): ReturnType<typeof createApiClient> {
+  return createApiClient({
+    baseUrl: window.location.origin,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  });
 }
+
+/** Longer than the server's own wait for the invitation's email (server/tenant-data.ts). */
+const INVITE_TIMEOUT_MS = 60_000;
 
 function statusOf(error: unknown): number | undefined {
   return error instanceof ApiError ? error.status : undefined;
@@ -246,7 +252,7 @@ function InviteMember({ tenantSlug }: { readonly tenantSlug: string }): ReactNod
 
   const invite = useMutation({
     mutationFn: () =>
-      bff().request('POST', apiPath`/api/tenants/${tenantSlug}/invitations`, {
+      bff(INVITE_TIMEOUT_MS).request('POST', apiPath`/api/tenants/${tenantSlug}/invitations`, {
         body: { email: email.trim(), locale },
       }),
     onSuccess: async () => {

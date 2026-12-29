@@ -11,13 +11,14 @@ import {
 
 const look = {
   loginTheme: 'app',
+  emailTheme: 'app',
   internationalizationEnabled: true,
   supportedLocales: ['en', 'de'],
   defaultLocale: 'en',
 };
 
 describe('the realm look that infra:up applies', () => {
-  it('takes only the login theme and the languages from the realm file', () => {
+  it('takes only the themes and the languages from the realm file', () => {
     const realm = { realm: 'fictional', users: [{ username: 'alice' }], clients: [], ...look };
     expect(readRealmLook(realm)).toEqual(look);
   });
@@ -53,6 +54,17 @@ describe('pnpm infra:up', () => {
     expect(up.slice(applied)).toMatch(/^[^}]*process\.exit\(1\)/);
   });
 
+  it('applies the mail server with the provider of .env, and fails when it fails', () => {
+    const cli = readFileSync(
+      path.join(import.meta.dirname, '..', 'src', 'infra', 'infra-cli.ts'),
+      'utf8',
+    );
+    const up = cli.slice(cli.indexOf("case 'up':"), cli.indexOf("case 'check':"));
+    const email = up.indexOf('if (applyRealmEmail(context, dotenv) !== 0) {');
+    expect(email).toBeGreaterThan(up.indexOf("compose(context, ['up'"));
+    expect(up.slice(email)).toMatch(/^[^}]*process\.exit\(1\)/);
+  });
+
   it("applies the services' clients after the look, and fails when it fails", () => {
     const cli = readFileSync(
       path.join(import.meta.dirname, '..', 'src', 'infra', 'infra-cli.ts'),
@@ -60,7 +72,7 @@ describe('pnpm infra:up', () => {
     );
     const up = cli.slice(cli.indexOf("case 'up':"), cli.indexOf("case 'check':"));
     const look = up.indexOf('if (applyRealmLook(context) !== 0) {');
-    const clients = up.indexOf('if (applyServiceClients(context, readEnvFile(');
+    const clients = up.indexOf('if (applyServiceClients(context, dotenv) !== 0) {');
     expect(clients).toBeGreaterThan(look);
     expect(up.slice(clients)).toMatch(/^[^}]*process\.exit\(1\)/);
   });

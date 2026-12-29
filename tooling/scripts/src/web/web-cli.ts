@@ -5,7 +5,9 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { composeContext, ENV_FILE } from '../infra/compose.ts';
+import { withoutResend } from '../infra/email-provider.ts';
 import { readEnvFile } from '../infra/env-file.ts';
+import { applyRealmEmail } from '../infra/keycloak-realm.ts';
 import { createSignupUser, provisionE2eTenants } from './e2e-fixtures.ts';
 import { startFakeSentry } from './fake-sentry.ts';
 import { localServiceUrls, localTelemetryEnv, startLocalServices } from './local-services.ts';
@@ -24,7 +26,9 @@ if (!isCommand(command)) {
   process.exit(2);
 }
 const context = composeContext();
-const dotenv = readEnvFile(path.join(context.root, ENV_FILE));
+const personal = readEnvFile(path.join(context.root, ENV_FILE));
+// The end-to-end tests read their emails in Mailpit, never through a real provider (docs/adr/0048).
+const dotenv = command === 'e2e' ? withoutResend(personal) : personal;
 // Error reporting (docs/adr/0027): the developer's own DSN for dev and start; the end-to-end tests
 // report to a fake Sentry on this machine, never to a real project, and read what arrived.
 const fakeSentry = command === 'e2e' ? await startFakeSentry() : undefined;
@@ -44,6 +48,11 @@ const env: Record<string, string | undefined> = {
 
 let status = 1;
 try {
+  // Keycloak sends through the same provider as the notification service, also after the last run
+  // chose another one.
+  if (applyRealmEmail(context, dotenv) !== 0) {
+    throw new Error('Applying the mail server to the realm failed. Is `pnpm infra:up` done?');
+  }
   const services = await startLocalServices(context, dotenv, errorReporting);
   const stop = (): void => {
     services.stop();

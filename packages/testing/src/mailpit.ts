@@ -20,9 +20,13 @@ export interface TestMailpitOptions {
 /** A message Mailpit caught. */
 export interface CaughtMail {
   readonly from: string;
+  /** The sender's display name; empty without one. */
+  readonly fromName: string;
   readonly to: readonly string[];
   readonly subject: string;
   readonly text: string;
+  /** The HTML part; empty without one. */
+  readonly html: string;
 }
 
 export interface TestMailpit {
@@ -67,10 +71,11 @@ export async function listMailpit(apiUrl: string): Promise<ListedMail[]> {
   }));
 }
 const messageSchema = z.object({
-  From: z.object({ Address: z.string() }),
+  From: z.object({ Name: z.string(), Address: z.string() }),
   To: z.array(z.object({ Address: z.string() })),
   Subject: z.string(),
   Text: z.string(),
+  HTML: z.string(),
 });
 
 /** Reads every message Mailpit holds, oldest first, through the API at `apiUrl`. */
@@ -82,9 +87,11 @@ export async function readMailpit(apiUrl: string): Promise<CaughtMail[]> {
     );
     messages.push({
       from: message.From.Address,
+      fromName: message.From.Name,
       to: message.To.map((to) => to.Address),
       subject: message.Subject,
       text: message.Text,
+      html: message.HTML,
     });
   }
   return messages;

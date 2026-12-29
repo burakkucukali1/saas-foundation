@@ -7,12 +7,12 @@ import {
   EmailUnavailableError,
   type InvitationEmails,
 } from '../../application/invitation-emails.ts';
-import type { WelcomeEmails } from '../../application/welcome-emails.ts';
+import type { SystemEmails } from '../../application/system-emails.ts';
 import type { serviceOperations } from './operations.ts';
 
 export interface ServiceEmails {
   readonly invitations: InvitationEmails;
-  readonly welcomes: WelcomeEmails;
+  readonly system: SystemEmails;
 }
 
 export function serviceHandlers(
@@ -35,13 +35,23 @@ export function serviceHandlers(
     sendInvitationEmail: async ({ params, body }, _request, response) => {
       requireCallingService(response, 'tenancy');
       await sent(params.tenantId, 'invitation email not sent', () =>
-        emails.invitations.send({ ...body, expiresAt: new Date(body.expiresAt) }),
+        emails.invitations.send({
+          ...body,
+          tenantId: params.tenantId,
+          expiresAt: new Date(body.expiresAt),
+        }),
       );
       response.status(204).end();
     },
     sendWelcomeEmail: async ({ params, body }, _request, response) => {
       requireCallingService(response, 'tenancy');
-      await sent(params.tenantId, 'welcome email not sent', () => emails.welcomes.send(body));
+      const { to, locale, tenantName } = body;
+      await emails.system.queue({
+        tenantId: params.tenantId,
+        to,
+        locale,
+        email: { kind: 'welcome', params: { tenantName } },
+      });
       response.status(204).end();
     },
   };

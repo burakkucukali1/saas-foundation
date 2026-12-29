@@ -1,0 +1,251 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import {
+  createPool,
+  rowSecurityProblems,
+  runMigrations,
+  withSettingsTransaction,
+  withTenantTransaction,
+} from '@workspace/db';
+import { createLogger } from '@workspace/logger';
+import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import type pg from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { EmailSendError } from '../src/application/email-sender.ts';
+import {
+  dispatchSystemEmails,
+  type SystemEmailQueue,
+  type SystemEmailRequest,
+} from '../src/application/system-emails.ts';
+import { SERVICE_NAME } from '../src/config.ts';
+import { FIRST_RETRY_DELAY_MS } from '../src/domain/notification.ts';
+import {
+  postgresDirectEmailLog,
+  postgresSystemEmailQueue,
+  SYSTEM_EMAILS_SETTING,
+  UNREADABLE,
+} from '../src/infrastructure/postgres-system-emails.ts';
+import { recordingSender } from '../test/support/in-memory-notifications.ts';
+
+// The system emails' ports against a real database, through the service's migrations and app role.
+// Each test looks at its own emails only, by id.
+
+const logger = createLogger({ name: 'notification-it', level: 'silent' });
+let postgres: TestPostgres | undefined;
+let appPool: pg.Pool | undefined;
+
+function app(): pg.Pool {
+  if (appPool === undefined) throw new Error('no app pool');
+  return appPool;
+}
+
+beforeAll(async () => {
+  postgres = await startTestPostgres({ extraServices: [SERVICE_NAME] });
+  await runMigrations({
+    service: SERVICE_NAME,
+    connectionString: postgres.connectionString(`${SERVICE_NAME}_migrator`, SERVICE_NAME),
+    directory: path.join(import.meta.dirname, '..', 'migrations'),
+    logger,
+  });
+  appPool = createPool({
+    connectionString: postgres.connectionString(`${SERVICE_NAME}_app`, SERVICE_NAME),
+    applicationName: 'notification-it',
+    logger,
+  });
+});
+
+afterAll(async () => {
+  await appPool?.end();
+  await postgres?.stop();
+});
+
+const START = new Date('2026-12-30T10:00:00.000Z');
+const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+const welcome: SystemEmailRequest = {
+  tenantId: TENANT,
+  to: 'owner@example.test',
+  locale: 'en',
+  email: { kind: 'welcome', params: { tenantName: 'North' } },
+};
+
+interface Row {
+  tenant_id: string | null;
+  status: string;
+  attempts: number;
+  address: string | null;
+  params: unknown;
+  last_error: string | null;
+  failure: string | null;
+  next_attempt_at: Date;
+  sent_at: Date | null;
+}
+
+function service<T>(work: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  return withSettingsTransaction(app(), { [SYSTEM_EMAILS_SETTING]: 'on' }, work);
+}
+
+async function rowOf(id: string): Promise<Row | undefined> {
+  return service(async (client) => {
+    const result = await client.query<Row>(
+      `SELECT tenant_id, status, attempts, address, params, last_error, failure, next_attempt_at, sent_at
+         FROM system_emails WHERE id = $1`,
+      [id],
+    );
+    return result.rows[0];
+  });
+}
+
+/** The queue, seeing one email only: tests do not depend on each other's rows. */
+function only(id: string): SystemEmailQueue {
+  const queue = postgresSystemEmailQueue(app());
+  return {
+    ...queue,
+    due: async (_limit, now) => (await queue.due(1000, now)).filter((due) => due === id),
+  };
+}
+
+async function queued(request = welcome): Promise<string> {
+  const id = randomUUID();
+  await postgresSystemEmailQueue(app()).add(id, request, START);
+  return id;
+}
+
+describe('the queue of system emails on PostgreSQL', () => {
+  it('sends a queued email once, and then keeps neither its address nor its facts', async () => {
+    const id = await queued();
+    const sender = recordingSender();
+    const round = () => dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+    expect(await round()).toMatchObject({ sent: 1 });
+    expect(await round()).toMatchObject({ sent: 0 });
+    expect(sender.sent).toMatchObject([{ to: 'owner@example.test', subject: 'Welcome to North' }]);
+    expect(await rowOf(id)).toMatchObject({
+      status: 'sent',
+      attempts: 1,
+      tenant_id: TENANT,
+      address: null,
+      params: {},
+      sent_at: START,
+    });
+  });
+
+  it('reads every kind back as it was queued', async () => {
+    for (const [kind, german] of [
+      ['two-factor-enabled', 'ist aktiv'],
+      ['two-factor-disabled', 'ist ausgeschaltet'],
+      ['recovery-codes-regenerated', 'neue Wiederherstellungscodes'],
+    ] as const) {
+      const id = await queued({ to: 'a@example.test', locale: 'de', email: { kind, params: {} } });
+      const sender = recordingSender();
+      await dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+      expect(sender.sent, kind).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toContain(german);
+      expect((await rowOf(id))?.tenant_id).toBeNull();
+    }
+  });
+
+  it('keeps a failed attempt due later, and a refused email as given up with its address', async () => {
+    const id = await queued();
+    const sender = recordingSender();
+    sender.fail = new EmailSendError('503 service_unavailable', { retryable: true });
+    await dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+    const later = await rowOf(id);
+    expect(later).toMatchObject({ status: 'queued', attempts: 1, failure: null });
+    expect(later?.next_attempt_at).toEqual(new Date(START.getTime() + FIRST_RETRY_DELAY_MS));
+    // Not before its time, neither listed nor taken by its id.
+    const queue = postgresSystemEmailQueue(app());
+    expect(await queue.due(1000, START)).not.toContain(id);
+    const early = await queue.attempt(id, START, () => {
+      throw new Error('sent too early');
+    });
+    expect(early).toBe('skipped');
+
+    sender.fail = new EmailSendError('422 invalid_parameter', { retryable: false });
+    const clock = (): Date => later?.next_attempt_at ?? START;
+    await dispatchSystemEmails({ queue: only(id), sender, clock });
+    expect(await rowOf(id)).toMatchObject({
+      status: 'failed',
+      attempts: 2,
+      failure: 'permanent',
+      last_error: 'EmailSendError (422 invalid_parameter)',
+      address: 'owner@example.test',
+    });
+  });
+
+  it('gives up a row it cannot read', async () => {
+    const id = await queued();
+    await service((client) =>
+      client.query(`UPDATE system_emails SET kind = 'retired-kind' WHERE id = $1`, [id]),
+    );
+    const sender = recordingSender();
+    await dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+    expect(sender.sent).toEqual([]);
+    expect(await rowOf(id)).toMatchObject({ status: 'failed', last_error: UNREADABLE });
+  });
+
+  it('never sends one email from two dispatchers at once', async () => {
+    const id = await queued();
+    const queue = postgresSystemEmailQueue(app());
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let started: () => void = () => undefined;
+    const sending = new Promise<void>((resolve) => (started = resolve));
+    const first = queue.attempt(id, START, async () => {
+      started();
+      await held;
+      return { status: 'sent', attempts: 1, at: START };
+    });
+    try {
+      await sending;
+      const second = await queue.attempt(id, START, () => {
+        throw new Error('the second dispatcher must not send');
+      });
+      expect(second).toBe('skipped');
+    } finally {
+      // Always, so a failure here does not leave the first transaction (and the pool) waiting.
+      release();
+    }
+    expect(await first).toMatchObject({ status: 'sent' });
+  });
+});
+
+describe('the record of an email that is sent at once', () => {
+  it('keeps the state only, and is never due', async () => {
+    const id = randomUUID();
+    const log = postgresDirectEmailLog(app());
+    await log.start({ id, tenantId: TENANT, kind: 'invitation', locale: 'en' });
+    expect(await rowOf(id)).toMatchObject({ status: 'queued', address: null, params: {} });
+    const farFuture = new Date('2100-01-01T00:00:00.000Z');
+    expect(await postgresSystemEmailQueue(app()).due(1000, farFuture)).not.toContain(id);
+    await log.finish(id, { status: 'failed', attempts: 3, error: 'E', failure: 'exhausted' });
+    expect(await rowOf(id)).toMatchObject({ status: 'failed', attempts: 3, failure: 'exhausted' });
+  });
+});
+
+describe('row-level security of the system emails', () => {
+  it('holds for the app role', async () => {
+    expect(await rowSecurityProblems(app())).toEqual([]);
+  });
+
+  it('shows nothing to a tenant or without the setting, and lets neither write', async () => {
+    const id = await queued();
+    const select = 'SELECT id FROM system_emails WHERE id = $1';
+    const seen = await withTenantTransaction(app(), TENANT, (client) => client.query(select, [id]));
+    expect(seen.rows).toEqual([]);
+    expect((await app().query(select, [id])).rows).toEqual([]);
+    // Not even with the setting, inside a tenant's transaction.
+    const both = await withSettingsTransaction(
+      app(),
+      { [SYSTEM_EMAILS_SETTING]: 'on', 'app.tenant_id': TENANT },
+      (client) => client.query(select, [id]),
+    );
+    expect(both.rows).toEqual([]);
+    await expect(
+      withTenantTransaction(app(), TENANT, (client) =>
+        client.query(
+          `INSERT INTO system_emails (id, kind, locale, next_attempt_at) VALUES ($1, 'welcome', 'en', now())`,
+          [randomUUID()],
+        ),
+      ),
+    ).rejects.toThrow(/row-level security/);
+  });
+});

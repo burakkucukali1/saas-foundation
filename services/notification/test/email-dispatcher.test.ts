@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { DispatchReport } from '../src/application/notifications.ts';
+import type { DispatchReport } from '../src/application/email-sender.ts';
 import { startEmailDispatcher } from '../src/presentation/jobs/email-dispatcher.ts';
 
 const NOTHING: DispatchReport = { sent: 0, retrying: 0, failed: 0, errors: 0 };
@@ -68,7 +68,7 @@ describe('startEmailDispatcher', () => {
     ]);
     expect(log.calls.warn).toContainEqual([
       { sent: 0, retrying: 0, failed: 1, errors: 0 },
-      'emails given up after the last attempt',
+      'emails given up',
     ]);
     expect(log.calls.warn).toContainEqual([
       { sent: 0, retrying: 0, failed: 0, errors: 1 },

@@ -240,9 +240,11 @@ describe('the service image', () => {
     expect(messages).toEqual([
       {
         from: 'notifications@example.test',
+        fromName: expect.any(String) as string,
         to: ['alice@example.test'],
         subject: 'North: plan changed to standard',
         text: expect.stringContaining('The plan of North changed from free to standard.') as string,
+        html: expect.stringContaining('The plan of North changed from free to standard.') as string,
       },
     ]);
     const deliveries = await eventually(

@@ -1,4 +1,4 @@
-// The local realm's look: its login theme and languages (docs/adr/0026). Keycloak imports the realm
+// The local realm's look: its themes and languages (docs/adr/0026, 0048), and its mail server. Keycloak imports the realm
 // file only into an empty database (`--import-realm` skips a realm that exists), so a machine set
 // up before a change of these settings would never see it. `pnpm infra:up` therefore applies these
 // settings, and only these, from the realm file to the running realm; nothing else is changed.
@@ -7,9 +7,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { z } from 'zod';
 import { compose, type ComposeContext } from './compose.ts';
+import { localEmailProvider, realmSmtpServer } from './email-provider.ts';
 
 const realmLook = z.object({
   loginTheme: z.string().regex(/^[a-z][a-z0-9-]*$/),
+  /** The emails Keycloak sends itself (docs/adr/0048). */
+  emailTheme: z.string().regex(/^[a-z][a-z0-9-]*$/),
   internationalizationEnabled: z.boolean(),
   supportedLocales: z.array(z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/)).min(1),
   defaultLocale: z.string().regex(/^[a-z]{2}(-[A-Z]{2})?$/),
@@ -24,6 +27,7 @@ export function readRealmLook(realm: unknown): RealmLook {
   }
   return {
     loginTheme: look.loginTheme,
+    emailTheme: look.emailTheme,
     internationalizationEnabled: look.internationalizationEnabled,
     supportedLocales: look.supportedLocales,
     defaultLocale: look.defaultLocale,
@@ -182,7 +186,24 @@ export function applyServiceClients(
 }
 
 /**
- * The realm file's login theme and languages, applied to the running realm: the import skips a
+ * The mail server Keycloak sends through, applied to the running realm: the provider the
+ * notification service uses too (docs/adr/0048). Not in the realm file, because it depends on
+ * .env. Idempotent; changes no other setting. The key goes through stdin. Returns the exit status.
+ */
+export function applyRealmEmail(
+  context: ComposeContext,
+  dotenv: Readonly<Record<string, string>>,
+  realmName = context.config.name,
+): number {
+  const smtpServer = realmSmtpServer(localEmailProvider(dotenv), context.config.displayName);
+  return (
+    runKcadm(context, APPLY_REALM_LOOK_SCRIPT, realmName, { input: JSON.stringify({ smtpServer }) })
+      .status ?? 1
+  );
+}
+
+/**
+ * The realm file's themes and languages, applied to the running realm: the import skips a
  * realm that exists already. Idempotent; changes no other setting. Returns the exit status.
  */
 export function applyRealmLook(context: ComposeContext, realmName = context.config.name): number {

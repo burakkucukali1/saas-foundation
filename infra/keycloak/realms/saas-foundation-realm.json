@@ -2,6 +2,7 @@
   "realm": "saas-foundation",
   "displayName": "saas-foundation (local development)",
   "loginTheme": "app",
+  "emailTheme": "app",
   "internationalizationEnabled": true,
   "supportedLocales": ["en", "de"],
   "defaultLocale": "en",
