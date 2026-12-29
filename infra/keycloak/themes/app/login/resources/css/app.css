@@ -16,6 +16,8 @@
   --color-accent-foreground: #18181b;
   --color-destructive: #b91c1c;
   --color-destructive-foreground: #ffffff;
+  --color-success: #15803d;
+  --color-warning: #a16207;
   --color-border: #d4d4d8;
   --color-input: #71717a;
   --color-ring: #2563eb;
@@ -91,6 +93,8 @@
     --color-accent-foreground: #fafafa;
     --color-destructive: #f87171;
     --color-destructive-foreground: #fafafa;
+    --color-success: #4ade80;
+    --color-warning: #facc15;
     --color-border: #3f3f46;
     --color-input: #71717a;
     --color-ring: #93c5fd;

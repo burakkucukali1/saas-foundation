@@ -24,10 +24,3 @@ export function editable(catalog: readonly string[], held: readonly string[]): s
   const known = new Set(catalog);
   return [...new Set(held)].filter((key) => known.has(key)).sort();
 }
-
-/** Which message explains a refused create or edit, from the HTTP status the BFF answered. */
-export function refusal(status: number | undefined): 'denied' | 'conflict' | 'failed' {
-  if (status === 403) return 'denied';
-  if (status === 409) return 'conflict';
-  return 'failed';
-}

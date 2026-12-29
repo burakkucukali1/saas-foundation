@@ -6,14 +6,16 @@ import { parseTokens, readTokens, type Tokens } from '@workspace/design-tokens';
 import { renderToStaticMarkup } from 'react-dom/server';
 import * as ui from '../src/index.ts';
 import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
+import type { LivePart } from './live.ts';
 import { MENU_PARTS } from './open-menu.tsx';
 import {
-  bundleOpenMenu,
+  bundleLivePage,
   compileCss,
   hashSources,
   page as htmlPage,
   PACKAGE_ROOT,
 } from './support.ts';
+import { TOAST_PARTS } from './toasts.tsx';
 
 // The theme acceptance criteria of docs/adr/0016: every component takes its styles from the theme
 // file, so swapping only that file restyles all of them, and no component file changes. The first
@@ -63,6 +65,8 @@ function wanted(expectation: Expectation, tokens: Tokens, mode: Mode): string {
   return (expectation.dark ?? expectation.value)(inDark(tokens));
 }
 
+const LIVE_PARTS: readonly LivePart[] = [...MENU_PARTS, ...TOAST_PARTS];
+
 const markup = renderToStaticMarkup(<Gallery />);
 const sourcesBefore = hashSources();
 
@@ -86,7 +90,7 @@ test('the gallery shows every component the package exports', () => {
     .filter(([name, value]) => typeof value === 'function' && /^[A-Z]/.test(name))
     .map(([name]) => name)
     .sort();
-  const shown = new Set([...SPECIMENS, ...MENU_PARTS].flatMap((specimen) => specimen.components));
+  const shown = new Set([...SPECIMENS, ...LIVE_PARTS].flatMap((specimen) => specimen.components));
   expect(exported.filter((name) => !shown.has(name))).toEqual([]);
 });
 
@@ -127,7 +131,7 @@ test('the fixture theme differs from the theme file in every value the component
   for (const mode of LOOKS) {
     const parts = [
       ...SPECIMENS.map((specimen) => ({ id: specimen.id, expect: specimen.expect })),
-      ...MENU_PARTS.map((part) => ({ id: part.slot, expect: part.expect })),
+      ...LIVE_PARTS.map((part) => ({ id: part.selector, expect: part.expect })),
     ];
     for (const part of parts) {
       for (const expectation of part.expect) {
@@ -168,9 +172,10 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
   expect(css).toContain('.bg-primary');
 });
 
-// An open menu (docs/adr/0047). It opens only with JavaScript, so the modes are next-themes' classes.
-const MENU_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
-const menuScript = await bundleOpenMenu();
+// An open menu (docs/adr/0047) and toasts (docs/adr/0049) need JavaScript, so the modes are next-themes' classes.
+const LIVE_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
+const menuScript = await bundleLivePage('open-menu.tsx');
+const toastsScript = await bundleLivePage('toasts.tsx');
 
 /** Renders the open menu in a page and waits until it has faded and zoomed in. */
 async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
@@ -186,6 +191,37 @@ async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Loca
   return menu;
 }
 
+/** Shows the toasts in a page and waits until they have slid and faded in. */
+async function showToasts(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
+  await page.setContent(htmlPage(css, '<div id="root"></div>', htmlClass));
+  await page.addScriptTag({ content: toastsScript });
+  const toasts = page.getByRole('region', { name: 'Messages' }).getByRole('listitem');
+  await expect(toasts).toHaveCount(3);
+  for (const each of await toasts.all()) {
+    await expect(each).toHaveCSS('opacity', '1');
+    await each.evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+  }
+  return toasts;
+}
+
+/** Checks the styles of a live page's parts against a theme. */
+async function expectParts(
+  page: Page,
+  parts: readonly LivePart[],
+  tokens: Tokens,
+  mode: Mode,
+): Promise<void> {
+  for (const part of parts) {
+    const element = page.locator(part.selector).first();
+    if (part.focus === true) await element.focus();
+    for (const expectation of part.expect) {
+      await expectStyle(page, element, expectation.property, wanted(expectation, tokens, mode));
+    }
+  }
+}
+
 /** Checks one computed style of an element against a theme value in the page. */
 async function expectStyle(
   page: Page,
@@ -197,7 +233,7 @@ async function expectStyle(
 }
 
 for (const theme of THEMES) {
-  for (const mode of MENU_MODES) {
+  for (const mode of LIVE_MODES) {
     test(`an open menu takes its styles from ${theme.name}, in ${mode.name}`, async ({ page }) => {
       await page.emulateMedia({ colorScheme: mode.colorScheme });
       const menu = await openMenu(page, await compileCss(theme.tokens), mode.htmlClass);
@@ -210,18 +246,20 @@ for (const theme of THEMES) {
         'aria-checked',
         'true',
       );
-      for (const part of MENU_PARTS) {
-        const element = page.locator(`[data-slot="${part.slot}"]`).first();
-        if (part.focus === true) await element.focus();
-        for (const expectation of part.expect) {
-          await expectStyle(
-            page,
-            element,
-            expectation.property,
-            wanted(expectation, theme.tokens, mode.look),
-          );
-        }
-      }
+      await expectParts(page, MENU_PARTS, theme.tokens, mode.look);
+    });
+
+    test(`toasts take their styles from ${theme.name} and pass axe, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const toasts = await showToasts(page, await compileCss(theme.tokens), mode.htmlClass);
+      await expect(toasts.getByRole('button', { name: 'Close message' })).toHaveCount(3);
+      await expectParts(page, TOAST_PARTS, theme.tokens, mode.look);
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
+        [],
+      );
     });
 
     // Radix renders the menu into a portal at the end of the body, outside the landmarks, as a

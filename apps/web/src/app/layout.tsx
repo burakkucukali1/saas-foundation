@@ -7,6 +7,7 @@ import { getLocale, getTranslations } from 'next-intl/server';
 import { ThemeProvider } from 'next-themes';
 import type { ReactNode } from 'react';
 import { requestNonce } from '../lib/request-nonce.ts';
+import { AppToaster } from './_shell/app-toaster.tsx';
 import { BrowserErrorReporting } from './_shell/browser-error-reporting.tsx';
 import { browserErrorReportingConfig } from './_shell/error-reporting-config.ts';
 
@@ -45,6 +46,7 @@ export default async function RootLayout({
           {errorReporting === undefined ? null : <BrowserErrorReporting config={errorReporting} />}
           <NextIntlClientProvider>
             <QueryProvider>{children}</QueryProvider>
+            <AppToaster />
           </NextIntlClientProvider>
         </ThemeProvider>
       </body>

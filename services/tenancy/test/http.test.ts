@@ -3,7 +3,7 @@ import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { createLogger } from '@workspace/logger';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { invitationUseCases } from '../src/application/invitations.ts';
 import {
   MemberHoldsRolesError,
@@ -256,7 +256,10 @@ describe('members over HTTP', () => {
       async () => {
         const holding = await remove(ALICE);
         expect(holding.status).toBe(409);
-        expect(((await holding.json()) as { detail: string }).detail).toMatch(/roles/);
+        const refused = (await holding.json()) as { detail: string };
+        expect(refused.detail).toMatch(/roles/);
+        // A race, not a rule: no code, so a client says "changed meanwhile".
+        expect(refused).not.toHaveProperty('code');
       },
     );
     await withChecks(
@@ -323,7 +326,9 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
     expect((await invite('twice@example.test')).status).toBe(201);
     const again = await invite('TWICE@example.test');
     expect(again.status).toBe(409);
-    expect(((await again.json()) as { detail: string }).detail).toMatch(/open invitation/);
+    const refused = (await again.json()) as { detail: string; code: string };
+    expect(refused.detail).toMatch(/open invitation/);
+    expect(refused.code).toBe('already-invited');
     const [open] = await invitationStore.list(ATLAS.id, NOW);
     const withdrawn = await fetch(`${base}${invitationsRoute}/${open?.id ?? ''}`, {
       method: 'DELETE',
@@ -345,8 +350,21 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
       expect((await invite('first@example.test')).status).toBe(201);
       const full = await invite('second@example.test');
       expect(full.status).toBe(409);
-      expect(((await full.json()) as { detail: string }).detail).toMatch(/no more members/);
+      const refused = (await full.json()) as { detail: string; code: string };
+      expect(refused.detail).toMatch(/no more members/);
+      expect(refused.code).toBe('plan-limit');
     });
+  });
+
+  it('answers 409 with a code of its own when the invitations of the day are used up', async () => {
+    const create = vi.spyOn(invitationStore, 'create').mockResolvedValue({ status: 'budget' });
+    try {
+      const refused = await invite('late@example.test');
+      expect(refused.status).toBe(409);
+      expect(await refused.json()).toMatchObject({ code: 'daily-limit' });
+    } finally {
+      create.mockRestore();
+    }
   });
 
   it('answers 403 without tenancy.members.manage, when entitlement refuses, or the tenant is not active', async () => {

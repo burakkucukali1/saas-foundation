@@ -79,6 +79,18 @@ describe('access over HTTP', () => {
     expect(await decision(OWNER, OTHER_TENANT, { permission: WRITE })).toEqual({ allowed: false });
   });
 
+  it('answers 409 with a code of its own for the tenant’s last owner', async () => {
+    // First: a later test gives the tenant another owner.
+    const route = `/v1/tenants/${TENANT}/assignments`;
+    const listed = (await (await call(OWNER, 'GET', route)).json()) as {
+      items: { id: string; subject: string }[];
+    };
+    const own = listed.items.find((each) => each.subject === OWNER);
+    const refused = await call(OWNER, 'DELETE', `${route}/${own?.id ?? ''}`);
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'last-owner' });
+  });
+
   it('refuses a subject in the decision body: the caller is always the token’s', async () => {
     const response = await call(STRANGER, 'POST', `/v1/tenants/${TENANT}/decisions`, {
       permission: READ,
@@ -280,7 +292,9 @@ describe('access over HTTP', () => {
     const create = (name: string, permissions: string[]) =>
       call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, { name, permissions });
     expect((await create('writers', [WRITE])).status).toBe(201);
-    expect((await create('writers', [WRITE])).status).toBe(409);
+    const taken = await create('writers', [WRITE]);
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toMatchObject({ code: 'name-taken' });
     expect((await create('purgers', ['demo.legacy.purge'])).status).toBe(422);
   });
 
@@ -300,9 +314,9 @@ describe('access over HTTP', () => {
       permissions: [READ, WRITE],
     });
 
-    expect((await call(OWNER, 'PUT', route, { name: 'writers', permissions: [READ] })).status).toBe(
-      409,
-    );
+    const taken = await call(OWNER, 'PUT', route, { name: 'writers', permissions: [READ] });
+    expect(taken.status).toBe(409);
+    expect(await taken.json()).toMatchObject({ code: 'name-taken' });
     const outside = await call(OWNER, 'PUT', route, {
       name: 'edited',
       permissions: ['demo.legacy.purge'],

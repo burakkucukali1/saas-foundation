@@ -175,7 +175,10 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
         });
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
-          throw new AccessConflictError(`The tenant has a role named ${role.name} already.`);
+          throw new AccessConflictError(
+            `The tenant has a role named ${role.name} already.`,
+            'name-taken',
+          );
         }
         throw error;
       }
@@ -224,7 +227,10 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
         });
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
-          throw new AccessConflictError(`The tenant has a role named ${next.name} already.`);
+          throw new AccessConflictError(
+            `The tenant has a role named ${next.name} already.`,
+            'name-taken',
+          );
         }
         throw error;
       }

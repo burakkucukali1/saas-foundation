@@ -12,14 +12,21 @@ export interface ProblemDetails {
   readonly title: string;
   readonly status: number;
   readonly detail?: string;
+  /** Which problem of several with this status it is, for programs: `plan-limit` (docs/adr/0049). */
+  readonly code?: string;
   readonly requestId?: string;
   readonly errors?: readonly FieldProblem[];
 }
 
 export const PROBLEM_CONTENT_TYPE = 'application/problem+json';
 
+/** The shape of a problem's code: lowercase words and hyphens. Clients drop any other. */
+export const PROBLEM_CODE = /^[a-z][a-z0-9-]{0,62}$/;
+
 export interface HttpProblemOptions {
   readonly detail?: string;
+  /** As PROBLEM_CODE. Part of the API: a client may act on it, so never change one. */
+  readonly code?: string;
   readonly errors?: readonly FieldProblem[];
   readonly cause?: unknown;
 }
@@ -32,11 +39,15 @@ export class HttpProblem extends Error {
   readonly status: number;
   readonly title: string;
   readonly detail: string | undefined;
+  readonly code: string | undefined;
   readonly errors: readonly FieldProblem[] | undefined;
 
   constructor(status: number, options: HttpProblemOptions = {}) {
     if (!Number.isInteger(status) || status < 400 || status > 599) {
       throw new RangeError(`HttpProblem needs an error status (400-599), got ${String(status)}`);
+    }
+    if (options.code !== undefined && !PROBLEM_CODE.test(options.code)) {
+      throw new RangeError('HttpProblem needs a code of lowercase words and hyphens');
     }
     const title = STATUS_CODES[status] ?? 'Error';
     super(options.detail ?? title, { cause: options.cause });
@@ -44,6 +55,7 @@ export class HttpProblem extends Error {
     this.status = status;
     this.title = title;
     this.detail = options.detail;
+    this.code = options.code;
     this.errors = options.errors;
   }
 }
@@ -67,6 +79,7 @@ export function toProblem(error: unknown, requestId?: string): ProblemDetails {
       title: error.title,
       status: error.status,
       ...(error.detail === undefined ? {} : { detail: error.detail }),
+      ...(error.code === undefined ? {} : { code: error.code }),
       ...base,
       ...(error.errors === undefined ? {} : { errors: error.errors }),
     };

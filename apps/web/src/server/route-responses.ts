@@ -14,9 +14,9 @@ export function json(body: unknown, status = 200): NextResponse {
   return NextResponse.json(body, { status, headers: NO_STORE });
 }
 
-export function problem(status: number, title: string): NextResponse {
+export function problem(status: number, title: string, code?: string): NextResponse {
   return NextResponse.json(
-    { title, status },
+    { title, status, ...(code === undefined ? {} : { code }) },
     { status, headers: { ...NO_STORE, 'content-type': 'application/problem+json' } },
   );
 }
@@ -43,10 +43,13 @@ export async function failure(error: unknown): Promise<NextResponse> {
   if (error instanceof NotSignedInError) return problem(401, 'Not signed in');
   if (error instanceof ApiError) {
     if (error.status === 401) return problem(401, 'Not signed in');
-    if (error.status === 403) return problem(403, 'Not allowed');
-    if (error.status === 404) return problem(404, 'Not found');
-    if (error.status === 409) return problem(409, 'Conflict');
-    if (error.status === 422) return problem(422, 'Not accepted');
+    // The code is part of the service's API, made for its callers; the detail stays here.
+    const code = error.problem?.code;
+    if (error.status === 403) return problem(403, 'Not allowed', code);
+    if (error.status === 404) return problem(404, 'Not found', code);
+    if (error.status === 409) return problem(409, 'Conflict', code);
+    if (error.status === 422) return problem(422, 'Not accepted', code);
+    if (error.status === 429) return problem(429, 'Too many requests', code);
   }
   const { logger } = await webRuntime();
   // The kind of failure only: messages can hold URLs or service details.

@@ -28,6 +28,10 @@
       "light": "Light",
       "dark": "Dark",
       "system": "System"
+    },
+    "toasts": {
+      "region": "Messages (Alt+T)",
+      "close": "Close message"
     }
   },
   "locales": {
@@ -45,9 +49,9 @@
       "submit": "Make tenant",
       "submitting": "Making the tenant…",
       "unverified": "Only an account with a verified email address can make a tenant.",
-      "conflict": "This address name is taken, or you are a member of a tenant already.",
       "invalid": "The name or the address name is not accepted.",
-      "failed": "The tenant could not be made. Please try again later."
+      "failed": "The tenant could not be made.",
+      "created": "{name} is ready."
     },
     "welcome": "Welcome",
     "placeholder": "Placeholder",
@@ -177,7 +181,6 @@
         "submitting": "Creating…",
         "created": "Role created.",
         "failed": "The role could not be created.",
-        "exists": "A role with this name exists already.",
         "permissions": "Permissions",
         "permissionsHint": "Choose at least one.",
         "denied": "You can only give permissions you hold yourself."
@@ -187,7 +190,8 @@
         "label": "Delete role {name}",
         "denied": "You may not delete this role: it grants more than you hold.",
         "conflict": "The role was changed meanwhile. It is shown as it is now; check it and try again.",
-        "failed": "The role could not be deleted."
+        "failed": "The role could not be deleted.",
+        "done": "Role {name} deleted."
       },
       "edit": {
         "submit": "Edit",
@@ -198,7 +202,6 @@
         "cancel": "Cancel",
         "saved": "Role saved.",
         "failed": "The role could not be saved.",
-        "conflict": "Another role has this name, or the role was changed meanwhile. Reload the page and try again.",
         "denied": "You can only change roles whose permissions you hold, and only give permissions you hold yourself."
       }
     },
@@ -235,7 +238,10 @@
       "notConfigured": "No payment provider is set up, so nothing can be bought here.",
       "loadFailed": "The subscription could not be loaded.",
       "conflict": "The subscription changed meanwhile. Reload the page and try again.",
-      "failed": "The payment provider could not be reached. Try again."
+      "ended": "The subscription ends at the end of the period.",
+      "resumed": "The subscription renews again.",
+      "leaveFailed": "The payment page could not be opened.",
+      "renewalFailed": "The subscription could not be changed."
     },
     "notifications": {
       "title": "Notifications",
@@ -253,7 +259,9 @@
         "start": "Email me these notifications",
         "stop": "Stop the emails",
         "noVerifiedEmail": "Your account has no verified email address.",
-        "failed": "The choice could not be saved. Try again."
+        "failed": "The choice could not be saved.",
+        "started": "You now get these notifications by email.",
+        "stopped": "You no longer get these notifications by email."
       }
     },
     "activity": {
@@ -291,15 +299,15 @@
         "submit": "Change role",
         "label": "Change role of {subject}",
         "denied": "You can only give and take away roles whose permissions you hold.",
-        "conflict": "The tenant’s last owner must keep the owner role.",
-        "failed": "The role could not be changed."
+        "failed": "The role could not be changed.",
+        "done": "Role changed."
       },
       "remove": {
         "submit": "Remove",
         "label": "Remove member {subject}",
         "denied": "You can only remove members whose roles you could take away yourself.",
-        "conflict": "The tenant’s last owner cannot be removed.",
-        "failed": "The member could not be removed."
+        "failed": "The member could not be removed.",
+        "done": "Member removed."
       },
       "invite": {
         "title": "Invite a member",
@@ -309,8 +317,8 @@
         "submitting": "Sending…",
         "sent": "Invitation sent.",
         "denied": "You may not invite members.",
-        "conflict": "This address has an open invitation already, or the plan allows no more members.",
-        "failed": "The invitation could not be sent."
+        "failed": "The invitation could not be sent.",
+        "planLimit": "Your plan allows no more members. Remove a member, withdraw an invitation, or change the plan."
       },
       "invitations": {
         "title": "Open invitations",
@@ -321,8 +329,8 @@
           "submit": "Withdraw",
           "label": "Withdraw the invitation to {email}",
           "denied": "You may not withdraw invitations.",
-          "conflict": "The invitation could not be withdrawn.",
-          "failed": "The invitation could not be withdrawn."
+          "failed": "The invitation could not be withdrawn.",
+          "done": "Invitation withdrawn."
         }
       },
       "hidden": "You cannot see the members of this tenant: your role does not allow it."
@@ -333,7 +341,25 @@
     "retry": "Try again",
     "notFoundTitle": "Not found",
     "notFoundBody": "This page does not exist, or you are not a member of its tenant.",
-    "backHome": "Back to the start page"
+    "backHome": "Back to the start page",
+    "because": "{what} {reason}",
+    "reasons": {
+      "signedOut": "You are signed out. Sign in again.",
+      "denied": "Your role does not allow it.",
+      "notFound": "It no longer exists.",
+      "conflict": "It was changed meanwhile. Reload the page and try again.",
+      "invalid": "The values were not accepted.",
+      "tooMany": "Too many requests. Wait a moment and try again.",
+      "unavailable": "A service did not answer. Try again later.",
+      "offline": "There is no connection. Check your network and try again.",
+      "planLimit": "The plan’s limit is reached.",
+      "dailyLimit": "The limit for today is reached. Try again tomorrow.",
+      "alreadyInvited": "This address has an open invitation already.",
+      "lastOwner": "A tenant must keep at least one owner.",
+      "nameTaken": "A role with this name exists already.",
+      "slugTaken": "This address name is taken.",
+      "hasTenant": "You are a member of a tenant already."
+    }
   },
   "invitation": {
     "title": "Accept the invitation",
@@ -343,6 +369,7 @@
     "missing": "This link holds no invitation. Open the link from the email again.",
     "invalid": "This invitation is no longer valid: it was used, withdrawn or has expired.",
     "otherAddress": "This invitation went to another address. Sign in with the account of that address, which must be verified.",
-    "failed": "The invitation could not be accepted. Please try again."
+    "failed": "The invitation could not be accepted. Please try again.",
+    "accepted": "You joined {name}."
   }
 }

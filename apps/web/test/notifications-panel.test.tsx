@@ -4,6 +4,7 @@ import { createFormatter, createTranslator, type AbstractIntlMessages } from 'ne
 import type * as NextIntl from 'next-intl';
 import type { ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { toast } from '@workspace/ui';
 import { ApiError } from '@workspace/web-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCALES } from '../src/i18n/locales.ts';
@@ -44,18 +45,19 @@ vi.mock('next-intl', async (importOriginal) => {
       actual.createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' }),
   };
 });
-// The switch's request state, which a test sets before it renders.
-const mutation = vi.hoisted((): { isError: boolean; error: unknown } => ({
-  isError: false,
-  error: null,
-}));
+// What the switch's request does when it fails.
+const failed = vi.hoisted((): ((error: unknown) => void)[] => []);
+/** The same for a request that works: called with the answer. */
+const worked = vi.hoisted((): (((...answer: unknown[]) => void) | undefined)[] => []);
 vi.mock('@tanstack/react-query', () => ({
-  useMutation: () => ({
-    isPending: false,
-    isError: mutation.isError,
-    error: mutation.error,
-    mutate: () => undefined,
-  }),
+  useMutation: (options: {
+    onError: (error: unknown) => void;
+    onSuccess?: (...answer: unknown[]) => void;
+  }) => {
+    failed.push(options.onError);
+    worked.push(options.onSuccess);
+    return { isPending: false, mutate: () => undefined };
+  },
 }));
 
 const { NotificationsPanel } =
@@ -74,25 +76,31 @@ const planChanged = {
 };
 
 afterEach(() => {
-  mutation.isError = false;
-  mutation.error = null;
+  failed.length = 0;
+  worked.length = 0;
+  vi.restoreAllMocks();
 });
 
 describe('the notifications panel', () => {
   it('explains a refusal for an account without a verified address, and other failures', async () => {
-    const data: NotificationPanelData = {
-      notifications: { items: [] },
-      subscription: { subscribed: false },
-    };
-    mutation.isError = true;
-    mutation.error = new ApiError(422);
-    const unverified = await render(data);
-    expect(unverified).toContain('Your account has no verified email address.');
-    expect(unverified).not.toContain('The choice could not be saved.');
-    mutation.error = new ApiError(502);
-    const failed = await render(data);
-    expect(failed).toContain('The choice could not be saved. Try again.');
-    expect(failed).not.toContain('Your account has no verified email address.');
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    await render({ notifications: { items: [] }, subscription: { subscribed: false } });
+    const [change] = failed;
+    change?.(new ApiError(422));
+    expect(error).toHaveBeenLastCalledWith('Your account has no verified email address.');
+    change?.(new ApiError(502));
+    expect(error).toHaveBeenLastCalledWith(
+      'The choice could not be saved. A service did not answer. Try again later.',
+    );
+  });
+
+  it('says in a toast whether the emails start or stop', async () => {
+    const success = vi.spyOn(toast, 'success').mockReturnValue('id');
+    await render({ notifications: { items: [] }, subscription: { subscribed: false } });
+    worked[0]?.({ subscribed: true, address: 'alice@example.test' });
+    expect(success).toHaveBeenLastCalledWith('You now get these notifications by email.');
+    worked[0]?.({ subscribed: false });
+    expect(success).toHaveBeenLastCalledWith('You no longer get these notifications by email.');
   });
 
   it('lists each notification with its text and time, in UTC', async () => {

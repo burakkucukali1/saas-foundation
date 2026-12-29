@@ -64,6 +64,22 @@ describe('the API client', () => {
     expect(error).toMatchObject({ status: 404, problem: { title: 'Not found' } });
   });
 
+  it.each([
+    ['plan-limit', 'plan-limit'],
+    ['<b>Not a code</b>', undefined],
+    [409, undefined],
+  ])('reads the problem code %j as %j, and keeps the rest of the problem', async (code, read) => {
+    const client = createApiClient({
+      baseUrl: 'http://x.test',
+      fetch: fakeFetch(() => json({ title: 'Conflict', code }, 409, 'application/problem+json'))
+        .fetch,
+    });
+    const error = await client.get('/x', tenant).catch((caught: unknown) => caught);
+    if (!(error instanceof ApiError)) throw new Error('not an ApiError');
+    expect(error.problem?.title).toBe('Conflict');
+    expect(error.problem?.code).toBe(read);
+  });
+
   it('keeps a non-JSON error body out of the error', async () => {
     const client = createApiClient({
       baseUrl: 'http://x.test',

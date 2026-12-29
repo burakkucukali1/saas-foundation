@@ -14,10 +14,11 @@ import {
   Input,
   Label,
 } from '@workspace/ui';
-import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
+import { apiPath, createApiClient } from '@workspace/web-core';
 import { useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { canSubmit, editable, refusal, toggled } from '../../../../lib/role-form.ts';
+import { failureReason } from '../../../../lib/failure.ts';
+import { canSubmit, editable, toggled } from '../../../../lib/role-form.ts';
 import {
   roleSchema,
   rolesQueryKey,
@@ -25,6 +26,7 @@ import {
   type NewRole,
   type Role,
 } from '../../../../lib/tenant-schemas.ts';
+import { useToasts } from '../../../_shell/use-toasts.ts';
 
 // The roles of one tenant, read, created, edited and deleted through the backend-for-frontend
 // (/api/tenants/...), which adds the user's token on the server. The access service decides what
@@ -35,20 +37,19 @@ function bff(): ReturnType<typeof createApiClient> {
   return createApiClient({ baseUrl: window.location.origin });
 }
 
-function statusOf(error: unknown): number | undefined {
-  return error instanceof ApiError ? error.status : undefined;
-}
-
 /** The name field and the permission checkboxes, shared by the create and the edit form. */
 function RoleFields({
   name,
   onName,
+  nameProblem,
   permissions,
   chosen,
   onChosen,
 }: {
   readonly name: string;
   readonly onName: (name: string) => void;
+  /** What is wrong with the name, shown next to it. */
+  readonly nameProblem?: string | undefined;
   readonly permissions: readonly string[];
   readonly chosen: readonly string[];
   readonly onChosen: (chosen: string[]) => void;
@@ -56,6 +57,7 @@ function RoleFields({
   const t = useTranslations('tenant.roles.create');
   const nameId = useId();
   const hintId = useId();
+  const problemId = useId();
   const permissionsHintId = useId();
   return (
     <>
@@ -68,7 +70,8 @@ function RoleFields({
           required
           maxLength={63}
           autoComplete="off"
-          aria-describedby={hintId}
+          aria-describedby={nameProblem === undefined ? hintId : `${hintId} ${problemId}`}
+          aria-invalid={nameProblem !== undefined}
           onChange={(event) => {
             onName(event.target.value);
           }}
@@ -76,6 +79,11 @@ function RoleFields({
         <p id={hintId} className="text-sm text-muted-foreground">
           {t('nameHint')}
         </p>
+        {nameProblem !== undefined && (
+          <p id={problemId} role="alert" className="text-sm text-destructive">
+            {nameProblem}
+          </p>
+        )}
       </div>
       <fieldset className="flex flex-col gap-2" aria-describedby={permissionsHintId}>
         <legend className="text-sm font-medium">{t('permissions')}</legend>
@@ -112,6 +120,8 @@ function CreateRole({
   readonly permissions: readonly string[];
 }): ReactNode {
   const t = useTranslations('tenant.roles.create');
+  const reasons = useTranslations('errors.reasons');
+  const toasts = useToasts();
   const queryClient = useQueryClient();
   const titleId = useId();
   const [name, setName] = useState('');
@@ -124,11 +134,18 @@ function CreateRole({
         schema: roleSchema,
       }),
     onSuccess: async () => {
+      toasts.success(t('created'));
       setName('');
       setChosen([]);
       await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
     },
+    onError: (error) => {
+      // A taken name is said at the field.
+      if (failureReason(error) === 'nameTaken') return;
+      toasts.failure(error, t('failed'), { denied: t('denied') });
+    },
   });
+  const taken = create.isError && failureReason(create.error) === 'nameTaken';
 
   function submit(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -136,7 +153,6 @@ function CreateRole({
     create.mutate({ name, permissions: chosen });
   }
 
-  const refused = refusal(statusOf(create.error));
   return (
     <form className="flex flex-col gap-3" onSubmit={submit} noValidate aria-labelledby={titleId}>
       <h3 id={titleId} className="text-sm font-medium">
@@ -144,7 +160,11 @@ function CreateRole({
       </h3>
       <RoleFields
         name={name}
-        onName={setName}
+        onName={(next) => {
+          if (create.isError) create.reset();
+          setName(next);
+        }}
+        nameProblem={taken ? reasons('nameTaken') : undefined}
         permissions={permissions}
         chosen={chosen}
         onChosen={setChosen}
@@ -154,12 +174,6 @@ function CreateRole({
           {create.isPending ? t('submitting') : t('submit')}
         </Button>
       </div>
-      {create.isSuccess && <Alert>{t('created')}</Alert>}
-      {create.isError && (
-        <Alert variant="destructive">
-          {refused === 'conflict' ? t('exists') : refused === 'denied' ? t('denied') : t('failed')}
-        </Alert>
-      )}
     </form>
   );
 }
@@ -178,6 +192,8 @@ function EditRole({
   readonly onCancel: () => void;
 }): ReactNode {
   const t = useTranslations('tenant.roles.edit');
+  const reasons = useTranslations('errors.reasons');
+  const toasts = useToasts();
   const queryClient = useQueryClient();
   const titleId = useId();
   const [name, setName] = useState(role.name);
@@ -190,10 +206,16 @@ function EditRole({
         schema: roleSchema,
       }),
     onSuccess: async () => {
+      toasts.success(t('saved'));
       await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
       onSaved();
     },
+    onError: (error) => {
+      if (failureReason(error) === 'nameTaken') return;
+      toasts.failure(error, t('failed'), { denied: t('denied') });
+    },
   });
+  const taken = update.isError && failureReason(update.error) === 'nameTaken';
 
   function submit(event: SyntheticEvent<HTMLFormElement>): void {
     event.preventDefault();
@@ -213,7 +235,11 @@ function EditRole({
       </h4>
       <RoleFields
         name={name}
-        onName={setName}
+        onName={(next) => {
+          if (update.isError) update.reset();
+          setName(next);
+        }}
+        nameProblem={taken ? reasons('nameTaken') : undefined}
         permissions={permissions}
         chosen={chosen}
         onChosen={setChosen}
@@ -226,17 +252,16 @@ function EditRole({
           {t('cancel')}
         </Button>
       </div>
-      {update.isError && <Alert variant="destructive">{t(refusal(statusOf(update.error)))}</Alert>}
     </form>
   );
 }
 
 export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
   const t = useTranslations('tenant.roles');
+  const toasts = useToasts();
   const queryClient = useQueryClient();
   const sectionId = useId();
   const [editing, setEditing] = useState<string | undefined>(undefined);
-  const [saved, setSaved] = useState(false);
 
   const roles = useQuery({
     queryKey: rolesQueryKey(tenantSlug),
@@ -244,8 +269,17 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
   });
 
   const remove = useMutation({
-    mutationFn: (roleId: string) =>
-      bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/roles/${roleId}`),
+    mutationFn: (role: Role) =>
+      bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/roles/${role.id}`),
+    onSuccess: (_answer, role) => {
+      toasts.success(t('delete.done', { name: role.name }));
+    },
+    onError: (error) => {
+      toasts.failure(error, t('delete.failed'), {
+        denied: t('delete.denied'),
+        conflict: t('delete.conflict'),
+      });
+    },
     // Also after a refusal: a role changed meanwhile (409) is shown as it is now.
     onSettled: async () => {
       await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
@@ -297,7 +331,6 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                             aria-label={t('edit.label', { name: role.name })}
                             aria-expanded={editing === role.id}
                             onClick={() => {
-                              setSaved(false);
                               setEditing(editing === role.id ? undefined : role.id);
                             }}
                           >
@@ -309,7 +342,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                             disabled={remove.isPending}
                             aria-label={t('delete.label', { name: role.name })}
                             onClick={() => {
-                              remove.mutate(role.id);
+                              remove.mutate(role);
                             }}
                           >
                             {t('delete.submit')}
@@ -323,7 +356,6 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                           permissions={roles.data.permissions}
                           onSaved={() => {
                             setEditing(undefined);
-                            setSaved(true);
                           }}
                           onCancel={() => {
                             setEditing(undefined);
@@ -335,10 +367,6 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                 </ul>
               )}
             </section>
-            {saved && <Alert>{t('edit.saved')}</Alert>}
-            {remove.isError && (
-              <Alert variant="destructive">{t(`delete.${refusal(statusOf(remove.error))}`)}</Alert>
-            )}
             <CreateRole tenantSlug={tenantSlug} permissions={roles.data.permissions} />
           </>
         )}

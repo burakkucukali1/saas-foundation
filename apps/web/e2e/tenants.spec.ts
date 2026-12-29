@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, signInAsAlice, SOUTH, unique, WEST } from './support.ts';
+import { NORTH, signInAsAlice, SOUTH, toast, unique, WEST } from './support.ts';
 
 // Tenant isolation through the whole stack: the web app, Keycloak, and the tenancy and access
 // services as local processes.
@@ -27,6 +27,7 @@ async function createRole(
   for (const permission of permissions) await form.getByLabel(permission).check();
   await form.getByRole('button', { name: 'Create role' }).click();
   await expect(page.getByTestId('tenant-roles')).toContainText(name);
+  await expect(toast(page, 'success').filter({ hasText: 'Role created.' }).first()).toBeVisible();
 }
 
 test('alice picks a tenant and sees only its data, never another tenant’s', async ({
@@ -157,12 +158,27 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     const clash = page.getByRole('form', { name: `Edit role ${renamed}` });
     await clash.getByLabel('Name', { exact: true }).fill(other);
     await clash.getByRole('button', { name: 'Save' }).click();
-    await expect(clash.getByRole('alert')).toContainText('Another role has this name');
+    // Said at the name, as when a role is created, and in no toast.
+    await expect(clash.getByRole('alert')).toHaveText('A role with this name exists already.');
+    await expect(clash.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    const taken = page.getByRole('form', { name: 'New role' });
+    await taken.getByLabel('Name', { exact: true }).fill(other);
+    await taken.getByLabel('access.roles.read').check();
+    await taken.getByRole('button', { name: 'Create role' }).click();
+    await expect(taken.getByRole('alert')).toHaveText('A role with this name exists already.');
+    await expect(taken.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    await expect(toast(page, 'error')).toHaveCount(0);
+    // Another name takes the message away.
+    await taken.getByLabel('Name', { exact: true }).fill(unique('free'));
+    await expect(taken.getByRole('alert')).toHaveCount(0);
     await clash.getByRole('button', { name: 'Cancel' }).click();
     await expect(roles).toContainText(renamed);
 
     for (const role of [renamed, other]) {
       await page.getByRole('button', { name: `Delete role ${role}` }).click();
+      await expect(
+        toast(page, 'success').filter({ hasText: `Role ${role} deleted.` }),
+      ).toBeVisible();
       // In the roles list: the activity names the tenant's own role changes (docs/adr/0036).
       await expect(roles.getByText(role)).toHaveCount(0);
     }

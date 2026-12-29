@@ -52,7 +52,12 @@ function scopeOf(resource: z.output<typeof createAssignmentBody>['resource']): S
 function toHttpProblem(error: unknown): unknown {
   if (error instanceof AccessDeniedError) return new HttpProblem(403);
   if (error instanceof NotFoundError) return new HttpProblem(404);
-  if (error instanceof AccessConflictError) return new HttpProblem(409, { detail: error.message });
+  if (error instanceof AccessConflictError) {
+    return new HttpProblem(409, {
+      detail: error.message,
+      ...(error.reason === undefined ? {} : { code: error.reason }),
+    });
+  }
   if (error instanceof AccessRuleError) return new HttpProblem(422, { detail: error.message });
   return error;
 }

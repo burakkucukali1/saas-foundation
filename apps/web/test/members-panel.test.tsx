@@ -133,17 +133,34 @@ describe('the members panel', () => {
 
   it('has every message the invitation page can show', () => {
     const keys = messageKeys(messages);
-    for (const key of ['missing', 'invalid', 'otherAddress', 'failed', 'submit', 'title']) {
+    for (const key of [
+      'missing',
+      'invalid',
+      'otherAddress',
+      'failed',
+      'accepted',
+      'submit',
+      'title',
+    ]) {
       expect(keys).toContain(`invitation.${key}`);
     }
   });
 
-  it('has every message a refusal can show', () => {
+  it('has every message a result can show', () => {
     const keys = messageKeys(messages);
-    for (const form of ['invite', 'invitations.withdraw', 'change', 'remove']) {
-      for (const key of ['denied', 'conflict', 'failed']) {
-        expect(keys).toContain(`tenant.members.${form}.${key}`);
-      }
+    for (const key of [
+      'invite.sent',
+      'invite.denied',
+      'invite.planLimit',
+      'invite.failed',
+      'invitations.withdraw.done',
+      'invitations.withdraw.denied',
+      'invitations.withdraw.failed',
+      ...['change', 'remove'].flatMap((action) =>
+        ['done', 'denied', 'failed'].map((each) => `${action}.${each}`),
+      ),
+    ]) {
+      expect(keys).toContain(`tenant.members.${key}`);
     }
   });
 });

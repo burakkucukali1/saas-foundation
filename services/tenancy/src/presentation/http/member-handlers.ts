@@ -46,12 +46,16 @@ function toHttpProblem(error: unknown, logger: Logger): unknown {
   if (error instanceof InvitationInvalidError) {
     return new HttpProblem(404, { detail: error.message });
   }
-  if (
-    error instanceof InvitedAlreadyError ||
-    error instanceof InvitationBudgetError ||
-    error instanceof MemberLimitError ||
-    error instanceof MemberHoldsRolesError
-  ) {
+  if (error instanceof InvitedAlreadyError) {
+    return new HttpProblem(409, { detail: error.message, code: 'already-invited' });
+  }
+  if (error instanceof InvitationBudgetError) {
+    return new HttpProblem(409, { detail: error.message, code: 'daily-limit' });
+  }
+  if (error instanceof MemberLimitError) {
+    return new HttpProblem(409, { detail: error.message, code: 'plan-limit' });
+  }
+  if (error instanceof MemberHoldsRolesError) {
     return new HttpProblem(409, { detail: error.message });
   }
   if (error instanceof MembersUnavailableError) {

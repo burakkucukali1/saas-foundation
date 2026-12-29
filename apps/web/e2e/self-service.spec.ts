@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
-import { NORTH, password, signInAsAlice, SIGNUP_USER, unique } from './support.ts';
+import { NORTH, password, signInAsAlice, SIGNUP_USER, toast, unique } from './support.ts';
 
 // A tenant of one's own through the whole stack (docs/adr/0039): a user with a verified address and
 // no tenant makes one on the home page. The tenancy service runs the provisioning saga, the access
@@ -28,11 +28,22 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   const form = page.getByTestId('create-tenant');
   await expect(form).toBeVisible();
   await form.getByLabel('Name', { exact: true }).fill(name);
-  await form.getByLabel('Address name').fill(slug);
-  await form.getByRole('button', { name: 'Make tenant' }).click();
+  const address = form.getByLabel('Address name');
+  const submit = form.getByRole('button', { name: 'Make tenant' });
+  // North's address name is taken: said at the field, by the service, and in no toast.
+  await address.fill(NORTH.slug);
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText('This address name is taken.');
+  await expect(address).toHaveAttribute('aria-invalid', 'true');
+  await expect(toast(page, 'error')).toHaveCount(0);
+  await address.fill(slug);
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await submit.click();
 
   // The tenant opens, and its owner may see everything in it.
   await expect(page).toHaveURL(new RegExp(`/t/${slug}$`), { timeout: 45_000 });
+  // The toast of the form outlives the navigation.
+  await expect(toast(page, 'success')).toHaveText(`${name} is ready.`);
   await expect(page.getByTestId('tenant-name')).toHaveText(name);
   await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
 

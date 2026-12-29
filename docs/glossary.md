@@ -80,7 +80,7 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **Pool.** The default placement: the tenant's rows share the service's database with other tenants, kept apart by row-level security.
 
-**Problem details (problem+json).** The standard JSON shape for HTTP errors (RFC 9457) that every service returns.
+**Problem details (problem+json).** The standard JSON shape for HTTP errors (RFC 9457) that every service returns. A `code` tells problems with the same status apart ([ADR 0049](adr/0049-toasts-and-problem-codes.md)).
 
 **Provisioning saga.** The multi-step creation of a tenant (register, create silo databases, give the owner role, activate), with compensation when a step fails. Run by `pnpm cli tenant create`, or by `POST /tenants` for a user's own tenant (self-service tenant).
 

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { createFormatter, createTranslator, type AbstractIntlMessages } from 'next-intl';
 import type * as NextIntl from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { toast } from '@workspace/ui';
 import { ApiError } from '@workspace/web-core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { billingView } from '../src/lib/billing.ts';
@@ -41,18 +42,20 @@ vi.mock('next-intl', async (importOriginal) => {
   };
 });
 vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh: () => undefined }) }));
-// The buttons' request state, which a test sets before it renders.
-const mutation = vi.hoisted((): { isError: boolean; error: unknown } => ({
-  isError: false,
-  error: null,
-}));
+// What each request of the buttons does when it fails, in the order they are declared: leaving for a
+// hosted page, then changing the renewal.
+const failed = vi.hoisted((): ((error: unknown) => void)[] => []);
+/** The same for a request that works: called with the answer and what was asked. */
+const worked = vi.hoisted((): (((...answer: unknown[]) => void) | undefined)[] => []);
 vi.mock('@tanstack/react-query', () => ({
-  useMutation: () => ({
-    isPending: false,
-    isError: mutation.isError,
-    error: mutation.error,
-    mutate: () => undefined,
-  }),
+  useMutation: (options: {
+    onError: (error: unknown) => void;
+    onSuccess?: (...answer: unknown[]) => void;
+  }) => {
+    failed.push(options.onError);
+    worked.push(options.onSuccess);
+    return { isPending: false, mutate: () => undefined };
+  },
 }));
 
 const { BillingPanel } = await import('../src/app/(app)/t/[tenantSlug]/billing-panel.tsx');
@@ -72,8 +75,9 @@ const running = {
 const active: Billing = { provider: 'fake', plans, subscription: running };
 
 afterEach(() => {
-  mutation.isError = false;
-  mutation.error = null;
+  failed.length = 0;
+  worked.length = 0;
+  vi.restoreAllMocks();
 });
 
 describe('the billing panel', () => {
@@ -146,14 +150,33 @@ describe('the billing panel', () => {
     expect(html).not.toContain('billing-subscription');
   });
 
-  it('explains a conflict apart from other failures', async () => {
-    mutation.isError = true;
-    mutation.error = new ApiError(409);
-    expect(await render(none)).toContain('The subscription changed meanwhile.');
-    mutation.error = new ApiError(502);
-    const failed = await render(none);
-    expect(failed).toContain('The payment provider could not be reached. Try again.');
-    expect(failed).not.toContain('changed meanwhile');
+  it('says in a toast which request failed, and a conflict in its own words', async () => {
+    const error = vi.spyOn(toast, 'error').mockReturnValue('id');
+    await render(active);
+    const [leave, renewal] = failed;
+    leave?.(new ApiError(502));
+    expect(error).toHaveBeenLastCalledWith(
+      'The payment page could not be opened. A service did not answer. Try again later.',
+    );
+    renewal?.(new TypeError('Failed to fetch'));
+    expect(error).toHaveBeenLastCalledWith(
+      'The subscription could not be changed. There is no connection. Check your network and try again.',
+    );
+    renewal?.(new ApiError(409));
+    expect(error).toHaveBeenLastCalledWith(
+      'The subscription changed meanwhile. Reload the page and try again.',
+    );
+    expect(error).toHaveBeenCalledTimes(3);
+  });
+
+  it('says in a toast whether the subscription ends or renews', async () => {
+    const success = vi.spyOn(toast, 'success').mockReturnValue('id');
+    await render(active);
+    const renewal = worked[1];
+    renewal?.(undefined, true);
+    expect(success).toHaveBeenLastCalledWith('The subscription ends at the end of the period.');
+    renewal?.(undefined, false);
+    expect(success).toHaveBeenLastCalledWith('The subscription renews again.');
   });
 
   it('escapes what the services send', async () => {
