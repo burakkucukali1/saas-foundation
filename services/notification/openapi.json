@@ -573,6 +573,11 @@
       "post": {
         "operationId": "requestPasswordResetEmail",
         "summary": "Have the identity provider email the caller a link to choose a new password, at their verified address; at most one a minute and five a day",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -598,6 +603,16 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/problem+json": {
                 "schema": {

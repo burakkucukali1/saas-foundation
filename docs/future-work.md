@@ -47,5 +47,13 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Today:** neither exists. The danger zone of a tenant ends its subscription; the danger zone of an account is empty and says so.
   An operator can remove a user in Keycloak's console, which leaves their memberships and roles behind.
 - **Needed when:** before the product is public: privacy law gives people a right to have their data deleted.
-- **Fix:** a tenant: a saga like provisioning (ADR 0015) that every service with tenant data takes part in, with a waiting period, a last export and an audit record that outlives it. An account: refuse while the user is the last owner of a tenant, end the memberships, then delete the user in Keycloak, with a recent sign-in and an email before and after. Both behind the danger zone's confirmation, typing the name. Large; needs ADRs on retention and backups.
+- **Fix:** a tenant: a saga like provisioning (ADR 0015) that every service with tenant data takes part in, with a waiting period, a last export and an audit record that outlives it. An account: refuse while the user is the last owner of a tenant, end the memberships, clear their ID from `system_emails` in the notification service, then delete the user in Keycloak, with a recent sign-in and an email before and after. Both behind the danger zone's confirmation, typing the name. Large; needs ADRs on retention and backups.
+- **See:** [ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md), [Stage 46](stage-log.md#stage-46-settings-area-2026-12-30).
+
+## G. Narrower rights at Keycloak
+
+- **Today:** the notification service's account has `manage-users`, for one call: the password email. Whoever holds its secret can change any user of the realm.
+  A user's token that the web app sends to a service could also read and change that user's own Keycloak account while it lives (5 minutes).
+- **Needed when:** before the product is public. Review on 2027-03-31.
+- **Fix:** evaluate Keycloak's fine-grained admin permissions, to leave the service only the email and keep administrators out of its reach; if they cannot, put the call in a small service that does nothing else. Give the services a token without the `account` audience, and the Account API one of its own. Medium; needs an ADR.
 - **See:** [ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md), [Stage 46](stage-log.md#stage-46-settings-area-2026-12-30).

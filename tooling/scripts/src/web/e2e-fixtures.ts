@@ -112,18 +112,20 @@ export function signupUserInput(username: string, password: string): string {
 /**
  * Makes a new fictional user in the local realm for this run, with a verified address and no
  * tenant: the self-service test makes a tenant of its own with it (apps/web/e2e/self-service.spec.ts,
- * docs/adr/0039), which a user can do once. Returns the username, which is also the slug the test
- * uses; the users stay in the local realm, like the tests' other local data.
+ * docs/adr/0039), which a user can do once. Another, for `password`, gets a new password in
+ * settings.spec.ts. Returns the username, which is also the slug the self-service test uses; the
+ * users stay in the local realm, like the tests' other local data.
  */
 export function createSignupUser(
   context: ComposeContext,
   dotenv: Readonly<Record<string, string>>,
+  purpose: 'signup' | 'password' = 'signup',
   now: Date = new Date(),
 ): string {
   const password = dotenv['LOCAL_TEST_USER_PASSWORD'] ?? '';
   if (password === '')
     throw new Error('.env lacks LOCAL_TEST_USER_PASSWORD. Run `pnpm env:init` first.');
-  const username = `e2e-signup-${now.getTime().toString(36)}`;
+  const username = `e2e-${purpose}-${now.getTime().toString(36)}`;
   const result = runKcadm(context, CREATE_USER_SCRIPT, context.config.name, {
     input: signupUserInput(username, password),
   });

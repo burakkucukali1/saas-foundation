@@ -14,7 +14,8 @@ export type ResetAdmission = 'admitted' | 'too-soon' | 'daily-limit';
 
 /**
  * Whether another email may be sent at `now`, after those of `earlier`: the times of the emails sent
- * or under way. An email that failed reached nobody and does not count.
+ * or under way, which includes those whose outcome is unknown. An email that certainly did not go out
+ * does not count.
  */
 export function admitReset(earlier: readonly Date[], now: Date): ResetAdmission {
   const ages = earlier.map((at) => now.getTime() - at.getTime());

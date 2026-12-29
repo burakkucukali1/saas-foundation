@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { assignPlan, EAST, NORTH, signInAs, toast, WEST } from './support.ts';
+import { assignPlan, EAST, NORTH, pickLanguage, signInAs, toast, WEST } from './support.ts';
 
 // Billing through the whole stack with the fake payment provider (docs/adr/0037): alice buys the
 // team plan on the provider's hosted page; the provider's webhook reaches the billing service,
@@ -20,6 +20,19 @@ async function expectPlan(page: Page, plan: string): Promise<void> {
       { timeout: 30_000 },
     )
     .toBe(plan);
+}
+
+/** The page passes axe and is no wider than the window. */
+async function expectAccessible(page: Page): Promise<void> {
+  // Half faded in or changing its colours, a text has less contrast than it will have.
+  await page.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+  });
+  const results = await new AxeBuilder({ page }).analyze();
+  expect(results.violations.map((each) => `${each.id}: ${each.help}`)).toEqual([]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThan(
+    1,
+  );
 }
 
 /** Ends a running subscription in the provider's portal, if there is one; back on the page. */
@@ -73,6 +86,28 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await page.getByRole('link', { name: 'End the subscription' }).click();
     const end = page.getByRole('button', { name: 'End subscription' });
     const dialog = page.getByRole('alertdialog', { name: 'End the subscription?' });
+    await expect(end).toBeVisible();
+    // The card and the dialog, light and dark, on a phone too, in the longer language.
+    const phone = { width: 360, height: 740 };
+    const desktop = page.viewportSize() ?? phone;
+    await pickLanguage(page, 'Language', 'Deutsch');
+    const endInGerman = page.getByRole('button', { name: 'Abonnement beenden' });
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const size of [desktop, phone]) {
+        await page.setViewportSize(size);
+        await expect(endInGerman).toBeVisible();
+        await expectAccessible(page);
+        await endInGerman.click();
+        await expect(page.getByRole('alertdialog')).toBeVisible();
+        await expectAccessible(page);
+        await page.keyboard.press('Escape');
+        await expect(page.getByRole('alertdialog')).toHaveCount(0);
+      }
+    }
+    await page.emulateMedia({ colorScheme: null });
+    await page.setViewportSize(desktop);
+    await pickLanguage(page, 'Sprache', 'English');
     for (const leave of ['Enter', 'Escape']) {
       await end.click();
       await expect(dialog).toContainText(EAST.name);
@@ -80,12 +115,7 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
       if (leave === 'Enter') {
         // The page behind does not scroll: Radix's style element has the policy's nonce.
         await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
-        // Half faded in, a text has less contrast than it will have.
-        await dialog.evaluate(async () => {
-          await Promise.all(document.getAnimations().map((animation) => animation.finished));
-        });
-        const results = await new AxeBuilder({ page }).analyze();
-        expect(results.violations.map((each) => `${each.id}: ${each.help}`)).toEqual([]);
+        await expectAccessible(page);
       }
       await page.keyboard.press(leave);
       await expect(dialog).toHaveCount(0);
@@ -162,4 +192,13 @@ test('the billing routes refuse requests from another site, out of shape, or for
   // Without a session: 401.
   const anonymous = await request.post(pages, { headers: json, data: checkout });
   expect(anonymous.status()).toBe(401);
+  // The same for the route that ends a subscription.
+  const ending = { cancelAtPeriodEnd: true };
+  const end = (from: typeof request, url: string, headers: Record<string, string>) =>
+    from.put(url, { headers, data: JSON.stringify(ending) });
+  const evil = { ...json, origin: 'http://evil.example.test' };
+  expect((await end(page.request, renewal, evil)).status()).toBe(403);
+  const west = `/api/tenants/${WEST.slug}/billing/subscription`;
+  expect((await end(page.request, west, json)).status()).toBe(404);
+  expect((await end(request, renewal, json)).status()).toBe(401);
 });

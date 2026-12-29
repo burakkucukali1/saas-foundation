@@ -21,8 +21,8 @@ export function PasswordResetButton({
   const locale = emailLocaleOf(useLocale());
   const send = useMutation({
     mutationFn: () =>
-      // Longer than the backend-for-frontend waits for the email to go out.
-      createApiClient({ baseUrl: window.location.origin, timeoutMs: 40_000 }).request(
+      // Longer than all the backend-for-frontend waits for: the account read and written, the email.
+      createApiClient({ baseUrl: window.location.origin, timeoutMs: 60_000 }).request(
         'POST',
         '/api/account/password-reset-emails',
         { body: { locale } },

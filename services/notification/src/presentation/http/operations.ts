@@ -122,6 +122,7 @@ export const accountOperations = [
     }),
     responses: { 204: { description: 'The email was sent' } },
     problems: [403, 422, 429, 503],
+    authenticated: true,
   },
 ] as const satisfies readonly ApiOperation[];
 

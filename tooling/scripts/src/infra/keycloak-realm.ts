@@ -1,7 +1,8 @@
-// The local realm's look: its themes and languages (docs/adr/0026, 0048), and its mail server. Keycloak imports the realm
-// file only into an empty database (`--import-realm` skips a realm that exists), so a machine set
-// up before a change of these settings would never see it. `pnpm infra:up` therefore applies these
-// settings, and only these, from the realm file to the running realm; nothing else is changed.
+// What `pnpm infra:up` applies to the running realm: its look (docs/adr/0026, 0048), its mail server,
+// the services' own clients (docs/adr/0034), the user profile and the users' client roles
+// (docs/adr/0050). Keycloak imports the realm file only into an empty database (`--import-realm`
+// skips a realm that exists), so a machine set up before a change of these would never see it.
+// Nothing else of the realm is changed.
 import type { SpawnSyncReturns } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -207,16 +208,18 @@ const userProfile = z.looseObject({
 /**
  * The realm's user profile (docs/adr/0050): which attributes a user has, and who may change them.
  * The realm file holds it as Keycloak exports it, JSON in a string. Fails when a user could change
- * their own email address: the app says that they cannot.
+ * their own email address or username: the app says that they cannot.
  */
 export function readUserProfile(realm: unknown): Readonly<Record<string, unknown>> {
   const [component] =
     profileComponent.parse(realm).components['org.keycloak.userprofile.UserProfileProvider'];
   const [text] = component.config['kc.user.profile.config'];
   const profile = userProfile.parse(JSON.parse(text) as unknown);
-  const email = profile.attributes.find((attribute) => attribute.name === 'email');
-  if (email === undefined || email.permissions.edit.includes('user')) {
-    throw new Error('The user profile must let only administrators change the email address.');
+  for (const name of ['email', 'username']) {
+    const attribute = profile.attributes.find((each) => each.name === name);
+    if (attribute === undefined || attribute.permissions.edit.includes('user')) {
+      throw new Error(`The user profile must let only administrators change the ${name}.`);
+    }
   }
   return profile;
 }
@@ -259,12 +262,18 @@ export function readUserRoles(realm: unknown): readonly UserRole[] {
     );
 }
 
-/** Gives the user $2 the role $4 of the client $3, if the user exists; again changes nothing. */
+/**
+ * Gives the user $2 the role $4 of the client $3; again changes nothing. A local user who was deleted
+ * is left out; a missing service account fails, as its service would not work.
+ */
 export const APPLY_USER_ROLE_SCRIPT = kcadmScript(
   [
     'found=$(/opt/keycloak/bin/kcadm.sh get users -r "$1" --config "$cfg" -q username="$2" -q exact=true --fields id --format csv --noquotes)',
     'if [ -n "$found" ]; then',
     '  /opt/keycloak/bin/kcadm.sh add-roles -r "$1" --config "$cfg" --uusername "$2" --cclientid "$3" --rolename "$4"',
+    'elif [[ "$2" == service-account-* ]]; then',
+    '  echo "The realm has no $2." >&2',
+    '  exit 1',
     'fi',
   ].join('\n'),
 );

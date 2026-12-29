@@ -79,6 +79,9 @@ async function boundaryOf(frame: string): Promise<ComponentType<BoundaryProps>> 
 
 const FRAMES = ['', '(app)', '(app)/account', '(app)/t/[tenantSlug]/settings', '(public)'];
 
+// Imported once before the tests: a cold import on a busy machine takes longer than a test may.
+await Promise.all(FRAMES.map(boundaryOf));
+
 function render(
   Boundary: ComponentType<BoundaryProps>,
   locale: (typeof LOCALES)[number],

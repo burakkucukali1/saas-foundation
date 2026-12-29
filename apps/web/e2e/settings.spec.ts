@@ -1,13 +1,14 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { readTokens } from '@workspace/design-tokens';
 import { readMailpit } from '@workspace/testing';
 import {
   NORTH,
   password,
+  PASSWORD_USER,
   pickLanguage,
   signInAs,
   signInAsAlice,
-  SIGNUP_USER,
   toast,
   WEST,
 } from './support.ts';
@@ -22,14 +23,14 @@ const SETTINGS = `/t/${NORTH.slug}/settings`;
 
 /** The settings pages of a tenant and of the account, with their headings. */
 const PAGES = [
-  [`${SETTINGS}/general`, 'General'],
-  [`${SETTINGS}/profile`, 'Profile'],
-  [`${SETTINGS}/security`, 'Security'],
-  [`${SETTINGS}/danger-zone`, 'Danger zone'],
-  ['/account/general', 'General'],
-  ['/account', 'Profile'],
-  ['/account/security', 'Security'],
-  ['/account/danger-zone', 'Danger zone'],
+  [`${SETTINGS}/general`, 'General', 'Allgemein'],
+  [`${SETTINGS}/profile`, 'Profile', 'Profil'],
+  [`${SETTINGS}/security`, 'Security', 'Sicherheit'],
+  [`${SETTINGS}/danger-zone`, 'Danger zone', 'Gefahrenzone'],
+  ['/account/general', 'General', 'Allgemein'],
+  ['/account', 'Profile', 'Profil'],
+  ['/account/security', 'Security', 'Sicherheit'],
+  ['/account/danger-zone', 'Danger zone', 'Gefahrenzone'],
 ] as const;
 
 function settingsNav(page: Page): Locator {
@@ -40,6 +41,14 @@ async function axeViolations(page: Page): Promise<string[]> {
   return (await new AxeBuilder({ page }).analyze()).violations.map(
     (violation) => `${violation.id}: ${violation.help}`,
   );
+}
+
+/** The page's background in a mode, as the browser reports it. */
+function background(mode: 'light' | 'dark'): string {
+  const tokens = readTokens();
+  const hex = (mode === 'dark' ? tokens.colorDark : tokens.color).background;
+  const [r, g, b] = [1, 3, 5].map((start) => Number.parseInt(hex.slice(start, start + 2), 16));
+  return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
 async function overflows(page: Page): Promise<boolean> {
@@ -85,7 +94,7 @@ test('the settings have their own navigation, a way back, and mark the page show
   await expect(settingsNav(page)).toHaveCount(0);
 });
 
-test('bob changes his name, which Keycloak keeps, and nothing else', async ({ page }) => {
+test('bob changes his name, which Keycloak keeps, and nothing else', async ({ page, baseURL }) => {
   await signInAs(page, 'bob', '/account');
   const form = page.getByTestId('profile-form');
   const name = form.getByLabel('Full name');
@@ -119,12 +128,62 @@ test('bob changes his name, which Keycloak keeps, and nothing else', async ({ pa
     await expect(name).toHaveValue('Bob Maria Müller-Example');
     await expect(form.getByLabel('Email address')).toHaveValue('bob@example.test');
   } finally {
-    await name.fill(before);
-    await save.click();
-    await expect(toast(page, 'success').first()).toBeVisible();
-    await page.reload();
-    await expect(name).toHaveValue(before);
+    // Not through the form: a failure above must stay the failure this test reports.
+    await page.request.put('/api/account/profile', {
+      headers: { origin: String(baseURL), 'content-type': 'application/json' },
+      data: JSON.stringify({ name: before }),
+    });
   }
+  await page.reload();
+  await expect(name).toHaveValue(before);
+});
+
+test('the profile form waits for the answer, and says what went wrong where it belongs', async ({
+  page,
+}) => {
+  await signInAsAlice(page, '/account');
+  const form = page.getByTestId('profile-form');
+  const name = form.getByLabel('Full name');
+  const save = form.getByRole('button', { name: 'Save changes' });
+  await expect(save).toBeDisabled();
+  // The answers are given here: alice's name stays, and no service has to break.
+  let status = 502;
+  let release: () => void = () => undefined;
+  await page.route('**/api/account/profile', async (route) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.fulfill({
+      status,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Fictional', status }),
+    });
+  });
+
+  await name.fill('Alice Changed');
+  await save.click();
+  const saving = form.getByRole('button', { name: 'Saving…' });
+  await expect(saving).toBeDisabled();
+  await expect(name).toHaveAttribute('readonly', '');
+  release();
+  await expect(toast(page, 'error')).toContainText('Your profile could not be saved.');
+  await expect(name).toHaveValue('Alice Changed');
+  await expect(save).toBeEnabled();
+  await toast(page, 'error').getByRole('button', { name: 'Close message' }).click();
+  await expect(toast(page, 'error')).toHaveCount(0);
+
+  // A name Keycloak refuses is said at the field, until it is changed.
+  status = 422;
+  await save.click();
+  await expect(saving).toBeDisabled();
+  release();
+  await expect(form.getByRole('alert')).toContainText('no special characters');
+  await expect(name).toHaveAttribute('aria-invalid', 'true');
+  await expect(save).toBeDisabled();
+  await expect(toast(page, 'error')).toHaveCount(0);
+  await name.fill('Alice Changed Again');
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await expect(save).toBeEnabled();
 });
 
 test('a user has the password email sent to themselves, in their language, and its link sets a new one', async ({
@@ -132,14 +191,14 @@ test('a user has the password email sent to themselves, in their language, and i
   browser,
 }) => {
   expect(MAILPIT, 'E2E_MAILPIT_URL (run with pnpm web:e2e)').not.toBe('');
-  expect(SIGNUP_USER, 'E2E_SIGNUP_USER (run with pnpm web:e2e)').not.toBe('');
+  expect(PASSWORD_USER, 'E2E_PASSWORD_USER (run with pnpm web:e2e)').not.toBe('');
   // The run's own user: nobody else needs their password, and their daily limit starts at none.
-  const address = `${SIGNUP_USER}@example.test`;
+  const address = `${PASSWORD_USER}@example.test`;
   const links = async (): Promise<string[]> =>
     (await readMailpit(MAILPIT))
       .filter((mail) => mail.to.includes(address) && mail.text.includes('/login-actions/'))
       .map((mail) => /https?:\/\/\S+\/login-actions\/\S+/.exec(mail.text)?.[0] ?? '');
-  await signInAs(page, SIGNUP_USER, '/account/security');
+  await signInAs(page, PASSWORD_USER, '/account/security');
   await pickLanguage(page, 'Language', 'Deutsch');
   await expect(page.getByRole('heading', { level: 1, name: 'Sicherheit' })).toBeVisible();
   await expect(page.getByText(`Die E-Mail geht an ${address}.`)).toBeVisible();
@@ -167,10 +226,10 @@ test('a user has the password email sent to themselves, in their language, and i
   await expect(other.locator('#password-new')).toHaveCount(0);
   await context.clearCookies();
   await other.goto('/account');
-  await other.locator('#username').fill(SIGNUP_USER);
+  await other.locator('#username').fill(PASSWORD_USER);
   await other.locator('#password').fill(next);
   await other.locator('#kc-login').click();
-  await expect(other.getByTestId('username')).toHaveText(SIGNUP_USER);
+  await expect(other.getByTestId('username')).toHaveText(PASSWORD_USER);
   await context.close();
 });
 
@@ -203,16 +262,23 @@ for (const mode of ['light', 'dark'] as const) {
     test('every settings page passes axe, and fits a phone in both languages', async ({ page }) => {
       await signInAsAlice(page, `${SETTINGS}/general`);
       await expect(page.getByTestId('settings-tenant-name')).toBeVisible();
+      await expect(page.locator('body')).toHaveCSS('background-color', background(mode));
       for (const [path, heading] of PAGES) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await axeViolations(page), path).toEqual([]);
       }
       await page.setViewportSize({ width: 360, height: 740 });
+      for (const [path, heading] of PAGES) {
+        await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+        expect(await overflows(page), path).toBe(false);
+      }
       await pickLanguage(page, 'Language', 'Deutsch');
       await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-      for (const [path] of PAGES) {
+      for (const [path, , heading] of PAGES) {
         await page.goto(path);
+        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await overflows(page), path).toBe(false);
         expect(await axeViolations(page), path).toEqual([]);
       }

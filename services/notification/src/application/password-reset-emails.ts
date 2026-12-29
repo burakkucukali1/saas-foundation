@@ -16,6 +16,14 @@ export class PasswordResetUnavailableError extends Error {
   }
 }
 
+/**
+ * Thrown by the sender when the email certainly did not go out. Any other failure, such as no answer
+ * in time, leaves that open, and the email then counts as one that did.
+ */
+export class PasswordResetNotSentError extends Error {
+  override readonly name: string = 'PasswordResetNotSentError';
+}
+
 /** The user asked too often (429). */
 export class PasswordResetLimitError extends Error {
   readonly limit: Refusal;
@@ -40,6 +48,7 @@ export class NoAddressForResetError extends Error {
  * implementations: Keycloak, and the tests' own.
  */
 export interface PasswordResetSender {
+  /** Throws PasswordResetNotSentError when no email went out, anything else when that is unknown. */
   send(subject: string): Promise<void>;
 }
 
@@ -109,12 +118,15 @@ export function passwordResetEmails(dependencies: {
         await sender.send(subject);
       } catch (error) {
         // Not tried again: the user is there, sees it, and can press the button once more.
-        await record(id, {
-          status: 'failed',
-          attempts: 1,
-          error: error instanceof Error ? error.name : 'unknown',
-          failure: 'exhausted',
-        });
+        // An unknown outcome stays under way, which counts towards the limits.
+        if (error instanceof PasswordResetNotSentError) {
+          await record(id, {
+            status: 'failed',
+            attempts: 1,
+            error: error.name,
+            failure: 'exhausted',
+          });
+        }
         throw new PasswordResetUnavailableError(error);
       }
       await record(id, { status: 'sent', attempts: 1, at: clock() });

@@ -3,6 +3,7 @@ import {
   NoAddressForResetError,
   passwordResetEmails,
   PasswordResetLimitError,
+  PasswordResetNotSentError,
   PasswordResetUnavailableError,
   type PasswordResetSender,
 } from '../src/application/password-reset-emails.ts';
@@ -117,6 +118,15 @@ describe('the password reset email', () => {
     expect(memory.rows.at(-1)).toMatchObject({ status: 'sent' });
   });
 
+  it('counts when nobody knows whether it went out: no answer in time', async () => {
+    const { memory, state, request } = setup();
+    state.fail = new DOMException('fictional timeout', 'TimeoutError');
+    await expect(request()).rejects.toThrow(PasswordResetUnavailableError);
+    expect(memory.rows).toMatchObject([{ status: 'queued' }]);
+    delete state.fail;
+    await expect(request()).rejects.toMatchObject({ limit: 'too-soon' });
+  });
+
   it('counts as sent when only its record fails', async () => {
     const { memory, state, request } = setup();
     memory.resets.finish = () => Promise.reject(new Error('fictional outage'));
@@ -158,5 +168,24 @@ describe("Keycloak's side of the password reset email", () => {
       redirect: 'error',
     });
     await expect(sender.send('user-a')).rejects.toThrow(KeycloakAdminError);
+  });
+
+  it('knows that nothing went out without a token or on a refusal, but not without an answer', async () => {
+    const options = {
+      issuer: 'https://id.example.test/realms/example',
+      tokens: { token: () => Promise.resolve('fictional-service-token') },
+      fetch: () => Promise.resolve(new Response(null, { status: 403 })),
+    };
+    const notSent = PasswordResetNotSentError;
+    await expect(keycloakPasswordResetSender(options).send('user-a')).rejects.toThrow(notSent);
+    const tokenless = { token: () => Promise.reject(new Error('fictional outage')) };
+    await expect(
+      keycloakPasswordResetSender({ ...options, tokens: tokenless }).send('user-a'),
+    ).rejects.toThrow(notSent);
+    const lost = keycloakPasswordResetSender({
+      ...options,
+      fetch: () => Promise.reject(new TypeError('fictional lost connection')),
+    });
+    await expect(lost.send('user-a')).rejects.not.toBeInstanceOf(notSent);
   });
 });

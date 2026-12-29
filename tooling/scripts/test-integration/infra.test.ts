@@ -15,6 +15,7 @@ import {
 } from '../src/infra/compose.ts';
 import { readEnvFile } from '../src/infra/env-file.ts';
 import {
+  APPLY_USER_ROLE_SCRIPT,
   applyRealmAccounts,
   applyRealmEmail,
   applyRealmLook,
@@ -451,14 +452,12 @@ describe('Keycloak', () => {
       expect(result.status, result.stderr).toBe(0);
       return profile.parse(JSON.parse(result.stdout));
     };
-    const readRoles = (): string[] => {
+    const readRoles = (username = 'alice', client = 'account'): string[] => {
       const result = runKcadm(
         context,
-        kcadmScript(
-          `${kcadm} get-roles -r "$1" --config "$cfg" --uusername alice --cclientid account`,
-        ),
+        kcadmScript(`${kcadm} get-roles -r "$1" --config "$cfg" --uusername "$2" --cclientid "$3"`),
         realmName,
-        { capture: true },
+        { capture: true, args: [username, client] },
       );
       expect(result.status, result.stderr).toBe(0);
       return z
@@ -467,6 +466,7 @@ describe('Keycloak', () => {
         .map((role) => role.name)
         .sort();
     };
+    const SERVICE_ACCOUNT = ['service-account-notification-service', 'realm-management'] as const;
     const mayEditEmail = (): boolean | undefined =>
       readProfile()
         .attributes.find((attribute) => attribute.name === 'email')
@@ -486,15 +486,30 @@ describe('Keycloak', () => {
       const update = kcadmScript(`${kcadm} update users/profile -r "$1" --config "$cfg" -f -`);
       expect(runKcadm(context, update, realmName, { input: JSON.stringify(drift) }).status).toBe(0);
       const remove = kcadmScript(
-        `${kcadm} remove-roles -r "$1" --config "$cfg" --uusername alice --cclientid account --rolename manage-account`,
+        `${kcadm} remove-roles -r "$1" --config "$cfg" --uusername "$2" --cclientid "$3" --rolename "$4"`,
       );
-      expect(runKcadm(context, remove, realmName).status).toBe(0);
+      for (const args of [
+        ['alice', 'account', 'manage-account'],
+        [...SERVICE_ACCOUNT, 'manage-users'],
+      ]) {
+        expect(runKcadm(context, remove, realmName, { args }).status).toBe(0);
+      }
       expect(mayEditEmail()).toBe(true);
       expect(readRoles()).not.toContain('manage-account');
+      expect(readRoles(...SERVICE_ACCOUNT)).not.toContain('manage-users');
 
       expect(applyRealmAccounts(context)).toBe(0);
       expect(mayEditEmail()).toBe(false);
       expect(readRoles()).toEqual(expect.arrayContaining(['manage-account', 'view-profile']));
+      expect(readRoles(...SERVICE_ACCOUNT)).toEqual(['manage-users']);
+      // A service account that is missing fails the step; a local user who was deleted does not.
+      const give = (username: string): number | null =>
+        runKcadm(context, APPLY_USER_ROLE_SCRIPT, realmName, {
+          capture: true,
+          args: [username, 'account', 'view-profile'],
+        }).status;
+      expect(give('service-account-nobody-service')).not.toBe(0);
+      expect(give('nobody')).toBe(0);
       // Idempotent: a second run succeeds and changes nothing.
       const [after, roles] = [readProfile(), readRoles()];
       expect(applyRealmAccounts(context)).toBe(0);
@@ -506,6 +521,72 @@ describe('Keycloak', () => {
       expect(applyRealmAccounts(context)).toBe(0);
     }
   }, 120_000);
+
+  it('lets a user change their name with their own token, not their address or username (docs/adr/0050)', async () => {
+    const realmName = context.config.name;
+    const kcadm = '/opt/keycloak/bin/kcadm.sh';
+    const username = `account-${randomUUID()}`;
+    const own = randomUUID();
+    const created = runKcadm(
+      context,
+      kcadmScript(`${kcadm} create users -r "$1" --config "$cfg" -i -f -`),
+      realmName,
+      {
+        capture: true,
+        input: JSON.stringify({
+          username,
+          email: `${username}@example.test`,
+          emailVerified: true,
+          enabled: true,
+          firstName: 'Account',
+          lastName: 'Example',
+          credentials: [{ type: 'password', value: own, temporary: false }],
+        }),
+      },
+    );
+    expect(created.status, created.stderr).toBe(0);
+    const id = z.uuid().parse(created.stdout.trim());
+    try {
+      const signedIn = await token(username, own);
+      expect(signedIn.status).toBe(200);
+      const { access_token: bearer } = z
+        .object({ access_token: z.string() })
+        .parse(await signedIn.json());
+      const url = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${realmName}/account/`;
+      const headers = {
+        authorization: `Bearer ${bearer}`,
+        accept: 'application/json',
+        'content-type': 'application/json',
+      };
+      const read = async (): Promise<Record<string, unknown>> => {
+        const response = await fetch(url, { headers });
+        expect(response.status).toBe(200);
+        return z.record(z.string(), z.unknown()).parse(await response.json());
+      };
+      const change = async (changes: Record<string, unknown>): Promise<number> =>
+        (
+          await fetch(url, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ ...(await read()), ...changes }),
+          })
+        ).status;
+      expect(await change({ firstName: 'Changed' })).toBeLessThan(300);
+      expect(await read()).toMatchObject({ username, firstName: 'Changed' });
+      // Whatever Keycloak answers, neither is stored.
+      await change({ email: 'mallory@example.test' });
+      await change({ username: 'mallory' });
+      expect(await read()).toMatchObject({ username, email: `${username}@example.test` });
+    } finally {
+      const removed = runKcadm(
+        context,
+        kcadmScript(`${kcadm} delete "users/$2" -r "$1" --config "$cfg"`),
+        realmName,
+        { args: [id] },
+      );
+      expect(removed.status).toBe(0);
+    }
+  });
 
   it('gives the notification service the right to have password emails sent, and no more (docs/adr/0050)', async () => {
     // Its token reaches Keycloak's admin API only, not the services.

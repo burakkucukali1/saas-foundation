@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-30
-- Amends: [0009](0009-authentication.md) (a third server module for pages), [0021](0021-notifications.md) (the email switch moves), [0025](0025-app-layout-and-viewer-preferences.md) (Settings in the sidebar, Back in the header), [0034](0034-service-identities-with-client-credentials.md) (a third service client, `notification-service`), [0037](0037-billing-and-the-payment-provider-port.md) (cancelling moves), [0048](0048-email-provider-port-and-resend.md) (who asks for the password email)
+- Amends: [0009](0009-authentication.md) and [0016](0016-frontend-foundation.md) (a third server module for pages), [0021](0021-notifications.md) (the email switch moves), [0025](0025-app-layout-and-viewer-preferences.md) (Settings in the sidebar, Back in the header), [0034](0034-service-identities-with-client-credentials.md) (a third service client, `notification-service`), [0037](0037-billing-and-the-payment-provider-port.md) (cancelling moves), [0048](0048-email-provider-port-and-resend.md) (who asks for the password email)
 
 ## Context
 
@@ -25,13 +25,13 @@ What the current Keycloak (26.8.2) does was checked against a running container 
 - The backend-for-frontend reads and writes it at **Keycloak's Account API with the user's own token**, in `src/server/account-data.ts`. A user can only reach their own account, and no service gets a right over users for it.
 - Keycloak has a first and a last name; the app shows one full name, split at its last space.
 - Keycloak replaces the whole account on a write, so the app reads it, changes the names and sends the rest back.
-- **The email address is read-only**, and Keycloak enforces it: the realm's user profile lets only administrators edit it. It is the sign-in name's recovery address and the one invitations are checked against (ADR 0035).
+- **The email address is read-only**, and Keycloak enforces it: the realm's user profile lets only administrators edit it, and the username. It is the sign-in name's recovery address and the one invitations are checked against (ADR 0035).
 
 **The password email**
 
 - The web app asks the notification service (`POST /me/password-reset-emails`), which asks Keycloak (`execute-actions-email` with `UPDATE_PASSWORD`). Keycloak makes the link, keeps it to itself, and sends it through the same provider and layout (ADR 0048). The link works for one hour.
 - The user comes from the verified token, never from the request. A service's token is refused.
-- **Limits:** one email a minute and five in 24 hours per user, counted in `system_emails` under a lock of that user. The table keeps the user's ID, no address and no link.
+- **Limits:** one email a minute and five in 24 hours per user, counted in `system_emails` under a lock of that user. The table keeps the user's ID, no address and no link; the ID stays on the row until retention of the table exists (deferred, ADR 0048). An email that certainly did not go out does not count; one without an answer in time does.
 - Keycloak writes the email in the language of the account's `locale` attribute, so the web app saves that first. If that fails, the email still goes out, in the default language.
 - `notification-service` is a confidential client with client credentials only. Its service account has `manage-users`, the smallest role Keycloak has for this call, and its token reaches only Keycloak's admin API, not our services.
 
@@ -56,9 +56,12 @@ Rejected:
 
 ## Consequences
 
-- `manage-users` allows more than sending this email: whoever holds the notification service's secret can change any user of the realm. Keycloak has no narrower role for the call without its fine-grained admin permissions, which were not evaluated. Treat it like an administrator's password.
+- `manage-users` allows more than sending this email: whoever holds the notification service's secret can change any user of the realm. Keycloak has no narrower role for the call without its fine-grained admin permissions, which were not evaluated. Treat it like an administrator's password. Narrowing it is future work (`docs/future-work.md`, G).
+- The notification service reaches Keycloak's admin API at the issuer's address. Where a proxy keeps `/admin` off the internet, as it should, let the service through on the internal network.
+- The backend-for-frontend has no limit of its own on profile changes: they cost Keycloak a read and a write, and reach the user's own account only. An ingress limit belongs to the deployment.
+- A role that may see the subscription but not change it is offered the button, and told in a toast that it may not: the web app does not know the viewer's permissions, the service decides.
 - The notification service has a new required setting, `SERVICE_CLIENT_SECRET`; locally `pnpm env:init` adds `NOTIFICATION_CLIENT_SECRET`.
-- User tokens carry the audience `account` as well, for the users of the realm file too. A service that receives one could read and change that user's account with it. This was already so for users made in Keycloak. Services must not pass tokens on.
+- User tokens carry the audience `account` as well, for the users of the realm file too. A service that receives one could read and change that user's account with it. This was already so for users made in Keycloak. A service passes a user's token on to the access service only (ADR 0013). A narrower token for the services is future work (`docs/future-work.md`, G).
 - Two changes to one account at the same moment: the last one wins, as in Keycloak's own console.
 - The name in the token changes at the next refresh; the profile page reads Keycloak itself.
 - Self-registration (`docs/future-work.md`, A) must let a new user set their address once: the user profile decides that too.

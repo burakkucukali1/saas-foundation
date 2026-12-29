@@ -370,6 +370,7 @@ describe('password reset emails over HTTP (docs/adr/0050)', () => {
     const said = logs.slice(before).join('');
     expect(said).toContain('password reset email not sent');
     expect(said).not.toMatch(/fictional refusal/);
+    expect(said).not.toContain(MEMBER);
   });
 });
 

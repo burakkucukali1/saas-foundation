@@ -106,23 +106,30 @@ describe('what the account settings need of the realm (docs/adr/0050)', () => {
     };
     const of = (name: string) => attributes.find((attribute) => attribute.name === name);
     expect(of('email')?.permissions.edit).toEqual(['admin']);
+    expect(of('username')?.permissions.edit).toEqual(['admin']);
     for (const name of ['firstName', 'lastName']) {
       expect(of(name)?.permissions.edit).toEqual(['admin', 'user']);
     }
     expect(of('lastName')?.required).toBeUndefined();
   });
 
-  it('refuses a profile with which users could change their email address', () => {
-    const profile = {
-      attributes: [{ name: 'email', permissions: { view: ['user'], edit: ['admin', 'user'] } }],
-    };
-    const components = {
-      'org.keycloak.userprofile.UserProfileProvider': [
-        { config: { 'kc.user.profile.config': [JSON.stringify(profile)] } },
-      ],
-    };
-    expect(() => readUserProfile({ components })).toThrow('email address');
-  });
+  it.each(['email', 'username'])(
+    'refuses a profile with which users could change their %s',
+    (own) => {
+      const profile = {
+        attributes: ['email', 'username'].map((name) => ({
+          name,
+          permissions: { view: ['user'], edit: name === own ? ['admin', 'user'] : ['admin'] },
+        })),
+      };
+      const components = {
+        'org.keycloak.userprofile.UserProfileProvider': [
+          { config: { 'kc.user.profile.config': [JSON.stringify(profile)] } },
+        ],
+      };
+      expect(() => readUserProfile({ components })).toThrow(`change the ${own}.`);
+    },
+  );
 
   it('gives the local users their own account, and only the notification service may manage users', () => {
     const roles = readUserRoles(realm).map((each) => Object.values(each).join(' '));

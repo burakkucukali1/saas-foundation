@@ -19,6 +19,7 @@ import {
 } from '../src/application/system-emails.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { FIRST_RETRY_DELAY_MS } from '../src/domain/notification.ts';
+import { admitReset } from '../src/domain/password-reset.ts';
 import {
   postgresDirectEmailLog,
   postgresPasswordResetLog,
@@ -271,6 +272,47 @@ describe('the record of the password reset emails', () => {
       ),
     );
     expect(answers.filter((answer) => answer === 'admitted')).toHaveLength(1);
+  });
+
+  it('lets one of several requests at once be the fifth of the day, and none the sixth', async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const minutesAgo = (minutes: number): Date => new Date(START.getTime() - minutes * 60_000);
+    for (const minutes of [40, 30, 20, 10]) {
+      await log.admit(entry(subject, minutesAgo(minutes)), () => 'admitted');
+    }
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        log.admit(entry(subject), (earlier) => admitReset(earlier, START)),
+      ),
+    );
+    expect(answers.toSorted()).toEqual(['admitted', ...Array<string>(4).fill('daily-limit')]);
+  });
+
+  it('refuses to record the outcome of an email it does not have', async () => {
+    const log = postgresPasswordResetLog(app());
+    await expect(
+      log.finish(randomUUID(), { status: 'sent', attempts: 1, at: START }),
+    ).rejects.toThrow('no such email');
+  });
+
+  it("uses the partial index for the limit's query", async () => {
+    const plan = await withSettingsTransaction(
+      app(),
+      { [SYSTEM_EMAILS_SETTING]: 'on' },
+      async (client) => {
+        // A small table: without this the planner may scan it whole, which proves nothing.
+        await client.query('SET LOCAL enable_seqscan = off');
+        const result = await client.query<{ 'QUERY PLAN': string }>(
+          `EXPLAIN SELECT created_at FROM system_emails
+            WHERE subject = $1 AND kind = 'password-reset' AND status <> 'failed' AND created_at > $2
+            ORDER BY created_at DESC`,
+          ['user-a', START],
+        );
+        return result.rows.map((row) => row['QUERY PLAN']).join('\n');
+      },
+    );
+    expect(plan).toContain('system_emails_subject_idx');
   });
 });
 

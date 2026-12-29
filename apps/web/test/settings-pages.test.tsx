@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { createFormatter, createTranslator, type AbstractIntlMessages } from 'next-intl';
+import type * as NextLink from 'next/link';
 import type * as NextIntl from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { toast } from '@workspace/ui';
@@ -30,7 +31,8 @@ const state = vi.hoisted(
     subscription?: unknown;
     member: boolean;
     signedIn: boolean;
-  } => ({ pathname: '/account', member: true, signedIn: true }),
+    linkPending: boolean;
+  } => ({ pathname: '/account', member: true, signedIn: true, linkPending: false }),
 );
 const failed = vi.hoisted((): ((error: unknown) => void)[] => []);
 
@@ -49,6 +51,10 @@ vi.mock('next-intl', async (importOriginal) => {
       actual.createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' }),
   };
 });
+vi.mock('next/link', async (importOriginal) => ({
+  ...(await importOriginal<typeof NextLink>()),
+  useLinkStatus: () => ({ pending: state.linkPending }),
+}));
 vi.mock('next/navigation', () => ({
   usePathname: () => state.pathname,
   useRouter: () => ({ refresh: () => undefined }),
@@ -87,6 +93,11 @@ const { default: General } =
   await import('../src/app/(app)/t/[tenantSlug]/settings/general/page.tsx');
 const { default: Danger } =
   await import('../src/app/(app)/t/[tenantSlug]/settings/danger-zone/page.tsx');
+const { default: AccountGeneral } = await import('../src/app/(app)/account/general/page.tsx');
+const { default: TenantProfile } =
+  await import('../src/app/(app)/t/[tenantSlug]/settings/profile/page.tsx');
+const { default: TenantSecurity } =
+  await import('../src/app/(app)/t/[tenantSlug]/settings/security/page.tsx');
 const { default: SettingsIndex } =
   await import('../src/app/(app)/t/[tenantSlug]/settings/page.tsx');
 const { SettingsNav } = await import('../src/app/(app)/_settings/settings-nav.tsx');
@@ -123,7 +134,12 @@ const button = (page: string, text: string): string =>
 
 afterEach(() => {
   failed.length = 0;
-  Object.assign(state, { pathname: '/account', member: true, signedIn: true });
+  Object.assign(state, {
+    pathname: '/account',
+    member: true,
+    signedIn: true,
+    linkPending: false,
+  });
   vi.restoreAllMocks();
 });
 
@@ -138,6 +154,12 @@ describe('the settings navigation', () => {
     expect(links[2]).toContain('border-primary');
     expect(links[3]).toContain('text-destructive');
     expect(links[3]).toContain('href="/t/north/settings/danger-zone"');
+  });
+
+  it('turns a spinner in the link whose page is loading', () => {
+    expect(renderToStaticMarkup(<SettingsNav />)).not.toContain('animate-spin');
+    state.linkPending = true;
+    expect(renderToStaticMarkup(<SettingsNav />)).toContain('animate-spin');
   });
 
   it('comes with a way back in the header, on settings pages only', () => {
@@ -268,18 +290,30 @@ describe('the danger zone', () => {
 });
 
 describe('who may see the settings', () => {
-  it('signed out, each page leads to the login and back to itself', async () => {
+  it.each([
+    ['/account', () => AccountPage()],
+    ['/account/general', () => AccountGeneral()],
+    ['/account/security', () => AccountSecurity()],
+    ['/account/danger-zone', () => AccountDanger()],
+    ['/t/north/settings/general', () => General(north)],
+    ['/t/north/settings/profile', () => TenantProfile(north)],
+    ['/t/north/settings/security', () => TenantSecurity(north)],
+    ['/t/north/settings/danger-zone', () => Danger(north)],
+  ])('signed out, %s leads to the login and back to itself', async (address, page) => {
     state.signedIn = false;
-    await expect(AccountPage()).rejects.toThrow('redirect /auth/login?returnTo=%2Faccount');
-    await expect(Danger(north)).rejects.toThrow(
-      'redirect /auth/login?returnTo=%2Ft%2Fnorth%2Fsettings%2Fdanger-zone',
+    await expect(page()).rejects.toThrow(
+      `redirect /auth/login?returnTo=${encodeURIComponent(address)}`,
     );
   });
 
-  it('a tenant the viewer is no member of is not found', async () => {
+  it.each([
+    ['general', General],
+    ['profile', TenantProfile],
+    ['security', TenantSecurity],
+    ['danger-zone', Danger],
+  ])('the %s page of a tenant the viewer is no member of is not found', async (_, page) => {
     state.member = false;
-    await expect(General(north)).rejects.toThrow('not found');
-    await expect(Danger(north)).rejects.toThrow('not found');
+    await expect(page(north)).rejects.toThrow('not found');
   });
 
   it('the settings themselves lead to their first section', async () => {
