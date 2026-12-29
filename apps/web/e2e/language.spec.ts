@@ -34,9 +34,19 @@ test('picking a language changes the text of a public page, the login page and t
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
   await expect(await languageButton(page, 'Sprache')).toHaveAccessibleName('Sprache: Deutsch');
+  await expect((await languageButton(page, 'Sprache')).locator('[lang]')).toHaveAttribute(
+    'lang',
+    'de',
+  );
   await expect(page).toHaveURL(`${String(baseURL)}/`);
   await page.reload();
   await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
+  // On the German page, each language still has its own name.
+  await (await languageButton(page, 'Sprache')).click();
+  await expect(
+    page.getByRole('menu', { name: 'Sprache: Deutsch' }).getByRole('menuitemradio'),
+  ).toHaveText(['English', 'Deutsch']);
+  await page.keyboard.press('Escape');
 
   // Keycloak's login page follows, and signing in keeps the language.
   await banner.getByRole('link', { name: 'Anmelden' }).click();
@@ -82,10 +92,19 @@ test('the menu tells screen readers the languages, each in itself, and which one
     'aria-checked',
     'false',
   );
+  await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('lang', 'en');
   await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveAttribute('lang', 'de');
-  // The icon is lucide's language icon, hidden from screen readers; there is no picture of a flag.
+  await expect(button.locator('[lang]')).toHaveAttribute('lang', 'en');
+  // One icon, lucide's language icon, hidden from screen readers; no picture of a flag.
+  await expect(button.locator('svg')).toHaveCount(1);
+  await expect(button.locator('svg')).toHaveClass(/lucide-languages/);
   await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
+  await expect(menu.locator('svg, img')).toHaveCount(1); // the chosen radio's dot
   await expect(page.locator('header img, [data-slot="dropdown-menu-content"] img')).toHaveCount(0);
+  // With JavaScript, the <noscript> form is not there: one control, not two.
+  const banner = page.getByRole('banner');
+  await expect(banner.getByRole('combobox')).toHaveCount(0);
+  await expect(banner.getByRole('button', { name: 'Change language' })).toHaveCount(0);
   // axe on the open menu. Radix renders it into a portal outside the landmarks, as a popup of its
   // button, so `region` does not apply to it.
   await menu.evaluate(async (element) => {
@@ -100,6 +119,7 @@ test('the menu tells screen readers the languages, each in itself, and which one
 
 test('from the keyboard, the menu opens, moves and closes without applying, and Enter applies', async ({
   page,
+  baseURL,
 }) => {
   await page.goto('/');
   const posts = recordLanguagePosts(page);
@@ -117,7 +137,10 @@ test('from the keyboard, the menu opens, moves and closes without applying, and 
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
+  // Nothing was sent: no form post settles later, and the page has not moved.
+  await page.waitForLoadState('networkidle');
   expect(posts).toEqual([]);
+  await expect(page).toHaveURL(`${String(baseURL)}/`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
 
   // Space opens it too; Enter on a language applies it.

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
-- Amends: docs/adr/0040 (how the switcher looks and is used; the form and the local origin stay), docs/adr/0042 (the headers)
+- Amends: docs/adr/0040 (how the switcher looks and is used; the form and the local origin stay), docs/adr/0041 (the language switcher's NativeSelect), docs/adr/0042 (the headers)
 
 ## Context
 
@@ -20,6 +20,7 @@ The header's language switcher was a native select with a "Change language" butt
   - Enter or Space opens it on the first language.
   - The arrow keys move without applying anything, so ADR 0040's rule holds on every platform: the macOS case of the native select is gone.
   - Enter picks, Escape closes, and focus returns to the button.
+- **`data-ready` moves to the menu button** (it was on the select, ADR 0040). It says React has attached the handlers, and the e2e tests wait for it.
 - **`modal={false}`, as for the theme menu.** A modal menu's scroll lock adds a style element that the CSP refuses.
 - **Without JavaScript the menu cannot open.** The previous form (shadcn's NativeSelect and the "Change language" button) is inside `<noscript>`, so such browsers still switch.
 - **The local origin stays** (ADR 0040): `127.0.0.1` redirects to `localhost`.

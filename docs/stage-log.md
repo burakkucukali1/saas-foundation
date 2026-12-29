@@ -2229,4 +2229,28 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 
 **Checks**
 
-- `pnpm web:e2e`: 54 of 54 on the first run.
+- `pnpm web:e2e`: 54 of 54 on the first run, and again after the review fixes.
+- `pnpm verify` and `pnpm test:integration`: OK. `packages/ui` did not change.
+
+**Reviews** (architecture, security, test, database: no critical, high or medium besides the test review's two)
+
+- Database and security: none. The security review notes that a switcher that kept the query would carry tokens through the redirect, so that change needs a review of its own.
+- Test, mediums fixed:
+  - `messages.test.ts`: every locale names exactly the supported locales, with the same names, so a new locale without its name fails;
+  - after switching to German, the menu still lists "English" and "Deutsch".
+- Test, lows fixed:
+  - one icon, lucide's `lucide-languages`, and no image;
+  - `lang` on the button's name (en, then de) and on both items;
+  - with JavaScript, the `<noscript>` select and button are absent;
+  - after the arrow keys and Escape, the URL and the language are unchanged once the network is idle.
+- Architecture, lows fixed:
+  - the ADR headers: 0041 is amended by 0044, and 0044 names 0041;
+  - ADR 0044 says `data-ready` moved to the menu button;
+  - the deferred table drops "self-service sign-up" (done in ADR 0039; public self-registration is in the future-work row) and gains the switcher's query string.
+- Architecture, noted: `data-ready` is the same four lines in the language and theme menus; two copies do not justify a shared hook.
+
+**Deferred**
+
+- The `<noscript>` fallback tested in the app area too (it is tested on the landing page).
+- The switcher keeping the query string, with a security review (since Stage 36).
+- The menu's button without JavaScript, which does nothing next to the `<noscript>` form.

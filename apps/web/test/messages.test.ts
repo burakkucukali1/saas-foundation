@@ -35,4 +35,13 @@ describe('the messages of every locale', () => {
     });
     expect(empty).toEqual([]);
   });
+
+  // The language menu (docs/adr/0044) lists LOCALES by their `locales.<code>` names, each language
+  // named in itself: so every file names exactly the supported locales, with the same names.
+  it.each(LOCALES)('%s names every supported language, each in itself', (locale) => {
+    const names: unknown = Reflect.get(read(locale) as object, 'locales');
+    const expected: unknown = Reflect.get(reference as object, 'locales');
+    expect(names).toEqual(expected);
+    expect(Object.keys(names as object).sort()).toEqual([...LOCALES].sort());
+  });
 });
