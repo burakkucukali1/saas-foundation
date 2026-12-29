@@ -15,7 +15,7 @@ The language switcher sent only the path back to `POST /preferences/locale` (ADR
 - **The switcher sends the path and the query.** Both forms, the menu's hidden one and the `<noscript>` one, put `pathname` plus `?query` (from `useSearchParams`) in `returnTo`. The fragment is not sent: the browser keeps it on its own.
   - The query is written again by `URLSearchParams`: `%20` comes back as `+` and `?flag` as `?flag=`; the values a page reads are unchanged.
   - No Suspense boundary is needed, because every page is rendered per request (the root layout reads `headers()`). A page made static would need one around the header.
-- **A way back that is too long goes home.** Over 2048 characters, `safeReturnTo` returns `/`, so the language still switches instead of failing with 422; `hasSmallBody` bounds the body.
+- **A way back that is too long goes home.** Over 2048 characters, as sent or once percent-encoded, `safeReturnTo` returns `/`, so the language still switches instead of failing with 422; `hasSmallBody` bounds the body.
 - **`safeReturnTo` accepts only a same-origin relative path**, and returns `/` for everything else:
   - it starts with one `/`, has no second `/` right after it, and no backslash (protocol-relative URLs, `/\host`);
   - it has no control characters (U+0000–U+001F, U+007F), which URL parsers drop or which would split a header;
@@ -36,8 +36,9 @@ Rejected:
 
 - Switching the language on any page keeps its query string; an invitation link keeps its token.
 - A `returnTo` that is not a path of this site sends the viewer home, for the language switch and for login alike.
+- Requests from the invitation page to this site carry its URL, token included, in `Referer`. The app records no request headers (logs, spans and error reports leave them out). **When a product puts a reverse proxy, load balancer or CDN in front of the app, its access logs must leave out `Referer`, or its query**: the usual combined log format records it, and whoever reads those logs could accept an open invitation.
 - Verified by:
-  - `apps/web/test/cookies.test.ts`: paths with queries and fragments pass in their resolved form; other schemes, protocol-relative URLs, backslashes, tabs, line breaks, NUL and DEL, dot segments that lead to `//`, and paths over 2048 characters return `/`;
+  - `apps/web/test/cookies.test.ts`: paths with queries and fragments pass in their resolved form; other schemes, protocol-relative URLs, backslashes, tabs, line breaks, NUL and DEL, dot segments that lead to `//`, and paths over 2048 characters, as sent or encoded, return `/`;
   - `apps/web/test-integration/bff.test.ts`: login returns to the resolved path, and home for the attack cases;
   - `apps/web/e2e/language.spec.ts`: switching with the menu on a public page with a query and on an invitation link keeps the URL, token included;
   - `apps/web/e2e/layout.spec.ts`: the `<noscript>` form keeps an invitation link in the app area; the route answers the attack cases and an over-long path with a 303 home, keeps an encoded line break encoded in `Location` with no other header carrying it, and keeps a query and fragment.

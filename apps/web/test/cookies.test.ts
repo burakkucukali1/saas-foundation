@@ -105,4 +105,10 @@ describe('return path after login or a language switch', () => {
     expect(safeReturnTo(longest)).toBe(longest);
     expect(safeReturnTo(`${longest}a`)).toBe('/');
   });
+
+  it('measures the length once encoded: a short value that encodes long goes home', () => {
+    const wide = `/${'é'.repeat(MAX_RETURN_TO_LENGTH / 4)}`;
+    expect(wide.length).toBeLessThan(MAX_RETURN_TO_LENGTH);
+    expect(safeReturnTo(wide)).toBe('/');
+  });
 });

@@ -20,7 +20,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 ## What it deliberately does not give
 
 - **No product domain.** No business vocabulary; the sample's "notes" exist only to be replaced ([ADR 0003](adr/0003-distribute-foundation-by-copy.md)).
-- **No hosting.** No cloud, Kubernetes, TLS certificates, contact points for alerts or production Keycloak. The local stack is for development and CI only ([ADR 0005](adr/0005-local-infrastructure.md)).
+- **No hosting.** No cloud, Kubernetes, TLS certificates, contact points for alerts or production Keycloak. The local stack is for development and CI only ([ADR 0005](adr/0005-local-infrastructure.md)). A proxy, load balancer or CDN that a product puts in front of the web app must leave `Referer`, or its query, out of its access logs: requests from an invitation page carry the invitation's token there ([ADR 0045](adr/0045-return-path-keeps-the-query.md)).
 - **No card data and no provider in the web app.** Payment happens on the provider's pages only; billing sells one example plan (`team`).
 - **No platform administration**: no admin UI, no route to revoke a user's sessions, no self-registration in Keycloak (a tenant of one's own needs an account and a verified address) and no tenant deletion.
 - **No shared runtime package** that products upgrade. Fixes are ported by hand (below).

@@ -58,7 +58,9 @@ export function safeReturnTo(value: string | null | undefined): string {
   if (hasControlCharacter(value)) return '/';
   const resolved = new URL(value, RETURN_BASE);
   if (resolved.origin !== RETURN_BASE.origin || resolved.pathname.startsWith('//')) return '/';
-  return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  const path = `${resolved.pathname}${resolved.search}${resolved.hash}`;
+  // Percent-encoding can make it longer than the value was.
+  return path.length > MAX_RETURN_TO_LENGTH ? '/' : path;
 }
 
 function hasControlCharacter(value: string): boolean {

@@ -2275,6 +2275,12 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
 - One check for every return path, by origin, not an allowlist of pages that may keep their query.
 - The fragment is not sent; the browser keeps it.
 - No Suspense boundary around `useSearchParams`: every page is rendered per request. ADR 0045 says a static page would need one.
+- The invitation page's referrer policy is `same-origin`, not an exception for `Origin: null` on the route.
+
+**Checks**
+
+- `pnpm web:e2e`: the first run found the 403 on the invitation page (2 failed, 54 passed); 56 of 56 after the fix, and again after the review fixes.
+- `pnpm verify` and `pnpm test:integration`: OK.
 
 **Reviews** (architecture, security, test, database: no critical or high)
 
@@ -2289,6 +2295,9 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - ADR 0045 says a page should not take a secret in its query, now that the header repeats the query;
   - the login integration test covers the new attack cases and the resolved form;
   - the route test checks the status and headers of the raw line break and the over-long path, and the second switch's URL.
+- Security, second pass over the length cap and `same-origin` (no critical, high or medium), lows fixed:
+  - the cap also applies to the encoded path, so a short value that encodes long cannot make `Location` huge;
+  - ADR 0045 and `using-the-foundation.md` say that a proxy or CDN in front of the app must leave `Referer` out of its access logs, because requests from the invitation page now carry the token there to this site.
 
 **Deferred**
 
