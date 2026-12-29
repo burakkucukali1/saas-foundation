@@ -1,11 +1,12 @@
 import AxeBuilder from '@axe-core/playwright';
 import { readTokens } from '@workspace/design-tokens';
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { signInAsAlice } from './support.ts';
 
 // Light, dark or the system's mode (docs/adr/0043), in the browser as a viewer uses it: the header's
-// menu in both layouts, the choice kept over a reload, the system setting followed, no flash of the
-// wrong mode, the theme file's colours in both modes, and axe's checks (contrast included) in both.
+// menu in both layouts, the choice kept over a reload, the system setting followed (also when it
+// changes), no flash of the wrong mode, the theme file's colours in both modes, and axe's checks
+// (contrast included) in both. Each describe block sets the device's mode for its pages.
 
 const tokens = readTokens();
 
@@ -15,20 +16,29 @@ function rgb(hex: string): string {
   return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
-/** Content-Security-Policy violations the browser reported: next-themes' script must carry the nonce. */
-function watchPolicy(page: Page): string[] {
-  const violations: string[] = [];
+/**
+ * Errors the web app's pages reported: CSP violations (next-themes' script must carry the nonce),
+ * hydration mismatches and uncaught exceptions. Keycloak's pages, on another origin, are not ours.
+ */
+function watchErrors(page: Page, baseURL: string | undefined): string[] {
+  const errors: string[] = [];
+  const origin = new URL(String(baseURL)).origin;
   page.on('console', (message) => {
-    if (message.type() === 'error' && /Content Security Policy/i.test(message.text())) {
-      violations.push(message.text());
-    }
+    if (message.type() !== 'error') return;
+    const where = message.location().url;
+    if (where === '' || where.startsWith(origin)) errors.push(message.text());
   });
-  return violations;
+  page.on('pageerror', (error) => {
+    errors.push(error.message);
+  });
+  return errors;
 }
 
 /**
- * Notes, in the page, whether `<html>` had the `dark` class before the parser reached the header:
- * then the page never painted in light first. Runs before the page's own scripts.
+ * Notes, in the page, whether `<html>` got the `dark` class, and whether that was before the parser
+ * reached the header: then the page never painted in light first. A page that stays light records
+ * no `dark` at all, so a flash into dark shows too. Runs before the page's own scripts, again on
+ * every load.
  */
 async function watchFirstPaint(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -44,17 +54,19 @@ async function watchFirstPaint(page: Page): Promise<void> {
   });
 }
 
-async function firstPaint(page: Page): Promise<unknown> {
-  return page.evaluate((): unknown => Reflect.get(window, 'themeSeen'));
+/** What watchFirstPaint saw on this page: dark from the start, or never dark. */
+async function expectFirstPaint(page: Page, mode: 'light' | 'dark'): Promise<void> {
+  const seen = await page.evaluate((): unknown => Reflect.get(window, 'themeSeen'));
+  expect(seen).toEqual(
+    mode === 'dark' ? { dark: true, beforeContent: true } : { dark: false, beforeContent: false },
+  );
 }
 
-async function newPage(browser: Browser, colorScheme: 'light' | 'dark'): Promise<Page> {
-  const context = await browser.newContext({ colorScheme });
-  const page = await context.newPage();
-  await watchFirstPaint(page);
-  return page;
+function themeButton(page: Page, name = 'Theme'): Locator {
+  return page.getByRole('banner').getByRole('button', { name });
 }
 
+/** The page's mode: the class, the body's colours, and the button's icon (a sun, or a moon). */
 async function expectMode(page: Page, mode: 'light' | 'dark'): Promise<void> {
   const html = page.locator('html');
   if (mode === 'dark') await expect(html).toHaveClass(/(?:^|\s)dark(?:\s|$)/);
@@ -62,6 +74,10 @@ async function expectMode(page: Page, mode: 'light' | 'dark'): Promise<void> {
   const colors = mode === 'dark' ? tokens.colorDark : tokens.color;
   await expect(page.locator('body')).toHaveCSS('background-color', rgb(colors.background));
   await expect(page.locator('body')).toHaveCSS('color', rgb(colors.foreground));
+  const sun = themeButton(page).locator('svg').first();
+  const moon = themeButton(page).locator('svg').last();
+  await expect(mode === 'dark' ? moon : sun).toBeVisible();
+  await expect(mode === 'dark' ? sun : moon).toBeHidden();
 }
 
 async function expectAxeClean(page: Page): Promise<void> {
@@ -87,18 +103,21 @@ async function expectMenuAxeClean(page: Page): Promise<void> {
   ).toEqual([]);
 }
 
-/** Opens the header's theme menu with the pointer; returns the menu. */
-async function openThemeMenu(page: Page): Promise<Locator> {
-  const trigger = page.getByRole('banner').getByRole('button', { name: 'Theme' });
-  await expect(trigger).toHaveAttribute('data-ready', 'true');
-  await trigger.click();
-  const menu = page.getByRole('menu', { name: 'Theme' });
+/** Waits until the open menu has faded and zoomed in: its colours are final then. */
+async function settled(menu: Locator): Promise<Locator> {
   await expect(menu).toBeVisible();
-  // The menu fades and zooms in; its colours are final when that ends.
   await menu.evaluate(async (element) => {
     await Promise.all(element.getAnimations().map((animation) => animation.finished));
   });
   return menu;
+}
+
+/** Opens the header's theme menu with the pointer; returns the menu. */
+async function openThemeMenu(page: Page): Promise<Locator> {
+  const trigger = themeButton(page);
+  await expect(trigger).toHaveAttribute('data-ready', 'true');
+  await trigger.click();
+  return settled(page.getByRole('menu', { name: 'Theme' }));
 }
 
 async function choose(page: Page, choice: 'Light' | 'Dark' | 'System'): Promise<void> {
@@ -107,122 +126,162 @@ async function choose(page: Page, choice: 'Light' | 'Dark' | 'System'): Promise<
   await expect(menu).toBeHidden();
 }
 
-test('a dark system gets dark mode before the first paint, with the dark colours, and passes axe', async ({
-  browser,
-}) => {
-  const page = await newPage(browser, 'dark');
-  const violations = watchPolicy(page);
-  await page.goto('/');
-  await expectMode(page, 'dark');
-  expect(await firstPaint(page)).toEqual({ dark: true, beforeContent: true });
-  await expectAxeClean(page);
-  // The page's own components take the dark colours: the header and the hero's main button.
-  await expect(page.getByRole('banner')).toHaveCSS('background-color', rgb(tokens.colorDark.card));
-  await expect(page.getByRole('main').getByRole('link', { name: 'Get started' }).first()).toHaveCSS(
-    'background-color',
-    rgb(tokens.colorDark.primary),
-  );
-  expect(violations).toEqual([]);
+test.describe('on a dark device', () => {
+  test.use({ colorScheme: 'dark' });
+
+  test('the page is dark before the first paint, with the dark colours, and passes axe', async ({
+    page,
+    baseURL,
+  }) => {
+    const errors = watchErrors(page, baseURL);
+    await watchFirstPaint(page);
+    await page.goto('/');
+    await expectMode(page, 'dark');
+    await expectFirstPaint(page, 'dark');
+    await expectAxeClean(page);
+    // The page's own components take the dark colours: the header and the hero's main button.
+    await expect(page.getByRole('banner')).toHaveCSS(
+      'background-color',
+      rgb(tokens.colorDark.card),
+    );
+    await expect(
+      page.getByRole('main').getByRole('link', { name: 'Get started' }).first(),
+    ).toHaveCSS('background-color', rgb(tokens.colorDark.primary));
+    expect(errors).toEqual([]);
+  });
+
+  test('a chosen light mode wins over the device, from the first paint after a reload', async ({
+    page,
+    baseURL,
+  }) => {
+    const errors = watchErrors(page, baseURL);
+    await watchFirstPaint(page);
+    await page.goto('/');
+    await expectMode(page, 'dark');
+    await choose(page, 'Light');
+    await expectMode(page, 'light');
+    await page.reload();
+    await expectMode(page, 'light');
+    await expectFirstPaint(page, 'light');
+    await expectAxeClean(page);
+    expect(errors).toEqual([]);
+  });
+
+  test('from the keyboard, the menu highlights its items in the dark colours and passes axe', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const trigger = themeButton(page);
+    await expect(trigger).toHaveAttribute('data-ready', 'true');
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const menu = await settled(page.getByRole('menu', { name: 'Theme' }));
+    const light = menu.getByRole('menuitemradio', { name: 'Light' });
+    await expect(light).toBeFocused();
+    await expect(light).toHaveCSS('background-color', rgb(tokens.colorDark.accent));
+    await expect(light).toHaveCSS('color', rgb(tokens.colorDark['accent-foreground']));
+    await expectMenuAxeClean(page);
+  });
 });
 
-test('choosing dark applies at once, survives a reload, follows into the app area, and System follows the device again', async ({
-  browser,
-}) => {
-  const page = await newPage(browser, 'light');
-  const violations = watchPolicy(page);
-  await page.goto('/');
-  await expectMode(page, 'light');
+test.describe('on a light device', () => {
+  test.use({ colorScheme: 'light' });
 
-  // The menu: a radio group with System chosen, in the theme file's light colours, passing axe.
-  let menu = await openThemeMenu(page);
-  await expect(menu.getByRole('menuitemradio', { name: 'System' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await expect(menu).toHaveCSS('background-color', rgb(tokens.color.popover));
-  await expect(menu).toHaveCSS('color', rgb(tokens.color['popover-foreground']));
-  await expectMenuAxeClean(page);
-  await menu.getByRole('menuitemradio', { name: 'Dark' }).click();
-  await expect(menu).toBeHidden();
-  await expectMode(page, 'dark');
+  test('choosing dark applies at once, survives a reload and follows into the app area; System follows the device, also when it changes', async ({
+    page,
+    baseURL,
+  }) => {
+    const errors = watchErrors(page, baseURL);
+    await watchFirstPaint(page);
+    await page.goto('/');
+    await expectMode(page, 'light');
+    await expectFirstPaint(page, 'light');
 
-  await page.reload();
-  await expectMode(page, 'dark');
-  expect(await firstPaint(page)).toEqual({ dark: true, beforeContent: true });
-  menu = await openThemeMenu(page);
-  await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  );
-  await expect(menu).toHaveCSS('background-color', rgb(tokens.colorDark.popover));
-  await expect(menu).toHaveCSS('color', rgb(tokens.colorDark['popover-foreground']));
-  await expectMenuAxeClean(page);
-  await page.keyboard.press('Escape');
-  await expect(menu).toBeHidden();
+    // The menu: a radio group with System chosen, in the theme file's light colours, passing axe.
+    let menu = await openThemeMenu(page);
+    await expect(menu.getByRole('menuitemradio', { name: 'System' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(menu).toHaveCSS('background-color', rgb(tokens.color.popover));
+    await expect(menu).toHaveCSS('color', rgb(tokens.color['popover-foreground']));
+    await expectMenuAxeClean(page);
+    await menu.getByRole('menuitemradio', { name: 'Dark' }).click();
+    await expect(menu).toBeHidden();
+    await expectMode(page, 'dark');
 
-  // The signed-in app area has the same menu, and the choice.
-  await signInAsAlice(page, '/app');
-  await expect(page.getByTestId('tenant-list')).toBeVisible();
-  await expectMode(page, 'dark');
-  expect(await firstPaint(page)).toEqual({ dark: true, beforeContent: true });
-  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCSS(
-    'background-color',
-    rgb(tokens.colorDark.muted),
-  );
-  await expectAxeClean(page);
+    await page.reload();
+    await expectMode(page, 'dark');
+    await expectFirstPaint(page, 'dark');
+    menu = await openThemeMenu(page);
+    await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await expect(menu).toHaveCSS('background-color', rgb(tokens.colorDark.popover));
+    await expect(menu).toHaveCSS('color', rgb(tokens.colorDark['popover-foreground']));
+    await expectMenuAxeClean(page);
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
 
-  // System: the device is light here.
-  await choose(page, 'System');
-  await expectMode(page, 'light');
-  await page.reload();
-  await expectMode(page, 'light');
-  await expectAxeClean(page);
-  expect(violations).toEqual([]);
+    // The signed-in app area has the same menu, and the choice. Signing in ends with a full load.
+    await signInAsAlice(page, '/app');
+    await expect(page.getByTestId('tenant-list')).toBeVisible();
+    await expectMode(page, 'dark');
+    await expectFirstPaint(page, 'dark');
+    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCSS(
+      'background-color',
+      rgb(tokens.colorDark.muted),
+    );
+    await expectAxeClean(page);
+
+    // System: the device is light, and the page follows when the device changes.
+    await choose(page, 'System');
+    await expectMode(page, 'light');
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await expectMode(page, 'dark');
+    await page.emulateMedia({ colorScheme: 'light' });
+    await expectMode(page, 'light');
+    await page.reload();
+    await expectMode(page, 'light');
+    await expectFirstPaint(page, 'light');
+    await expectAxeClean(page);
+    expect(errors).toEqual([]);
+  });
+
+  test('the theme menu works from the keyboard and tells screen readers the choice', async ({
+    page,
+  }) => {
+    await page.goto('/');
+    const trigger = themeButton(page);
+    await expect(trigger).toHaveAttribute('data-ready', 'true');
+    await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
+    await trigger.focus();
+    await page.keyboard.press('Enter');
+    const menu = await settled(page.getByRole('menu', { name: 'Theme' }));
+    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    // Radix focuses the first item; the radios are Light, Dark, System, in that order.
+    await expect(menu.getByRole('menuitemradio')).toHaveText(['Light', 'Dark', 'System']);
+    await expect(menu.getByRole('menuitemradio', { name: 'Light' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(menu).toBeHidden();
+    await expectMode(page, 'dark');
+    await expect(trigger).toBeFocused();
+  });
 });
 
-test('a chosen light mode wins over a dark system, also after a reload', async ({ browser }) => {
-  const page = await newPage(browser, 'dark');
-  await page.goto('/');
-  await expectMode(page, 'dark');
-  await choose(page, 'Light');
-  await expectMode(page, 'light');
-  await page.reload();
-  await expectMode(page, 'light');
-  await expectAxeClean(page);
-});
+test.describe('in German', () => {
+  test.use({ colorScheme: 'light', locale: 'de-DE' });
 
-test('the theme menu works from the keyboard and tells screen readers the choice', async ({
-  browser,
-}) => {
-  const page = await newPage(browser, 'light');
-  await page.goto('/');
-  const trigger = page.getByRole('banner').getByRole('button', { name: 'Theme' });
-  await expect(trigger).toHaveAttribute('data-ready', 'true');
-  await expect(trigger).toHaveAttribute('aria-haspopup', 'menu');
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  const menu = page.getByRole('menu', { name: 'Theme' });
-  await expect(menu).toBeVisible();
-  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-  // Radix focuses the first item; the radios are Light, Dark, System, in that order.
-  await expect(menu.getByRole('menuitemradio')).toHaveText(['Light', 'Dark', 'System']);
-  await expect(menu.getByRole('menuitemradio', { name: 'Light' })).toBeFocused();
-  await page.keyboard.press('ArrowDown');
-  await expect(menu.getByRole('menuitemradio', { name: 'Dark' })).toBeFocused();
-  await page.keyboard.press('Enter');
-  await expect(menu).toBeHidden();
-  await expectMode(page, 'dark');
-  await expect(trigger).toBeFocused();
-});
-
-test('the theme menu speaks German on a German page', async ({ browser }) => {
-  const context = await browser.newContext({ colorScheme: 'light', locale: 'de-DE' });
-  const page = await context.newPage();
-  await page.goto('/');
-  await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  const trigger = page.getByRole('banner').getByRole('button', { name: 'Farbschema' });
-  await expect(trigger).toHaveAttribute('data-ready', 'true');
-  await trigger.click();
-  const menu = page.getByRole('menu', { name: 'Farbschema' });
-  await expect(menu.getByRole('menuitemradio')).toHaveText(['Hell', 'Dunkel', 'System']);
+  test('the theme menu speaks German', async ({ page }) => {
+    await page.goto('/');
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    const trigger = themeButton(page, 'Farbschema');
+    await expect(trigger).toHaveAttribute('data-ready', 'true');
+    await trigger.click();
+    const menu = await settled(page.getByRole('menu', { name: 'Farbschema' }));
+    await expect(menu.getByRole('menuitemradio')).toHaveText(['Hell', 'Dunkel', 'System']);
+  });
 });

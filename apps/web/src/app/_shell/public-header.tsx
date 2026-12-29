@@ -13,8 +13,9 @@ export const SECTIONS = ['features', 'pricing'] as const;
 
 /**
  * The header of the public pages (docs/adr/0042): the product's name, links to the landing page's
- * sections, the language, light or dark mode (docs/adr/0043), and signing in. No sidebar: that is the signed-in app's. A signed-in
- * viewer on a public page (a page that does not exist) gets a link into the app instead.
+ * sections, the language, light or dark mode (docs/adr/0043), and signing in. No sidebar: that is
+ * the signed-in app's. A signed-in viewer on a public page (a page that does not exist) gets a link
+ * into the app instead.
  */
 export async function PublicHeader({
   signedIn,

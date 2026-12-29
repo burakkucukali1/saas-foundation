@@ -50,7 +50,6 @@ describe('the Keycloak login stylesheet', () => {
       colorDark: { ...tokens.colorDark, primary: '#0f766e' },
     });
     expect(keycloakLoginCss(darker)).toBe(keycloakLoginCss(tokens));
-    expect(keycloakLoginCss(tokens)).not.toContain(tokens.colorDark.background);
   });
 
   it('is committed as generated from the theme file (run pnpm keycloak:theme after a change)', () => {

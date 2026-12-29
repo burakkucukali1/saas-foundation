@@ -11,11 +11,11 @@ import { ThemeToggle } from '../_shell/theme-toggle.tsx';
 import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 
 // The frame of the signed-in app area (docs/adr/0025, 0042): header with the language, light or dark
-// mode (docs/adr/0043) and signing out, the sidebar with the app's and the tenant's pages, and the page itself. Signed out, only
-// /invitations/accept with a missing token, and an error, can render here; then the header offers
-// signing in. Signing in and
-// out stay the backend-for-frontend's OIDC flow (docs/adr/0009): a link to /auth/login and a form to
-// /auth/logout; no token reaches the browser.
+// mode (docs/adr/0043) and signing out, the sidebar with the app's and the tenant's pages, and the
+// page itself. Signed out, only /invitations/accept with a missing token, and an error, can render
+// here; then the header offers signing in. Signing in and out stay the backend-for-frontend's OIDC
+// flow (docs/adr/0009): a link to /auth/login and a form to /auth/logout; no token reaches the
+// browser.
 export default async function AppLayout({
   children,
 }: {

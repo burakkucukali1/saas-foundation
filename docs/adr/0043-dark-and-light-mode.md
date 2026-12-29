@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-29
-- Amends: docs/adr/0041 (the theme file had no dark set)
+- Amends: docs/adr/0016 (the CSP nonce also reaches next-themes), docs/adr/0041 (the theme file had no dark set), docs/adr/0042 (the theme menu in both headers)
 
 ## Context
 
@@ -27,8 +27,9 @@ What we checked in the current documentation:
 
 **next-themes, as shadcn's guide sets it up** (0.4.6, pinned):
 
-- `_shell/theme-provider.tsx` wraps it.
-- The root layout passes `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange`, and the request's CSP nonce (`x-nonce`, set by the proxy). `<html>` has `suppressHydrationWarning`.
+- The root layout uses next-themes' `ThemeProvider` directly. The guide wraps it in a client component of its own, but the package is a client module already (`"use client"` in 0.4.6), so the wrapper would only pass props on.
+- The layout passes `attribute="class"`, `defaultTheme="system"`, `enableSystem`, `disableTransitionOnChange`, and the request's CSP nonce. `<html>` has `suppressHydrationWarning`.
+- The nonce comes from `x-nonce`, which the proxy sets. The proxy skips prefetches, and there the header is whatever the client sent. So `requestNonce` (`src/lib/request-nonce.ts`) takes it only in the proxy's shape: 16 bytes in base64.
 - Its inline script runs at the start of `<body>`, before the page's content. It sets `dark` from the stored choice, or from `prefers-color-scheme` for System, so the first paint is already in the right mode.
 - The choice is kept in the browser's localStorage, not in a cookie: the server never needs it, and the page renders the same for every viewer.
 
@@ -59,14 +60,17 @@ Rejected:
 
 - A product changes both colour sets in `tokens.json`. `pnpm ui:test` checks every component against each set in its mode, then the fixture theme's, and runs axe in both modes.
 - Without JavaScript the page is in light mode, and the toggle does nothing.
-- The nonce reaches the browser in the page's React data (next-themes needs it on the client for its style element). It is the request's own, so it is no use for another response.
+- The nonce reaches the browser in the page's React data (next-themes needs it on the client for its style element). It is the request's own, so it is no use for another response, as long as every page renders per request. The root layout reads the request headers, so none is static. A page that a CDN or a cache serves to many viewers would share one nonce, and must not get one.
 - A menu's content renders only in the browser, into a portal, so the static gallery of `pnpm ui:test` cannot show it. `apps/web/e2e/theme.spec.ts` checks it instead: its colours in both modes, and axe on the open menu. axe's `region` rule is left out for the menu, which a portal puts outside the landmarks.
 - Verified by:
-  - `packages/design-tokens/test/*.test.ts`: the `.dark` block, the schema of `colorDark`, and the login stylesheet unchanged by it;
+  - `packages/design-tokens/test/*.test.ts`: the `.dark` block, the schema of `colorDark`, no dark value in `@theme inline`, and the login stylesheet unchanged by the dark set;
   - `packages/ui/test-browser/theme.spec.tsx`: the components in both modes, with both themes; axe in both modes;
+  - `apps/web/test/request-checks.test.ts`: `requestNonce` takes the proxy's nonces and refuses anything else;
   - `apps/web/e2e/theme.spec.ts`:
-    - a dark system gets dark before the header is parsed;
-    - a choice applies at once, survives a reload and follows into the app area, and System follows the device again;
-    - a chosen Light wins over a dark system;
-    - the menu works from the keyboard, says its choice, and speaks German;
-    - no CSP violations, which do appear when the nonce is left out.
+    - a dark device gets dark before the header is parsed, and a light page is never dark at all (no flash either way);
+    - a choice applies at once, survives a reload and follows into the app area;
+    - System follows the device, also when the device changes with the page open;
+    - a chosen Light wins over a dark device;
+    - the button's icon follows the mode;
+    - the menu works from the keyboard, says its choice, highlights its items in the dark colours, and speaks German;
+    - no console errors from the app's pages: no CSP violations (which do appear when the nonce is left out), no hydration mismatches.

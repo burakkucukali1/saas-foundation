@@ -63,6 +63,8 @@ describe('the generated theme stylesheet', () => {
     expect(theme).toContain(`--text-base--line-height: ${tokens.text.base.lineHeight};`);
     expect(theme).toContain(`--spacing: ${tokens.spacing};`);
     expect(theme).not.toContain(tokens.color.primary);
+    // The dark values live on .dark only: the classes reach them through the variables.
+    for (const value of Object.values(tokens.colorDark)) expect(theme).not.toContain(value);
   });
 
   // The dark colours are values of the same variables, so they add none of their own.
