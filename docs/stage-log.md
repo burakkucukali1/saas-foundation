@@ -2817,7 +2817,6 @@ The CI run on `main` after Stage 50 (52761416484) failed, though the pull reques
 
 **Deferred**
 
-- ADR 0014 does not ask for a look at the CI run on `main` after a merge, which is how this failure went unnoticed. Adding that step is the user's decision.
 - Test, low: nothing enforces that a new package with a Keycloak gets a step of its own.
 
 ## Checking the CI run on `main` after a merge (2026-12-30)
@@ -2829,7 +2828,7 @@ The CI run on `main` after Stage 50 (52761416484) failed, though the pull reques
 
 **Decisions** (the user's, amending ADR 0014)
 
-- This closes the item deferred in the entry above. The hook does not change: `gh run list` and `gh run view` were allowed already, and `gh run rerun` stays refused.
+- The hook does not change: `gh run list` and `gh run view` were allowed already, and `gh run rerun` stays refused.
 
 **Checks**
 
@@ -2837,11 +2836,38 @@ The CI run on `main` after Stage 50 (52761416484) failed, though the pull reques
 
 **Reviews** (architecture, security, database, test: no critical, high or medium)
 
-- The lows are listed below, since this change was to hold the rule and nothing else.
+- The lows were left for the next entry, since this change was to hold the rule and nothing else.
 
 **Deferred**
 
 - The rule is a working agreement; the hook cannot check it.
-- Architecture and test, low: a second merge cancels the first one's run on `main`, and the rule names only green and red. The next stage waits then too, since it needs a green run.
-- Test, low: no test names `gh run list`, which the hook allows.
-- Architecture and test, low: the working-process row in `docs/architecture.md` does not mention the new step.
+
+## Stage 51: gaps in the check of the run on `main` (2026-12-30)
+
+First of ten stages of one task: the work left before and after v1.0.0. Hosting is not part of it.
+
+**Already there**
+
+- The rule itself, and a test that `gh run view` is allowed and `gh run rerun` refused.
+
+**What changed**
+
+- ADR 0014 and `CLAUDE.md` say what a cancelled run on `main` means: neither green nor red. The run of the latest commit on `main` counts instead.
+- Tests: the hook allows `gh run list` and `gh run view` as the rule uses them, and refuses `gh run rerun` (also with `--failed`), `cancel` and `delete`.
+- The handbook's working process names the step.
+
+**Decisions**
+
+- A cancelled run without a later one is reported to the user, since Claude may not start it again.
+
+**Checks**
+
+- `pnpm verify`: OK. Documents and one unit test file only, so no other suite was run locally.
+
+**Reviews** (architecture, security, database, test: no critical, high or medium)
+
+- Lows fixed: the handbook's CI row leaves out the runs on `main`, a sentence in the entry above pointed at nothing, and the test of refused `gh` commands accepted a second reason that never occurs.
+
+**Deferred**
+
+- Security, optional: `.claude/settings.json` has no deny rule for `gh run rerun`, `cancel` and `delete`, so only the hook refuses them. Settings are the user's to change.

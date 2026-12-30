@@ -154,6 +154,9 @@ describe('classifyGitCommand', () => {
     'gh pr view stage/a --json baseRefName,headRefName,isCrossRepository',
     'gh pr list --head stage/7-access',
     'gh run view 1 --log-failed',
+    // The check of the run on main after a merge (docs/adr/0014, workflow step 2).
+    'gh run list --branch main --limit 1 --json databaseId,headSha,status,url',
+    'gh run view 1 --json conclusion,headSha,url',
   ])('allows reading gh commands: %s', (command) => {
     expect(classifyGitCommand(command)).toBeUndefined();
   });
@@ -193,10 +196,15 @@ describe('classifyGitCommand against ways around the allowlist', () => {
     'gh workflow run ci.yml',
     'gh secret set NAME',
     'gh run rerun 1',
+    'gh run rerun 1 --failed',
+    'gh run cancel 1',
+    'gh run delete 1',
     'gh release create v1',
     'gh m',
   ])('refuses every other gh command that is not known to read: %s', (command) => {
-    expect(classifyGitCommand(command)).toMatch(/changes GitHub|may be merged only as/);
+    expect(classifyGitCommand(command)).toBe(
+      'this gh command changes GitHub, which is left to the user',
+    );
   });
 
   it.each([

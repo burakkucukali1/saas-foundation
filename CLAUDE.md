@@ -31,7 +31,7 @@ The handbook explains setup, the stack, the architecture and how to extend the f
     - every reviewer ran to completion (one cut off by a limit counts as not run);
     - no critical or high finding is open.
   - After the merge: `git switch main`, `git pull`, delete the local branch (`git branch -d stage/<name>`), `git fetch --prune`.
-  - Then wait for the CI run on `main` for the merge commit, and read its result with `gh run list` and `gh run view`. Report its link and result in the stage report. Start the next stage only if it is green. If it is red: stop all other work, diagnose by reading only, and report to the user. Never re-run it (`gh run rerun` stays refused).
+  - Then wait for the CI run on `main` for the merge commit, and read its result with `gh run list` and `gh run view`. Report its link and result in the stage report. Start the next stage only if it is green. A cancelled run is neither green nor red: wait for the run of the latest commit on `main`, and report to the user if there is none. If it is red: stop all other work, diagnose by reading only, and report to the user. Never re-run it (`gh run rerun` stays refused).
   - A leftover remote stage branch may be deleted with `git push origin --delete stage/<name>`, one branch per command, only when `gh pr list --state all --head stage/<name> --json state,isCrossRepository` shows a merged pull request from this repository and none open (docs/adr/0030).
   - Each stage's pull request appends its summary (what changed, decisions, what is deferred) to `docs/stage-log.md`.
   - CI red on the pull request: read the failed logs and fix. After two failed attempts, stop and wait for the user.
