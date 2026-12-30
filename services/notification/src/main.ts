@@ -27,9 +27,14 @@ import { shutdownTelemetry } from '@workspace/telemetry';
 import { invitationEmails } from './application/invitation-emails.ts';
 import { dispatchDue, notificationUseCases } from './application/notifications.ts';
 import { passwordResetEmails } from './application/password-reset-emails.ts';
+import { securityNotices } from './application/security-notices.ts';
 import { dispatchSystemEmails, systemEmails } from './application/system-emails.ts';
 import { emailProvider, SERVICE_NAME, serviceConfig } from './config.ts';
 import { createEmailSender } from './infrastructure/email-provider.ts';
+import {
+  keycloakAccountChanges,
+  keycloakAccountContacts,
+} from './infrastructure/keycloak-account-changes.ts';
 import { keycloakPasswordResetSender } from './infrastructure/keycloak-password-reset.ts';
 import {
   postgresDeliveryQueue,
@@ -39,10 +44,12 @@ import {
 import {
   postgresDirectEmailLog,
   postgresPasswordResetLog,
+  postgresSecurityNoticeLog,
   postgresSystemEmailQueue,
 } from './infrastructure/postgres-system-emails.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 import { startEmailDispatcher } from './presentation/jobs/email-dispatcher.ts';
+import { startSecurityNotices } from './presentation/jobs/security-notices.ts';
 import {
   NOTIFICATION_CONSUMER,
   notificationHandlers,
@@ -97,6 +104,28 @@ const dispatchers = [
   startEmailDispatcher({ round, intervalMs: config.EMAIL_DISPATCH_INTERVAL_MS, logger }),
 );
 
+// The service's own identity at Keycloak's Admin REST API (docs/adr/0050, 0053).
+const identityProvider = {
+  issuer: config.OIDC_ISSUER,
+  tokens: clientCredentialsTokens({
+    issuer: config.OIDC_ISSUER,
+    clientId: serviceClientId(SERVICE_NAME),
+    clientSecret: config.SERVICE_CLIENT_SECRET,
+  }),
+};
+
+// Emails about changes of a user's second factor, from Keycloak's own records (docs/adr/0053).
+const noticeRounds = startSecurityNotices({
+  notices: securityNotices({
+    changes: keycloakAccountChanges(identityProvider),
+    contacts: keycloakAccountContacts(identityProvider),
+    log: postgresSecurityNoticeLog(pool),
+    clock,
+  }),
+  intervalMs: config.ACCOUNT_CHANGES_INTERVAL_MS,
+  logger,
+});
+
 // Decisions of the access service, cached briefly and forgotten when its events say they changed
 // (docs/adr/0013). Without the broker the service still serves; the cache then only expires.
 const access = createAccessClient({ baseUrl: config.ACCESS_URL });
@@ -129,14 +158,7 @@ const app = createServiceApp({
   }),
   // Keycloak makes the link and sends the email; this service limits and records it (docs/adr/0050).
   passwordResets: passwordResetEmails({
-    sender: keycloakPasswordResetSender({
-      issuer: config.OIDC_ISSUER,
-      tokens: clientCredentialsTokens({
-        issuer: config.OIDC_ISSUER,
-        clientId: serviceClientId(SERVICE_NAME),
-        clientSecret: config.SERVICE_CLIENT_SECRET,
-      }),
-    }),
+    sender: keycloakPasswordResetSender(identityProvider),
     log: postgresPasswordResetLog(pool),
     clock,
     newId: randomUUID,
@@ -160,7 +182,7 @@ await startServer({
   onShutdown: async () => {
     await invalidation.stop();
     await consumer.stop();
-    await Promise.all(dispatchers.map((dispatcher) => dispatcher.stop()));
+    await Promise.all([noticeRounds, ...dispatchers].map((rounds) => rounds.stop()));
     sender.close();
     await pool.end();
     await shutdownTelemetry();

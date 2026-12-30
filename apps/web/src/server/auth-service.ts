@@ -1,6 +1,7 @@
 import type { Logger } from '@workspace/logger';
 import * as oidc from 'openid-client';
 import { z } from 'zod';
+import { twoFactorResult, withTwoFactorResult, type TwoFactorAction } from '../lib/two-factor.ts';
 import { isLocalHttp } from './config.ts';
 import { safeReturnTo } from './cookies.ts';
 import type { RefreshLock, SessionData, SessionStore } from './session-store.ts';
@@ -29,6 +30,16 @@ export class LoginError extends Error {
     this.reason = reason;
   }
 }
+
+/**
+ * Keycloak's page for an action (its application-initiated actions), or for `confirm` a sign-in
+ * that an open Keycloak session does not answer by itself (docs/adr/0053).
+ */
+const ACTION_PARAMETERS: Readonly<Record<TwoFactorAction, Readonly<Record<string, string>>>> = {
+  setup: { kc_action: 'CONFIGURE_TOTP' },
+  'recovery-codes': { kc_action: 'CONFIGURE_RECOVERY_AUTHN_CODES' },
+  confirm: { max_age: '0' },
+};
 
 /** Another request is refreshing the session and did not finish in time; try again. */
 export class SessionBusyError extends Error {
@@ -87,9 +98,14 @@ export interface AuthService {
   readonly redirectUri: string;
   /**
    * Starts a login. `uiLocale` is the app's language: Keycloak's login page uses it (OpenID
-   * Connect `ui_locales`), so the viewer signs in in the language they were reading.
+   * Connect `ui_locales`), so the viewer signs in in the language they were reading. With an
+   * `action` the user also does that at Keycloak, and `returnTo` gets its result.
    */
-  startLogin(returnTo: string | null | undefined, uiLocale?: string): Promise<StartedLogin>;
+  startLogin(
+    returnTo: string | null | undefined,
+    uiLocale?: string,
+    action?: TwoFactorAction,
+  ): Promise<StartedLogin>;
   /**
    * Checks Keycloak's redirect back (state, PKCE, ID token with nonce), creates a session and ends
    * the browser's previous one.
@@ -187,7 +203,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
   return {
     redirectUri,
 
-    async startLogin(returnTo, uiLocale) {
+    async startLogin(returnTo, uiLocale, action) {
       const codeVerifier = oidc.randomPKCECodeVerifier();
       const state = oidc.randomState();
       const nonce = oidc.randomNonce();
@@ -196,6 +212,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         nonce,
         codeVerifier,
         returnTo: safeReturnTo(returnTo),
+        ...(action === undefined ? {} : { action }),
       });
       const authorizationUrl = oidc.buildAuthorizationUrl(identityProvider, {
         redirect_uri: redirectUri,
@@ -206,6 +223,7 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         state,
         nonce,
         ...(uiLocale === undefined ? {} : { ui_locales: uiLocale }),
+        ...(action === undefined ? {} : ACTION_PARAMETERS[action]),
       });
       return { authorizationUrl, loginId };
     },
@@ -240,7 +258,10 @@ export function createAuthService(options: AuthServiceOptions): AuthService {
         createdAt: receivedAt,
         ...expiries(tokens, receivedAt),
       });
-      return { sessionId, returnTo: pending.returnTo };
+      const { action, returnTo } = pending;
+      if (action === undefined) return { sessionId, returnTo };
+      const result = twoFactorResult(action, callbackUrl.searchParams.get('kc_action_status'));
+      return { sessionId, returnTo: withTwoFactorResult(returnTo, result) };
     },
 
     async currentSession(sessionId) {

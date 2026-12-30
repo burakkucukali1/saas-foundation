@@ -113,13 +113,13 @@ export function signupUserInput(username: string, password: string): string {
  * Makes a new fictional user in the local realm for this run, with a verified address and no
  * tenant: the self-service test makes a tenant of its own with it (apps/web/e2e/self-service.spec.ts,
  * docs/adr/0039), which a user can do once. Another, for `password`, gets a new password in
- * settings.spec.ts. Returns the username, which is also the slug the self-service test uses; the
+ * settings.spec.ts, and one for `two-factor` sets that up in two-factor.spec.ts. Returns the username, which is also the slug the self-service test uses; the
  * users stay in the local realm, like the tests' other local data.
  */
 export function createSignupUser(
   context: ComposeContext,
   dotenv: Readonly<Record<string, string>>,
-  purpose: 'signup' | 'password' = 'signup',
+  purpose: 'signup' | 'password' | 'two-factor' = 'signup',
   now: Date = new Date(),
 ): string {
   const password = dotenv['LOCAL_TEST_USER_PASSWORD'] ?? '';

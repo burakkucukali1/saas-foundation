@@ -13,6 +13,10 @@
   "loginWithEmailAllowed": true,
   "duplicateEmailsAllowed": false,
   "bruteForceProtected": true,
+  "failureFactor": 10,
+  "eventsEnabled": true,
+  "eventsExpiration": 604800,
+  "enabledEventTypes": ["UPDATE_CREDENTIAL", "REMOVE_CREDENTIAL"],
   "passwordPolicy": "length(12) and notUsername",
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 1800,
@@ -139,7 +143,7 @@
     {
       "clientId": "notification-service",
       "name": "Notification service (its own identity)",
-      "description": "The notification service's own identity at Keycloak's Admin REST API (docs/adr/0050): it has Keycloak email a user the link to choose a new password. Client credentials only. The platform's APIs do not accept its tokens.",
+      "description": "The notification service's own identity at Keycloak's Admin REST API: password emails (docs/adr/0050) and notices about account changes (docs/adr/0053). Client credentials only. The platform's APIs do not accept its tokens.",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": false,
@@ -227,7 +231,7 @@
       "enabled": true,
       "serviceAccountClientId": "notification-service",
       "clientRoles": {
-        "realm-management": ["manage-users"]
+        "realm-management": ["manage-users", "view-events"]
       }
     },
     {

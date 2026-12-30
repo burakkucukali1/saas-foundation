@@ -67,6 +67,8 @@ try {
       env['E2E_SIGNUP_USER'] = createSignupUser(context, dotenv);
       // And one whose password a test changes (docs/adr/0050).
       env['E2E_PASSWORD_USER'] = createSignupUser(context, dotenv, 'password');
+      // And one who sets up two-factor authentication (docs/adr/0053).
+      env['E2E_TWO_FACTOR_USER'] = createSignupUser(context, dotenv, 'two-factor');
     }
     console.log(`Web app: http://localhost:${String(context.ports.WEB_PORT)}`);
     // Fixed command lines (no user input), run through the shell so pnpm resolves on Windows too.

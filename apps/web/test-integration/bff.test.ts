@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { createLogger } from '@workspace/logger';
 import {
+  CookieJar,
   startTestKeycloak,
   startTestRedis,
   type TestKeycloak,
@@ -8,6 +9,7 @@ import {
 } from '@workspace/testing';
 import * as oidc from 'openid-client';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import {
   createAuthService,
   discoverIdentityProvider,
@@ -274,6 +276,37 @@ describe('login', () => {
     const { sessionId } = await auth.finishLogin(callback, loginId, previous);
     expect(sessionId).not.toBe(previous);
     expect(await store.readSession(previous)).toBeUndefined();
+  });
+});
+
+describe('the confirming sign-in (docs/adr/0053)', () => {
+  it('asks for the password in spite of an open Keycloak session, and renews its time', async () => {
+    const browser = new CookieJar();
+    const signInWith = async (action?: 'confirm'): Promise<{ time: number; returnTo: string }> => {
+      const { authorizationUrl, loginId } = await auth.startLogin('/account', 'en', action);
+      // Fails when Keycloak shows no login form.
+      const callback = await keycloak.authorize(
+        authorizationUrl.href,
+        { username: 'alice', password: keycloak.secrets.testUserPassword },
+        auth.redirectUri,
+        browser,
+      );
+      const { sessionId, returnTo } = await auth.finishLogin(callback, loginId, undefined);
+      const token = (await auth.currentSession(sessionId))?.accessToken ?? '';
+      const claims: unknown = JSON.parse(
+        Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8'),
+      );
+      return { time: z.object({ auth_time: z.number() }).parse(claims).auth_time, returnTo };
+    };
+    const first = await signInWith();
+    expect(first.returnTo).toBe('/account');
+    // The claim counts whole seconds.
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    // An ordinary login would go straight through: the browser is signed in at Keycloak.
+    await expect(signInWith()).rejects.toThrow();
+    const second = await signInWith('confirm');
+    expect(second.time).toBeGreaterThan(first.time);
+    expect(second.returnTo).toBe('/account?two-factor=confirmed');
   });
 });
 

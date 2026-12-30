@@ -70,6 +70,7 @@ Read in this order if you are new to the repository:
 | [0050](adr/0050-settings-area-and-the-account-in-keycloak.md)               | One settings area; Keycloak keeps the profile and sends the password email            |
 | [0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)                       | The app's frame: shadcn/ui's sidebar, a user menu and flags                           |
 | [0052](adr/0052-members-with-names-and-a-role-on-the-invitation.md)         | Members shown by name, and a role on the invitation                                   |
+| [0053](adr/0053-two-factor-authentication-in-keycloak.md)                   | Two-factor authentication stays in Keycloak; the app shows it and turns it off        |
 
 ## History
 

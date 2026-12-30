@@ -22,6 +22,9 @@ export const SIGNUP_USER = process.env['E2E_SIGNUP_USER'] ?? '';
 /** Another one, whose password a test changes (docs/adr/0050): no other test signs in as them. */
 export const PASSWORD_USER = process.env['E2E_PASSWORD_USER'] ?? '';
 
+/** And one who sets up two-factor authentication (docs/adr/0053). */
+export const TWO_FACTOR_USER = process.env['E2E_TWO_FACTOR_USER'] ?? '';
+
 /** Signs in as one of the fictional users of the local realm, on the way to `path`. */
 export async function signInAs(page: Page, user: string, path: string): Promise<void> {
   expect(password, 'E2E_USER_PASSWORD (run with pnpm web:e2e)').not.toBe('');

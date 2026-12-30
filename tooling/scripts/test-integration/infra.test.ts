@@ -1,6 +1,6 @@
 // Integration tests against the running local infrastructure: `pnpm env:init && pnpm infra:up`, then
 // `pnpm infra:test`. Credentials come from .env and are never printed.
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { connect } from 'node:net';
 import path from 'node:path';
@@ -15,6 +15,7 @@ import {
 } from '../src/infra/compose.ts';
 import { readEnvFile } from '../src/infra/env-file.ts';
 import {
+  APPLY_REALM_LOOK_SCRIPT,
   APPLY_USER_ROLE_SCRIPT,
   applyRealmAccounts,
   applyRealmEmail,
@@ -23,6 +24,13 @@ import {
   readRealmLookFile,
   runKcadm,
 } from '../src/infra/keycloak-realm.ts';
+import {
+  APPLY_BROWSER_STEP_SCRIPT,
+  APPLY_TOTP_ACTION_SCRIPT,
+  applyTwoFactor,
+  READ_BROWSER_FLOW_SCRIPT,
+  RECOVERY_CODE_STEP,
+} from '../src/infra/keycloak-two-factor.ts';
 
 /**
  * The provisioned services: the scripts' own list, and those compose adds through EXTRA_SERVICES (the
@@ -492,19 +500,20 @@ describe('Keycloak', () => {
       for (const args of [
         ['alice', 'account', 'manage-account'],
         [...SERVICE_ACCOUNT, 'manage-users'],
+        [...SERVICE_ACCOUNT, 'view-events'],
         [...DIRECTORY_ACCOUNT, 'view-users'],
       ]) {
         expect(runKcadm(context, remove, realmName, { args }).status).toBe(0);
       }
       expect(mayEditEmail()).toBe(true);
       expect(readRoles()).not.toContain('manage-account');
-      expect(readRoles(...SERVICE_ACCOUNT)).not.toContain('manage-users');
+      expect(readRoles(...SERVICE_ACCOUNT)).toEqual([]);
       expect(readRoles(...DIRECTORY_ACCOUNT)).not.toContain('view-users');
 
       expect(applyRealmAccounts(context)).toBe(0);
       expect(mayEditEmail()).toBe(false);
       expect(readRoles()).toEqual(expect.arrayContaining(['manage-account', 'view-profile']));
-      expect(readRoles(...SERVICE_ACCOUNT)).toEqual(['manage-users']);
+      expect(readRoles(...SERVICE_ACCOUNT)).toEqual(['manage-users', 'view-events']);
       expect(readRoles(...DIRECTORY_ACCOUNT)).toEqual(['view-users']);
       // A service account that is missing fails the step; a local user who was deleted does not.
       const give = (username: string): number | null =>
@@ -594,11 +603,16 @@ describe('Keycloak', () => {
   });
 
   it.each([
-    // It has password emails sent (docs/adr/0050).
-    { client: 'notification-service', key: 'NOTIFICATION_CLIENT_SECRET', changes: true },
+    // It has password emails sent (docs/adr/0050), and reads account changes (docs/adr/0053).
+    {
+      client: 'notification-service',
+      key: 'NOTIFICATION_CLIENT_SECRET',
+      changes: true,
+      events: 200,
+    },
     // It reads members' names (docs/adr/0052).
-    { client: 'directory-service', key: 'DIRECTORY_CLIENT_SECRET', changes: false },
-  ])('gives $client its right on the users, and no more', async ({ client, key, changes }) => {
+    { client: 'directory-service', key: 'DIRECTORY_CLIENT_SECRET', changes: false, events: 403 },
+  ])('gives $client its rights, and no more', async ({ client, key, changes, events }) => {
     // Its token reaches Keycloak's admin API only, not the services.
     const base = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`;
     const realm = `${base}/realms/${context.config.name}`;
@@ -626,7 +640,8 @@ describe('Keycloak', () => {
       ).status;
     expect(await admin('/users?max=1')).toBe(200);
     expect(await admin('/clients')).toBe(403);
-    expect(await admin('/events')).toBe(403);
+    expect(await admin('/events?max=1')).toBe(events);
+    expect(await admin('/admin-events?max=1')).toBe(events);
     // Alice as she is, written back: Keycloak looks for the user first and for the right after.
     const users = `${base}/admin/realms/${context.config.name}/users`;
     const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
@@ -639,6 +654,204 @@ describe('Keycloak', () => {
       body: JSON.stringify(alice),
     });
     expect(change.status).toBe(changes ? 204 : 403);
+  });
+
+  it('gets what two-factor authentication needs, also a realm set up before it (docs/adr/0053)', () => {
+    const realmName = context.config.name;
+    const kcadm = '/opt/keycloak/bin/kcadm.sh';
+    const read = (script: string): unknown => {
+      const result = runKcadm(context, script, realmName, { capture: true });
+      expect(result.status, result.stderr).toBe(0);
+      return JSON.parse(result.stdout);
+    };
+    const realmFields = (): unknown =>
+      z
+        .object({
+          bruteForceProtected: z.boolean(),
+          failureFactor: z.number(),
+          eventsEnabled: z.boolean(),
+          eventsExpiration: z.number(),
+          enabledEventTypes: z.array(z.string()),
+        })
+        .transform((realm) => ({
+          ...realm,
+          enabledEventTypes: [...realm.enabledEventTypes].sort(),
+        }))
+        .parse(read(kcadmScript(`${kcadm} get "realms/$1" --config "$cfg"`)));
+    const steps = z.array(
+      z.looseObject({ providerId: z.string().optional(), requirement: z.string() }),
+    );
+    const recoveryStep = () =>
+      steps
+        .parse(read(READ_BROWSER_FLOW_SCRIPT))
+        .find((step) => step.providerId === RECOVERY_CODE_STEP);
+    const totpAction = (): unknown =>
+      z
+        .object({ config: z.record(z.string(), z.string()) })
+        .parse(
+          read(
+            kcadmScript(
+              `${kcadm} get authentication/required-actions/CONFIGURE_TOTP/config -r "$1" --config "$cfg"`,
+            ),
+          ),
+        ).config['add-recovery-codes'];
+    const change = (script: string, input: unknown): void => {
+      const { status } = runKcadm(context, script, realmName, { input: JSON.stringify(input) });
+      expect(status).toBe(0);
+    };
+    try {
+      // The realm as a machine set up before Stage 49 has it.
+      change(APPLY_REALM_LOOK_SCRIPT, {
+        failureFactor: 30,
+        bruteForceProtected: false,
+        eventsEnabled: false,
+        eventsExpiration: 60,
+        enabledEventTypes: [],
+      });
+      change(APPLY_BROWSER_STEP_SCRIPT, { ...recoveryStep(), requirement: 'DISABLED' });
+      change(APPLY_TOTP_ACTION_SCRIPT, { config: { 'add-recovery-codes': 'false' } });
+      expect(recoveryStep()?.requirement).toBe('DISABLED');
+
+      // Twice: the second run finds nothing to change.
+      for (let run = 0; run < 2; run += 1) {
+        expect(applyTwoFactor(context)).toBe(0);
+        expect(recoveryStep()?.requirement).toBe('ALTERNATIVE');
+        expect(totpAction()).toBe('true');
+        expect(realmFields()).toEqual({
+          bruteForceProtected: true,
+          failureFactor: 10,
+          eventsEnabled: true,
+          eventsExpiration: 604_800,
+          enabledEventTypes: ['REMOVE_CREDENTIAL', 'UPDATE_CREDENTIAL'],
+        });
+      }
+      expect(applyTwoFactor(context, 'no-such-realm')).not.toBe(0);
+    } finally {
+      expect(applyTwoFactor(context)).toBe(0);
+    }
+  }, 300_000);
+
+  it('asks for a recent sign-in before its two-factor pages (docs/adr/0053)', () => {
+    for (const action of ['CONFIGURE_TOTP', 'CONFIGURE_RECOVERY_AUTHN_CODES']) {
+      const result = runKcadm(
+        context,
+        kcadmScript(
+          '/opt/keycloak/bin/kcadm.sh get "authentication/required-actions/$2/config" -r "$1" --config "$cfg"',
+        ),
+        context.config.name,
+        { capture: true, args: [action] },
+      );
+      expect(result.status, result.stderr).toBe(0);
+      const { config } = z
+        .object({ config: z.record(z.string(), z.string()).nullish() })
+        .parse(JSON.parse(result.stdout));
+      // Seconds; Keycloak's default when it is not set.
+      expect(Number(config?.['max_auth_age'] ?? 300), action).toBe(300);
+    }
+  });
+
+  it('locks an account after a few wrong authenticator codes (docs/adr/0053)', async () => {
+    const realmName = context.config.name;
+    const kcadm = '/opt/keycloak/bin/kcadm.sh';
+    const username = `codes-${randomUUID()}`;
+    const own = randomUUID();
+    const key = randomUUID().slice(0, 20);
+    const codeAt = (ms: number): string => {
+      const counter = Buffer.alloc(8);
+      counter.writeBigUInt64BE(BigInt(Math.floor(ms / 30_000)));
+      const mac = createHmac('sha1', key).update(counter).digest();
+      const start = (mac.at(-1) ?? 0) & 15;
+      return String((mac.readUInt32BE(start) & 0x7fffffff) % 1_000_000).padStart(6, '0');
+    };
+    const signIn = async (totp: string): Promise<string> => {
+      const realm = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${realmName}`;
+      const response = await fetch(`${realm}/protocol/openid-connect/token`, {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'password',
+          client_id: 'local-dev-cli',
+          username,
+          password: own,
+          totp,
+        }),
+      });
+      const { error, error_description: reason } = z
+        .looseObject({ error: z.string().optional(), error_description: z.string().optional() })
+        .parse(await response.json());
+      return [response.status, error, reason].filter(Boolean).join(' ');
+    };
+    const created = runKcadm(
+      context,
+      kcadmScript(`${kcadm} create users -r "$1" --config "$cfg" -i -f -`),
+      realmName,
+      {
+        capture: true,
+        input: JSON.stringify({
+          username,
+          email: `${username}@example.test`,
+          emailVerified: true,
+          enabled: true,
+          firstName: 'Codes',
+          lastName: 'Example',
+          credentials: [
+            { type: 'password', value: own, temporary: false },
+            {
+              type: 'otp',
+              secretData: JSON.stringify({ value: key }),
+              credentialData: JSON.stringify({
+                subType: 'totp',
+                digits: 6,
+                counter: 0,
+                period: 30,
+                algorithm: 'HmacSHA1',
+              }),
+            },
+          ],
+        }),
+      },
+    );
+    expect(created.status, created.stderr).toBe(0);
+    const id = z.uuid().parse(created.stdout.trim());
+    try {
+      expect(await signIn(codeAt(Date.now()))).toBe('200');
+      const right = new Set([-1, 0, 1, 2, 3].map((step) => codeAt(Date.now() + step * 30_000)));
+      const wrong = ['000000', '111111', '222222', '333333', '444444', '555555'].find(
+        (code) => !right.has(code),
+      );
+      const refused = '400 invalid_grant Invalid user credentials';
+      const locked = (): boolean => {
+        const state = runKcadm(
+          context,
+          kcadmScript(
+            `${kcadm} get "attack-detection/brute-force/users/$2" -r "$1" --config "$cfg"`,
+          ),
+          realmName,
+          { capture: true, args: [id] },
+        );
+        return z.looseObject({ disabled: z.boolean() }).parse(JSON.parse(state.stdout)).disabled;
+      };
+      const fail = async (times: number): Promise<void> => {
+        for (let attempt = 0; attempt < times; attempt += 1) {
+          expect(await signIn(wrong ?? ''), `attempt ${String(attempt)}`).toBe(refused);
+          // Two failures within a second lock an account by another rule of Keycloak.
+          await new Promise((resolve) => setTimeout(resolve, 1200));
+        }
+      };
+      await fail(9);
+      expect(locked()).toBe(false);
+      await fail(1);
+      expect(locked()).toBe(true);
+      // The next code is right and unused, but the account waits.
+      expect(await signIn(codeAt(Date.now() + 30_000))).toBe(refused);
+    } finally {
+      const removed = runKcadm(
+        context,
+        kcadmScript(`${kcadm} delete "users/$2" -r "$1" --config "$cfg"`),
+        realmName,
+        { args: [id] },
+      );
+      expect(removed.status).toBe(0);
+    }
   });
 
   it('sends its password email through the mail server of .env, in the app theme and the language of the reader (docs/adr/0048)', async () => {

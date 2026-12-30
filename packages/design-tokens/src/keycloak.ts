@@ -84,6 +84,118 @@ const RULES = `.login-pf body {
   outline: 2px solid var(--color-ring);
   outline-offset: 2px;
 }
+
+/* The username on the second page of a sign-in: PatternFly's grey is for light pages only. */
+.pf-v5-c-form-control.pf-m-readonly {
+  background-color: var(--color-muted);
+}
+
+/* "Restart login" beside it: Keycloak opens this tooltip to the right, off a phone's screen. */
+.kc-login-tooltip .kc-tooltip-text {
+  top: auto;
+  right: 0;
+  bottom: 100%;
+  left: auto;
+}
+
+/* The two-factor pages (docs/adr/0053): the theme's own templates use these classes. */
+.app-steps {
+  display: grid;
+  gap: calc(var(--spacing) * 4);
+  margin-bottom: calc(var(--spacing) * 4);
+  padding-inline-start: calc(var(--spacing) * 5);
+  list-style: decimal;
+}
+
+#kc-totp-secret-qr-code {
+  display: block;
+  width: calc(var(--spacing) * 48);
+  max-width: 100%;
+  margin: calc(var(--spacing) * 3) auto;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.app-copy-row,
+.app-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: calc(var(--spacing) * 2);
+  margin-top: calc(var(--spacing) * 2);
+}
+
+.app-copy-row code,
+.app-codes code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.app-copy-row code {
+  flex: 1 1 calc(var(--spacing) * 40);
+  padding: calc(var(--spacing) * 2);
+  border-radius: var(--radius-md);
+  background: var(--color-muted);
+}
+
+.app-status {
+  min-height: var(--text-sm--line-height);
+  margin-top: calc(var(--spacing) * 1);
+  color: var(--color-muted-foreground);
+  font-size: var(--text-sm);
+}
+
+.app-note {
+  margin-top: calc(var(--spacing) * 2);
+}
+
+.app-field-error {
+  color: var(--color-destructive);
+}
+
+.app-codes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(var(--spacing) * 40)), 1fr));
+  gap: calc(var(--spacing) * 2) calc(var(--spacing) * 4);
+  margin-top: calc(var(--spacing) * 4);
+  padding: calc(var(--spacing) * 4);
+  border-radius: var(--radius-md);
+  background: var(--color-muted);
+  list-style: none;
+}
+
+.app-choices {
+  display: grid;
+  gap: calc(var(--spacing) * 3);
+  padding: 0;
+  list-style: none;
+}
+
+.app-choice {
+  display: grid;
+  gap: calc(var(--spacing) * 1);
+  width: 100%;
+  padding: calc(var(--spacing) * 4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  text-align: start;
+  cursor: pointer;
+}
+
+.app-choice:hover {
+  background: var(--color-muted);
+}
+
+.app-choice-name {
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-choice-help {
+  color: var(--color-muted-foreground);
+  font-size: var(--text-sm);
+}
 `;
 
 /**

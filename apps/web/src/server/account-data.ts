@@ -1,5 +1,5 @@
 import 'server-only';
-import { ApiError } from '@workspace/web-core';
+import { ApiError, apiPath } from '@workspace/web-core';
 import { setTimeout as wait } from 'node:timers/promises';
 import { cache } from 'react';
 import { z } from 'zod';
@@ -10,6 +10,13 @@ import {
   type Profile,
   type ProfileUpdate,
 } from '../lib/profile.ts';
+import {
+  RECENT_SIGN_IN_S,
+  SIGN_IN_AGAIN,
+  type RecoveryCodes,
+  type TwoFactorStatus,
+} from '../lib/two-factor.ts';
+import { currentAccessToken } from './access-token.ts';
 import { client } from './service-client.ts';
 import { reportFailure } from './tenant-data.ts';
 
@@ -87,11 +94,10 @@ export async function updateProfile({ name }: ProfileUpdate): Promise<Profile> {
 const RESET_TIMEOUT_MS = 25_000;
 
 /**
- * Has the email with the link to a new password sent to the user's own verified address. Keycloak
- * writes it in the language of the account's `locale` attribute, so that is set first; without it the
- * email still goes out, in the realm's default language.
+ * Keeps the language of the emails about the account, in its `locale` attribute. A failure is logged
+ * only: the emails then go out in the language it held before, or the default one.
  */
-export async function requestPasswordReset({ locale }: PasswordResetRequest): Promise<void> {
+export async function saveEmailLanguage(locale: PasswordResetRequest['locale']): Promise<void> {
   try {
     const account = await readAccount();
     if (account.attributes['locale']?.[0] !== locale) {
@@ -103,6 +109,112 @@ export async function requestPasswordReset({ locale }: PasswordResetRequest): Pr
   } catch (error) {
     await reportFailure('saving the email language failed', error);
   }
+}
+
+/** Has the email with the link to a new password sent to the user's own verified address. */
+export async function requestPasswordReset({ locale }: PasswordResetRequest): Promise<void> {
+  // Keycloak writes the email in the account's language.
+  await saveEmailLanguage(locale);
   const notification = await client('notification', RESET_TIMEOUT_MS);
   await notification.request('POST', '/me/password-reset-emails', { body: { locale } });
+}
+
+/** What Keycloak keeps about recovery codes besides their hashes: a JSON text in the credential. */
+const recoveryCodesSchema = z
+  .string()
+  .transform((text, context): unknown => {
+    try {
+      return JSON.parse(text);
+    } catch {
+      context.addIssue({ code: 'custom', message: 'not JSON' });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.object({
+      totalCodes: z.number().int().nonnegative(),
+      remainingCodes: z.number().int().nonnegative(),
+    }),
+  );
+
+const credentialsSchema = z.array(
+  z.object({
+    type: z.string(),
+    userCredentialMetadatas: z
+      .array(
+        z.object({
+          credential: z.object({ id: z.string().min(1), credentialData: z.string().optional() }),
+        }),
+      )
+      .default([]),
+  }),
+);
+
+interface SecondFactors {
+  readonly apps: readonly string[];
+  readonly recoveryCodes: readonly { readonly id: string; readonly data: string | undefined }[];
+}
+
+/** The user's second factors. Keycloak's answer holds neither secrets nor codes. */
+async function readSecondFactors(): Promise<SecondFactors> {
+  const all = await (await client('identity')).get('/account/credentials', credentialsSchema);
+  const of = (type: string): SecondFactors['recoveryCodes'] =>
+    all
+      .filter((each) => each.type === type)
+      .flatMap((each) => each.userCredentialMetadatas)
+      .map(({ credential: { id, credentialData } }) => ({ id, data: credentialData }));
+  return { apps: of('otp').map(({ id }) => id), recoveryCodes: of('recovery-authn-codes') };
+}
+
+const tokenClaims = z.object({ auth_time: z.number().int().positive() });
+
+/**
+ * Whether the user signed in, with everything Keycloak asks for, within the last minutes. The access
+ * token says when; it came from Keycloak straight to this server, so its signature adds nothing.
+ */
+async function signedInRecently(): Promise<boolean> {
+  const [, payload = ''] = (await currentAccessToken()).split('.');
+  let claims: unknown;
+  try {
+    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+  } catch {
+    return false;
+  }
+  const parsed = tokenClaims.safeParse(claims);
+  return parsed.success && Date.now() / 1000 - parsed.data.auth_time <= RECENT_SIGN_IN_S;
+}
+
+/** Whether two-factor authentication is on, and how many recovery codes are left (docs/adr/0053). */
+export async function twoFactorStatus(): Promise<TwoFactorStatus> {
+  const { apps, recoveryCodes } = await readSecondFactors();
+  const [codes] = recoveryCodes;
+  return {
+    enabled: apps.length + recoveryCodes.length > 0,
+    recoveryCodes: codes === undefined ? undefined : countOf(codes.data),
+    signedInRecently: await signedInRecently(),
+  };
+}
+
+function countOf(data: string | undefined): RecoveryCodes {
+  const parsed = recoveryCodesSchema.safeParse(data);
+  if (!parsed.success) throw new ApiError(502, undefined, 'The recovery codes are malformed.');
+  return { remaining: parsed.data.remainingCodes, total: parsed.data.totalCodes };
+}
+
+/**
+ * Turns two-factor authentication off: removes the user's recovery codes and authenticator apps at
+ * Keycloak. The codes go first: if the second step fails, the app still protects the account.
+ */
+export async function disableTwoFactor(): Promise<void> {
+  if (!(await signedInRecently())) throw new ApiError(403, { code: SIGN_IN_AGAIN });
+  const { apps, recoveryCodes } = await readSecondFactors();
+  const identity = await client('identity');
+  for (const id of [...recoveryCodes.map((codes) => codes.id), ...apps]) {
+    try {
+      await identity.request('DELETE', apiPath`/account/credentials/${id}`);
+    } catch (error) {
+      // Gone already, such as from another tab.
+      if (!(error instanceof ApiError && error.status === 404)) throw error;
+    }
+  }
 }

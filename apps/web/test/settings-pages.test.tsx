@@ -6,9 +6,10 @@ import type * as NextIntl from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { toast } from '@workspace/ui';
 import { ApiError } from '@workspace/web-core';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Profile } from '../src/lib/profile.ts';
 import type { Billing } from '../src/lib/tenant-schemas.ts';
+import type { TwoFactorStatus } from '../src/lib/two-factor.ts';
 
 // The settings pages' first render, as the server sends it, in every state of their data; what their
 // buttons do is covered in e2e/settings.spec.ts.
@@ -27,6 +28,7 @@ const state = vi.hoisted(
   (): {
     pathname: string;
     profile?: unknown;
+    twoFactor?: unknown;
     billing?: unknown;
     subscription?: unknown;
     member: boolean;
@@ -58,6 +60,7 @@ vi.mock('next/link', async (importOriginal) => ({
 vi.mock('next/navigation', () => ({
   usePathname: () => state.pathname,
   useRouter: () => ({ refresh: () => undefined }),
+  useSearchParams: () => new URLSearchParams(),
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -78,7 +81,10 @@ vi.mock('../src/server/session.ts', () => ({
   currentUser: () =>
     Promise.resolve(state.signedIn ? { subject: 'fictional-id', username: 'alice' } : undefined),
 }));
-vi.mock('../src/server/account-data.ts', () => ({ myProfile: () => given(state.profile) }));
+vi.mock('../src/server/account-data.ts', () => ({
+  myProfile: () => given(state.profile),
+  twoFactorStatus: () => given(state.twoFactor),
+}));
 vi.mock('../src/server/tenant-data.ts', () => ({
   tenantBySlug: () => Promise.resolve(state.member ? TENANT : undefined),
   billingOf: () => given(state.billing),
@@ -118,6 +124,12 @@ const alice: Profile = {
   email: 'alice@example.test',
   emailVerified: true,
 };
+const off: TwoFactorStatus = { enabled: false, recoveryCodes: undefined, signedInRecently: true };
+const on: TwoFactorStatus = {
+  enabled: true,
+  recoveryCodes: { remaining: 9, total: 12 },
+  signedInRecently: true,
+};
 const running: Billing = {
   provider: 'fake',
   plans: [{ key: 'team', name: 'Team' }],
@@ -132,6 +144,9 @@ const running: Billing = {
 const button = (page: string, text: string): string =>
   new RegExp(`<button[^>]*>(?=${text}</button>)`).exec(page)?.[0] ?? '';
 
+beforeEach(() => {
+  state.twoFactor = off;
+});
 afterEach(() => {
   failed.length = 0;
   Object.assign(state, {
@@ -237,6 +252,61 @@ describe('the security page', () => {
     expect(warning).toHaveBeenLastCalledWith(
       'The email could not be sent. The limit for today is reached. Try again tomorrow.',
     );
+  });
+});
+
+describe('the two-factor card', () => {
+  const card = async (status: unknown): Promise<string> => {
+    state.profile = alice;
+    state.twoFactor = status;
+    state.pathname = '/account/security';
+    const page = await html(AccountSecurity());
+    return page.slice(page.indexOf('data-testid="two-factor"'));
+  };
+
+  it('offers to set it up when it is off, as a link that needs no script', async () => {
+    const page = await card(off);
+    expect(page).toMatch(/data-testid="two-factor-status"[^>]*>Not enabled</);
+    expect(page).toContain(
+      'href="/auth/two-factor?action=setup&amp;returnTo=%2Faccount%2Fsecurity"',
+    );
+    expect(page).not.toContain('Turn off');
+    expect(page).not.toContain('codes left');
+  });
+
+  it('shows how many recovery codes are left, new ones and turning it off behind questions', async () => {
+    const page = await card(on);
+    expect(page).toMatch(/data-testid="two-factor-status"[^>]*>Enabled</);
+    expect(page).toContain('9 of 12 codes left');
+    expect(button(page, 'Create new codes')).toContain('aria-haspopup="dialog"');
+    expect(button(page, 'Turn off')).toContain('aria-haspopup="dialog"');
+    expect(page).not.toContain('role="alert"');
+  });
+
+  it('leads to a new sign-in before turning it off when the last one is older', async () => {
+    const page = await card({ ...on, signedInRecently: false });
+    expect(page).toContain('href="/auth/two-factor?action=confirm&amp;returnTo=');
+    expect(button(page, 'Turn off')).toBe('');
+  });
+
+  it.each([
+    [{ remaining: 4, total: 12 }, undefined],
+    [{ remaining: 3, total: 12 }, 'You have few recovery codes left.'],
+    [{ remaining: 0, total: 12 }, 'You have no recovery codes.'],
+    [undefined, 'You have no recovery codes.'],
+  ])('with %o left warns: %s', async (recoveryCodes, warning) => {
+    const page = await card({ ...on, recoveryCodes });
+    if (warning === undefined) expect(page).not.toContain('You have');
+    else expect(page).toContain(warning);
+    // Without a list there is nothing to replace, so nothing to ask.
+    expect(page.includes('Create recovery codes</a>')).toBe(recoveryCodes === undefined);
+  });
+
+  it('says that the state could not be loaded, and offers nothing', async () => {
+    const page = await card(new ApiError(502));
+    expect(page).toContain('The state of two-factor authentication could not be loaded.');
+    expect(page).not.toContain('two-factor-status');
+    expect(page).not.toContain('/auth/two-factor');
   });
 });
 

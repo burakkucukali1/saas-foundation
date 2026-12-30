@@ -23,6 +23,7 @@ import { admitReset } from '../src/domain/password-reset.ts';
 import {
   postgresDirectEmailLog,
   postgresPasswordResetLog,
+  postgresSecurityNoticeLog,
   postgresSystemEmailQueue,
   SYSTEM_EMAILS_SETTING,
   UNREADABLE,
@@ -207,6 +208,31 @@ describe('the queue of system emails on PostgreSQL', () => {
       release();
     }
     expect(await first).toMatchObject({ status: 'sent' });
+  });
+});
+
+describe('the security notices on PostgreSQL (docs/adr/0053)', () => {
+  const notice: SystemEmailRequest = {
+    to: 'user@example.test',
+    locale: 'de',
+    email: { kind: 'two-factor-enabled', params: {} },
+  };
+
+  it('are queued once per change, also when two instances see it at the same time', async () => {
+    const log = postgresSecurityNoticeLog(app());
+    const [id, other] = [randomUUID(), randomUUID()];
+    expect(await log.unknown([])).toEqual([]);
+    expect([...(await log.unknown([id, other]))].sort()).toEqual([id, other].sort());
+    await Promise.all([log.add(id, notice, START), log.add(id, notice, START)]);
+    expect(await log.unknown([id, other])).toEqual([other]);
+    expect(await rowOf(id)).toMatchObject({ status: 'queued', tenant_id: null, attempts: 0 });
+
+    const sender = recordingSender();
+    await dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+    expect(sender.sent).toMatchObject([{ to: 'user@example.test' }]);
+    // A change read again after its notice went out does not send it a second time.
+    await log.add(id, notice, START);
+    expect(await rowOf(id)).toMatchObject({ status: 'sent', address: null });
   });
 });
 

@@ -139,6 +139,7 @@ describe('what the account settings need of the realm (docs/adr/0050)', () => {
       'bob account manage-account',
       'bob account view-profile',
       'service-account-notification-service realm-management manage-users',
+      'service-account-notification-service realm-management view-events',
       'service-account-directory-service realm-management view-users',
     ]);
     // Names go into a command line, so they are plain words.

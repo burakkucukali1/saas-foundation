@@ -45,7 +45,8 @@ describe('the login theme', () => {
     const props = properties(path.join(theme, 'theme.properties'));
     expect(props.get('parent')).toBe('keycloak.v2');
     expect(props.get('styles')?.split(/\s+/)).toEqual(['css/styles.css', 'css/app.css']);
-    for (const file of ['css/app.css', 'img/logo.svg']) {
+    expect(props.get('scripts')).toBe('js/login.js');
+    for (const file of ['css/app.css', 'img/logo.svg', 'js/login.js']) {
       expect(existsSync(path.join(theme, 'resources', file))).toBe(true);
     }
   });
@@ -56,6 +57,28 @@ describe('the login theme', () => {
     expect(realm.internationalizationEnabled).toBe(true);
     expect([...realm.supportedLocales].sort()).toEqual(webLocales);
     expect(webLocales).toContain(realm.defaultLocale);
+  });
+
+  it('has a text of its own for every name its templates give one, and loads nothing from elsewhere', () => {
+    const own = properties(path.join(theme, 'messages', 'messages_en.properties'));
+    const templates = readdirSync(theme).filter((file) => file.endsWith('.ftl'));
+    expect(templates).toEqual([
+      'login-config-totp.ftl',
+      'login-recovery-authn-code-config.ftl',
+      'select-authenticator.ftl',
+    ]);
+    let found = 0;
+    for (const file of templates) {
+      const template = readFileSync(path.join(theme, file), 'utf8');
+      const names = [...template.matchAll(/(?:msg\(|label=)"(app[A-Za-z]+)"/g)].map(
+        ([, name]) => name,
+      );
+      found += names.length;
+      for (const name of names) expect(own.has(name ?? ''), `${file}: ${String(name)}`).toBe(true);
+      // No script in the page, and none of its handlers: js/login.js holds it all.
+      expect(template, file).not.toMatch(/<script|\son[a-z]+=|https?:/);
+    }
+    expect(found).toBeGreaterThan(5);
   });
 
   it('has every text in every language, none of them empty', () => {
