@@ -1,4 +1,4 @@
-export { startTestKeycloak } from './keycloak.ts';
+export { CookieJar, startTestKeycloak } from './keycloak.ts';
 export type {
   CodeFlowLogin,
   TestKeycloak,

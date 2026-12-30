@@ -2681,3 +2681,50 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Security, low: `tenancy.invitation.created.v1` does not name the offered role, so the audit trail shows it only when the invitation is accepted.
 - Security, low: the inviter's own rights are read without a lock when the role is given, as they always were for giving a role.
 - Architecture, low: changing a role reads the members list, names included, to check one member.
+
+## Stage 49: two-factor authentication (2026-12-30)
+
+**Already there**
+
+- The texts of the three security emails and their queue (Stage 44), without a sender.
+- The security page with the password email, Keycloak's brute-force protection, and the login theme's colours.
+- No reference screenshots reached this session, so the pages follow the written list.
+
+**What changed**
+
+- A card "Two-factor authentication" on the security page: Enabled or Not enabled, setting it up, the recovery codes left with a warning when few or none are, new codes, and turning it off. Each destructive step asks first.
+- Keycloak's pages in the app's theme: QR code, setup key with a copy button and the code field on one page; recovery codes to copy or download; a choice between app and recovery code that works from the keyboard.
+- The notification service emails the user when it is turned on or off and when the recovery codes are new.
+- The realm: recovery codes at sign-in, 10 failed attempts instead of 30, the record of credential changes, and `view-events` for `notification-service`. `pnpm infra:up` applies them to an existing realm.
+- Fixed on the way, on Keycloak's own page: the username beside the code field had no label and too little contrast in dark mode, and its tooltip made the page wider than a phone.
+- Fixed on the way, in every dialog: opened again while it was still closing, its overlay could end up in front of it, and no button could be clicked.
+
+**Decisions** (ADR 0053)
+
+- Setting up and seeing the codes happen on Keycloak's pages, because the secrets must not pass through our servers. Everything else is in the app.
+- The emails are made from Keycloak's record of events, so closing the browser does not prevent one.
+- Turning it off needs a sign-in within the last 5 minutes.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm test:integration`: 14 of 14 tasks. `pnpm copy:drill`: OK.
+- `pnpm web:e2e`: 86 of 86. `pnpm infra:test`: 75 of 75. `pnpm ui:test`: 62 of 62.
+- `pnpm images:scan`: not run; no Dockerfile or dependency of a service changed. CI runs it.
+- All of them ran with the review fixes. The dialog fix came after the integration tests and the copy drill; it changes two class names.
+- By hand, once: wrong recovery codes count towards the lock, and an administrator's deletion leaves no event in Keycloak.
+
+**Reviews** (architecture, security, database, test: no critical, one high; the fixes were checked by the suites, not reviewed again)
+
+- Architecture, high, fixed: an hour after a setup the user would have been told about "new recovery codes" that were the setup's own. The loop now remembers what it has decided.
+- Database, security and architecture, medium, fixed: one notice that could not be queued held up everybody's. It now waits by itself.
+- Architecture, medium, fixed: ADR 0053 said that an administrator's changes are told. They are not, and it says so now.
+- Test, mediums fixed: the lock after exactly ten codes, the renewal of the recent sign-in, the failed and refused ways of turning it off, and axe, German and the keyboard in the dialogs.
+- Lows fixed: upper-case user IDs, how long the sent emails must be kept, a neutral message after new codes, and the kinds of failure in the log.
+
+**Deferred**
+
+- Security: no email when an administrator changes a user's second factor, or when only the recovery codes are removed ([future work H](future-work.md)).
+- Security, low: whoever writes a link can choose which of the results the page says; it shows the real state beside it.
+- Security, low: that Keycloak asks for a new sign-in after 5 minutes is checked as a setting, not by waiting.
+- Architecture, low: the service stops only after the lookup it is in, and with two replicas the logged number of queued notices can be too high.

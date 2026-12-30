@@ -36,8 +36,9 @@ export const serviceConfig = z
     ACCESS_URL: accessUrl,
     /**
      * The secret of this service's own Keycloak client, `notification-service` (client credentials
-     * only): with it Keycloak emails a user the link to choose a new password (docs/adr/0050). Its
-     * account may manage the realm's users, so never log it.
+     * only): with it Keycloak emails a user the link to choose a new password (docs/adr/0050),
+     * and it reads changes of two-factor authentication (docs/adr/0053). Its account may manage the
+     * realm's users, so never log it.
      */
     SERVICE_CLIENT_SECRET: z.string().min(16),
     /**
@@ -80,6 +81,8 @@ export const serviceConfig = z
       .default('SaaS Foundation'),
     /** The pause between two rounds of the email dispatcher. */
     EMAIL_DISPATCH_INTERVAL_MS: z.coerce.number().int().min(100).max(60_000).default(2000),
+    /** The pause between two looks at Keycloak's account changes (docs/adr/0053). */
+    ACCOUNT_CHANGES_INTERVAL_MS: z.coerce.number().int().min(1000).max(3_600_000).default(10_000),
   })
   .refine((config) => config.RESEND_API_KEY !== undefined || config.SMTP_URL !== undefined, {
     error: 'is required without RESEND_API_KEY',

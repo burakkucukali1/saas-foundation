@@ -50,7 +50,13 @@ export interface TestKeycloak {
    * The browser part of a login started by the code under test: opens its authorization URL, signs
    * in on the login form and returns the redirect back to `redirectUri` (with code and state).
    */
-  authorize(authorizationUrl: string, user: UserCredentials, redirectUri: string): Promise<URL>;
+  authorize(
+    authorizationUrl: string,
+    user: UserCredentials,
+    redirectUri: string,
+    /** To sign in again in the same browser; a new one by default. */
+    browser?: CookieJar,
+  ): Promise<URL>;
   stop(): Promise<void>;
 }
 
@@ -74,7 +80,7 @@ export interface TokenSet {
 }
 
 /** Cookies of one login, as a browser would keep them (names and values only). */
-class CookieJar {
+export class CookieJar {
   readonly #cookies = new Map<string, string>();
 
   store(response: Response): void {
@@ -98,9 +104,9 @@ async function authorizeInBrowser(
   authorizationUrl: string,
   credentials: UserCredentials,
   redirectUri: string,
+  jar = new CookieJar(),
 ): Promise<URL> {
-  const jar = new CookieJar();
-  const page = await fetch(authorizationUrl);
+  const page = await fetch(authorizationUrl, { headers: { cookie: jar.header() } });
   jar.store(page);
   const action = /<form[^>]+id="kc-form-login"[^>]+action="([^"]+)"/.exec(await page.text())?.[1];
   if (action === undefined) throw new Error(`No login form (status ${String(page.status)})`);
@@ -110,6 +116,7 @@ async function authorizeInBrowser(
     headers: { 'content-type': 'application/x-www-form-urlencoded', cookie: jar.header() },
     body: new URLSearchParams({ username: credentials.username, password: credentials.password }),
   });
+  jar.store(submitted);
   const location = submitted.headers.get('location') ?? '';
   if (!location.startsWith(redirectUri)) {
     throw new Error(`Login failed (status ${String(submitted.status)})`);

@@ -21,6 +21,7 @@ import {
   applyRealmLook,
   applyServiceClients,
 } from './keycloak-realm.ts';
+import { applyTwoFactor } from './keycloak-two-factor.ts';
 import { logsArgs } from './logs-args.ts';
 
 const context = composeContext();
@@ -168,6 +169,13 @@ switch (command) {
     if (applyRealmAccounts(context) !== 0) {
       console.error(
         'Applying the user profile to the realm failed. Inspect with `pnpm infra:logs`.',
+      );
+      process.exit(1);
+    }
+    // Recovery codes, the limit on failed attempts and the account events, likewise (docs/adr/0053).
+    if (applyTwoFactor(context) !== 0) {
+      console.error(
+        'Applying the two-factor settings to the realm failed. Inspect with `pnpm infra:logs`.',
       );
       process.exit(1);
     }

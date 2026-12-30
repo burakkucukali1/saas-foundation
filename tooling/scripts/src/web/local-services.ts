@@ -51,7 +51,8 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
   { name: 'audit', dir: 'services/audit', port: 'AUDIT_PORT' },
   // Hears of plan changes and members who leave from events, so it too starts first. Its emails go
   // to Mailpit, which catches them all (infra/compose.yaml), or to Resend (docs/adr/0048). As its
-  // own client it has Keycloak send the password reset emails (docs/adr/0050).
+  // own client it has Keycloak send the password reset emails (docs/adr/0050)
+  // and reads changes of two-factor authentication (docs/adr/0053).
   {
     name: 'notification',
     dir: 'services/notification',
@@ -60,6 +61,7 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
     env: ({ ports }, dotenv) => ({
       ...notificationEmailEnv(localEmailProvider(dotenv), ports),
       EMAIL_DISPATCH_INTERVAL_MS: '500',
+      ACCOUNT_CHANGES_INTERVAL_MS: '1000',
       SERVICE_CLIENT_SECRET: dotenv['NOTIFICATION_CLIENT_SECRET'] ?? '',
     }),
   },

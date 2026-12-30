@@ -2,7 +2,7 @@
 // the services' own clients (docs/adr/0034), the user profile and the users' client roles
 // (docs/adr/0050). Keycloak imports the realm file only into an empty database (`--import-realm`
 // skips a realm that exists), so a machine set up before a change of these would never see it.
-// Nothing else of the realm is changed.
+// Nothing else of the realm is changed, but for keycloak-two-factor.ts (docs/adr/0053).
 import type { SpawnSyncReturns } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';

@@ -55,5 +55,13 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Today:** the notification service's account has `manage-users`, for one call: the password email. Whoever holds its secret can change any user of the realm.
   A user's token that the web app sends to a service could also read and change that user's own Keycloak account while it lives (5 minutes).
 - **Needed when:** before the product is public. Review on 2027-03-31.
+- **Since Stage 49** "change" includes turning two-factor authentication off, without the recent sign-in the app asks for ([ADR 0053](adr/0053-two-factor-authentication-in-keycloak.md)).
 - **Fix:** evaluate Keycloak's fine-grained admin permissions, to leave the service only the email and keep administrators out of its reach; if they cannot, put the call in a small service that does nothing else. Give the services a token without the `account` audience, and the Account API one of its own. Medium; needs an ADR.
 - **See:** [ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md), [Stage 46](stage-log.md#stage-46-settings-area-2026-12-30).
+
+## H. Emails about an administrator's changes to a second factor
+
+- **Problem:** when an administrator removes a user's authenticator app or recovery codes at Keycloak, the user gets no email. Someone with a stolen administrator's account, or with the secret of `notification-service`, could do it unnoticed. Removing only the recovery codes is not told either, whoever does it.
+- **Today:** Keycloak records such changes as admin events, which are off. The security page shows the new state.
+- **Fix:** record admin events without their content, read those about credentials in the notification service next to the account events, and add a kind of email for them. Medium; amends ADR 0053.
+- **See:** [ADR 0053](adr/0053-two-factor-authentication-in-keycloak.md), [Stage 49](stage-log.md#stage-49-two-factor-authentication-2026-12-30).

@@ -328,6 +328,11 @@ test('the account routes refuse other sites, forms, other values and visitors', 
     expect((await send(json, { ...good, padding: 'x'.repeat(64 * 1024) })).status(), url).toBe(413);
     expect((await send(json, good, request)).status(), url).toBe(401);
   }
+  // Turning two-factor authentication off has no body: the origin and the session decide.
+  const turnOff = (origin: string, from = page.request) =>
+    from.delete('/api/account/two-factor', { headers: { origin } });
+  expect((await turnOff('http://evil.example.test')).status()).toBe(403);
+  expect((await turnOff(String(baseURL), request)).status()).toBe(401);
   await page.reload();
   await expect(page.getByLabel('Full name')).not.toHaveValue('Mallory');
 });

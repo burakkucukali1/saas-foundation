@@ -1,4 +1,5 @@
 import type { PasswordResetLog } from '../../src/application/password-reset-emails.ts';
+import type { SecurityNoticeLog } from '../../src/application/security-notices.ts';
 import type {
   DirectEmailLog,
   SystemEmailQueue,
@@ -33,6 +34,8 @@ export function inMemorySystemEmails(): {
   readonly queue: SystemEmailQueue;
   readonly log: DirectEmailLog;
   readonly resets: PasswordResetLog;
+  /** Its parts can be replaced, to fail. */
+  readonly notices: { -readonly [K in keyof SecurityNoticeLog]: SecurityNoticeLog[K] };
   readonly rows: MemorySystemEmail[];
 } {
   const rows: MemorySystemEmail[] = [];
@@ -71,8 +74,19 @@ export function inMemorySystemEmails(): {
     return Promise.resolve();
   };
 
+  const addRequest: SystemEmailQueue['add'] = (id, request: SystemEmailRequest, at) => {
+    const { tenantId, locale, to, email } = request;
+    add({ id, tenantId, kind: email.kind, locale, queued: { to, email } }, at);
+    return Promise.resolve();
+  };
+  const known = (id: string): boolean => rows.some((row) => row.id === id);
+
   return {
     rows,
+    notices: {
+      unknown: (ids) => Promise.resolve(ids.filter((id) => !known(id))),
+      add: (id, request, at) => (known(id) ? Promise.resolve() : addRequest(id, request, at)),
+    },
     resets: {
       admit({ id, subject, locale, at, since }, decide) {
         const earlier = rows
@@ -101,11 +115,7 @@ export function inMemorySystemEmails(): {
       finish,
     },
     queue: {
-      add(id, request: SystemEmailRequest, at) {
-        const { tenantId, locale, to, email } = request;
-        add({ id, tenantId, kind: email.kind, locale, queued: { to, email } }, at);
-        return Promise.resolve();
-      },
+      add: addRequest,
       due(limit, now) {
         return Promise.resolve(
           rows

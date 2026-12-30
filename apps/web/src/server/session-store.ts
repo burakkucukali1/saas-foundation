@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import type { RedisClient } from './redis.ts';
 import { z } from 'zod';
+import { twoFactorActionSchema } from '../lib/two-factor.ts';
 import { seal, unseal, type SessionKey } from './session-crypto.ts';
 
 // Server-side sessions in Redis (docs/adr/0009). The browser holds only a random session id; Redis
@@ -33,6 +34,8 @@ const pendingLoginSchema = z.object({
   nonce: z.string().min(1),
   codeVerifier: z.string().min(1),
   returnTo: z.string().startsWith('/'),
+  /** What the user goes to Keycloak for besides signing in (docs/adr/0053). */
+  action: twoFactorActionSchema.optional(),
 });
 export type PendingLogin = z.infer<typeof pendingLoginSchema>;
 

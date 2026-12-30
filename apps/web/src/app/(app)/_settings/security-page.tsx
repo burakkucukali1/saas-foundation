@@ -6,6 +6,7 @@ import { myProfile } from '../../../server/account-data.ts';
 import { reportFailure } from '../../../server/tenant-data.ts';
 import { PasswordResetButton } from './password-reset-button.tsx';
 import { SettingsPage } from './settings-frame.tsx';
+import { TwoFactorCard } from './two-factor-card.tsx';
 
 /** The security section, the same from a tenant's settings and from the account's. */
 export async function SecuritySettings(): Promise<ReactNode> {
@@ -38,6 +39,7 @@ export async function SecuritySettings(): Promise<ReactNode> {
           )}
         </CardContent>
       </Card>
+      <TwoFactorCard />
     </SettingsPage>
   );
 }

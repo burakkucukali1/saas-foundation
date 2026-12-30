@@ -1,6 +1,6 @@
 // Infrastructure: the password reset email through Keycloak's Admin REST API (docs/adr/0050). The
-// service calls it as its own client, `notification-service`, whose account may manage users and
-// nothing else. Keycloak makes the link, writes the email with the realm's theme and sends it.
+// service calls it as its own client, `notification-service`, whose account may manage users
+// and read events. Keycloak makes the link, writes the email with the realm's theme and sends it.
 import { adminBaseUrl, type ServiceTokens } from '@workspace/auth';
 import {
   PasswordResetNotSentError,

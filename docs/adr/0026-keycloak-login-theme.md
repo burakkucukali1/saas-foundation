@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0046 (the login page takes the dark colours on a dark system), docs/adr/0048 (an email theme, and the mail server of the realm)
+- Amended by: docs/adr/0046 (the login page takes the dark colours on a dark system), docs/adr/0048 (an email theme, and the mail server of the realm), docs/adr/0053 (three templates and a script of its own)
 
 ## Context
 

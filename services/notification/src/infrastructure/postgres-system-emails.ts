@@ -5,10 +5,12 @@ import { withSettingsTransaction } from '@workspace/db';
 import type pg from 'pg';
 import { z } from 'zod';
 import type { PasswordResetLog } from '../application/password-reset-emails.ts';
+import type { SecurityNoticeLog } from '../application/security-notices.ts';
 import type {
   DirectEmailLog,
   DueSystemEmail,
   SystemEmailQueue,
+  SystemEmailRequest,
 } from '../application/system-emails.ts';
 import { LOCALES, type DeliveryOutcome } from '../domain/notification.ts';
 import type { SystemEmail } from '../domain/system-email.ts';
@@ -74,23 +76,48 @@ async function store(client: pg.PoolClient, id: string, outcome: DeliveryOutcome
   if (result.rowCount !== 1) throw new Error('no such email');
 }
 
+const QUEUE_EMAIL = `INSERT INTO system_emails (id, tenant_id, kind, locale, address, params, next_attempt_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7)`;
+
+function queued(id: string, request: SystemEmailRequest, at: Date): unknown[] {
+  return [
+    id,
+    request.tenantId ?? null,
+    request.email.kind,
+    request.locale,
+    request.to,
+    JSON.stringify(request.email.params),
+    at,
+  ];
+}
+
+/** The security notices, each under the id of the change it is about: a second one is never made. */
+export function postgresSecurityNoticeLog(pool: pg.Pool): SecurityNoticeLog {
+  return {
+    unknown(ids) {
+      return inTransaction(pool, async (client) => {
+        const result = await client.query(
+          `SELECT id FROM unnest($1::uuid[]) AS asked (id)
+            WHERE NOT EXISTS (SELECT FROM system_emails WHERE system_emails.id = asked.id)`,
+          [ids],
+        );
+        return result.rows.map((row) => idRow.parse(row).id);
+      });
+    },
+    add(id, request, at) {
+      return inTransaction(pool, async (client) => {
+        // Two instances of the service may see the same change.
+        await client.query(`${QUEUE_EMAIL} ON CONFLICT (id) DO NOTHING`, queued(id, request, at));
+      });
+    },
+  };
+}
+
 export function postgresSystemEmailQueue(pool: pg.Pool): SystemEmailQueue {
   return {
     add(id, request, at) {
       return inTransaction(pool, async (client) => {
-        await client.query(
-          `INSERT INTO system_emails (id, tenant_id, kind, locale, address, params, next_attempt_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-          [
-            id,
-            request.tenantId ?? null,
-            request.email.kind,
-            request.locale,
-            request.to,
-            JSON.stringify(request.email.params),
-            at,
-          ],
-        );
+        await client.query(QUEUE_EMAIL, queued(id, request, at));
       });
     },
     due(limit, now) {

@@ -235,6 +235,21 @@ async function openDialog(page: Page, css: string, htmlClass?: Mode): Promise<Lo
   return dialog;
 }
 
+/**
+ * The box and the overlay behind it leave the page together. An overlay that leaves first comes back
+ * in front of the box when the dialog is opened again meanwhile, and nothing in it can be clicked.
+ */
+async function expectFadesAsOne(page: Page, name: string): Promise<void> {
+  const [box, overlay] = await Promise.all(
+    ['content', 'overlay'].map((slot) =>
+      page
+        .locator(`[data-slot="${name}-${slot}"]`)
+        .evaluate((element) => getComputedStyle(element).animationDuration),
+    ),
+  );
+  expect(overlay, 'how long the overlay fades').toBe(box);
+}
+
 /** Waits until everything on the page has stopped moving. */
 async function still(page: Page): Promise<void> {
   await page.evaluate(async () => {
@@ -317,6 +332,7 @@ for (const theme of THEMES) {
       await page.keyboard.press('Tab');
       await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
       await expectParts(page, DIALOG_PARTS, theme.tokens, mode.look);
+      await expectFadesAsOne(page, 'alert-dialog');
       const [box, size] = [await dialog.boundingBox(), page.viewportSize()];
       if (box === null || size === null) throw new Error('no box');
       expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(1);
@@ -340,6 +356,7 @@ for (const theme of THEMES) {
       // Typing can start at once, and the close button comes last.
       await expect(dialog.getByLabel('Email address')).toBeFocused();
       await expectParts(page, FORM_PARTS, theme.tokens, mode.look);
+      await expectFadesAsOne(page, 'dialog');
       await expectAxeClean(page);
       await page.setViewportSize({ width: 320, height: 480 });
       const box = await dialog.boundingBox();
