@@ -58,7 +58,11 @@ const consumer = startConsumer({
   broker: { url: config.RABBITMQ_URL },
   logger,
   handlers: membershipHandlers(
-    membershipUseCases({ clock: () => new Date(), newId: randomUUID }),
+    membershipUseCases({
+      catalog: contractsCatalog,
+      clock: () => new Date(),
+      newId: randomUUID,
+    }),
     postgresMembershipWriter,
   ),
 });

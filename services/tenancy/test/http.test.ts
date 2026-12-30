@@ -10,6 +10,8 @@ import {
   MembersForbiddenError,
   MembersUnavailableError,
   memberUseCases,
+  RoleNotAllowedError,
+  RoleNotFoundError,
   type MemberChecks,
 } from '../src/application/members.ts';
 import { operatorUseCases } from '../src/application/operator.ts';
@@ -18,6 +20,7 @@ import { createServiceApp, openApiDocument } from '../src/presentation/http/app.
 import {
   countingSecrets,
   fakeAccessClient,
+  fakeDirectory,
   inMemoryInvitationStore,
   inMemoryMemberStore,
   recordingMailer,
@@ -50,11 +53,13 @@ const mailer = recordingMailer();
 // The entitlement and access services' answers about members, switched per test.
 const DEFAULT_CHECKS: MemberChecks = {
   memberLimit: () => Promise.resolve(10),
+  mayGiveRole: () => Promise.resolve(),
   beginRemoval: () => Promise.resolve(),
 };
 let checks: MemberChecks = DEFAULT_CHECKS;
 const proxiedChecks: MemberChecks = {
   memberLimit: (token, tenantId) => checks.memberLimit(token, tenantId),
+  mayGiveRole: (token, tenantId, role) => checks.mayGiveRole(token, tenantId, role),
   beginRemoval: (tenantId, subject, version) => checks.beginRemoval(tenantId, subject, version),
 };
 
@@ -67,11 +72,20 @@ async function withChecks(replacement: MemberChecks, work: () => Promise<void>):
   }
 }
 
+const directory = fakeDirectory({
+  [ALICE]: { name: 'Alice Example', email: 'alice@example.test' },
+});
+
 beforeAll(async () => {
   const app = createServiceApp({
     logger: createLogger({ name: 'tenancy-test', level: 'silent' }),
     tenants: tenantUseCases({ tenants: inMemoryTenantDirectory([ATLAS, BOREAS], MEMBERSHIPS) }),
-    members: memberUseCases({ store: members, checks: proxiedChecks, clock: () => NOW }),
+    members: memberUseCases({
+      store: members,
+      checks: proxiedChecks,
+      directory,
+      clock: () => NOW,
+    }),
     invitations: invitationUseCases({
       store: invitationStore,
       checks: proxiedChecks,
@@ -195,7 +209,12 @@ describe('members over HTTP', () => {
     expect(listed.status).toBe(200);
     expect(await listed.json()).toEqual({
       items: [
-        { subject: ALICE, since: NOW.toISOString() },
+        {
+          subject: ALICE,
+          since: NOW.toISOString(),
+          name: 'Alice Example',
+          email: 'alice@example.test',
+        },
         { subject: BOB, since: NOW.toISOString() },
       ],
     });
@@ -222,12 +241,13 @@ describe('members over HTTP', () => {
 
   it('answers 403 without the permission, before anything changes', async () => {
     const events = members.events.length;
+    directory.asked.length = 0;
     // The reservation goes out with tenancy's own token (docs/adr/0034), so access no longer
     // checks the user: a caller without tenancy.members.manage must never reach it.
     const reserved: string[] = [];
     await withChecks(
       {
-        memberLimit: () => Promise.resolve(10),
+        ...DEFAULT_CHECKS,
         beginRemoval: (_tenantId, subject) => {
           reserved.push(subject);
           return Promise.resolve();
@@ -248,6 +268,8 @@ describe('members over HTTP', () => {
     );
     expect(reserved).toEqual([]);
     expect(members.events.length).toBe(events);
+    // Nobody's name was looked up for a caller who may not see it.
+    expect(directory.asked).toEqual([]);
   });
 
   it('answers 409 for a member who still holds roles, and 503 without an answer', async () => {
@@ -341,6 +363,33 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
       headers: bearer(ALICE),
     });
     expect(unknown.status).toBe(404);
+  });
+
+  it('takes a role to offer, and answers its refusals with codes of their own', async () => {
+    await withdrawAll();
+    const role = { kind: 'system', key: 'owner' };
+    const send = (body: object) =>
+      invite('role@example.test', ALICE, { email: 'role@example.test', locale: 'en', ...body });
+    for (const [error, status, code] of [
+      [new RoleNotAllowedError(), 403, 'role-not-allowed'],
+      [new RoleNotFoundError(), 409, 'role-gone'],
+    ] as const) {
+      await withChecks(
+        { ...DEFAULT_CHECKS, mayGiveRole: () => Promise.reject(error) },
+        async () => {
+          const refused = await send({ role });
+          expect(refused.status).toBe(status);
+          expect(await refused.json()).toMatchObject({ code });
+        },
+      );
+    }
+    expect((await send({ role: 'owner' })).status).toBe(400);
+    expect((await send({ role: { ...role, roleId: ATLAS.id } })).status).toBe(400);
+    const created = await send({ role });
+    expect(created.status).toBe(201);
+    expect(await created.json()).toMatchObject({ role });
+    const listed = await fetch(`${base}${invitationsRoute}`, { headers: bearer(ALICE) });
+    expect(await listed.json()).toMatchObject({ items: [{ role }] });
   });
 
   it('answers 409 when the members and open invitations fill the plan', async () => {
@@ -466,10 +515,7 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
   it.each([
     ['an address that is none', { email: 'not-an-address', locale: 'en' }],
     ['an unknown language', { email: 'someone@example.test', locale: 'fr' }],
-    [
-      'a role, which an invitation does not carry',
-      { email: 'a@example.test', locale: 'en', role: 'owner' },
-    ],
+    ['a role out of shape', { email: 'a@example.test', locale: 'en', role: 'owner' }],
   ])('answers 400 for an invitation with %s', async (_case, body) => {
     expect((await invite('', ALICE, body)).status).toBe(400);
   });

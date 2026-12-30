@@ -1,9 +1,17 @@
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import {
+  expect,
+  test,
+  type Browser,
+  type BrowserContext,
+  type Locator,
+  type Page,
+} from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
 import { z } from 'zod';
 import { NORTH, sidebar, signInAs, toast, unique } from './support.ts';
 
-// Members who are not the owner (docs/adr/0024, 0035): alice, North's owner, invites bob by email.
+// Members who are not the owner (docs/adr/0024, 0035, 0052): alice, North's owner, invites bob by email.
 // The link reaches Mailpit through the tenancy and notification services; bob signs in on the way
 // and accepts, and joins without a role. Alice gives him a role of North's own: bob can do what it
 // allows and nothing else, and an edit of the role reaches the services that cached bob's decisions
@@ -11,6 +19,8 @@ import { NORTH, sidebar, signInAs, toast, unique } from './support.ts';
 
 const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? '';
 const BOB_EMAIL = 'bob@example.test';
+/** His name in Keycloak, which the members list shows (docs/adr/0052). */
+const BOB = 'Bob Example';
 const INVITATION_SUBJECT = `You are invited to ${NORTH.name}`;
 
 const contexts: BrowserContext[] = [];
@@ -126,15 +136,37 @@ async function invitationMails(): Promise<string[]> {
     .map((mail) => mail.id);
 }
 
-/** Alice invites bob through the members panel; the path of the link that reached Mailpit. */
-async function inviteBob(alice: Page): Promise<string> {
+/** Opens the invite dialog, as a user does. */
+async function openInvite(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Invite member' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Invite a member' });
+  await expect(dialog.getByLabel('Email address')).toBeFocused();
+  return dialog;
+}
+
+/**
+ * Alice invites bob through the dialog, with a role of North's when one is named; the path of the
+ * link that reached Mailpit.
+ */
+async function inviteBob(alice: Page, role?: string): Promise<string> {
   const seen = await invitationMails();
-  const invite = alice.getByRole('form', { name: 'Invite a member' });
+  const invite = await openInvite(alice);
   await invite.getByLabel('Email address').fill(BOB_EMAIL);
+  if (role !== undefined) await invite.getByLabel('Role').selectOption({ label: role });
   await invite.getByRole('button', { name: 'Send invitation' }).click();
   await expect(toast(alice, 'success').filter({ hasText: 'Invitation sent.' })).toBeVisible();
-  await expect(alice.getByTestId('tenant-invitations')).toContainText(BOB_EMAIL);
+  await expect(invite).toBeHidden();
+  const pending = alice.getByTestId('tenant-invitation').filter({ hasText: BOB_EMAIL });
+  await expect(pending).toContainText(role ?? 'no role');
   return invitationLink(seen);
+}
+
+/** Removes a member through their row, and the question it asks first. */
+async function removeThroughRow(row: Locator): Promise<void> {
+  await row.getByRole('button', { name: /^Remove member / }).click();
+  const question = row.page().getByRole('alertdialog');
+  await question.getByRole('button', { name: 'Remove member' }).click();
+  await expect(question).toBeHidden();
 }
 
 /** Bob, signed in on the way, accepts the link and lands on North; his id, as North lists it. */
@@ -175,13 +207,16 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     const link = await inviteBob(alice);
     // A second invitation to the same address is refused while the first is open.
-    const invite = alice.getByRole('form', { name: 'Invite a member' });
+    const invite = await openInvite(alice);
     await invite.getByLabel('Email address').fill(BOB_EMAIL);
     await invite.getByRole('button', { name: 'Send invitation' }).click();
     // Said at the field, not in a toast: the address is what has to change.
     await expect(invite.getByRole('alert')).toContainText('open invitation already');
     await expect(invite.getByLabel('Email address')).toHaveAttribute('aria-invalid', 'true');
     await expect(toast(alice, 'error')).toHaveCount(0);
+    // What was typed is still there after the dialog was closed.
+    await invite.getByRole('button', { name: 'Cancel' }).click();
+    await expect((await openInvite(alice)).getByLabel('Email address')).toHaveValue(BOB_EMAIL);
 
     // Alice is signed in with another address: the link is not hers, and stays open for bob.
     await alice.goto(link);
@@ -200,12 +235,20 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     // Bob joined without a role; alice gives him one of North's own.
     await alice.goto(`/t/${NORTH.slug}`);
-    await expect(alice.getByTestId('tenant-invitations')).toHaveCount(0);
-    const row = alice.getByTestId('tenant-member').filter({ hasText: bobId });
-    await expect(row).toContainText('no role');
-    await row.getByLabel(`Role of ${bobId}`, { exact: true }).selectOption({ label: readers });
-    await row.getByRole('button', { name: `Change role of ${bobId}` }).click();
-    await expect(row).toContainText(readers);
+    await expect(alice.locator('#invitations')).toContainText('No invitations sent');
+    const row = alice.locator(`[data-testid="tenant-member"][data-subject="${bobId}"]`);
+    // Who he is comes from Keycloak: his name and his verified address.
+    await expect(row).toContainText(BOB);
+    await expect(row).toContainText(BOB_EMAIL);
+    await expect(row).toContainText(/Joined [A-Z][a-z]{2} \d{1,2}, \d{4}/);
+    await expect(alice.getByTestId('member-count')).toHaveText(
+      `${String((await memberSubjects(alice)).length)} members`,
+    );
+    const roleBadges = row.getByTestId('member-roles');
+    await expect(roleBadges).toHaveText('no role');
+    await row.getByLabel(`Role of ${BOB}`, { exact: true }).selectOption({ label: readers });
+    await row.getByRole('button', { name: `Change role of ${BOB}` }).click();
+    await expect(roleBadges).toHaveText(readers);
     await expect(toast(alice, 'success').filter({ hasText: 'Role changed.' })).toBeVisible();
     // The running tenancy service published tenancy.member.added.v1: the gauge counts bob.
     await expect(async () => {
@@ -224,7 +267,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await expect(bob.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
     // The sidebar's #members leads to a card that says why there is nothing to see.
     await expect(bob.locator('#members')).toContainText('your role does not allow it');
-    await expect(bob.getByRole('form', { name: 'Invite a member' })).toHaveCount(0);
+    await expect(bob.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
     const sidebar = bob.getByRole('navigation', { name: 'Main navigation' });
     for (const href of await sidebar
       .getByRole('link')
@@ -258,9 +301,9 @@ test('bob, invited to North and given a role of its own, can do what the role al
     }).toPass({ timeout: 10_000 });
 
     // Another role: bob loses the roles he could read.
-    await row.getByLabel(`Role of ${bobId}`, { exact: true }).selectOption({ label: notes });
-    await row.getByRole('button', { name: `Change role of ${bobId}` }).click();
-    await expect(row).toContainText(notes);
+    await row.getByLabel(`Role of ${BOB}`, { exact: true }).selectOption({ label: notes });
+    await row.getByRole('button', { name: `Change role of ${BOB}` }).click();
+    await expect(roleBadges).toHaveText(notes);
     await expect(async () => {
       await bob.reload();
       await expect(bob.getByText('The roles could not be loaded.')).toBeVisible({
@@ -269,13 +312,13 @@ test('bob, invited to North and given a role of its own, can do what the role al
     }).toPass({ timeout: 10_000 });
 
     // The last owner stays; bob can be removed, and North no longer exists for him.
-    const me = alice.getByTestId('tenant-member').filter({ hasText: 'you' });
-    await me.getByRole('button', { name: /^Remove member / }).click();
+    const me = alice.getByTestId('tenant-member').filter({ hasText: '(you)' });
+    await removeThroughRow(me);
     await expect(toast(alice, 'error')).toHaveText(
       'The member could not be removed. A tenant must keep at least one owner.',
     );
-    await row.getByRole('button', { name: `Remove member ${bobId}` }).click();
-    await expect(alice.getByTestId('tenant-members')).not.toContainText(bobId);
+    await removeThroughRow(row);
+    await expect(row).toHaveCount(0);
     await expect(toast(alice, 'success').filter({ hasText: 'Member removed.' })).toBeVisible();
     expect((await bob.goto(`/t/${NORTH.slug}`))?.status()).toBe(404);
     await expect(async () => {
@@ -287,7 +330,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
   }
 });
 
-test('bob, who may manage members, cannot give or take more than he holds', async ({
+test('bob, invited with a role, may manage members but not give or take more than he holds', async ({
   browser,
   baseURL,
 }) => {
@@ -310,16 +353,11 @@ test('bob, who may manage members, cannot give or take more than he holds', asyn
       'entitlement.entitlements.read',
     ]);
     const roleId = await roleIdOf(alice, managers);
-    const accepted = await bobAccepts(browser, await inviteBob(alice));
+    const accepted = await bobAccepts(browser, await inviteBob(alice, managers));
     const { bob } = accepted;
     bobId = accepted.bobId;
-    const given = await alice.request.put(`/api/tenants/${NORTH.slug}/members/${bobId}`, {
-      headers: json,
-      data: { role: { kind: 'tenant', roleId } },
-    });
-    expect(given.status()).toBe(204);
-    // He opened North before he had a role: the services forget their decisions for him once
-    // access.assignments.changed.v1 reaches them.
+    // Nobody gives him a role: the access service gives the one he was invited with, once
+    // tenancy.member.added.v1 reaches it (docs/adr/0052).
     await expect(async () => {
       expect((await bob.request.get(`/api/tenants/${NORTH.slug}/members`)).status()).toBe(200);
     }).toPass({ timeout: 10_000 });
@@ -337,6 +375,21 @@ test('bob, who may manage members, cannot give or take more than he holds', asyn
     });
     expect(removed.status()).toBe(403);
     expect(await memberSubjects(alice)).toContain(aliceId);
+    // Nor can he invite someone as an owner; with a role he holds himself, he can.
+    const asOwner = await openInvite(bob);
+    const guest = `${unique('fictional-guest')}@example.test`;
+    await asOwner.getByLabel('Email address').fill(guest);
+    await asOwner.getByLabel('Role').selectOption({ label: 'owner' });
+    await asOwner.getByRole('button', { name: 'Send invitation' }).click();
+    // Said at the field: another role is what helps.
+    await expect(asOwner.getByRole('alert')).toContainText('You may not give this role');
+    await expect(asOwner.getByLabel('Role')).toHaveAttribute('aria-invalid', 'true');
+    expect(await openInvitations(alice)).toEqual([]);
+    await asOwner.getByLabel('Role').selectOption({ label: managers });
+    await expect(asOwner.getByRole('alert')).toHaveCount(0);
+    await asOwner.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(asOwner).toBeHidden();
+    expect((await openInvitations(alice)).map((each) => each.email)).toEqual([guest]);
     // A role for someone who is not a member is refused too.
     const outsider = await bob.request.put(`/api/tenants/${NORTH.slug}/members/${stranger}`, {
       headers: json,
@@ -369,12 +422,13 @@ test("North's plan allows three members, open invitations hold seats, and a four
       expect(invited.status()).toBe(204);
     }
     await alice.reload();
-    const invite = alice.getByRole('form', { name: 'Invite a member' });
+    const invite = await openInvite(alice);
     const fourth = `${unique('fictional-member')}@example.test`;
     await invite.getByLabel('Email address').fill(fourth);
     await invite.getByRole('button', { name: 'Send invitation' }).click();
     // A limit is a warning, not an error, and names a way out.
     await expect(toast(alice, 'warning')).toContainText('plan allows no more members');
+    await invite.getByRole('button', { name: 'Cancel' }).click();
     expect((await openInvitations(alice)).map((each) => each.email)).not.toContain(fourth);
 
     // Withdrawing one frees its seat.
@@ -397,6 +451,128 @@ test("North's plan allows three members, open invitations hold seats, and a four
     await withdrawAll(alice, origin);
   }
 });
+
+for (const colorScheme of ['light', 'dark'] as const) {
+  test(`the members and the invite dialog work from the keyboard, fit a phone and pass axe, in ${colorScheme} mode`, async ({
+    browser,
+    baseURL,
+  }) => {
+    test.setTimeout(90_000);
+    const context = await browser.newContext({ colorScheme });
+    contexts.push(context);
+    const alice = await context.newPage();
+    await signInAs(alice, 'alice', `/t/${NORTH.slug}`);
+    await expect(alice.getByTestId('tenant-name')).toHaveText(NORTH.name);
+    await withdrawAll(alice, String(baseURL));
+    await alice.reload();
+    const violations = async (): Promise<string[]> =>
+      (await new AxeBuilder({ page: alice }).analyze()).violations.map(
+        (violation) => `${violation.id}: ${violation.help}`,
+      );
+    const settled = (): Promise<void> =>
+      alice.evaluate(async () => {
+        await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+      });
+
+    // Nobody is invited: the card says so, with its icon.
+    const card = alice.locator('#invitations');
+    await expect(card).toContainText('No invitations sent');
+    await expect(card.locator('[data-slot="empty-media"] svg')).toBeVisible();
+    expect(await violations()).toEqual([]);
+
+    const open = alice.getByRole('button', { name: 'Invite member' });
+    await open.focus();
+    await alice.keyboard.press('Enter');
+    const dialog = alice.getByRole('dialog', { name: 'Invite a member' });
+    const send = dialog.getByRole('button', { name: 'Send invitation' });
+    const email = dialog.getByLabel('Email address');
+    await expect(send).toBeDisabled();
+    await expect(email).toBeFocused();
+    await alice.keyboard.type('not an address');
+    await expect(email).toHaveValue('not an address');
+    await expect(send).toBeDisabled();
+
+    // Sent with Enter, once: while it is on its way the button waits, and Enter does nothing.
+    const address = `${unique('fictional-member-with-quite-a-long-address')}@example.test`;
+    let sent = 0;
+    let letGo = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    await alice.route('**/api/tenants/*/invitations', async (route) => {
+      if (route.request().method() === 'POST') {
+        sent += 1;
+        await held;
+      }
+      await route.continue();
+    });
+    await dialog.getByLabel('Role').selectOption({ label: 'owner' });
+    await email.focus();
+    await alice.keyboard.press('ControlOrMeta+A');
+    await alice.keyboard.type(address);
+    await expect(send).toBeEnabled();
+    await alice.keyboard.press('Enter');
+    await expect(dialog.getByRole('button', { name: 'Sending…' })).toBeDisabled();
+    await alice.keyboard.press('Enter');
+    letGo();
+    await expect(dialog).toBeHidden();
+    expect(sent).toBe(1);
+    await expect(card.getByTestId('tenant-invitation')).toContainText(address);
+    await expect(card.getByTestId('tenant-invitation')).toContainText('owner');
+
+    // The same address again: the dialog says what is wrong at the field.
+    await expect(open).toBeFocused();
+    await alice.keyboard.press('Enter');
+    await expect(email).toBeFocused();
+    await alice.keyboard.type(address);
+    await alice.keyboard.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('open invitation already');
+    await settled();
+    expect(await violations()).toEqual([]);
+
+    // At the narrowest phone, with fonts as wide as Linux's: each system has its own.
+    await alice.setViewportSize({ width: 320, height: 640 });
+    await alice.evaluate(() => {
+      for (const element of document.querySelectorAll<HTMLElement>('body, body *')) {
+        const mono = getComputedStyle(element).fontFamily.includes('mono');
+        element.style.fontFamily = mono ? 'Courier New, monospace' : 'Verdana, DejaVu Sans';
+      }
+    });
+    for (const element of [dialog, alice.locator('#members'), card]) {
+      const overflow = await element.evaluate((node) => node.scrollWidth - node.clientWidth);
+      expect(overflow).toBeLessThanOrEqual(0);
+    }
+    await alice.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    await expect(open).toBeFocused();
+    const wider = await alice.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(wider).toBeLessThanOrEqual(0);
+    await settled();
+    expect(await violations()).toEqual([]);
+
+    // The question before a member goes, answered with no.
+    const deletions: string[] = [];
+    alice.on('request', (request) => {
+      if (request.method() === 'DELETE') deletions.push(request.url());
+    });
+    await alice
+      .getByRole('button', { name: /^Remove member / })
+      .first()
+      .focus();
+    await alice.keyboard.press('Enter');
+    const question = alice.getByRole('alertdialog');
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    await settled();
+    expect(await violations()).toEqual([]);
+    await alice.keyboard.press('Escape');
+    await expect(question).toBeHidden();
+    await expect(alice.getByTestId('tenant-member').first()).toBeVisible();
+    expect(deletions).toEqual([]);
+    await withdrawAll(alice, String(baseURL));
+  });
+}
 
 test('the member and invitation routes refuse requests from other origins and malformed ones', async ({
   browser,
@@ -422,11 +598,17 @@ test('the member and invitation routes refuse requests from other origins and ma
     // Should a check let a request through, its invitation is withdrawn again.
     await withdrawAll(alice, String(baseURL));
   }
-  const invalid = await alice.request.post(invitations, {
-    headers: { origin: String(baseURL), 'content-type': 'application/json' },
-    data: { email: 'not an address', locale: 'en' },
-  });
-  expect(invalid.status()).toBe(422);
+  for (const wrong of [
+    { email: 'not an address', locale: 'en' },
+    { ...data, role: 'owner' },
+    { ...data, role: { kind: 'system', key: 'owner', roleId: 'x' } },
+  ]) {
+    const invalid = await alice.request.post(invitations, {
+      headers: { origin: String(baseURL), 'content-type': 'application/json' },
+      data: wrong,
+    });
+    expect(invalid.status()).toBe(422);
+  }
   const foreignWithdraw = await alice.request.delete(
     `${invitations}/e0000000-0000-4000-8000-000000000001`,
     { headers: { origin: 'http://evil.example.test' } },

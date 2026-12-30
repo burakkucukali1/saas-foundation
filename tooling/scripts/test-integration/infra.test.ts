@@ -467,6 +467,7 @@ describe('Keycloak', () => {
         .sort();
     };
     const SERVICE_ACCOUNT = ['service-account-notification-service', 'realm-management'] as const;
+    const DIRECTORY_ACCOUNT = ['service-account-directory-service', 'realm-management'] as const;
     const mayEditEmail = (): boolean | undefined =>
       readProfile()
         .attributes.find((attribute) => attribute.name === 'email')
@@ -491,17 +492,20 @@ describe('Keycloak', () => {
       for (const args of [
         ['alice', 'account', 'manage-account'],
         [...SERVICE_ACCOUNT, 'manage-users'],
+        [...DIRECTORY_ACCOUNT, 'view-users'],
       ]) {
         expect(runKcadm(context, remove, realmName, { args }).status).toBe(0);
       }
       expect(mayEditEmail()).toBe(true);
       expect(readRoles()).not.toContain('manage-account');
       expect(readRoles(...SERVICE_ACCOUNT)).not.toContain('manage-users');
+      expect(readRoles(...DIRECTORY_ACCOUNT)).not.toContain('view-users');
 
       expect(applyRealmAccounts(context)).toBe(0);
       expect(mayEditEmail()).toBe(false);
       expect(readRoles()).toEqual(expect.arrayContaining(['manage-account', 'view-profile']));
       expect(readRoles(...SERVICE_ACCOUNT)).toEqual(['manage-users']);
+      expect(readRoles(...DIRECTORY_ACCOUNT)).toEqual(['view-users']);
       // A service account that is missing fails the step; a local user who was deleted does not.
       const give = (username: string): number | null =>
         runKcadm(context, APPLY_USER_ROLE_SCRIPT, realmName, {
@@ -520,7 +524,8 @@ describe('Keycloak', () => {
     } finally {
       expect(applyRealmAccounts(context)).toBe(0);
     }
-  }, 120_000);
+    // Some forty calls of the admin CLI, a few seconds each on a busy machine.
+  }, 300_000);
 
   it('lets a user change their name with their own token, not their address or username (docs/adr/0050)', async () => {
     const realmName = context.config.name;
@@ -588,7 +593,12 @@ describe('Keycloak', () => {
     }
   });
 
-  it('gives the notification service the right to have password emails sent, and no more (docs/adr/0050)', async () => {
+  it.each([
+    // It has password emails sent (docs/adr/0050).
+    { client: 'notification-service', key: 'NOTIFICATION_CLIENT_SECRET', changes: true },
+    // It reads members' names (docs/adr/0052).
+    { client: 'directory-service', key: 'DIRECTORY_CLIENT_SECRET', changes: false },
+  ])('gives $client its right on the users, and no more', async ({ client, key, changes }) => {
     // Its token reaches Keycloak's admin API only, not the services.
     const base = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`;
     const realm = `${base}/realms/${context.config.name}`;
@@ -596,8 +606,8 @@ describe('Keycloak', () => {
       method: 'POST',
       body: new URLSearchParams({
         grant_type: 'client_credentials',
-        client_id: 'notification-service',
-        client_secret: secret('NOTIFICATION_CLIENT_SECRET'),
+        client_id: client,
+        client_secret: secret(key),
       }),
     });
     expect(answer.status).toBe(200);
@@ -617,6 +627,18 @@ describe('Keycloak', () => {
     expect(await admin('/users?max=1')).toBe(200);
     expect(await admin('/clients')).toBe(403);
     expect(await admin('/events')).toBe(403);
+    // Alice as she is, written back: Keycloak looks for the user first and for the right after.
+    const users = `${base}/admin/realms/${context.config.name}/users`;
+    const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    const [alice] = z
+      .tuple([z.looseObject({ id: z.uuid() })])
+      .parse(await (await fetch(`${users}?username=alice&exact=true`, { headers })).json());
+    const change = await fetch(`${users}/${alice.id}`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify(alice),
+    });
+    expect(change.status).toBe(changes ? 204 : 403);
   });
 
   it('sends its password email through the mail server of .env, in the app theme and the language of the reader (docs/adr/0048)', async () => {

@@ -26,6 +26,19 @@ describe("the service's own identity in its configuration (docs/adr/0034)", () =
   });
 });
 
+describe('the directory client in the configuration (docs/adr/0052)', () => {
+  it('is optional, so a deployment without it keeps starting; a short secret is refused', () => {
+    expect(serviceConfig.parse(env).DIRECTORY_CLIENT_SECRET).toBeUndefined();
+    const secret = 'fictional-directory-client-secret';
+    expect(
+      serviceConfig.parse({ ...env, DIRECTORY_CLIENT_SECRET: secret }).DIRECTORY_CLIENT_SECRET,
+    ).toBe(secret);
+    expect(serviceConfig.safeParse({ ...env, DIRECTORY_CLIENT_SECRET: 'short' }).success).toBe(
+      false,
+    );
+  });
+});
+
 describe("the invitation link's page in the configuration (docs/adr/0035)", () => {
   it('takes https, and http on this machine only', () => {
     for (const url of [

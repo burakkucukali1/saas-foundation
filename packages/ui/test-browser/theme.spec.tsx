@@ -8,6 +8,7 @@ import * as ui from '../src/index.ts';
 import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
 import type { LivePart } from './live.ts';
 import { DIALOG_PARTS } from './open-dialog.tsx';
+import { FORM_PARTS } from './open-form.tsx';
 import { MENU_PARTS } from './open-menu.tsx';
 import { SHEET_PART, SIDEBAR_PARTS, TOOLTIP_PART } from './open-sidebar.tsx';
 import {
@@ -71,6 +72,7 @@ const LIVE_PARTS: readonly LivePart[] = [
   ...MENU_PARTS,
   ...TOAST_PARTS,
   ...DIALOG_PARTS,
+  ...FORM_PARTS,
   ...SIDEBAR_PARTS,
   TOOLTIP_PART,
   SHEET_PART,
@@ -187,6 +189,7 @@ const LIVE_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
 const menuScript = await bundleLivePage('open-menu.tsx');
 const toastsScript = await bundleLivePage('toasts.tsx');
 const dialogScript = await bundleLivePage('open-dialog.tsx');
+const formScript = await bundleLivePage('open-form.tsx');
 const sidebarScript = await bundleLivePage('open-sidebar.tsx');
 
 /** Renders the open menu in a page and waits until it has faded and zoomed in. */
@@ -322,6 +325,34 @@ for (const theme of THEMES) {
       expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
         [],
       );
+    });
+
+    test(`a form dialog takes its styles from ${theme.name}, fits a phone and passes axe, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const css = await compileCss(theme.tokens);
+      await page.setContent(htmlPage(css, '<div id="root"></div>', mode.htmlClass));
+      await page.addScriptTag({ content: formScript });
+      const dialog = page.getByRole('dialog', { name: 'Invite a member' });
+      await expect(dialog).toBeVisible();
+      await still(page);
+      // Typing can start at once, and the close button comes last.
+      await expect(dialog.getByLabel('Email address')).toBeFocused();
+      await expectParts(page, FORM_PARTS, theme.tokens, mode.look);
+      await expectAxeClean(page);
+      await page.setViewportSize({ width: 320, height: 480 });
+      const box = await dialog.boundingBox();
+      if (box === null) throw new Error('no box');
+      expect(box.x).toBeGreaterThan(0);
+      expect(box.x + box.width).toBeLessThan(320);
+      // Escape closes it, and the button that opened it has the focus again.
+      await page.keyboard.press('Escape');
+      await expect(dialog).toBeHidden();
+      await expect(page.getByRole('button', { name: 'Invite member' })).toBeFocused();
+      await page.keyboard.press('Enter');
+      await dialog.getByRole('button', { name: 'Close' }).click();
+      await expect(dialog).toBeHidden();
     });
 
     test(`the sidebar takes its styles from ${theme.name}, open, as icons and in a phone's sheet, and passes axe, in ${mode.name}`, async ({

@@ -98,7 +98,16 @@ describe('membersOf', () => {
       url.startsWith(TENANCY)
         ? {
             status: 200,
-            body: { items: [{ subject: BOB, since: '2026-12-27T10:00:00.000Z' }] },
+            body: {
+              items: [
+                {
+                  subject: BOB,
+                  since: '2026-12-27T10:00:00.000Z',
+                  name: 'Bob Example',
+                  email: 'bob@example.test',
+                },
+              ],
+            },
           }
         : {
             status: 200,
@@ -117,6 +126,8 @@ describe('membersOf', () => {
         {
           subject: BOB,
           since: '2026-12-27T10:00:00.000Z',
+          name: 'Bob Example',
+          email: 'bob@example.test',
           roles: [{ kind: 'tenant', roleId: READERS }],
         },
       ],
@@ -167,6 +178,18 @@ describe('invitations', () => {
         body: { email: 'bob@example.test', locale: 'de' },
       },
     ]);
+  });
+
+  it('sends the role to offer, and lists it with the invitation', async () => {
+    const role = { kind: 'tenant', roleId: READERS } as const;
+    const sent = serve((method) =>
+      method === 'GET'
+        ? { status: 200, body: { items: [{ ...pending, role }, pending] } }
+        : { status: 201, body: pending },
+    );
+    await invite(tenant, { email: 'bob@example.test', locale: 'en', role });
+    expect(sent[0]?.body).toEqual({ email: 'bob@example.test', locale: 'en', role });
+    expect((await invitationsOf(tenant)).items.map((each) => each.role)).toEqual([role, undefined]);
   });
 
   it('passes a refusal on (an open invitation already, or the plan’s limit: 409)', async () => {

@@ -208,6 +208,18 @@ describe('tenancy events v1', () => {
     ).toBe(false);
   });
 
+  it('takes the role of an invitation together with who offered it', () => {
+    const added = (grant: object) =>
+      memberAddedPayload.safeParse({ subject: 'user-b', version: 1, grant }).success;
+    const roleId = '6f1d2c3b-4a59-4e8d-9c7b-1a2b3c4d5e06';
+    expect(added({ role: { kind: 'system', key: 'owner' }, grantedBy: 'user-a' })).toBe(true);
+    expect(added({ role: { kind: 'tenant', roleId }, grantedBy: 'user-a' })).toBe(true);
+    expect(added({ role: { kind: 'tenant', roleId } })).toBe(false);
+    expect(added({ grantedBy: 'user-a' })).toBe(false);
+    expect(added({ role: { kind: 'system', key: 'admin' }, grantedBy: 'user-a' })).toBe(false);
+    expect(added({ role: { kind: 'tenant', roleId: 'writer' }, grantedBy: 'user-a' })).toBe(false);
+  });
+
   it('orders membership changes by a positive whole version, which every membership event needs', () => {
     for (const version of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, '1']) {
       expect(memberAddedPayload.safeParse({ subject: 'user-a', version }).success).toBe(false);

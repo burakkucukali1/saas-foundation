@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`), docs/adr/0035 (members are invited by email; `POST /tenants/{id}/members`, naming a member by user ID and the BFF's compensation are gone; the limit counts open invitations)
+- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`), docs/adr/0035 (members are invited by email; `POST /tenants/{id}/members`, naming a member by user ID and the BFF's compensation are gone; the limit counts open invitations), docs/adr/0052 (the members API adds names and verified addresses, read live from Keycloak)
 
 ## Context
 

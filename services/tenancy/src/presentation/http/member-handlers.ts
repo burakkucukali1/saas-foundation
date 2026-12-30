@@ -24,14 +24,21 @@ import {
   MemberNotFoundError,
   MembersForbiddenError,
   MembersUnavailableError,
-  type Member,
+  RoleNotAllowedError,
+  RoleNotFoundError,
+  type ListedMember,
   type MemberUseCases,
 } from '../../application/members.ts';
 import { TenantAccessDeniedError } from '../../application/tenants.ts';
-import type { memberOperations, memberSchema } from './operations.ts';
+import type { listedMemberSchema, memberOperations } from './operations.ts';
 
-function memberJson(member: Member): z.input<typeof memberSchema> {
-  return { subject: member.subject, since: member.since.toISOString() };
+function memberJson(member: ListedMember): z.input<typeof listedMemberSchema> {
+  return {
+    subject: member.subject,
+    since: member.since.toISOString(),
+    ...(member.name === undefined ? {} : { name: member.name }),
+    ...(member.email === undefined ? {} : { email: member.email }),
+  };
 }
 
 /** Maps errors of the inner layers to problem responses; anything else stays a 500. */
@@ -39,6 +46,12 @@ function toHttpProblem(error: unknown, logger: Logger): unknown {
   if (error instanceof TenantAccessDeniedError) return new HttpProblem(403);
   if (error instanceof MembersForbiddenError || error instanceof InvitationForAnotherAddressError) {
     return new HttpProblem(403, { detail: error.message });
+  }
+  if (error instanceof RoleNotAllowedError) {
+    return new HttpProblem(403, { detail: error.message, code: 'role-not-allowed' });
+  }
+  if (error instanceof RoleNotFoundError) {
+    return new HttpProblem(409, { detail: error.message, code: 'role-gone' });
   }
   if (error instanceof MemberNotFoundError || error instanceof InvitationNotFoundError) {
     return new HttpProblem(404);

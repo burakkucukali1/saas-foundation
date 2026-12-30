@@ -30,6 +30,10 @@ import { brokerOwnerConfirmations } from './infrastructure/broker-owner-confirma
 import { httpInvitationMailer } from './infrastructure/http-invitation-mailer.ts';
 import { httpMemberChecks } from './infrastructure/http-member-checks.ts';
 import { invitationSecrets } from './infrastructure/invitation-secrets.ts';
+import {
+  keycloakMemberDirectory,
+  noMemberDirectory,
+} from './infrastructure/keycloak-member-directory.ts';
 import { postgresInvitationStore } from './infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from './infrastructure/postgres-member-store.ts';
 import { postgresOperatorDirectory } from './infrastructure/postgres-operator-directory.ts';
@@ -89,6 +93,19 @@ const checks = httpMemberChecks({
   entitlementUrl: config.ENTITLEMENT_URL,
   serviceTokens,
 });
+// Names and addresses for the member list (docs/adr/0052), with a client of its own.
+const directory =
+  config.DIRECTORY_CLIENT_SECRET === undefined
+    ? noMemberDirectory
+    : keycloakMemberDirectory({
+        issuer: config.OIDC_ISSUER,
+        tokens: clientCredentialsTokens({
+          issuer: config.OIDC_ISSUER,
+          clientId: serviceClientId('directory'),
+          clientSecret: config.DIRECTORY_CLIENT_SECRET,
+        }),
+        logger,
+      });
 const clock = (): Date => new Date();
 
 // A self-service request holds two session locks (its user's and its slug's) while the saga runs:
@@ -111,7 +128,7 @@ const noSilos: SiloDatabases = {
 const app = createServiceApp({
   logger,
   tenants: tenantUseCases({ tenants: postgresTenantDirectory(pool) }),
-  members: memberUseCases({ store: postgresMemberStore(pool), checks, clock }),
+  members: memberUseCases({ store: postgresMemberStore(pool), checks, directory, clock }),
   // Members join by invitation; the notification service sends its email (docs/adr/0035).
   invitations: invitationUseCases({
     store: postgresInvitationStore(pool, config.INVITATIONS_PER_DAY),

@@ -8,6 +8,8 @@ const CODES = {
   'plan-limit': 'planLimit',
   'daily-limit': 'dailyLimit',
   'already-invited': 'alreadyInvited',
+  'role-not-allowed': 'roleDenied',
+  'role-gone': 'roleGone',
   'last-owner': 'lastOwner',
   'name-taken': 'nameTaken',
   'slug-taken': 'slugTaken',

@@ -15,6 +15,7 @@ import { createServiceApp } from '../src/presentation/http/app.ts';
 import {
   countingSecrets,
   fakeAccessClient,
+  fakeDirectory,
   inMemoryInvitationStore,
   inMemoryMemberStore,
   recordingMailer,
@@ -48,6 +49,7 @@ const MEMBERS = [
 ];
 const notAsked: MemberChecks = {
   memberLimit: () => Promise.reject(new Error('not asked here')),
+  mayGiveRole: () => Promise.reject(new Error('not asked here')),
   beginRemoval: () => Promise.reject(new Error('not asked here')),
 };
 
@@ -64,7 +66,12 @@ async function world() {
   const app = createServiceApp({
     logger: createLogger({ name: 'tenancy-test', level: 'silent' }),
     tenants: tenantUseCases({ tenants: inMemoryTenantDirectory([], []) }),
-    members: memberUseCases({ store: members, checks: notAsked, clock: () => NOW }),
+    members: memberUseCases({
+      store: members,
+      checks: notAsked,
+      directory: fakeDirectory(),
+      clock: () => NOW,
+    }),
     invitations: invitationUseCases({
       store: inMemoryInvitationStore(members, []),
       checks: notAsked,

@@ -153,6 +153,12 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
         .location(`/v1/tenants/${params.tenantId}/assignments/${assignment.id}`)
         .json(assignmentJson(assignment));
     },
+    checkAssignment: async ({ params, body }, _request, response) => {
+      await mapped(
+        access.checkAssignment(principalOf(response).subject, params.tenantId, body.role),
+      );
+      response.status(204).end();
+    },
     deleteAssignment: async ({ params }, _request, response) => {
       await mapped(
         access.deleteAssignment(

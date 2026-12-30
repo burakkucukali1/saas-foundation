@@ -12,7 +12,7 @@ export const PERMISSIONS = {
   'access.roles.manage': "Create and delete the tenant's roles",
   'access.assignments.read': 'List who holds which role in the tenant',
   'access.assignments.manage': 'Give and take back roles in the tenant',
-  'tenancy.members.read': "List the tenant's members",
+  'tenancy.members.read': "List the tenant's members, with their names and email addresses",
   'tenancy.members.manage': 'Add members to the tenant and remove them',
   // Generated services: `pnpm service:new` adds a block above the end marker, and
   // `pnpm project:remove-sample` removes the sample's block.

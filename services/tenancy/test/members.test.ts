@@ -6,7 +6,7 @@ import {
   MembersUnavailableError,
   memberUseCases,
 } from '../src/application/members.ts';
-import { fakeMemberChecks, inMemoryMemberStore } from './support/fake-members.ts';
+import { fakeDirectory, fakeMemberChecks, inMemoryMemberStore } from './support/fake-members.ts';
 import { ALICE, ATLAS, BOB, NOBODY } from './support/fixtures.ts';
 
 // The member use cases (docs/adr/0024) with the in-memory store and fake answers of the other
@@ -18,9 +18,25 @@ const NOW = new Date('2026-12-27T10:00:00.000Z');
 function setUp(answers: Parameters<typeof fakeMemberChecks>[0] = {}) {
   const store = inMemoryMemberStore([{ tenantId: ATLAS.id, subject: ALICE, since: NOW }]);
   const checks = fakeMemberChecks(answers);
-  const members = memberUseCases({ store, checks, clock: () => NOW });
+  const members = memberUseCases({
+    store,
+    checks,
+    directory: fakeDirectory({ [BOB]: { name: 'Bob Example', email: 'bob@example.test' } }),
+    clock: () => NOW,
+  });
   return { store, checks, members };
 }
+
+describe('listing the members', () => {
+  it('names those the directory knows, and still lists the others', async () => {
+    const { store, members } = setUp();
+    store.join(ATLAS.id, { subject: BOB, since: NOW }, 'r');
+    await expect(members.list(ATLAS.id)).resolves.toEqual([
+      { subject: ALICE, since: NOW },
+      { subject: BOB, since: NOW, name: 'Bob Example', email: 'bob@example.test' },
+    ]);
+  });
+});
 
 describe('removing a member', () => {
   it('removes a member who holds no role, and reports it', async () => {

@@ -5,6 +5,7 @@ import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
+import type { Locale } from '../src/i18n/locales.ts';
 import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/members-panel.tsx';
 import {
   invitationsQueryKey,
@@ -23,11 +24,14 @@ function isMessages(value: unknown): value is AbstractIntlMessages {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-const parsed: unknown = JSON.parse(
-  readFileSync(path.join(import.meta.dirname, '..', 'messages', 'en.json'), 'utf8'),
-);
-if (!isMessages(parsed)) throw new Error('messages/en.json is not an object');
-const messages = parsed;
+function messagesOf(locale: Locale): AbstractIntlMessages {
+  const parsed: unknown = JSON.parse(
+    readFileSync(path.join(import.meta.dirname, '..', 'messages', `${locale}.json`), 'utf8'),
+  );
+  if (!isMessages(parsed)) throw new Error(`messages/${locale}.json is not an object`);
+  return parsed;
+}
+const messages = messagesOf('en');
 
 const ALICE = 'a11ce000-0000-4000-8000-000000000001';
 const BOB = 'b0b00000-0000-4000-8000-000000000002';
@@ -45,11 +49,14 @@ const members: Members = {
     {
       subject: ALICE,
       since: '2026-12-01T10:00:00.000Z',
+      name: 'Alice Example',
+      email: 'alice@example.test',
       roles: [{ kind: 'system', key: 'owner' }],
     },
     {
       subject: BOB,
       since: '2026-12-27T10:00:00.000Z',
+      email: 'bob@example.test',
       roles: [{ kind: 'tenant', roleId: READERS }],
     },
     { subject: CAROL, since: '2026-12-27T11:00:00.000Z', roles: [] },
@@ -63,20 +70,35 @@ const invitations: Invitations = {
       email: 'dave@example.test',
       createdAt: '2026-12-27T10:00:00.000Z',
       expiresAt: '2027-01-03T10:00:00.000Z',
+      role: { kind: 'tenant', roleId: READERS },
+    },
+    {
+      id: 'e0000000-0000-4000-8000-000000000002',
+      email: 'erin@example.test',
+      createdAt: '2026-12-27T10:00:00.000Z',
+      expiresAt: '2027-01-03T10:00:00.000Z',
     },
   ],
 };
 
-function render(open: Invitations = invitations): string {
+function render(
+  open: Invitations | undefined = invitations,
+  listed?: Members | 'none',
+  locale: Locale = 'en',
+): string {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(membersQueryKey('north'), members);
-  queryClient.setQueryData(invitationsQueryKey('north'), open);
+  if (listed !== 'none') queryClient.setQueryData(membersQueryKey('north'), listed ?? members);
+  if (listed !== 'none') queryClient.setQueryData(invitationsQueryKey('north'), open);
   queryClient.setQueryData(rolesQueryKey('north'), roles);
+  return renderPanel(queryClient, locale);
+}
+
+function renderPanel(queryClient: QueryClient, locale: Locale): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider
-      locale="en"
+      locale={locale}
       timeZone="UTC"
-      messages={messages}
+      messages={messagesOf(locale)}
       onError={(error) => {
         throw error;
       }}
@@ -88,23 +110,100 @@ function render(open: Invitations = invitations): string {
   );
 }
 
+/** The part of the page that shows one member. */
+function rowOf(html: string, subject: string): string {
+  const row = new RegExp(`<li[^>]*data-subject="${subject}".*?</li>`, 's').exec(html)?.[0];
+  if (row === undefined) throw new Error(`no row for ${subject}`);
+  return row;
+}
+
 describe('the members panel', () => {
+  it('counts the members, also a single one', () => {
+    expect(render()).toMatch(/data-testid="member-count"[^>]*>3 members</);
+    const alone = { items: members.items.slice(0, 1) };
+    expect(render(invitations, alone)).toMatch(/data-testid="member-count"[^>]*>1 member</);
+  });
+
+  it('shows who each member is, with initials, and since when they belong to the tenant', () => {
+    const html = render();
+    const alice = rowOf(html, ALICE);
+    expect(alice).toContain('Alice Example');
+    expect(alice).toContain('alice@example.test');
+    expect(alice).toMatch(/data-slot="avatar"[^>]*aria-hidden="true"/);
+    expect(alice).toContain('>AE<');
+    expect(alice).toContain('Joined Dec 1, 2026');
+    // Without a name the address stands alone, and without either the id does.
+    expect(alice).toMatch(/text-muted-foreground">alice@example\.test</);
+    expect(rowOf(html, BOB)).toMatch(/font-medium[^>]*>bob@example\.test</);
+    expect(rowOf(html, BOB)).not.toMatch(/text-muted-foreground">bob@/);
+    expect(rowOf(html, CAROL)).toContain(`>${CAROL}<`);
+  });
+
+  it('says that it loads until there is something to show', () => {
+    const html = render(undefined, 'none');
+    expect(html).toMatch(/role="status"[^>]*>Loading members…/);
+    expect(html).toMatch(/role="status"[^>]*>Loading invitations…/);
+    expect(html).not.toContain('member-count');
+  });
+
+  it('says which list could not be loaded, and does not call it empty', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } });
+    for (const queryKey of [membersQueryKey('north'), invitationsQueryKey('north')]) {
+      queryClient
+        .getQueryCache()
+        .build(queryClient, { queryKey })
+        .setState({ status: 'error', error: new Error('fictional'), fetchStatus: 'idle' });
+    }
+    const html = renderPanel(queryClient, 'en');
+    expect(html).toMatch(/role="alert"[^>]*>.*?The members could not be loaded\./s);
+    expect(html).toMatch(/role="alert"[^>]*>.*?The invitations could not be loaded\./s);
+    expect(html).not.toContain('No invitations sent');
+    expect(html).not.toContain('member-count');
+  });
+
+  it('speaks German', () => {
+    const html = render(invitations, undefined, 'de');
+    expect(html).toMatch(/data-testid="member-count"[^>]*>3 Mitglieder</);
+    expect(rowOf(html, ALICE)).toContain('Beigetreten am 1. Dez. 2026');
+    expect(rowOf(html, ALICE)).toContain('(Sie)');
+    expect(html).toContain('Gültig bis 3. Jan. 2027');
+    expect(render({ items: [] }, undefined, 'de')).toContain('Keine Einladungen gesendet');
+  });
+
+  it('shows every role of a member who holds several', () => {
+    const both: Members = {
+      items: [
+        {
+          subject: BOB,
+          since: '2026-12-27T10:00:00.000Z',
+          roles: [
+            { kind: 'system', key: 'owner' },
+            { kind: 'tenant', roleId: READERS },
+          ],
+        },
+      ],
+    };
+    const row = rowOf(render(invitations, both), BOB);
+    expect(row).toMatch(/data-slot="badge"[^>]*>owner</);
+    expect(row).toMatch(/data-slot="badge"[^>]*>readers</);
+  });
+
   it('lists every member with the role it holds, and marks the viewer', () => {
     const html = render();
-    expect(html).toContain(`>${ALICE}</code>`);
-    expect(html).toContain(`>${BOB}</code>`);
-    expect(html).toContain('readers');
+    expect(rowOf(html, BOB)).toMatch(/data-slot="badge"[^>]*>readers</);
+    expect(rowOf(html, ALICE)).toMatch(/data-slot="badge"[^>]*>owner</);
     expect(html.match(/data-testid="tenant-member"/g)).toHaveLength(3);
-    expect(html).toContain('>you<');
+    expect(html.match(/\(you\)/g)).toHaveLength(1);
+    expect(rowOf(html, ALICE)).toContain('(you)');
     // A member without a role says so, and offers a choice instead of a role.
-    expect(html).toContain('no role');
-    expect(html).toContain('Choose a role');
+    expect(rowOf(html, CAROL)).toContain('no role');
+    expect(rowOf(html, CAROL)).toContain('Choose a role');
   });
 
   it('offers changing the role and removing for each member, named for screen readers', () => {
     const html = render();
-    expect(html).toContain(`aria-label="Remove member ${BOB}"`);
-    expect(html).toContain(`aria-label="Change role of ${BOB}"`);
+    expect(html).toContain(`aria-label="Remove member bob@example.test"`);
+    expect(html).toContain(`aria-label="Change role of bob@example.test"`);
   });
 
   it('offers the system roles and the tenant’s roles to give a member', () => {
@@ -113,22 +212,26 @@ describe('the members panel', () => {
     expect(html).toContain(`value="tenant:${READERS}"`);
   });
 
-  it('invites by email, with nothing to send until an address is typed', () => {
+  it('invites from a button that opens a dialog (its form: e2e/members.spec.ts)', () => {
     const html = render();
-    expect(html).toContain('Invite a member');
-    expect(html).toMatch(/<input[^>]*type="email"[^>]*name="email"/);
-    expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Send invitation/);
-    // No user id and no role: the invited user joins without one, and a member gives it here.
-    expect(html).not.toContain('name="subject"');
+    expect(html).toMatch(/<button[^>]*aria-haspopup="dialog"[^>]*>.*?Invite member<\/button>/s);
+    expect(html).not.toContain('type="email"');
   });
 
   it('lists the open invitations with their expiry, each with a way to withdraw it', () => {
     const html = render();
-    expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(1);
+    expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(2);
+    // The role each one offers, or that it offers none.
+    expect(html).toMatch(
+      /dave@example\.test.*?data-slot="badge"[^>]*>readers<.*?erin@example\.test/s,
+    );
+    expect(html).toMatch(/erin@example\.test.*?data-slot="badge"[^>]*>no role</s);
     expect(html).toContain('dave@example.test');
-    expect(html).toContain('until Jan 3, 2027');
+    expect(html).toContain('Valid until Jan 3, 2027');
     expect(html).toContain('aria-label="Withdraw the invitation to dave@example.test"');
-    expect(render({ items: [] })).toContain('No open invitations.');
+    const empty = render({ items: [] });
+    expect(empty).toMatch(/data-slot="empty-media".*?lucide-mail/s);
+    expect(empty).toContain('No invitations sent');
   });
 
   it('has every message the invitation page can show', () => {

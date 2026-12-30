@@ -11,7 +11,7 @@ import {
 } from '@workspace/contracts';
 import { MAX_PAYLOAD_BYTES } from '@workspace/messaging';
 import { describe, expect, it } from 'vitest';
-import { ACCESS_PERMISSIONS } from '../src/application/access.ts';
+import { ACCESS_PERMISSIONS } from '../src/application/grants.ts';
 import {
   assignmentsChanged,
   assignmentsChangedPayload as servicePayload,

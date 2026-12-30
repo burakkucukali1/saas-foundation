@@ -17,6 +17,7 @@ function invitationJson(invitation: PendingInvitation): z.input<typeof invitatio
     invitedBy: invitation.invitedBy,
     createdAt: invitation.createdAt.toISOString(),
     expiresAt: invitation.expiresAt.toISOString(),
+    ...(invitation.role === undefined ? {} : { role: invitation.role }),
   };
 }
 

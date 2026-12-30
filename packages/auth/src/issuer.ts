@@ -29,3 +29,10 @@ export const issuerUrl = z
     { error: 'must not carry a query, fragment or credentials' },
   )
   .transform((value) => value.replace(/\/+$/, ''));
+
+/** The Admin REST API of the issuer's realm: `<keycloak>/admin/realms/<realm>`. */
+export function adminBaseUrl(issuer: string): string {
+  const match = /^(.*)\/realms\/([^/]+)\/?$/.exec(issuer);
+  if (match === null) throw new Error('The issuer is not the URL of a Keycloak realm.');
+  return `${match[1] ?? ''}/admin/realms/${match[2] ?? ''}`;
+}

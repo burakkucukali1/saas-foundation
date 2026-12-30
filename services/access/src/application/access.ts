@@ -21,22 +21,7 @@ import {
   type Scope,
 } from '../domain/access.ts';
 import { assignmentsChanged, roleChanged, roleChangedV2, type OutgoingEvent } from './events.ts';
-
-/** The permissions of the access service's own operations (also in the catalog, contracts). */
-export const ACCESS_PERMISSIONS = {
-  rolesRead: 'access.roles.read',
-  rolesManage: 'access.roles.manage',
-  assignmentsRead: 'access.assignments.read',
-  assignmentsManage: 'access.assignments.manage',
-} as const;
-
-/** An assignment of a subject as stored: tenant roles carry their permissions, system roles none. */
-export interface StoredGrant {
-  readonly role: RoleRef;
-  /** The tenant role's permissions; undefined for a system role, resolved from the catalog. */
-  readonly permissions: readonly string[] | undefined;
-  readonly scope: Scope;
-}
+import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type StoredGrant } from './grants.ts';
 
 /**
  * Port for the roles and assignments of tenants. Two implementations: PostgreSQL (infrastructure)
@@ -200,6 +185,12 @@ export interface AccessUseCases {
     tenantId: string,
     filter: AssignmentFilter,
   ): Promise<AssignmentPage>;
+  /**
+   * May the caller give this role tenant-wide now? Resolves when it may, by the rules of
+   * createAssignment; throws AccessDeniedError or NotFoundError when it may not. The tenancy
+   * service asks before it stores an invitation that offers the role (docs/adr/0052).
+   */
+  checkAssignment(caller: string, tenantId: string, role: RoleRef): Promise<void>;
   createAssignment(
     caller: string,
     tenantId: string,
@@ -225,14 +216,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
   const { store, catalog } = dependencies;
 
   async function grantsOf(tenantId: string, subject: string): Promise<Grant[]> {
-    const stored = await store.grantsOf(tenantId, subject);
-    return stored.map((grant) => ({
-      permissions:
-        grant.role.kind === 'system'
-          ? (catalog.systemRolePermissions(grant.role.key) ?? [])
-          : (grant.permissions ?? []),
-      scope: grant.scope,
-    }));
+    return resolveGrants(await store.grantsOf(tenantId, subject), catalog);
   }
 
   /** The caller's grants, once it is known to hold `permission` tenant-wide; else AccessDeniedError. */
@@ -255,6 +239,23 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     const found = await store.findRole(tenantId, role.roleId);
     if (found === undefined) throw new NotFoundError(`Role ${role.roleId}`);
     return found.permissions;
+  }
+
+  /** Throws unless the caller may give the role for the scope: the one rule of every way to do it. */
+  async function requireMayAssign(
+    caller: string,
+    tenantId: string,
+    role: RoleRef,
+    scope: Scope,
+  ): Promise<void> {
+    // Before the role is read: a caller without the permission does not learn which roles exist.
+    const grants = await requireTenantPermission(
+      caller,
+      tenantId,
+      ACCESS_PERMISSIONS.assignmentsManage,
+    );
+    const permissions = await permissionsOf(tenantId, role);
+    if (!mayAssign(grants, permissions, scope, catalog)) throw new AccessDeniedError();
   }
 
   function view(role: Role): RoleView {
@@ -354,14 +355,12 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       return { items: items.slice(0, filter.limit), hasMore: items.length > filter.limit };
     },
 
+    async checkAssignment(caller, tenantId, role) {
+      await requireMayAssign(caller, tenantId, role, { kind: 'tenant' });
+    },
+
     async createAssignment(caller, tenantId, input, correlationId) {
-      const grants = await requireTenantPermission(
-        caller,
-        tenantId,
-        ACCESS_PERMISSIONS.assignmentsManage,
-      );
-      const permissions = await permissionsOf(tenantId, input.role);
-      if (!mayHandOver(grants, permissions, input.scope, catalog)) throw new AccessDeniedError();
+      await requireMayAssign(caller, tenantId, input.role, input.scope);
       const now = dependencies.clock();
       const assignment: Assignment = { id: dependencies.newId(), ...input, createdAt: now };
       await store.addAssignment(

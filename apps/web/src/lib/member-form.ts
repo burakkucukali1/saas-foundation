@@ -1,7 +1,12 @@
-import type { RoleRef, Roles } from './tenant-schemas.ts';
+import type { Member, RoleRef, Roles } from './tenant-schemas.ts';
 
 // The rules of the members panel, kept out of the component so they can be tested without a
 // browser. The tenancy and access services check everything again.
+
+/** What a member is called: their name, else their address, else their id. */
+export function memberLabel(member: Pick<Member, 'subject' | 'name' | 'email'>): string {
+  return member.name ?? member.email ?? member.subject;
+}
 
 /** A role as the value of a select option: `system:<key>` or `tenant:<id>`. */
 export function roleValue(role: RoleRef): string {

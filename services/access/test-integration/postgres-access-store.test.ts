@@ -16,6 +16,7 @@ import { assignmentsChanged, roleChanged, roleChangedV2 } from '../src/applicati
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Assignment, Role } from '../src/domain/access.ts';
 import { membershipUseCases } from '../src/application/memberships.ts';
+import { contractsCatalog } from '../src/catalog.ts';
 import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 
@@ -581,6 +582,7 @@ describe('reserved removals and the last owner', () => {
   const BOB = 'user-bob';
   const CAROL = 'user-carol';
   const memberships = membershipUseCases({
+    catalog: contractsCatalog,
     clock: () => NOW,
     newId: () => '0f000000-0000-4000-8000-0000000000f1',
   });

@@ -266,6 +266,50 @@ describe('postgresInvitationStore', () => {
     });
   });
 
+  it('keeps the role offered, and hands it on with who offered it when the user joins', async () => {
+    const roleId = '0c0c0c0c-0000-4000-8000-00000000000c';
+    const roles = {
+      'tenant@example.test': { kind: 'tenant', roleId },
+      'system@example.test': { kind: 'system', key: 'owner' },
+      'dropped@example.test': { kind: 'system', key: 'no-longer-a-role' },
+    } as const;
+    for (const [email, role] of Object.entries(roles)) {
+      await store().create(ATLAS.id, { ...invitation(email), role }, null, 'r');
+    }
+    const listed = await store().list(ATLAS.id, NOW);
+    expect(Object.fromEntries(listed.map((each) => [each.email, each.role]))).toEqual(roles);
+    const joinedAs = async (email: string, subject: string): Promise<unknown> => {
+      await migrator().query('TRUNCATE outbox');
+      await expect(accept(email, subject)).resolves.toMatchObject({ status: 'accepted' });
+      return payloadOf(await outbox(), 'tenancy.member.added.v1');
+    };
+    expect(await joinedAs('tenant@example.test', BOB)).toMatchObject({
+      subject: BOB,
+      grant: { role: { kind: 'tenant', roleId }, grantedBy: ALICE },
+    });
+    expect(await joinedAs('system@example.test', NOBODY)).toMatchObject({
+      grant: { role: { kind: 'system', key: 'owner' }, grantedBy: ALICE },
+    });
+    // A role the contract no longer knows does not keep the user out: they join without one.
+    expect(await joinedAs('dropped@example.test', 'user-late')).not.toHaveProperty('grant');
+  });
+
+  it('stores no invitation with two roles, or a key that is none', async () => {
+    const insert = (systemRole: string | null, roleId: string | null) =>
+      withTenantTransaction(app(), ATLAS.id, (client) =>
+        client.query(
+          `INSERT INTO invitations
+             (tenant_id, id, email, token_hash, invited_by, created_at, expires_at, system_role, role_id)
+           VALUES ($1, gen_random_uuid(), $2, $3, $4, $5, $6, $7, $8)`,
+          [ATLAS.id, BOB_EMAIL, Buffer.from(hashOf('s')), ALICE, NOW, LATER, systemRole, roleId],
+        ),
+      );
+    await expect(insert('owner', '0c0c0c0c-0000-4000-8000-00000000000c')).rejects.toThrow(
+      /invitations_one_role/,
+    );
+    await expect(insert('Owner!', null)).rejects.toThrow(/invitations_one_role/);
+  });
+
   it('uses the invitation up for a member already, without a second membership', async () => {
     await invitedId('alice@example.test');
     await expect(accept('alice@example.test', ALICE)).resolves.toEqual({

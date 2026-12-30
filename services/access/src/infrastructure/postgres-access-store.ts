@@ -6,20 +6,10 @@
 import { withTenantTransaction } from '@workspace/db';
 import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
-import {
-  AccessConflictError,
-  NotFoundError,
-  type AccessStore,
-  type StoredGrant,
-} from '../application/access.ts';
+import { AccessConflictError, NotFoundError, type AccessStore } from '../application/access.ts';
 import type { OutgoingEvent } from '../application/events.ts';
-import {
-  OWNER_ROLE,
-  type Assignment,
-  type Role,
-  type RoleRef,
-  type Scope,
-} from '../domain/access.ts';
+import { OWNER_ROLE, type Assignment, type Role } from '../domain/access.ts';
+import { selectGrants, toRoleRef, toScope } from './grants.ts';
 
 /** Thrown inside beginRemoval's transaction to roll it back. */
 class HoldsRoles extends Error {}
@@ -56,29 +46,8 @@ interface AssignmentRow {
   readonly created_at: Date;
 }
 
-interface GrantRow {
-  readonly system_role: string | null;
-  readonly role_id: string | null;
-  readonly permissions: string[] | null;
-  readonly scope_type: string | null;
-  readonly scope_id: string | null;
-}
-
 function toRole(row: RoleRow): Role {
   return { id: row.id, name: row.name, permissions: row.permissions, createdAt: row.created_at };
-}
-
-/** The table's checks allow exactly one kind of role; anything else is schema drift. */
-function toRoleRef(row: { system_role: string | null; role_id: string | null }): RoleRef {
-  if (row.system_role !== null) return { kind: 'system', key: row.system_role };
-  if (row.role_id !== null) return { kind: 'tenant', roleId: row.role_id };
-  throw new Error('An assignment without a role in the database');
-}
-
-function toScope(row: { scope_type: string | null; scope_id: string | null }): Scope {
-  return row.scope_type !== null && row.scope_id !== null
-    ? { kind: 'resource', type: row.scope_type, id: row.scope_id }
-    : { kind: 'tenant' };
 }
 
 function toAssignment(row: AssignmentRow): Assignment {
@@ -124,20 +93,9 @@ async function roleExists(
 export function postgresAccessStore(pool: pg.Pool): AccessStore {
   return {
     async grantsOf(tenantId, subject) {
-      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
-        client.query<GrantRow>(
-          `SELECT a.system_role, a.role_id, r.permissions, a.scope_type, a.scope_id
-             FROM assignments a
-             LEFT JOIN roles r ON r.tenant_id = a.tenant_id AND r.id = a.role_id
-            WHERE a.tenant_id = $1 AND a.subject = $2`,
-          [tenantId, subject],
-        ),
+      return withTenantTransaction(pool, tenantId, (client) =>
+        selectGrants(client, tenantId, subject),
       );
-      return rows.map((row): StoredGrant => ({
-        role: toRoleRef(row),
-        permissions: row.permissions ?? undefined,
-        scope: toScope(row),
-      }));
     },
 
     async listRoles(tenantId) {

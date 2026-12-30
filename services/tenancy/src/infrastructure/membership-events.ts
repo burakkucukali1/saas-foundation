@@ -31,17 +31,20 @@ interface EventContext {
 /**
  * Writes `tenancy.member.added.v1` to the outbox of the client's transaction; returns its id. The
  * event carries `version` when the membership row stores it (docs/adr/0031), else the next one.
+ * `systemRole` is given as it is (provisioning's owner); `grant`, an invitation's role, only if
+ * whoever offered it may give it (docs/adr/0052).
  */
 export async function enqueueMemberAdded(
   client: pg.PoolClient,
   context: EventContext,
-  systemRole?: MemberAddedPayload['systemRole'],
-  version?: number,
+  options: Partial<Pick<MemberAddedPayload, 'systemRole' | 'grant' | 'version'>> = {},
 ): Promise<string> {
+  const { systemRole, grant, version } = options;
   const payload: MemberAddedPayload = {
     subject: context.subject,
     version: version ?? (await nextMembershipVersion(client)),
     ...(systemRole === undefined ? {} : { systemRole }),
+    ...(grant === undefined ? {} : { grant }),
   };
   const event = await enqueueEvent(client, {
     type: TENANCY_EVENTS.memberAdded,

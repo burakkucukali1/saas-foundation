@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0024 (members other than the owner, through the tenancy members API), docs/adr/0039 (`POST /tenants` runs the saga for a signed-in user without a tenant; the saga stores its origin)
+- Amended by: docs/adr/0024 (members other than the owner, through the tenancy members API), docs/adr/0039 (`POST /tenants` runs the saga for a signed-in user without a tenant; the saga stores its origin), docs/adr/0052 (`tenancy.member.added.v1` may carry the role an invitation offers)
 
 ## Context
 

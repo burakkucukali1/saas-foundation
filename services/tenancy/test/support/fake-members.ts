@@ -13,11 +13,14 @@ import {
   MembersUnavailableError,
   type Member,
   type MemberChecks,
+  type MemberDirectory,
+  type MemberProfile,
   type MemberStore,
 } from '../../src/application/members.ts';
 import {
   INVITATION_BUDGET_WINDOW_MS,
   INVITATIONS_PER_DAY,
+  type InvitedRole,
   type PendingInvitation,
 } from '../../src/domain/invitation.ts';
 import type { Tenant } from '../../src/domain/tenant.ts';
@@ -57,6 +60,13 @@ export interface RecordedEvent {
   readonly correlationId: string;
   /** The version a removal event carries: the one its removal was reserved at. */
   readonly version?: number;
+  /** The role the accepted invitation offered, and who offered it. */
+  readonly grant?: InvitedGrant;
+}
+
+export interface InvitedGrant {
+  readonly role: InvitedRole;
+  readonly grantedBy: string;
 }
 
 export type InMemoryMemberStore = MemberStore & {
@@ -64,7 +74,7 @@ export type InMemoryMemberStore = MemberStore & {
   /** Tenants that exist but are not active (still being provisioned). */
   readonly inactive: Set<string>;
   /** Makes a membership with its event, as accepting an invitation does; false for a member. */
-  join(tenantId: string, member: Member, correlationId: string): boolean;
+  join(tenantId: string, member: Member, correlationId: string, grant?: InvitedGrant): boolean;
   count(tenantId: string): number;
 };
 
@@ -85,11 +95,17 @@ export function inMemoryMemberStore(
     list(tenantId) {
       return Promise.resolve([...(members.get(tenantId) ?? [])]);
     },
-    join(tenantId, member, correlationId) {
+    join(tenantId, member, correlationId, grant) {
       const current = members.get(tenantId) ?? [];
       if (current.some((each) => each.subject === member.subject)) return false;
       members.set(tenantId, [...current, member]);
-      events.push({ type: 'added', tenantId, subject: member.subject, correlationId });
+      events.push({
+        type: 'added',
+        tenantId,
+        subject: member.subject,
+        correlationId,
+        ...(grant === undefined ? {} : { grant }),
+      });
       return true;
     },
     count(tenantId) {
@@ -161,12 +177,13 @@ export function inMemoryInvitationStore(
         invitations
           .filter((each) => each.tenantId === tenantId && open(each, now))
           .toReversed()
-          .map(({ id, email, invitedBy, createdAt, expiresAt }) => ({
+          .map(({ id, email, invitedBy, createdAt, expiresAt, role }) => ({
             id,
             email,
             invitedBy,
             createdAt,
             expiresAt,
+            ...(role === undefined ? {} : { role }),
           })),
       );
     },
@@ -196,6 +213,7 @@ export function inMemoryInvitationStore(
         invitedBy: invitation.invitedBy,
         createdAt: invitation.createdAt,
         expiresAt: invitation.expiresAt,
+        ...(invitation.role === undefined ? {} : { role: invitation.role }),
         tokenHash: hex(invitation.tokenHash),
         accepted: false,
         revoked: false,
@@ -230,6 +248,7 @@ export function inMemoryInvitationStore(
         tenantId,
         { subject: acceptor.subject, since: at },
         correlationId,
+        found.role === undefined ? undefined : { role: found.role, grantedBy: found.invitedBy },
       );
       events.push({
         type: 'invitation.accepted',
@@ -274,11 +293,32 @@ export function recordingMailer(): InvitationMailer & {
 }
 
 /**
+ * The identity provider's directory with these users; a subject not among them has no entry.
+ * Records who was asked about.
+ */
+export function fakeDirectory(
+  profiles: Readonly<Record<string, MemberProfile>> = {},
+): MemberDirectory & { readonly asked: string[] } {
+  const asked: string[] = [];
+  return {
+    asked,
+    profilesOf: (subjects) => {
+      asked.push(...subjects);
+      return Promise.resolve(
+        new Map(Object.entries(profiles).filter(([subject]) => subjects.includes(subject))),
+      );
+    },
+  };
+}
+
+/**
  * What the other services say, set per test; records the questions it was given and the caller's
  * token where one is sent (the removal is asked as the service itself, docs/adr/0034).
  */
 export function fakeMemberChecks(answers: {
   limit?: number | null | Error;
+  /** Why the inviter may not give the role; absent: they may. */
+  role?: Error;
   holdsRoles?: boolean | Error;
 }): MemberChecks & { readonly asked: { token?: string; what: string }[] } {
   const asked: { token?: string; what: string }[] = [];
@@ -288,6 +328,10 @@ export function fakeMemberChecks(answers: {
       asked.push({ token, what: `limit ${tenantId}` });
       const { limit = null } = answers;
       return limit instanceof Error ? Promise.reject(limit) : Promise.resolve(limit);
+    },
+    mayGiveRole(token, tenantId, role) {
+      asked.push({ token, what: `role ${tenantId} ${JSON.stringify(role)}` });
+      return answers.role === undefined ? Promise.resolve() : Promise.reject(answers.role);
     },
     beginRemoval(tenantId, subject, version) {
       asked.push({ what: `removal ${tenantId} ${subject} ${String(version)}` });

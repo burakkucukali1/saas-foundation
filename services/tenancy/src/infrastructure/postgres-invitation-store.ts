@@ -8,7 +8,7 @@ import { withTenantTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { AcceptResult, CreateResult, InvitationStore } from '../application/invitations.ts';
 import { INVITATION_BUDGET_WINDOW_MS, INVITATIONS_PER_DAY } from '../domain/invitation.ts';
-import type { PendingInvitation } from '../domain/invitation.ts';
+import type { InvitedRole, PendingInvitation } from '../domain/invitation.ts';
 import type { Placement, Tenant } from '../domain/tenant.ts';
 import { enqueueInvitationEvent } from './invitation-events.ts';
 import { insertMembership } from './memberships.ts';
@@ -19,6 +19,17 @@ interface InvitationRow {
   readonly invited_by: string;
   readonly created_at: Date;
   readonly expires_at: Date;
+  readonly system_role: string | null;
+  readonly role_id: string | null;
+}
+
+/** The role offered, if any; the table's check allows at most one kind. */
+function roleOf(row: Pick<InvitationRow, 'system_role' | 'role_id'>): {
+  readonly role?: InvitedRole;
+} {
+  if (row.system_role !== null) return { role: { kind: 'system', key: row.system_role } };
+  if (row.role_id !== null) return { role: { kind: 'tenant', roleId: row.role_id } };
+  return {};
 }
 
 interface TenantRow {
@@ -62,7 +73,8 @@ export function postgresInvitationStore(
     async list(tenantId, now) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         client.query<InvitationRow>(
-          `SELECT id, email, invited_by, created_at, expires_at FROM invitations
+          `SELECT id, email, invited_by, created_at, expires_at, system_role, role_id
+             FROM invitations
             WHERE tenant_id = $1 AND ${OPEN} ORDER BY created_at DESC, id`,
           [tenantId, now],
         ),
@@ -73,6 +85,7 @@ export function postgresInvitationStore(
         invitedBy: row.invited_by,
         createdAt: row.created_at,
         expiresAt: row.expires_at,
+        ...roleOf(row),
       }));
     },
 
@@ -100,8 +113,9 @@ export function postgresInvitationStore(
         if ((rows[0]?.made ?? 0) >= perDay) return { status: 'budget' };
         const id = randomUUID();
         await client.query(
-          `INSERT INTO invitations (tenant_id, id, email, token_hash, invited_by, created_at, expires_at)
-           VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+          `INSERT INTO invitations
+             (tenant_id, id, email, token_hash, invited_by, created_at, expires_at, system_role, role_id)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           [
             tenantId,
             id,
@@ -110,6 +124,8 @@ export function postgresInvitationStore(
             invitation.invitedBy,
             invitation.createdAt,
             invitation.expiresAt,
+            invitation.role?.kind === 'system' ? invitation.role.key : null,
+            invitation.role?.kind === 'tenant' ? invitation.role.roleId : null,
           ],
         );
         await enqueueInvitationEvent(
@@ -153,8 +169,9 @@ export function postgresInvitationStore(
       return withTenantTransaction(pool, tenantId, async (client) => {
         const tenant = await lockActiveTenant(client, tenantId);
         if (tenant === undefined) return { status: 'invalid' };
-        const { rows } = await client.query<{ id: string; email: string }>(
-          `SELECT id, email FROM invitations
+        const { rows } = await client.query<InvitationRow>(
+          `SELECT id, email, invited_by, created_at, expires_at, system_role, role_id
+             FROM invitations
             WHERE tenant_id = $1 AND ${OPEN} AND token_hash = $3 FOR UPDATE`,
           [tenantId, at, Buffer.from(tokenHash)],
         );
@@ -169,11 +186,13 @@ export function postgresInvitationStore(
           [tenantId, invitation.id, at, acceptor.subject],
         );
         if (used.rowCount !== 1) return { status: 'invalid' };
+        const { role } = roleOf(invitation);
         const joined = await insertMembership(client, {
           tenantId,
           subject: acceptor.subject,
           at,
           correlationId,
+          ...(role === undefined ? {} : { grant: { role, grantedBy: invitation.invited_by } }),
         });
         await enqueueInvitationEvent(
           client,

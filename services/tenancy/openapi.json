@@ -350,7 +350,7 @@
     "/invitations/accept": {
       "post": {
         "operationId": "acceptInvitation",
-        "summary": "Accept an invitation with its link's token: the caller, signed in with the address it went to, becomes a member without a role",
+        "summary": "Accept an invitation with its link's token: the caller, signed in with the address it went to, becomes a member. The access service gives the role it offered a moment later, if the inviter may still give it",
         "requestBody": {
           "required": true,
           "content": {
@@ -464,7 +464,7 @@
     "/tenants/{tenantId}/members": {
       "get": {
         "operationId": "listMembers",
-        "summary": "The tenant's members, oldest first",
+        "summary": "The tenant's members, oldest first, with the name and verified address the identity provider has for them; both are left out when it gives no answer in time",
         "security": [
           {
             "bearer": []
@@ -507,6 +507,14 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "name": {
+                            "description": "From the identity provider; absent when it has none",
+                            "type": "string"
+                          },
+                          "email": {
+                            "description": "Only an address the user verified",
+                            "type": "string"
                           }
                         },
                         "required": ["subject", "since"],
@@ -743,6 +751,42 @@
                             "type": "string",
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                          },
+                          "role": {
+                            "description": "The role offered; absent: none",
+                            "oneOf": [
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "system"
+                                  },
+                                  "key": {
+                                    "type": "string",
+                                    "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                                  }
+                                },
+                                "required": ["kind", "key"],
+                                "additionalProperties": false
+                              },
+                              {
+                                "type": "object",
+                                "properties": {
+                                  "kind": {
+                                    "type": "string",
+                                    "const": "tenant"
+                                  },
+                                  "roleId": {
+                                    "type": "string",
+                                    "format": "uuid",
+                                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                  }
+                                },
+                                "required": ["kind", "roleId"],
+                                "additionalProperties": false
+                              }
+                            ]
                           }
                         },
                         "required": ["id", "email", "invitedBy", "createdAt", "expiresAt"],
@@ -810,7 +854,7 @@
       },
       "post": {
         "operationId": "createInvitation",
-        "summary": "Invite an address: within the plan's member limit (asked of the entitlement service with the caller's token), the notification service emails a single-use link before this answers",
+        "summary": "Invite an address: within the plan's member limit (asked of the entitlement service with the caller's token), the notification service emails a single-use link before this answers. A role offered must be one the caller may give (asked of the access service with the caller's token): 403 `role-not-allowed`, 409 `role-gone`",
         "security": [
           {
             "bearer": []
@@ -847,6 +891,42 @@
                     "type": "string",
                     "enum": ["en", "de"],
                     "description": "The language of the email"
+                  },
+                  "role": {
+                    "description": "The role to give tenant-wide on acceptance; the caller must be allowed to give it",
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "system"
+                          },
+                          "key": {
+                            "type": "string",
+                            "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                          }
+                        },
+                        "required": ["kind", "key"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "const": "tenant"
+                          },
+                          "roleId": {
+                            "type": "string",
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                          }
+                        },
+                        "required": ["kind", "roleId"],
+                        "additionalProperties": false
+                      }
+                    ]
                   }
                 },
                 "required": ["email", "locale"],
@@ -888,6 +968,42 @@
                       "type": "string",
                       "format": "date-time",
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "role": {
+                      "description": "The role offered; absent: none",
+                      "oneOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "system"
+                            },
+                            "key": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9-]{0,62}$"
+                            }
+                          },
+                          "required": ["kind", "key"],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "kind": {
+                              "type": "string",
+                              "const": "tenant"
+                            },
+                            "roleId": {
+                              "type": "string",
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                            }
+                          },
+                          "required": ["kind", "roleId"],
+                          "additionalProperties": false
+                        }
+                      ]
                     }
                   },
                   "required": ["id", "email", "invitedBy", "createdAt", "expiresAt"],

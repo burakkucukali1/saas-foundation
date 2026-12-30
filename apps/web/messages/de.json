@@ -292,7 +292,7 @@
         "tenancy-tenant-provisioned": "Mandant bereitgestellt",
         "access-assignments-changed": "Zuweisungen geändert",
         "access-role-changed": "Rolle erstellt, geändert oder gelöscht",
-        "access-membership-applied": "Mitgliedsrolle vergeben",
+        "access-membership-applied": "Mitgliedschaft übernommen",
         "entitlement-plan-changed": "Tarif geändert",
         "entitlement-limit-reached": "Limit erreicht",
         "tenancy-invitation-created": "Einladung gesendet",
@@ -304,32 +304,47 @@
       }
     },
     "members": {
-      "title": "Mitglieder",
+      "title": "Teammitglieder",
+      "count": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
+      "joined": "Beigetreten am {date}",
       "description": "Wer zu diesem Mandanten gehört, und welche Rolle jede Person hat.",
       "loading": "Mitglieder werden geladen …",
       "loadFailed": "Die Mitglieder konnten nicht geladen werden.",
-      "you": "Sie",
+      "you": "(Sie)",
       "noRole": "keine Rolle",
-      "roleOf": "Rolle von {subject}",
+      "roleOf": "Rolle von {member}",
       "chooseRole": "Rolle auswählen",
       "change": {
         "submit": "Rolle ändern",
-        "label": "Rolle ändern für {subject}",
+        "label": "Rolle ändern für {member}",
         "denied": "Sie können nur Rollen vergeben und entziehen, deren Berechtigungen Sie haben.",
         "failed": "Die Rolle konnte nicht geändert werden.",
         "done": "Rolle geändert."
       },
       "remove": {
         "submit": "Entfernen",
-        "label": "Entfernen: Mitglied {subject}",
+        "label": "Entfernen: Mitglied {member}",
+        "confirm": {
+          "title": "{member} entfernen?",
+          "description": "Die Person verliert sofort alle Rollen und jeden Zugriff auf diesen Mandanten. Sie können sie später erneut einladen.",
+          "submit": "Mitglied entfernen",
+          "cancel": "Abbrechen"
+        },
         "denied": "Sie können nur Mitglieder entfernen, deren Rollen Sie selbst entziehen könnten.",
         "failed": "Das Mitglied konnte nicht entfernt werden.",
         "done": "Mitglied entfernt."
       },
       "invite": {
-        "title": "Mitglied einladen",
+        "open": "Mitglied einladen",
+        "title": "Ein Mitglied einladen",
+        "description": "Die Person erhält einen Link per E-Mail. Er gilt einmal und 7 Tage lang, nachdem sie sich mit dieser Adresse anmeldet.",
         "email": "E-Mail-Adresse",
-        "emailHint": "Die Person erhält einen Link, der einmal und 7 Tage lang gilt, nachdem sie sich mit dieser Adresse anmeldet. Sie tritt ohne Rolle bei.",
+        "role": "Rolle",
+        "noRole": "Keine Rolle",
+        "rolesFailed": "Die Rollen konnten nicht geladen werden. Die Einladung würde keine anbieten.",
+        "roleHint": "Die Person erhält sie, wenn sie annimmt. Sie können nur Rollen anbieten, deren Berechtigungen Sie haben.",
+        "cancel": "Abbrechen",
+        "close": "Schließen",
         "submit": "Einladung senden",
         "submitting": "Wird gesendet …",
         "sent": "Einladung gesendet.",
@@ -338,10 +353,16 @@
         "planLimit": "Ihr Tarif erlaubt keine weiteren Mitglieder. Entfernen Sie ein Mitglied, ziehen Sie eine Einladung zurück oder ändern Sie den Tarif."
       },
       "invitations": {
-        "title": "Offene Einladungen",
-        "empty": "Keine offenen Einladungen.",
+        "title": "Einladungen",
+        "description": "Wer eingeladen wurde und noch nicht beigetreten ist. Jede Einladung belegt einen Platz in Ihrem Tarif.",
+        "loading": "Einladungen werden geladen …",
+        "noRole": "keine Rolle",
+        "empty": {
+          "title": "Keine Einladungen gesendet",
+          "description": "Laden Sie ein Mitglied per E-Mail ein. Die Einladung steht hier, bis sie angenommen wird."
+        },
         "loadFailed": "Die Einladungen konnten nicht geladen werden.",
-        "until": "bis {date}",
+        "until": "Gültig bis {date}",
         "withdraw": {
           "submit": "Zurückziehen",
           "label": "Einladung an {email} zurückziehen",
@@ -372,6 +393,8 @@
       "planLimit": "Die Grenze des Tarifs ist erreicht.",
       "dailyLimit": "Die Grenze für heute ist erreicht. Versuchen Sie es morgen erneut.",
       "alreadyInvited": "Für diese Adresse gibt es schon eine offene Einladung.",
+      "roleDenied": "Sie dürfen diese Rolle nicht vergeben: Sie erlaubt mehr, als Sie dürfen.",
+      "roleGone": "Diese Rolle gibt es nicht mehr. Wählen Sie eine andere.",
       "lastOwner": "Ein Mandant muss mindestens einen Eigentümer behalten.",
       "nameTaken": "Eine Rolle mit diesem Namen gibt es schon.",
       "slugTaken": "Dieser Adressname ist vergeben.",
