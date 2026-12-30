@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import * as ui from '../src/index.ts';
 import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
 import type { LivePart } from './live.ts';
+import { DIALOG_PARTS } from './open-dialog.tsx';
 import { MENU_PARTS } from './open-menu.tsx';
 import {
   bundleLivePage,
@@ -65,7 +66,7 @@ function wanted(expectation: Expectation, tokens: Tokens, mode: Mode): string {
   return (expectation.dark ?? expectation.value)(inDark(tokens));
 }
 
-const LIVE_PARTS: readonly LivePart[] = [...MENU_PARTS, ...TOAST_PARTS];
+const LIVE_PARTS: readonly LivePart[] = [...MENU_PARTS, ...TOAST_PARTS, ...DIALOG_PARTS];
 
 const markup = renderToStaticMarkup(<Gallery />);
 const sourcesBefore = hashSources();
@@ -172,10 +173,12 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
   expect(css).toContain('.bg-primary');
 });
 
-// An open menu (docs/adr/0047) and toasts (docs/adr/0049) need JavaScript, so the modes are next-themes' classes.
+// An open menu (docs/adr/0047), toasts (docs/adr/0049) and an open dialog (docs/adr/0050) need
+// JavaScript, so the modes are next-themes' classes.
 const LIVE_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
 const menuScript = await bundleLivePage('open-menu.tsx');
 const toastsScript = await bundleLivePage('toasts.tsx');
+const dialogScript = await bundleLivePage('open-dialog.tsx');
 
 /** Renders the open menu in a page and waits until it has faded and zoomed in. */
 async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
@@ -204,6 +207,20 @@ async function showToasts(page: Page, css: string, htmlClass?: Mode): Promise<Lo
     });
   }
   return toasts;
+}
+
+/** Renders the open dialog in a page and waits until it has faded and zoomed in. */
+async function openDialog(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
+  await page.setContent(htmlPage(css, '<div id="root"></div>', htmlClass));
+  await page.addScriptTag({ content: dialogScript });
+  const dialog = page.getByRole('alertdialog', { name: 'End the subscription?' });
+  await expect(dialog).toBeVisible();
+  for (const slot of ['overlay', 'content']) {
+    await page.locator(`[data-slot="alert-dialog-${slot}"]`).evaluate(async (element) => {
+      await Promise.all(element.getAnimations().map((animation) => animation.finished));
+    });
+  }
+  return dialog;
 }
 
 /** Checks the styles of a live page's parts against a theme. */
@@ -256,6 +273,27 @@ for (const theme of THEMES) {
       const toasts = await showToasts(page, await compileCss(theme.tokens), mode.htmlClass);
       await expect(toasts.getByRole('button', { name: 'Close message' })).toHaveCount(3);
       await expectParts(page, TOAST_PARTS, theme.tokens, mode.look);
+      const results = await new AxeBuilder({ page }).analyze();
+      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
+        [],
+      );
+    });
+
+    test(`an open dialog takes its styles from ${theme.name}, stands in the middle and passes axe, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const dialog = await openDialog(page, await compileCss(theme.tokens), mode.htmlClass);
+      // The safe answer has the focus, and the focus stays in the dialog.
+      await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      await expect(dialog.getByRole('button', { name: 'Keep it' })).toBeFocused();
+      await expectParts(page, DIALOG_PARTS, theme.tokens, mode.look);
+      const [box, size] = [await dialog.boundingBox(), page.viewportSize()];
+      if (box === null || size === null) throw new Error('no box');
+      expect(Math.abs(box.x + box.width / 2 - size.width / 2)).toBeLessThan(1);
+      expect(Math.abs(box.y + box.height / 2 - size.height / 2)).toBeLessThan(1);
       const results = await new AxeBuilder({ page }).analyze();
       expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
         [],

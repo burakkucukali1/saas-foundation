@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only), docs/adr/0046 (without JavaScript the sidebar's toggle is hidden and the sidebar is always shown; it collapses with a class)
+- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only), docs/adr/0046 (without JavaScript the sidebar's toggle is hidden and the sidebar is always shown; it collapses with a class), docs/adr/0050 (Settings in the sidebar, Back in the header while in the settings; language and theme also in the settings)
 
 ## Context
 

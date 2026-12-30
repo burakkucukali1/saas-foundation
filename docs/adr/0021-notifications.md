@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails)
+- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails), docs/adr/0050 (the email switch is in the tenant's settings)
 
 ## Context
 

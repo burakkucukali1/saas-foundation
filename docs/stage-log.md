@@ -2541,3 +2541,50 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 
 - Database, low: a connection or statement timeout under extreme load is a 500, not a 503 (older than this stage).
 - Test, low: more toasts than Sonner shows at once.
+
+## Stage 46: settings area (2026-12-30)
+
+**Already there**
+
+- An account page with the user's ID; the email switch and the button that cancels the subscription on the tenant page; language and theme in the header; Keycloak's own styled pages; the email service (Stage 44) and toasts (Stage 45).
+- No page to change a name or a password, no settings navigation, no dialog for a destructive action.
+- The task names reference screenshots. None reached this session, so the pages follow the written list.
+
+**What changed**
+
+- `/t/{slug}/settings/{general,profile,security,danger-zone}`, and the same for the account under `/account`, with a sidebar of their own: icons, a mark on the page shown, the danger zone in red, and Back in the header.
+- Profile: a full name to change, saved in Keycloak through the backend-for-frontend, and the email address, read-only with the reason. Save is off until something valid changed.
+- Security: a button that sends the user the email with the link to a new password, through the notification service (`POST /me/password-reset-emails`): one a minute, five a day.
+- Danger zone: ending the subscription, moved from the billing panel, behind shadcn/ui's AlertDialog.
+- Keycloak: the client `notification-service`, a user profile in which only administrators change address and username, and the account roles of the realm file's users. `pnpm infra:up` applies them to a realm that exists.
+
+**Decisions** (ADR 0050)
+
+- The profile goes through Keycloak's Account API with the user's own token, so no service gets a right over users for it.
+- The notification service's account has `manage-users`, Keycloak's smallest role for sending the password email. Narrowing it is future work (G).
+- No `loading.tsx`: a spinner in the link instead, so the pages work without JavaScript.
+- Deleting a tenant or an account does not exist and is not invented: future work (F).
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: 50 of 50.
+- `pnpm test:integration`: 14 of 14 tasks.
+- `pnpm infra:test`: 71 of 71.
+- `pnpm web:e2e`: 75 of 75.
+- `pnpm images:scan`: OK, no CRITICAL vulnerability with a fix. `pnpm copy:drill`: OK.
+
+**Reviews** (architecture, security, database, test: no critical or high; the fixes below were checked by the suites, not reviewed again)
+
+- Three reviewers, medium, fixed: a password email whose outcome is unknown (Keycloak did not answer in time) counted as not sent, so the limits did not hold. Now only a definite refusal frees the slot.
+- Security, medium, accepted in ADR 0050 and listed as future work: `manage-users` reaches every user of the realm.
+- Architecture, mediums fixed: the operation shows as authenticated in the published API; the handbook names the new calls to Keycloak; this entry.
+- Test, mediums fixed: a user's own token cannot change their address (asked of Keycloak itself); an older realm gets the service's right back; the form's failures and waiting states; the danger zone with a subscription in dark mode, on a phone and in German.
+- Lows fixed: users cannot change their username at Keycloak either; `infra:up` fails when a service account is missing; a lock timeout on the limit's query; every settings page is tested for visitors and non-members; the password test has a user of its own; notes in older ADRs.
+
+**Deferred**
+
+- Security, low: no limit in the web app on profile changes, which cost Keycloak a read and a write (ADR 0050).
+- Security, low: user tokens that reach a service could change that user's Keycloak account (future work, G).
+- Database, low: no constraint that a password email has a user ID; the only writer always sets it.
+- Retention of `system_emails`, the user ID included, with the notifications (ADR 0021).

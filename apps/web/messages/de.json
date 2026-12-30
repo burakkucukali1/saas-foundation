@@ -32,7 +32,8 @@
     "toasts": {
       "region": "Meldungen (Alt+T)",
       "close": "Meldung schließen"
-    }
+    },
+    "settings": "Einstellungen"
   },
   "locales": {
     "en": "English",
@@ -156,12 +157,6 @@
       "note": "{product}: Platzhaltertext, den ein Produkt ersetzt."
     }
   },
-  "account": {
-    "title": "Ihr Konto",
-    "signedInAs": "Angemeldet als",
-    "userId": "Ihre Benutzer-ID",
-    "userIdHint": "Mitglieder eines Mandanten sehen Sie unter dieser ID in seinen Mitgliedern und Aktivitäten."
-  },
   "tenant": {
     "switcher": "Mandant",
     "roles": {
@@ -232,7 +227,6 @@
       "renews": "Verlängert sich am {date}.",
       "ends": "Endet am {date}.",
       "buy": "{plan} kaufen",
-      "cancel": "Zum Periodenende kündigen",
       "resume": "Weiter verlängern",
       "portal": "Zahlung verwalten",
       "notConfigured": "Kein Zahlungsanbieter ist eingerichtet, daher kann hier nichts gekauft werden.",
@@ -241,7 +235,8 @@
       "ended": "Das Abonnement endet zum Ende des Zeitraums.",
       "resumed": "Das Abonnement verlängert sich wieder.",
       "leaveFailed": "Die Zahlungsseite konnte nicht geöffnet werden.",
-      "renewalFailed": "Das Abonnement konnte nicht geändert werden."
+      "renewalFailed": "Das Abonnement konnte nicht geändert werden.",
+      "toCancel": "Abonnement beenden"
     },
     "notifications": {
       "title": "Benachrichtigungen",
@@ -256,13 +251,17 @@
       "email": {
         "off": "Sie erhalten diese Benachrichtigungen nicht per E-Mail.",
         "on": "Sie erhalten diese Benachrichtigungen per E-Mail an {address}.",
-        "start": "Diese Benachrichtigungen per E-Mail erhalten",
+        "start": "Per E-Mail erhalten",
         "stop": "E-Mails abbestellen",
         "noVerifiedEmail": "Ihr Konto hat keine bestätigte E-Mail-Adresse.",
         "failed": "Die Auswahl konnte nicht gespeichert werden.",
         "started": "Sie erhalten diese Benachrichtigungen jetzt per E-Mail.",
-        "stopped": "Sie erhalten diese Benachrichtigungen nicht mehr per E-Mail."
-      }
+        "stopped": "Sie erhalten diese Benachrichtigungen nicht mehr per E-Mail.",
+        "title": "Benachrichtigungen per E-Mail",
+        "description": "Die Benachrichtigungen dieses Mandanten, zusätzlich an Ihre eigene Adresse.",
+        "loadFailed": "Die Auswahl konnte nicht geladen werden."
+      },
+      "toSettings": "Per E-Mail erhalten"
     },
     "activity": {
       "title": "Aktivität",
@@ -371,5 +370,83 @@
     "otherAddress": "Diese Einladung ging an eine andere Adresse. Melden Sie sich mit dem Konto dieser Adresse an, die bestätigt sein muss.",
     "failed": "Die Einladung konnte nicht angenommen werden. Bitte versuchen Sie es erneut.",
     "accepted": "Sie sind {name} beigetreten."
+  },
+  "settings": {
+    "navigation": "Einstellungen",
+    "back": "Zurück",
+    "sections": {
+      "general": "Allgemein",
+      "profile": "Profil",
+      "security": "Sicherheit",
+      "danger-zone": "Gefahrenzone"
+    },
+    "descriptions": {
+      "general": "Das Grundlegende, und wie die App für Sie aussieht.",
+      "profile": "Wer Sie in dieser App sind.",
+      "security": "Wie Sie sich anmelden.",
+      "danger-zone": "Aktionen, die etwas beenden. Jede fragt vorher nach."
+    },
+    "tenant": {
+      "title": "Mandant",
+      "description": "Der Mandant, zu dem diese Einstellungen gehören.",
+      "name": "Name",
+      "slug": "Adressname"
+    },
+    "appearance": {
+      "title": "Sprache und Farbschema",
+      "description": "Nur für diesen Browser."
+    },
+    "profile": {
+      "title": "Persönliche Angaben",
+      "description": "Ihr Name, wie andere ihn sehen, und die Adresse, an die wir schreiben.",
+      "name": "Vollständiger Name",
+      "email": "E-Mail-Adresse",
+      "emailHint": "Mit Ihrer E-Mail-Adresse melden Sie sich an, und Einladungen gehen an sie. Deshalb lässt sie sich hier nicht ändern.",
+      "noEmail": "Ihr Konto hat keine E-Mail-Adresse. Sie lässt sich hier nicht hinzufügen.",
+      "save": "Änderungen speichern",
+      "saving": "Wird gespeichert …",
+      "saved": "Ihr Profil ist gespeichert.",
+      "failed": "Ihr Profil konnte nicht gespeichert werden.",
+      "loadFailed": "Ihr Profil konnte nicht geladen werden. Versuchen Sie es später erneut.",
+      "problems": {
+        "empty": "Geben Sie Ihren Namen ein.",
+        "long": "Ein Name hat höchstens {max} Zeichen.",
+        "characters": "Ein Name enthält keine Sonderzeichen wie < > & $ oder %."
+      },
+      "account": "Konto",
+      "accountHint": "Mitglieder eines Mandanten sehen Sie unter Ihrer Benutzer-ID in dessen Mitgliedern und Aktivitäten.",
+      "username": "Benutzername",
+      "userId": "Benutzer-ID"
+    },
+    "password": {
+      "title": "Passwort ändern",
+      "description": "Wir senden Ihnen einen Link per E-Mail. Er öffnet eine Seite, auf der Sie ein neues Passwort wählen, und gilt eine Stunde.",
+      "goesTo": "Die E-Mail geht an {email}.",
+      "submit": "E-Mail zum Zurücksetzen senden",
+      "sending": "Wird gesendet …",
+      "sent": "Die E-Mail an {email} ist unterwegs.",
+      "failed": "Die E-Mail konnte nicht gesendet werden.",
+      "tooSoon": "Wir haben Ihnen diese E-Mail gerade erst gesendet. Warten Sie eine Minute, bevor Sie eine weitere anfordern.",
+      "noVerifiedEmail": "Ihr Konto hat keine bestätigte E-Mail-Adresse, an die sie gehen könnte.",
+      "loadFailed": "Ihr Konto konnte nicht geladen werden. Versuchen Sie es später erneut."
+    },
+    "danger": {
+      "denied": "Ihre Rolle erlaubt keine der Aktionen hier.",
+      "tenantEmpty": "Es gibt nichts zu beenden: Dieser Mandant hat kein Abonnement.",
+      "accountEmpty": "Für Ihr Konto gibt es nichts zu beenden.",
+      "subscription": {
+        "title": "Abonnement beenden",
+        "description": "Der Mandant behält seinen Tarif bis zum Ende des bezahlten Zeitraums und wechselt dann zu Tarif und Grenzen eines Mandanten ohne Abonnement.",
+        "submit": "Abonnement beenden",
+        "submitting": "Wird beendet …",
+        "confirmTitle": "Abonnement beenden?",
+        "confirmBody": "{tenant} behält den Tarif bis zum Ende des bezahlten Zeitraums und zahlt danach nichts mehr. Bis dahin können Sie das Abonnement weiterlaufen lassen.",
+        "confirm": "Abonnement beenden",
+        "keep": "Behalten",
+        "ending": "Das Abonnement endet mit dem Ende des Zeitraums.",
+        "endingOn": "Das Abonnement endet am {date}.",
+        "loadFailed": "Das Abonnement konnte nicht geladen werden."
+      }
+    }
   }
 }

@@ -10,6 +10,7 @@ import { requestNonce } from '../lib/request-nonce.ts';
 import { AppToaster } from './_shell/app-toaster.tsx';
 import { BrowserErrorReporting } from './_shell/browser-error-reporting.tsx';
 import { browserErrorReportingConfig } from './_shell/error-reporting-config.ts';
+import { StyleNonce } from './_shell/style-nonce.tsx';
 
 export async function generateMetadata(): Promise<Metadata> {
   const t = await getTranslations('app');
@@ -44,6 +45,7 @@ export default async function RootLayout({
           {...(nonce === undefined ? {} : { nonce })}
         >
           {errorReporting === undefined ? null : <BrowserErrorReporting config={errorReporting} />}
+          {nonce === undefined ? null : <StyleNonce nonce={nonce} />}
           <NextIntlClientProvider>
             <QueryProvider>{children}</QueryProvider>
             <AppToaster />

@@ -4,8 +4,11 @@ import { describe, expect, it } from 'vitest';
 import {
   APPLY_REALM_LOOK_SCRIPT,
   APPLY_SERVICE_CLIENT_SCRIPT,
+  APPLY_USER_ROLE_SCRIPT,
   readRealmLook,
   readServiceClients,
+  readUserProfile,
+  readUserRoles,
   serviceClientInput,
 } from '../src/infra/keycloak-realm.ts';
 
@@ -78,6 +81,72 @@ describe('pnpm infra:up', () => {
   });
 });
 
+describe('what the account settings need of the realm (docs/adr/0050)', () => {
+  const realm = JSON.parse(
+    readFileSync(
+      path.join(import.meta.dirname, '../../../infra/keycloak/realms/saas-foundation-realm.json'),
+      'utf8',
+    ),
+  ) as Record<string, unknown>;
+
+  it('is applied by infra:up after the clients, whose accounts get roles, and fails when it fails', () => {
+    const cli = readFileSync(
+      path.join(import.meta.dirname, '..', 'src', 'infra', 'infra-cli.ts'),
+      'utf8',
+    );
+    const up = cli.slice(cli.indexOf("case 'up':"), cli.indexOf("case 'check':"));
+    const accounts = up.indexOf('if (applyRealmAccounts(context) !== 0) {');
+    expect(accounts).toBeGreaterThan(up.indexOf('applyServiceClients(context, dotenv)'));
+    expect(up.slice(accounts)).toMatch(/^[^}]*process\.exit\(1\)/);
+  });
+
+  it('lets users change their names, not their email address, and needs no last name', () => {
+    const { attributes } = readUserProfile(realm) as {
+      attributes: { name: string; permissions: { edit: string[] }; required?: unknown }[];
+    };
+    const of = (name: string) => attributes.find((attribute) => attribute.name === name);
+    expect(of('email')?.permissions.edit).toEqual(['admin']);
+    expect(of('username')?.permissions.edit).toEqual(['admin']);
+    for (const name of ['firstName', 'lastName']) {
+      expect(of(name)?.permissions.edit).toEqual(['admin', 'user']);
+    }
+    expect(of('lastName')?.required).toBeUndefined();
+  });
+
+  it.each(['email', 'username'])(
+    'refuses a profile with which users could change their %s',
+    (own) => {
+      const profile = {
+        attributes: ['email', 'username'].map((name) => ({
+          name,
+          permissions: { view: ['user'], edit: name === own ? ['admin', 'user'] : ['admin'] },
+        })),
+      };
+      const components = {
+        'org.keycloak.userprofile.UserProfileProvider': [
+          { config: { 'kc.user.profile.config': [JSON.stringify(profile)] } },
+        ],
+      };
+      expect(() => readUserProfile({ components })).toThrow(`change the ${own}.`);
+    },
+  );
+
+  it('gives the local users their own account, and only the notification service may manage users', () => {
+    const roles = readUserRoles(realm).map((each) => Object.values(each).join(' '));
+    expect(roles).toEqual([
+      'alice account manage-account',
+      'alice account view-profile',
+      'bob account manage-account',
+      'bob account view-profile',
+      'service-account-notification-service realm-management manage-users',
+    ]);
+    // Names go into a command line, so they are plain words.
+    const odd = { users: [{ username: 'alice; true', clientRoles: {} }] };
+    expect(() => readUserRoles(odd)).toThrow();
+    expect(APPLY_USER_ROLE_SCRIPT).toContain('--uusername "$2" --cclientid "$3" --rolename "$4"');
+  });
+});
+
 const tenancyClient = {
   clientId: 'tenancy-service',
   enabled: true,
@@ -114,6 +183,7 @@ describe("the services' own clients that infra:up applies (docs/adr/0034)", () =
     expect(clients.map((client) => [client.clientId, client.secretKey])).toEqual([
       ['tenancy-service', 'TENANCY_CLIENT_SECRET'],
       ['operator-service', 'OPERATOR_CLIENT_SECRET'],
+      ['notification-service', 'NOTIFICATION_CLIENT_SECRET'],
     ]);
     // Keycloak stores a client's name and description in 255 characters; a longer one fails the
     // creation of the client in a running realm, with an unknown error only.

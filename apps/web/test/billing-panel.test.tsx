@@ -85,16 +85,19 @@ describe('the billing panel', () => {
     const html = await render(none);
     expect(html).toContain('This tenant has no subscription.');
     expect(html).toContain('>Buy Team<');
-    expect(html).not.toContain('Cancel at period end');
+    expect(html).not.toContain('End the subscription');
     expect(html).not.toContain('Manage payment');
   });
 
-  it('shows the running subscription, when it renews, and offers to cancel or manage it', async () => {
+  it('shows the running subscription, when it renews, offers to manage it, and leads to where it ends', async () => {
     const html = await render(active);
     expect(html).toContain('Subscribed to Team');
     expect(html).toContain('data-testid="billing-status">Active<');
     expect(html).toContain('Renews on January 28, 2027.');
-    expect(html).toContain('>Cancel at period end<');
+    expect(html).toMatch(
+      /<a[^>]*href="\/t\/north\/settings\/danger-zone"[^>]*>End the subscription</,
+    );
+    expect(html).not.toContain('Keep renewing');
     expect(html).toContain('>Manage payment<');
     expect(html).not.toContain('Buy Team');
   });
@@ -106,7 +109,7 @@ describe('the billing panel', () => {
     });
     expect(html).toContain('Ends on January 28, 2027.');
     expect(html).toContain('>Keep renewing<');
-    expect(html).not.toContain('Cancel at period end');
+    expect(html).not.toContain('End the subscription');
   });
 
   it('offers to buy again once a subscription ended', async () => {

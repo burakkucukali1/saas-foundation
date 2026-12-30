@@ -2,6 +2,17 @@
 // `@workspace/ui/components/<name>`, as shadcn/ui's CLI writes it.
 export { Alert, AlertDescription, AlertTitle } from './components/alert.tsx';
 export {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from './components/alert-dialog.tsx';
+export {
   Header,
   NavLink,
   Sidebar,

@@ -56,6 +56,7 @@ describe('the navigation', () => {
         { key: 'overview', href: '/t/south', current: true },
         { key: 'roles', href: '/t/south#roles', current: false },
         { key: 'members', href: '/t/south#members', current: false },
+        { key: 'settings', href: '/t/south/settings/general', current: false },
       ],
     });
   });
@@ -76,7 +77,22 @@ describe('the navigation', () => {
       '/t/a%20b',
       '/t/a%20b#roles',
       '/t/a%20b#members',
+      '/t/a%20b/settings/general',
     ]);
+  });
+
+  it("marks the settings current on each of their pages, of the page's own tenant", () => {
+    for (const path of ['/t/south/settings', '/t/south/settings/danger-zone']) {
+      const { tenant } = navigationOf(path, tenants, true);
+      expect(tenant?.name, path).toBe('South');
+      expect(tenant?.items.filter((item) => item.current).map((item) => item.key)).toEqual([
+        'settings',
+      ]);
+    }
+    expect(navigationOf('/account/security', tenants, true).app[1]?.current).toBe(true);
+    expect(navigationOf('/t/south/settingsx', tenants, true).tenant?.items.at(-1)?.current).toBe(
+      false,
+    );
   });
 
   it('shows no tenant links without tenants', () => {

@@ -7,7 +7,7 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Today:** the realm has `registrationAllowed: false`, so a person without an account sees no "Register" link.
   Only users who can already sign in (created by an admin) can make a tenant through `POST /tenants`.
 - **Needed when:** the product opens sign-up to the public.
-- **Fix:** turn on `registrationAllowed` and `verifyEmail` (Keycloak already has a mail server and an email theme, ADR 0048; the theme needs the verification email's templates), apply the realm settings to an existing realm in `infra:up`, and add an e2e test that follows the verification email. Do it together with C, a per-email invitation limit (one address invited by many tenants), bot protection and a rate limit on registration, password reset, and a higher self-service concurrency bound (ADR 0039). Check that changing an email clears its verification. Medium; the Keycloak settings are unverified here.
+- **Fix:** turn on `registrationAllowed` and `verifyEmail` (Keycloak already has a mail server and an email theme, ADR 0048; the theme needs the verification email's templates), apply the realm settings to an existing realm in `infra:up`, and add an e2e test that follows the verification email. Do it together with C, a per-email invitation limit (one address invited by many tenants), bot protection and a rate limit on registration, password reset, and a higher self-service concurrency bound (ADR 0039). The realm's user profile lets only administrators edit an email address (ADR 0050): let a new user set theirs once, and nobody change it later without a new verification. Medium; the Keycloak settings are unverified here.
 - **See:** [ADR 0039](adr/0039-self-service-tenants.md), [Stage 34](stage-log.md#stage-34-self-service-onboarding-2026-12-28).
 
 ## B. Reserved slugs
@@ -41,3 +41,19 @@ Do later, when the product needs it. Each item was deferred on purpose; the link
 - **Needed when:** before the product is public. Review on 2027-03-31.
 - **Fix:** `src/app/global-error.tsx` with the theme's stylesheet, `retry` and a link back. It shows the message in every locale of the message files, each marked with its `lang`, since it cannot know the visitor's. Add a unit test like `test/error-boundaries.test.tsx`. Small.
 - **See:** [ADR 0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md), [Stage 43](stage-log.md#stage-43-test-gaps-and-image-packages-2026-12-29).
+
+## F. Deleting a tenant or an account
+
+- **Today:** neither exists. The danger zone of a tenant ends its subscription; the danger zone of an account is empty and says so.
+  An operator can remove a user in Keycloak's console, which leaves their memberships and roles behind.
+- **Needed when:** before the product is public: privacy law gives people a right to have their data deleted.
+- **Fix:** a tenant: a saga like provisioning (ADR 0015) that every service with tenant data takes part in, with a waiting period, a last export and an audit record that outlives it. An account: refuse while the user is the last owner of a tenant, end the memberships, clear their ID from `system_emails` in the notification service, then delete the user in Keycloak, with a recent sign-in and an email before and after. Both behind the danger zone's confirmation, typing the name. Large; needs ADRs on retention and backups.
+- **See:** [ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md), [Stage 46](stage-log.md#stage-46-settings-area-2026-12-30).
+
+## G. Narrower rights at Keycloak
+
+- **Today:** the notification service's account has `manage-users`, for one call: the password email. Whoever holds its secret can change any user of the realm.
+  A user's token that the web app sends to a service could also read and change that user's own Keycloak account while it lives (5 minutes).
+- **Needed when:** before the product is public. Review on 2027-03-31.
+- **Fix:** evaluate Keycloak's fine-grained admin permissions, to leave the service only the email and keep administrators out of its reach; if they cannot, put the call in a small service that does nothing else. Give the services a token without the `account` audience, and the Account API one of its own. Medium; needs an ADR.
+- **See:** [ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md), [Stage 46](stage-log.md#stage-46-settings-area-2026-12-30).

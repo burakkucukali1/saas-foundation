@@ -48,14 +48,17 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
   // Records every service's events, so it too starts before the e2e tenants are made.
   { name: 'audit', dir: 'services/audit', port: 'AUDIT_PORT' },
   // Hears of plan changes and members who leave from events, so it too starts first. Its emails go
-  // to Mailpit, which catches them all (infra/compose.yaml), or to Resend (docs/adr/0048).
+  // to Mailpit, which catches them all (infra/compose.yaml), or to Resend (docs/adr/0048). As its
+  // own client it has Keycloak send the password reset emails (docs/adr/0050).
   {
     name: 'notification',
     dir: 'services/notification',
     port: 'NOTIFICATION_PORT',
+    requires: ['NOTIFICATION_CLIENT_SECRET'],
     env: ({ ports }, dotenv) => ({
       ...notificationEmailEnv(localEmailProvider(dotenv), ports),
       EMAIL_DISPATCH_INTERVAL_MS: '500',
+      SERVICE_CLIENT_SECRET: dotenv['NOTIFICATION_CLIENT_SECRET'] ?? '',
     }),
   },
   // With the fake payment provider, whose hosted pages it serves itself: no keys, no money, and

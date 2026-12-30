@@ -115,7 +115,10 @@ describe('the local services', () => {
     const notificationEnv = localServiceEnv(notification, context, {
       NOTIFICATION_APP_PASSWORD: 'fictional-notification-app',
       RABBITMQ_NOTIFICATION_PASSWORD: 'fictional-notification-broker',
+      NOTIFICATION_CLIENT_SECRET: 'fictional-notification-client-secret',
     });
+    // Its own identity at Keycloak, for password reset emails (docs/adr/0050).
+    expect(notificationEnv['SERVICE_CLIENT_SECRET']).toBe('fictional-notification-client-secret');
     expect(notificationEnv['PORT']).toBe('15405');
     expect(notificationEnv['DATABASE_URL']).toBe(
       'postgresql://notification_app:fictional-notification-app@127.0.0.1:15432/notification',

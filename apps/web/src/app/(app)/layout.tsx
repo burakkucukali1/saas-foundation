@@ -7,6 +7,7 @@ import { myTenants, reportFailure } from '../../server/tenant-data.ts';
 import { AppNav } from '../_shell/app-nav.tsx';
 import { AppShell } from '../_shell/app-shell.tsx';
 import { LanguageSwitcher } from '../_shell/language-switcher.tsx';
+import { SettingsBackLink } from '../_shell/settings-back-link.tsx';
 import { ThemeToggle } from '../_shell/theme-toggle.tsx';
 import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 
@@ -44,7 +45,12 @@ export default async function AppLayout({
         menu: t('menu'),
         navigation: t('navigation'),
       }}
-      title={<Link href={APP_HOME}>{app('title')}</Link>}
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          <SettingsBackLink />
+          <Link href={APP_HOME}>{app('title')}</Link>
+        </span>
+      }
       actions={
         <div className="flex flex-wrap items-center gap-3">
           <LanguageSwitcher />

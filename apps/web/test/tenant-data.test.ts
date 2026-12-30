@@ -28,7 +28,8 @@ const {
   hostedPageFor,
   setCancelAtPeriodEnd,
   entitlementsOf,
-  notificationPanelOf,
+  emailSubscriptionOf,
+  notificationsOf,
   recentActivityOf,
   emailTenantName,
   subscribeByEmail,
@@ -183,37 +184,33 @@ const NOTIFICATIONS = {
   ],
 };
 
-describe('notificationPanelOf', () => {
-  it("reads the tenant's ten latest notifications and the user's subscription", async () => {
-    const sent = answerBy((url) =>
-      url.includes('/notifications')
-        ? { status: 200, body: NOTIFICATIONS }
-        : { status: 200, body: { subscribed: true, address: 'alice@example.test', locale: 'en' } },
-    );
-    expect(await notificationPanelOf(tenant)).toEqual({
-      notifications: NOTIFICATIONS,
-      subscription: { subscribed: true, address: 'alice@example.test', locale: 'en' },
-    });
-    expect(sent.map(({ method, url }) => `${method} ${url}`).sort()).toEqual([
-      'GET http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/email-subscription',
-      'GET http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/notifications?limit=10',
+const OWN = 'http://notification.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a';
+
+describe('notificationsOf and emailSubscriptionOf', () => {
+  it("read the tenant's ten latest notifications, and the user's subscription", async () => {
+    const subscription = { subscribed: true, address: 'alice@example.test', locale: 'en' };
+    const sent = answerBy((url) => ({
+      status: 200,
+      body: url.includes('/notifications') ? NOTIFICATIONS : subscription,
+    }));
+    expect(await notificationsOf(tenant)).toEqual(NOTIFICATIONS);
+    expect(await emailSubscriptionOf(tenant)).toEqual(subscription);
+    expect(sent.map(({ method, url }) => `${method} ${url}`)).toEqual([
+      `GET ${OWN}/notifications?limit=10`,
+      `GET ${OWN}/email-subscription`,
     ]);
   });
 
-  it('hides the panel from a user without the permission (403), which is no failure', async () => {
+  it.each([
+    ['notificationsOf', notificationsOf],
+    ['emailSubscriptionOf', emailSubscriptionOf],
+  ])('%s: a 403 hides it, which is no failure; anything else unexpected fails', async (_, read) => {
     answerBy(() => ({ status: 403, body: { title: 'Forbidden', status: 403 } }));
-    expect(await notificationPanelOf(tenant)).toBe('hidden');
-  });
-
-  it('fails on an answer that is not a list of notifications, or on any other error', async () => {
-    answerBy((url) =>
-      url.includes('/notifications')
-        ? { status: 200, body: { items: [{ id: 'not-a-uuid' }] } }
-        : { status: 200, body: { subscribed: false } },
-    );
-    await expect(notificationPanelOf(tenant)).rejects.toMatchObject({ status: 502 });
+    expect(await read(tenant)).toBe('hidden');
+    answerBy(() => ({ status: 200, body: { items: [{ id: 'not-a-uuid' }] } }));
+    await expect(read(tenant)).rejects.toMatchObject({ status: 502 });
     answerBy(() => ({ status: 500, body: { title: 'Internal', status: 500 } }));
-    await expect(notificationPanelOf(tenant)).rejects.toBeInstanceOf(ApiError);
+    await expect(read(tenant)).rejects.toBeInstanceOf(ApiError);
   });
 });
 

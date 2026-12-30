@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-30
+- Amended by: docs/adr/0050 (the notification service asks Keycloak for the password email, within limits)
 - Amends: [0021](0021-notifications.md) (HTML emails, permanent errors), [0026](0026-keycloak-login-theme.md) (an email theme beside the login theme), [0035](0035-invite-members-by-email.md) (the state of an invitation email is recorded, and it is tried up to three times), [0039](0039-self-service-tenants.md) (the welcome email is queued)
 
 ## Context
@@ -38,12 +39,12 @@ Rejected:
 ## Consequences
 
 - A provider switch touches one adapter and the configuration, not the emails.
-- Keycloak's emails have no row in our tables. Their failures are in Keycloak's log and events, and in the answer to the request that asked for them.
+- Keycloak's emails have no row in our tables, except the password emails users ask for in the app (ADR 0050). Their failures are in Keycloak's log and events, and in the answer to the request that asked for them.
 - Keycloak's `executeActions` email speaks of a password reset, the only action the foundation asks for by email. Another action needs its own text.
 - With Resend, a third party handles the invitation and password-reset links, and may keep sent emails where people with access to its dashboard can read them. So: use a key with sending access only, limit who can open the dashboard, and keep click tracking off for the domain, because it sends every link through a tracking host. What Resend keeps was not checked in its documentation.
 - With Resend set in `.env`, local runs keep the product's own limit of invitations a day, because the emails are real.
 - Keycloak stores its SMTP password in its database, as it does for any SMTP server.
-- Rows are kept without limit, like the notifications and deliveries of ADR 0021: retention is deferred with theirs. A failed row keeps its address until then. A `queued` row without an address that is older than a minute is an invitation whose outcome is unknown, because the process stopped during the send; the dispatcher leaves it alone.
+- Rows are kept without limit, like the notifications and deliveries of ADR 0021: retention is deferred with theirs. A failed row keeps its address until then. A `queued` row without an address that is older than a minute is an invitation or a password reset (ADR 0050) whose outcome is unknown, because the process stopped during the send or the identity provider did not answer in time; the dispatcher leaves it alone.
 - The migration must run before the new version starts. If it has not, sending fails before the provider is asked, so no email is sent twice.
 - A given-up email is sent again only by a person changing its row. There is no tool for it.
 - SMTP has no idempotency key: a connection lost after the server took the email can send it twice, as before.

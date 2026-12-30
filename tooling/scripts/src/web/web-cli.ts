@@ -65,6 +65,8 @@ try {
       env['E2E_TENANT_IDS'] = JSON.stringify(await provisionE2eTenants(context, dotenv));
       // A new user without a tenant, for the self-service test (docs/adr/0039).
       env['E2E_SIGNUP_USER'] = createSignupUser(context, dotenv);
+      // And one whose password a test changes (docs/adr/0050).
+      env['E2E_PASSWORD_USER'] = createSignupUser(context, dotenv, 'password');
     }
     console.log(`Web app: http://localhost:${String(context.ports.WEB_PORT)}`);
     // Fixed command lines (no user input), run through the shell so pnpm resolves on Windows too.

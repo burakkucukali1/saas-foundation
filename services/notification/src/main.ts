@@ -6,7 +6,11 @@
 // (docs/adr/0021).
 import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createAccessTokenVerifier } from '@workspace/auth';
+import {
+  clientCredentialsTokens,
+  createAccessTokenVerifier,
+  serviceClientId,
+} from '@workspace/auth';
 import { createAccessClient, startDecisionCacheInvalidation } from '@workspace/authz';
 import { loadConfigOrExit } from '@workspace/config';
 import {
@@ -22,9 +26,11 @@ import { startConsumer } from '@workspace/messaging';
 import { shutdownTelemetry } from '@workspace/telemetry';
 import { invitationEmails } from './application/invitation-emails.ts';
 import { dispatchDue, notificationUseCases } from './application/notifications.ts';
+import { passwordResetEmails } from './application/password-reset-emails.ts';
 import { dispatchSystemEmails, systemEmails } from './application/system-emails.ts';
 import { emailProvider, SERVICE_NAME, serviceConfig } from './config.ts';
 import { createEmailSender } from './infrastructure/email-provider.ts';
+import { keycloakPasswordResetSender } from './infrastructure/keycloak-password-reset.ts';
 import {
   postgresDeliveryQueue,
   postgresNotificationInbox,
@@ -32,6 +38,7 @@ import {
 } from './infrastructure/postgres-notifications.ts';
 import {
   postgresDirectEmailLog,
+  postgresPasswordResetLog,
   postgresSystemEmailQueue,
 } from './infrastructure/postgres-system-emails.ts';
 import { createServiceApp } from './presentation/http/app.ts';
@@ -100,6 +107,14 @@ const invalidation = startDecisionCacheInvalidation({
   logger,
 });
 
+/** An email's outcome that could not be recorded: the email's own result stands. */
+const onLogFailure = (error: unknown): void => {
+  logger.warn(
+    { error: error instanceof Error ? error.name : 'unknown' },
+    'the outcome of an email could not be recorded',
+  );
+};
+
 const app = createServiceApp({
   logger,
   notifications,
@@ -110,12 +125,22 @@ const app = createServiceApp({
     clock,
     newId: randomUUID,
     sleep: (ms) => sleep(ms),
-    onLogFailure: (error) => {
-      logger.warn(
-        { error: error instanceof Error ? error.name : 'unknown' },
-        'the outcome of an invitation email could not be recorded',
-      );
-    },
+    onLogFailure,
+  }),
+  // Keycloak makes the link and sends the email; this service limits and records it (docs/adr/0050).
+  passwordResets: passwordResetEmails({
+    sender: keycloakPasswordResetSender({
+      issuer: config.OIDC_ISSUER,
+      tokens: clientCredentialsTokens({
+        issuer: config.OIDC_ISSUER,
+        clientId: serviceClientId(SERVICE_NAME),
+        clientSecret: config.SERVICE_CLIENT_SECRET,
+      }),
+    }),
+    log: postgresPasswordResetLog(pool),
+    clock,
+    newId: randomUUID,
+    onLogFailure,
   }),
   systemEmails: systemEmails({ queue: systemQueue, clock, newId: randomUUID }),
   verifier: createAccessTokenVerifier({

@@ -4,6 +4,7 @@
 import { withSettingsTransaction } from '@workspace/db';
 import type pg from 'pg';
 import { z } from 'zod';
+import type { PasswordResetLog } from '../application/password-reset-emails.ts';
 import type {
   DirectEmailLog,
   DueSystemEmail,
@@ -53,7 +54,7 @@ function inTransaction<T>(pool: pg.Pool, work: (client: pg.PoolClient) => Promis
 
 /** Stores an outcome. A sent email keeps neither its address nor its facts. */
 async function store(client: pg.PoolClient, id: string, outcome: DeliveryOutcome): Promise<void> {
-  await client.query(
+  const result = await client.query(
     `UPDATE system_emails
         SET status = $2, attempts = $3, sent_at = $4, next_attempt_at = COALESCE($5, next_attempt_at),
             last_error = $6, failure = $7,
@@ -70,6 +71,7 @@ async function store(client: pg.PoolClient, id: string, outcome: DeliveryOutcome
       outcome.status === 'failed' ? outcome.failure : null,
     ],
   );
+  if (result.rowCount !== 1) throw new Error('no such email');
 }
 
 export function postgresSystemEmailQueue(pool: pg.Pool): SystemEmailQueue {
@@ -141,6 +143,41 @@ export function postgresDirectEmailLog(pool: pg.Pool): DirectEmailLog {
            VALUES ($1, $2, $3, $4, now())`,
           [entry.id, entry.tenantId, entry.kind, entry.locale],
         );
+      });
+    },
+    finish(id, outcome) {
+      return inTransaction(pool, (client) => store(client, id, outcome));
+    },
+  };
+}
+
+const createdRow = z.object({ created_at: z.date() });
+
+export function postgresPasswordResetLog(pool: pg.Pool): PasswordResetLog {
+  return {
+    admit({ id, subject, locale, at, since }, decide) {
+      return inTransaction(pool, async (client) => {
+        // One user's requests wait for each other here, so two at once cannot both be the last allowed.
+        // Not for long: a holder that hangs must not keep the pool's connections.
+        await client.query("SET LOCAL lock_timeout = '5s'");
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          `password-reset:${subject}`,
+        ]);
+        const result = await client.query(
+          `SELECT created_at FROM system_emails
+            WHERE subject = $1 AND kind = 'password-reset' AND status <> 'failed' AND created_at > $2
+            ORDER BY created_at DESC`,
+          [subject, since],
+        );
+        const admission = decide(result.rows.map((row) => createdRow.parse(row).created_at));
+        if (admission === 'admitted') {
+          await client.query(
+            `INSERT INTO system_emails (id, subject, kind, locale, next_attempt_at, created_at)
+             VALUES ($1, $2, 'password-reset', $3, $4, $4)`,
+            [id, subject, locale, at],
+          );
+        }
+        return admission;
       });
     },
     finish(id, outcome) {

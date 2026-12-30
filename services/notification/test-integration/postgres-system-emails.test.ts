@@ -19,8 +19,10 @@ import {
 } from '../src/application/system-emails.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { FIRST_RETRY_DELAY_MS } from '../src/domain/notification.ts';
+import { admitReset } from '../src/domain/password-reset.ts';
 import {
   postgresDirectEmailLog,
+  postgresPasswordResetLog,
   postgresSystemEmailQueue,
   SYSTEM_EMAILS_SETTING,
   UNREADABLE,
@@ -218,6 +220,99 @@ describe('the record of an email that is sent at once', () => {
     expect(await postgresSystemEmailQueue(app()).due(1000, farFuture)).not.toContain(id);
     await log.finish(id, { status: 'failed', attempts: 3, error: 'E', failure: 'exhausted' });
     expect(await rowOf(id)).toMatchObject({ status: 'failed', attempts: 3, failure: 'exhausted' });
+  });
+});
+
+describe('the record of the password reset emails', () => {
+  const entry = (subject: string, at = START) => ({
+    id: randomUUID(),
+    subject,
+    locale: 'de' as const,
+    at,
+    since: new Date(at.getTime() - 24 * 60 * 60 * 1000),
+  });
+
+  it("decides on the user's own earlier emails that did not fail, within the window", async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const old = entry(subject, new Date(START.getTime() - 25 * 60 * 60 * 1000));
+    const failed = entry(subject, new Date(START.getTime() - 60_000));
+    const sent = entry(subject, new Date(START.getTime() - 120_000));
+    for (const each of [old, failed, sent, entry(`reset-${randomUUID()}`)]) {
+      expect(await log.admit(each, () => 'admitted')).toBe('admitted');
+    }
+    await log.finish(failed.id, {
+      status: 'failed',
+      attempts: 1,
+      error: 'E',
+      failure: 'exhausted',
+    });
+    await log.finish(sent.id, { status: 'sent', attempts: 1, at: START });
+    let seen: readonly Date[] = [];
+    const refused = entry(subject);
+    const answer = await log.admit(refused, (earlier) => {
+      seen = earlier;
+      return 'too-soon';
+    });
+    expect(answer).toBe('too-soon');
+    expect(seen).toEqual([sent.at]);
+    // A refused request leaves no row, and a recorded one is never the dispatcher's.
+    expect(await rowOf(refused.id)).toBeUndefined();
+    expect(await rowOf(sent.id)).toMatchObject({ status: 'sent', address: null, params: {} });
+    const farFuture = new Date('2100-01-01T00:00:00.000Z');
+    expect(await postgresSystemEmailQueue(app()).due(1000, farFuture)).not.toContain(old.id);
+  });
+
+  it('decides two requests of one user at once one after the other', async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        log.admit(entry(subject), (earlier) => (earlier.length === 0 ? 'admitted' : 'too-soon')),
+      ),
+    );
+    expect(answers.filter((answer) => answer === 'admitted')).toHaveLength(1);
+  });
+
+  it('lets one of several requests at once be the fifth of the day, and none the sixth', async () => {
+    const log = postgresPasswordResetLog(app());
+    const subject = `reset-${randomUUID()}`;
+    const minutesAgo = (minutes: number): Date => new Date(START.getTime() - minutes * 60_000);
+    for (const minutes of [40, 30, 20, 10]) {
+      await log.admit(entry(subject, minutesAgo(minutes)), () => 'admitted');
+    }
+    const answers = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        log.admit(entry(subject), (earlier) => admitReset(earlier, START)),
+      ),
+    );
+    expect(answers.toSorted()).toEqual(['admitted', ...Array<string>(4).fill('daily-limit')]);
+  });
+
+  it('refuses to record the outcome of an email it does not have', async () => {
+    const log = postgresPasswordResetLog(app());
+    await expect(
+      log.finish(randomUUID(), { status: 'sent', attempts: 1, at: START }),
+    ).rejects.toThrow('no such email');
+  });
+
+  it("uses the partial index for the limit's query", async () => {
+    const plan = await withSettingsTransaction(
+      app(),
+      { [SYSTEM_EMAILS_SETTING]: 'on' },
+      async (client) => {
+        // A small table: without this the planner may scan it whole, which proves nothing.
+        await client.query('SET LOCAL enable_seqscan = off');
+        const result = await client.query<{ 'QUERY PLAN': string }>(
+          `EXPLAIN SELECT created_at FROM system_emails
+            WHERE subject = $1 AND kind = 'password-reset' AND status <> 'failed' AND created_at > $2
+            ORDER BY created_at DESC`,
+          ['user-a', START],
+        );
+        return result.rows.map((row) => row['QUERY PLAN']).join('\n');
+      },
+    );
+    expect(plan).toContain('system_emails_subject_idx');
   });
 });
 

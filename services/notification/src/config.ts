@@ -35,6 +35,12 @@ export const serviceConfig = z
      */
     ACCESS_URL: accessUrl,
     /**
+     * The secret of this service's own Keycloak client, `notification-service` (client credentials
+     * only): with it Keycloak emails a user the link to choose a new password (docs/adr/0050). Its
+     * account may manage the realm's users, so never log it.
+     */
+    SERVICE_CLIENT_SECRET: z.string().min(16),
+    /**
      * Resend's API key: set, every email goes through Resend, and SMTP_URL is not used
      * (docs/adr/0048). A secret, from the generated .env or the deployment's secret store. Empty
      * is the same as not set.

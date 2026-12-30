@@ -5,9 +5,12 @@ import { Button } from '@workspace/ui';
 import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import { useLocale, useTranslations } from 'next-intl';
 import { useState, type ReactNode } from 'react';
-import { emailLocaleOf } from '../../../../lib/notification.ts';
-import { emailSubscriptionSchema, type EmailSubscription } from '../../../../lib/tenant-schemas.ts';
-import { useToasts } from '../../../_shell/use-toasts.ts';
+import { emailLocaleOf } from '../../../../../../lib/notification.ts';
+import {
+  emailSubscriptionSchema,
+  type EmailSubscription,
+} from '../../../../../../lib/tenant-schemas.ts';
+import { useToasts } from '../../../../../_shell/use-toasts.ts';
 
 // The user's choice to get the tenant's notifications by email, changed through the
 // backend-for-frontend (/api/tenants/.../email-subscription). The browser sends the language only:

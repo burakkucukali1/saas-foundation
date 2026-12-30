@@ -104,14 +104,21 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 ## Add a frontend page
 
 1. Pages live under `apps/web/src/app`, in two route groups ([ADR 0042](adr/0042-public-pages-and-the-app-area.md)): public pages (the landing page at `/`) under `(public)/`, with a header only; signed-in pages under `(app)/`, with the sidebar. Tenant pages go under `src/app/(app)/t/[tenantSlug]/`. A signed-in user's home is `/app`.
-2. A page gets data only through `src/server/session.ts` and `src/server/tenant-data.ts`, which never return tokens. `pages-get-no-tokens` (`pnpm check:deps`) enforces this.
+2. A page gets data only through `src/server/session.ts`, `src/server/tenant-data.ts` and `src/server/account-data.ts`, which never return tokens. `pages-get-no-tokens` (`pnpm check:deps`) enforces this.
 3. Resolve the tenant through the tenancy service (as `/t/[tenantSlug]/page.tsx` does); never trust a tenant id from the browser.
-4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts`, which adds the user's token and uses `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.
+4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts` and the user's account through `src/server/account-data.ts`. Both use `src/server/service-client.ts`, which adds the user's token to `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.
 5. Style only with token classes and `@workspace/ui` components; literal colors and lengths fail lint (`theme/no-literal-styles`).
 6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale.
 7. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).
+
+### Add a setting
+
+1. Pick the section: General (basics and preferences), Profile, Security, or Danger zone (what ends or deletes something). The pages are in `apps/web/src/app/(app)/t/[tenantSlug]/settings/` and `apps/web/src/app/(app)/account/`; what both share is in `(app)/_settings/` ([ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md)).
+2. Put it in a `Card` with a title and one line that explains it, and show what it does when its data is missing, hidden from the role, or could not be loaded.
+3. An action that ends or deletes something asks first with `AlertDialog`; see `settings/danger-zone/cancel-subscription.tsx`.
+4. A new section is a key in `SETTINGS_SECTIONS` (`apps/web/src/lib/settings.ts`), an icon in `settings-nav.tsx`, its words in every locale, and a page at both addresses.
 
 ### Show the result of an action
 

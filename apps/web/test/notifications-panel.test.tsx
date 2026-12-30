@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LOCALES } from '../src/i18n/locales.ts';
 import { emailLocaleOf, notificationText } from '../src/lib/notification.ts';
 import { EMAIL_LOCALES } from '../src/lib/tenant-schemas.ts';
-import type { NotificationPanelData } from '../src/server/tenant-data.ts';
+import type { EmailSubscription, Notifications } from '../src/lib/tenant-schemas.ts';
 
 // The notifications panel with the real messages; next-intl's server helpers stand in for the
 // request's locale and time zone. The email switch is a client component: here it renders its
@@ -63,9 +63,16 @@ vi.mock('@tanstack/react-query', () => ({
 const { NotificationsPanel } =
   await import('../src/app/(app)/t/[tenantSlug]/notifications-panel.tsx');
 
-async function render(data: NotificationPanelData | undefined): Promise<string> {
-  const element: ReactNode = await NotificationsPanel({ tenantSlug: 'north', data });
+const { EmailSubscriptionSwitch } =
+  await import('../src/app/(app)/t/[tenantSlug]/settings/general/email-subscription-switch.tsx');
+
+async function render(notifications: Notifications | undefined): Promise<string> {
+  const element: ReactNode = await NotificationsPanel({ tenantSlug: 'north', notifications });
   return renderToStaticMarkup(element);
+}
+
+function renderSwitch(initial: EmailSubscription): string {
+  return renderToStaticMarkup(<EmailSubscriptionSwitch tenantSlug="north" initial={initial} />);
 }
 
 const planChanged = {
@@ -82,9 +89,9 @@ afterEach(() => {
 });
 
 describe('the notifications panel', () => {
-  it('explains a refusal for an account without a verified address, and other failures', async () => {
+  it('explains a refusal for an account without a verified address, and other failures', () => {
     const error = vi.spyOn(toast, 'error').mockReturnValue('id');
-    await render({ notifications: { items: [] }, subscription: { subscribed: false } });
+    renderSwitch({ subscribed: false });
     const [change] = failed;
     change?.(new ApiError(422));
     expect(error).toHaveBeenLastCalledWith('Your account has no verified email address.');
@@ -94,9 +101,9 @@ describe('the notifications panel', () => {
     );
   });
 
-  it('says in a toast whether the emails start or stop', async () => {
+  it('says in a toast whether the emails start or stop', () => {
     const success = vi.spyOn(toast, 'success').mockReturnValue('id');
-    await render({ notifications: { items: [] }, subscription: { subscribed: false } });
+    renderSwitch({ subscribed: false });
     worked[0]?.({ subscribed: true, address: 'alice@example.test' });
     expect(success).toHaveBeenLastCalledWith('You now get these notifications by email.');
     worked[0]?.({ subscribed: false });
@@ -105,20 +112,20 @@ describe('the notifications panel', () => {
 
   it('lists each notification with its text and time, in UTC', async () => {
     const html = await render({
-      notifications: {
-        items: [
-          planChanged,
-          {
-            id: '0f000000-0000-4000-8000-000000000001',
-            kind: 'limit-reached',
-            params: { meter: 'members', limit: 3000 },
-            occurredAt: '2026-12-19T10:00:00.000Z',
-          },
-        ],
-      },
-      subscription: { subscribed: false },
+      items: [
+        planChanged,
+        {
+          id: '0f000000-0000-4000-8000-000000000001',
+          kind: 'limit-reached',
+          params: { meter: 'members', limit: 3000 },
+          occurredAt: '2026-12-19T10:00:00.000Z',
+        },
+      ],
     });
     expect(html).toContain('data-testid="tenant-notifications"');
+    // The email switch is in the settings; the panel leads there.
+    expect(html).toContain('href="/t/north/settings/general"');
+    expect(html).not.toContain('data-testid="email-subscription"');
     expect(html).toContain('The plan changed from free to standard.');
     expect(html).toContain('The limit for members (3,000) is reached.');
     expect(html).toContain('data-kind="plan-changed"');
@@ -126,32 +133,23 @@ describe('the notifications panel', () => {
   });
 
   it('says when there is nothing yet, and when the service did not answer', async () => {
-    expect(
-      await render({ notifications: { items: [] }, subscription: { subscribed: false } }),
-    ).toContain('No notifications yet.');
+    expect(await render({ items: [] })).toContain('No notifications yet.');
     const failed = await render(undefined);
     expect(failed).toContain('The notifications could not be loaded.');
-    expect(failed).not.toContain('data-testid="email-subscription"');
   });
 
-  it('offers to email them, or names the address they go to', async () => {
-    const off = await render({ notifications: { items: [] }, subscription: { subscribed: false } });
+  it('offers to email them, or names the address they go to', () => {
+    const off = renderSwitch({ subscribed: false });
     expect(off).toContain('You do not get these notifications by email.');
     expect(off).toContain('Email me these notifications');
-    const on = await render({
-      notifications: { items: [] },
-      subscription: { subscribed: true, address: 'alice@example.test', locale: 'en' },
-    });
+    const on = renderSwitch({ subscribed: true, address: 'alice@example.test', locale: 'en' });
     expect(on).toContain('You get these notifications by email at alice@example.test.');
     expect(on).toContain('Stop the emails');
   });
 
   it('escapes what the services send', async () => {
     const html = await render({
-      notifications: {
-        items: [{ ...planChanged, params: { plan: '<b>x</b>', previousPlan: 'free' } }],
-      },
-      subscription: { subscribed: false },
+      items: [{ ...planChanged, params: { plan: '<b>x</b>', previousPlan: 'free' } }],
     });
     expect(html).not.toContain('<b>x</b>');
     expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');

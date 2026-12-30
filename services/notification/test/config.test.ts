@@ -7,6 +7,7 @@ const base = {
   RABBITMQ_URL: 'amqp://notification:placeholder@broker:5672',
   OIDC_ISSUER: 'https://keycloak.example.test/realms/example',
   ACCESS_URL: 'http://access:3000',
+  SERVICE_CLIENT_SECRET: 'fictional-notification-client-secret',
   SMTP_URL: 'smtp://mail.example.test:587',
   EMAIL_FROM: 'notifications@example.test',
 };

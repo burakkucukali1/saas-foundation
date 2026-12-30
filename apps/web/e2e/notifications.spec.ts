@@ -17,6 +17,9 @@ async function mailsTo(address: string, subject: string): Promise<string[]> {
     .map((mail) => mail.id);
 }
 
+/** Where bob chooses to get West's notifications by email (docs/adr/0050). */
+const GENERAL = `/t/${WEST.slug}/settings/general`;
+
 async function emailSwitch(page: Page): Promise<'on' | 'off'> {
   const state = page.getByTestId('email-subscription').locator('[data-subscribed]');
   await expect(state).toBeVisible();
@@ -32,6 +35,9 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
   await expect(page.getByTestId('tenant-name')).toHaveText(WEST.name);
   await expect(page.getByRole('heading', { name: 'Notifications' })).toBeVisible();
 
+  const current = (await page.getByTestId('tenant-plan').textContent())?.trim().toLowerCase();
+  await page.getByRole('link', { name: 'Get them by email' }).click();
+
   // From a known state: no emails, then ask for them.
   if ((await emailSwitch(page)) === 'on') {
     await page.getByRole('button', { name: 'Stop the emails' }).click();
@@ -45,7 +51,6 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
     ).toBeVisible();
 
     // Whatever plan West is on, move it to another one.
-    const current = (await page.getByTestId('tenant-plan').textContent())?.trim().toLowerCase();
     const next = current === 'standard' ? 'free' : 'standard';
     const expectedSubject = `${WEST.name}: plan changed to ${next}`;
     const before = new Set(await mailsTo('bob@example.test', expectedSubject));
@@ -63,6 +68,7 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
       .toBe(1);
 
     // And the page lists it.
+    await page.goto(`/t/${WEST.slug}`);
     await expect
       .poll(
         async () => {
@@ -74,6 +80,7 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
       .toContain(`The plan changed from ${current ?? ''} to ${next}.`);
 
     // Leave as found: no emails.
+    await page.goto(GENERAL);
     await page.getByRole('button', { name: 'Stop the emails' }).click();
     await expect(page.getByText('You do not get these notifications by email.')).toBeVisible();
   } finally {
@@ -151,7 +158,7 @@ test('the email subscription refuses requests from another site, as a form, or o
   expect(foreignDelete.status()).toBe(403);
   expect((await page.request.delete(url)).status()).toBe(403);
   // Nothing above subscribed bob.
-  await page.reload();
+  await page.goto(GENERAL);
   await expect(page.getByTestId('email-subscription').locator('[data-subscribed]')).toHaveAttribute(
     'data-subscribed',
     'false',

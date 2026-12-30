@@ -1,20 +1,29 @@
-import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
+import {
+  Alert,
+  Button,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from '@workspace/ui';
+import Link from 'next/link';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { notificationText } from '../../../../lib/notification.ts';
-import type { NotificationPanelData } from '../../../../server/tenant-data.ts';
-import { EmailSubscriptionSwitch } from './email-subscription-switch.tsx';
+import { settingsHref } from '../../../../lib/settings.ts';
+import type { Notifications } from '../../../../lib/tenant-schemas.ts';
 
 // The tenant's latest notifications, rendered on the server from the notification service's answer,
-// and the user's choice to get them by email (docs/adr/0021).
+// (docs/adr/0021). The user's choice to get them by email is in the settings (docs/adr/0050).
 
 export async function NotificationsPanel({
   tenantSlug,
-  data,
+  notifications,
 }: {
   readonly tenantSlug: string;
   /** Undefined when the notification service did not answer; the panel says so. */
-  readonly data: NotificationPanelData | undefined;
+  readonly notifications: Notifications | undefined;
 }): Promise<ReactNode> {
   const t = await getTranslations('tenant.notifications');
   const format = await getFormatter();
@@ -25,15 +34,15 @@ export async function NotificationsPanel({
         <CardDescription>{t('description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        {data === undefined ? (
+        {notifications === undefined ? (
           <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : (
           <>
-            {data.notifications.items.length === 0 ? (
+            {notifications.items.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t('empty')}</p>
             ) : (
               <ol className="flex flex-col gap-2 text-sm" data-testid="tenant-notifications">
-                {data.notifications.items.map((notification) => {
+                {notifications.items.map((notification) => {
                   const text = notificationText(notification);
                   return (
                     <li
@@ -59,7 +68,9 @@ export async function NotificationsPanel({
                 })}
               </ol>
             )}
-            <EmailSubscriptionSwitch tenantSlug={tenantSlug} initial={data.subscription} />
+            <Button asChild variant="link" className="self-start px-0">
+              <Link href={settingsHref({ tenantSlug }, 'general')}>{t('toSettings')}</Link>
+            </Button>
           </>
         )}
       </CardContent>

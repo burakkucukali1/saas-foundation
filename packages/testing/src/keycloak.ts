@@ -30,14 +30,15 @@ export interface TestKeycloak {
   issuer(realm?: string): string;
   /**
    * Password of the fictional users alice and bob, the web client's secret, and the secret of the
-   * tenancy service's own client (`tenancy-service`, docs/adr/0034) and of the operator's client
-   * (`operator-service`, docs/adr/0038).
+   * tenancy service's own client (`tenancy-service`, docs/adr/0034), of the operator's client
+   * (`operator-service`, docs/adr/0038) and of the notification service's (docs/adr/0050).
    */
   readonly secrets: {
     readonly testUserPassword: string;
     readonly webClientSecret: string;
     readonly tenancyClientSecret: string;
     readonly operatorClientSecret: string;
+    readonly notificationClientSecret: string;
   };
   /**
    * Logs a user in through the authorization code flow with PKCE, as a browser would (login form,
@@ -166,6 +167,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
     webClientSecret: randomBytes(24).toString('base64url'),
     tenancyClientSecret: randomBytes(24).toString('base64url'),
     operatorClientSecret: randomBytes(24).toString('base64url'),
+    notificationClientSecret: randomBytes(24).toString('base64url'),
   };
   const container = await new GenericContainer(service.image)
     .withCommand(['start-dev', '--import-realm'])
@@ -177,6 +179,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
       WEB_CLIENT_SECRET: secrets.webClientSecret,
       TENANCY_CLIENT_SECRET: secrets.tenancyClientSecret,
       OPERATOR_CLIENT_SECRET: secrets.operatorClientSecret,
+      NOTIFICATION_CLIENT_SECRET: secrets.notificationClientSecret,
       WEB_PORT: String(options.webPort ?? 3000),
     })
     .withCopyFilesToContainer([

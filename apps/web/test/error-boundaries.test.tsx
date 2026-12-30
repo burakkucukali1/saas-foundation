@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 
 // The error boundaries of the app (docs/adr/0042, 0047): the root one, and one in each frame, the
-// public pages' and the app area's. Next.js puts a segment's error.tsx inside that segment's
+// public pages', the app area's and the settings'. Next.js puts a segment's error.tsx inside that segment's
 // layout, so a frame's own boundary shows the message inside the frame. No page fails on a request
 // a test can make, and a route that fails on purpose would ship in the production build, so these
 // tests render each boundary with the props Next.js passes, and the real messages of every
@@ -66,7 +66,7 @@ interface BoundaryProps {
 function framesWithLayout(): string[] {
   return readdirSync(APP, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name === 'layout.tsx')
-    .map((entry) => path.relative(APP, entry.parentPath))
+    .map((entry) => path.relative(APP, entry.parentPath).replaceAll('\\', '/'))
     .sort();
 }
 
@@ -77,7 +77,10 @@ async function boundaryOf(frame: string): Promise<ComponentType<BoundaryProps>> 
   return module.default;
 }
 
-const FRAMES = ['', '(app)', '(public)'];
+const FRAMES = ['', '(app)', '(app)/account', '(app)/t/[tenantSlug]/settings', '(public)'];
+
+// Imported once before the tests: a cold import on a busy machine takes longer than a test may.
+await Promise.all(FRAMES.map(boundaryOf));
 
 function render(
   Boundary: ComponentType<BoundaryProps>,
