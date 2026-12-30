@@ -58,9 +58,13 @@ The PR and merge commands are allowed in Bash only; their PowerShell forms stay 
 **Workflow:**
 
 1. Before merging, Claude confirms with `gh pr view stage/<name> --json baseRefName,headRefName,isCrossRepository` that the base is `main` and that the pull request does not come from a fork.
-2. After a merge, Claude runs `git switch main` and `git pull`, deletes the local stage branch (`git branch -d`), runs `git fetch --prune`, and starts the next stage as planned (docs/adr/0030).
+2. After a merge, Claude runs `git switch main` and `git pull`, deletes the local stage branch (`git branch -d`), and runs `git fetch --prune` (docs/adr/0030). Then it waits for the CI run on `main` (added on 2026-12-30: a run on `main` had failed unnoticed after its pull request's run passed):
+   - It finds the run of the merge commit with `gh run list` and reads its result with `gh run view`. Both only read.
+   - It reports the run's link and result in its report of the stage to the user. The stage log cannot hold them, since it lands with the merge.
+   - If the run is green, it starts the next stage as planned.
+   - If the run is red, it stops all other work, looks for the cause by reading only, and reports to the user. It does not run it again (`gh run rerun` stays refused) and, unlike in step 4, does not start a fix by itself.
 3. Claude appends a short summary of each stage to `docs/stage-log.md`: what changed, decisions taken, what is deferred. The summary goes into the stage's own pull request, so it lands with the merge, because `main` is never written directly.
-4. When CI is red, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
+4. When CI is red on a pull request, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
 5. Claude also stops and waits when a step needs a task only the user can do, or a decision that cannot be undone.
 6. Releases (docs/adr/0018) are the user's.
    - Claude never pushes or creates a tag and never creates a GitHub release; the guard allows no tag refspec, and `gh release create` writes.

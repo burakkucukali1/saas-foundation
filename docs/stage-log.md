@@ -2819,3 +2819,29 @@ The CI run on `main` after Stage 50 (52761416484) failed, though the pull reques
 
 - ADR 0014 does not ask for a look at the CI run on `main` after a merge, which is how this failure went unnoticed. Adding that step is the user's decision.
 - Test, low: nothing enforces that a new package with a Keycloak gets a step of its own.
+
+## Checking the CI run on `main` after a merge (2026-12-30)
+
+**What changed**
+
+- ADR 0014 and `CLAUDE.md`: after every merge, Claude waits for the CI run of the merge commit on `main`, reads its result, and reports its link and result. The next stage starts only when it is green.
+- When that run is red, Claude stops all other work, diagnoses by reading only, and reports to the user. It neither runs it again nor starts a fix by itself.
+
+**Decisions** (the user's, amending ADR 0014)
+
+- This closes the item deferred in the entry above. The hook does not change: `gh run list` and `gh run view` were allowed already, and `gh run rerun` stays refused.
+
+**Checks**
+
+- `pnpm verify`: OK. Documents only, so no other suite was run locally.
+
+**Reviews** (architecture, security, database, test: no critical, high or medium)
+
+- The lows are listed below, since this change was to hold the rule and nothing else.
+
+**Deferred**
+
+- The rule is a working agreement; the hook cannot check it.
+- Architecture and test, low: a second merge cancels the first one's run on `main`, and the rule names only green and red. The next stage waits then too, since it needs a green run.
+- Test, low: no test names `gh run list`, which the hook allows.
+- Architecture and test, low: the working-process row in `docs/architecture.md` does not mention the new step.
