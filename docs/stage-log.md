@@ -2728,3 +2728,59 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Security, low: whoever writes a link can choose which of the results the page says; it shows the real state beside it.
 - Security, low: that Keycloak asks for a new sign-in after 5 minutes is checked as a setting, not by waiting.
 - Architecture, low: the service stops only after the lookup it is in, and with two replicas the logged number of queued notices can be too high.
+
+## Stage 50: consistency and the feature list (2026-12-30)
+
+Last of the seven stages that began with Stage 44.
+
+**Already there**
+
+- The frame, the settings navigation, cards, the theme from one file, and axe checks in light and dark in most browser tests.
+- No reference screenshots reached this session, so the look follows the written list.
+
+**What changed**
+
+- One part for what repeats: a page header, form fields from shadcn/ui's `Field`, a role badge, status badges and an empty state. Every page of the app area uses them.
+- The app and its emails say "workspace" ("Arbeitsbereich"). Code, APIs, events and the handbook keep "tenant".
+- Deleting a role asks first.
+- The workspace select is named "Switch workspace", because a group of the sidebar is already called "Workspace".
+- `apps/web/e2e/pages.spec.ts` measures that titles, cards, fields and buttons are alike on all pages.
+
+**Decisions** (ADR 0054)
+
+- Users read "workspace"; contracts are not renamed.
+- What takes something away for good asks first. Withdrawing an invitation does not: one can invite again.
+
+**The feature list** (files under `apps/web/e2e` unless a path is given)
+
+| Area                                 | Result                                           | Evidence                                                                                |
+| ------------------------------------ | ------------------------------------------------ | --------------------------------------------------------------------------------------- |
+| Email service                        | Done; sending through the real Resend is not run | `services/notification/test`, `packages/email-layout`, `self-service.spec.ts`, ADR 0048 |
+| Toasts                               | Done                                             | `toasts.spec.ts`, `apps/web/test/use-toasts.test.tsx`, ADR 0049                         |
+| Settings area                        | Done                                             | `settings.spec.ts`, ADR 0050                                                            |
+| Deleting a workspace or an account   | Not done: neither exists in the foundation       | [Future work F](future-work.md)                                                         |
+| App shell                            | Done                                             | `shell.spec.ts`, `layout.spec.ts`, `language.spec.ts`, ADR 0051                         |
+| Members                              | Done                                             | `members.spec.ts`, ADR 0052                                                             |
+| Two-factor authentication            | Done, with the setup on Keycloak's pages         | `two-factor.spec.ts`, ADR 0053                                                          |
+| One look                             | Done from the written list                       | `pages.spec.ts`, ADR 0054                                                               |
+| Match with the reference screenshots | Not done: there was nothing to compare with      | None                                                                                    |
+| Loading states                       | Done without `loading.tsx`                       | A spinner in the link, texts in the panels, waiting buttons (ADR 0050)                  |
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm web:e2e`: 89 of 89. `pnpm ui:test`: 62 of 62.
+- `pnpm test:integration`: 14 of 14 tasks. `pnpm copy:drill`: OK.
+- `pnpm infra:test` and `pnpm images:scan`: not run; no realm, Dockerfile or dependency changed. CI runs them.
+- All of them ran with the review fixes.
+
+**Reviews** (architecture, security, database, test: no critical or high; the fixes were checked by the suites, not reviewed again)
+
+- Architecture, medium, and security, low, fixed: ADR 0054 claimed more than was true about questions before destructive actions and about empty states.
+- Test, mediums fixed: no test failed when a text said "tenant" again, the comparison of buttons was too loose, and the badges' looks were not tested.
+- Lows fixed: the header of the "Not found" page, the profile's texts about who sees a name, cancelling the question before a role goes, and waits in the new browser test.
+
+**Deferred**
+
+- Database, low: Resend can refuse to repeat an email whose text changed between two tries. An email that was waiting for a retry while this version is deployed may be marked as failed.
+- A comparison with the reference screenshots, once they are available.

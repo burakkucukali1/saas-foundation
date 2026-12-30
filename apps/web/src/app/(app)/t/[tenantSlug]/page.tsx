@@ -14,6 +14,7 @@ import {
   reportFailure,
   rolesOf,
 } from '../../../../server/tenant-data.ts';
+import { PageHeader } from '../../../_shell/page-header.tsx';
 import { ActivityPanel } from './activity-panel.tsx';
 import { MembersPanel } from './members-panel.tsx';
 import { NotificationsPanel } from './notifications-panel.tsx';
@@ -68,9 +69,7 @@ export default async function TenantPage({
   const notified = panelState(notifications);
   return (
     <main className="flex flex-col gap-6">
-      <h1 className="text-xl font-semibold" data-testid="tenant-name">
-        {tenant.name}
-      </h1>
+      <PageHeader title={tenant.name} description={t('description')} testId="tenant-name" />
       {plan.show && <PlanPanel entitlements={plan.data} />}
       <HydrationBoundary state={dehydrate(queryClient)}>
         <RolesPanel tenantSlug={tenant.slug} />

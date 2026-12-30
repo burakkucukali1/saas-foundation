@@ -11,6 +11,7 @@ import { FolderKanban } from 'lucide-react';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { projectsHref } from '../../../../../lib/navigation.ts';
+import { PageHeader } from '../../../../_shell/page-header.tsx';
 import { tenantViewer } from '../viewer.ts';
 
 // Where a product puts its own first area (docs/adr/0051). The foundation has no projects: no data,
@@ -25,10 +26,7 @@ export default async function ProjectsPage({
   const t = await getTranslations('projects');
   return (
     <main className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{t('title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('description')}</p>
-      </header>
+      <PageHeader title={t('title')} description={t('description')} />
       <Card>
         <CardContent>
           <Empty data-testid="projects-empty">

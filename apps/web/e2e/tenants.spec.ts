@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, signInAsAlice, SOUTH, toast, unique, WEST } from './support.ts';
+import { deleteRole, NORTH, signInAsAlice, SOUTH, toast, unique, WEST } from './support.ts';
 
 // Tenant isolation through the whole stack: the web app, Keycloak, and the tenancy and access
 // services as local processes.
@@ -41,7 +41,7 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
 
   // The switcher offers alice's tenants and not West, where she is no member. Other tests and local
   // use may have given her more tenants, so the list is not compared whole.
-  const switcher = page.getByLabel('Tenant', { exact: true });
+  const switcher = page.getByLabel('Switch workspace');
   await expect(switcher.locator('option', { hasText: NORTH.name })).toHaveCount(1);
   await expect(switcher.locator('option', { hasText: SOUTH.name })).toHaveCount(1);
   await expect(switcher.locator('option', { hasText: WEST.name })).toHaveCount(0);
@@ -53,13 +53,13 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   await switcher.selectOption(SOUTH.slug);
   await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-  await expect(page.getByRole('heading', { name: 'Roles of this tenant' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Roles of this workspace' })).toBeVisible();
   await expect(page.getByText(northRole)).toHaveCount(0);
   const southRole = unique('south');
   await createRole(page, southRole);
 
   // And back: North still has its own role, and not South's.
-  await page.getByLabel('Tenant', { exact: true }).selectOption(NORTH.slug);
+  await page.getByLabel('Switch workspace').selectOption(NORTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
   await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
   await expect(page.getByText(southRole)).toHaveCount(0);
@@ -72,11 +72,11 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   // Deleting removes each role from its own tenant (and leaves no test roles behind). The roles
   // card only: the tenant's activity names its own roles' changes (docs/adr/0036).
   const roles = page.locator('#roles');
-  await page.getByRole('button', { name: `Delete role ${northRole}` }).click();
+  await deleteRole(page, northRole);
   await expect(roles.getByText(northRole)).toHaveCount(0);
-  await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
+  await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-  await page.getByRole('button', { name: `Delete role ${southRole}` }).click();
+  await deleteRole(page, southRole);
   await expect(roles.getByText(southRole)).toHaveCount(0);
 
   expect(violations).toEqual([]);
@@ -174,8 +174,26 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     await clash.getByRole('button', { name: 'Cancel' }).click();
     await expect(roles).toContainText(renamed);
 
+    // The question can be left, and then nothing happens.
+    const ask = page.getByRole('button', { name: `Delete role ${renamed}` });
+    await ask.click();
+    const question = page.getByRole('alertdialog', { name: `Delete the role ${renamed}?` });
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+    const deletions: string[] = [];
+    page.on('request', (request) => {
+      if (request.method() === 'DELETE') deletions.push(request.url());
+    });
+    await page.keyboard.press('Escape');
+    await expect(question).toHaveCount(0);
+    await expect(ask).toBeFocused();
+    await ask.click();
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(question).toHaveCount(0);
+    expect(deletions).toEqual([]);
+    await expect(roles).toContainText(renamed);
+
     for (const role of [renamed, other]) {
-      await page.getByRole('button', { name: `Delete role ${role}` }).click();
+      await deleteRole(page, role);
       await expect(
         toast(page, 'success').filter({ hasText: `Role ${role} deleted.` }),
       ).toBeVisible();

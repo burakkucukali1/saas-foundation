@@ -22,7 +22,7 @@ test("alice sees her tenant's plan and usage, read from the entitlement service"
   await expect(page.getByRole('button', { name: /plan/i })).toHaveCount(0);
 
   // The other tenant shows a panel too, after switching.
-  await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
+  await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(page.getByTestId('tenant-plan')).toHaveText('Free');
 });

@@ -184,19 +184,19 @@ describe('the members panel', () => {
       ],
     };
     const row = rowOf(render(invitations, both), BOB);
-    expect(row).toMatch(/data-slot="badge"[^>]*>owner</);
-    expect(row).toMatch(/data-slot="badge"[^>]*>readers</);
+    expect(row).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
+    expect(row).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>readers</);
   });
 
   it('lists every member with the role it holds, and marks the viewer', () => {
     const html = render();
-    expect(rowOf(html, BOB)).toMatch(/data-slot="badge"[^>]*>readers</);
-    expect(rowOf(html, ALICE)).toMatch(/data-slot="badge"[^>]*>owner</);
+    expect(rowOf(html, BOB)).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>readers</);
+    expect(rowOf(html, ALICE)).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
     expect(html.match(/data-testid="tenant-member"/g)).toHaveLength(3);
     expect(html.match(/\(you\)/g)).toHaveLength(1);
     expect(rowOf(html, ALICE)).toContain('(you)');
     // A member without a role says so, and offers a choice instead of a role.
-    expect(rowOf(html, CAROL)).toContain('no role');
+    expect(rowOf(html, CAROL)).toMatch(/data-variant="outline"[^>]*>no role</);
     expect(rowOf(html, CAROL)).toContain('Choose a role');
   });
 
@@ -223,9 +223,11 @@ describe('the members panel', () => {
     expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(2);
     // The role each one offers, or that it offers none.
     expect(html).toMatch(
-      /dave@example\.test.*?data-slot="badge"[^>]*>readers<.*?erin@example\.test/s,
+      /dave@example\.test.*?data-slot="badge" data-variant="secondary"[^>]*>readers<.*?erin@example\.test/s,
     );
-    expect(html).toMatch(/erin@example\.test.*?data-slot="badge"[^>]*>no role</s);
+    expect(html).toMatch(
+      /erin@example\.test.*?data-slot="badge" data-variant="outline"[^>]*>no role</s,
+    );
     expect(html).toContain('dave@example.test');
     expect(html).toContain('Valid until Jan 3, 2027');
     expect(html).toContain('aria-label="Withdraw the invitation to dave@example.test"');

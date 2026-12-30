@@ -29,7 +29,7 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   await expect(form).toBeVisible();
   await form.getByLabel('Name', { exact: true }).fill(name);
   const address = form.getByLabel('Address name');
-  const submit = form.getByRole('button', { name: 'Make tenant' });
+  const submit = form.getByRole('button', { name: 'Create workspace' });
   // North's address name is taken: said at the field, by the service, and in no toast.
   await address.fill(NORTH.slug);
   await submit.click();

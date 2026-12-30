@@ -55,7 +55,12 @@ describe('the toast of a failed action', () => {
     [new ApiError(502), 'error', 'A service did not answer.', 'Ein Dienst hat nicht geantwortet.'],
     [new TypeError('x'), 'error', 'There is no connection.', 'Es besteht keine Verbindung.'],
     [coded('last-owner'), 'error', 'keep at least one owner.', 'einen Eigentümer behalten.'],
-    [coded('has-tenant'), 'error', 'a member of a tenant already.', 'Mitglied eines Mandanten.'],
+    [
+      coded('has-tenant'),
+      'error',
+      'a member of a workspace already.',
+      'Mitglied eines Arbeitsbereichs.',
+    ],
     [coded('plan-limit'), 'warning', 'The plan’s limit is reached.', 'Grenze des Tarifs'],
     [coded('daily-limit'), 'warning', 'The limit for today is reached.', 'Grenze für heute'],
   ])('%s: a toast of the kind %s that says what failed, and why', (error, kind, en, de) => {

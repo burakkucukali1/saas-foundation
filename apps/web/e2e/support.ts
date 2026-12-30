@@ -22,7 +22,10 @@ export const SIGNUP_USER = process.env['E2E_SIGNUP_USER'] ?? '';
 /** Another one, whose password a test changes (docs/adr/0050): no other test signs in as them. */
 export const PASSWORD_USER = process.env['E2E_PASSWORD_USER'] ?? '';
 
-/** And one who sets up two-factor authentication (docs/adr/0053). */
+/**
+ * And one who sets up two-factor authentication (docs/adr/0053). They never have a workspace, so
+ * pages.spec.ts, which runs before, opens a new user's home as them and changes nothing.
+ */
 export const TWO_FACTOR_USER = process.env['E2E_TWO_FACTOR_USER'] ?? '';
 
 /** Signs in as one of the fictional users of the local realm, on the way to `path`. */
@@ -111,6 +114,15 @@ export function assignPlan(slug: string, plan: string): void {
     },
   );
   expect(result.status, result.stderr).toBe(0);
+}
+
+/** Deletes a workspace's role as a user does: the button, then the question. */
+export async function deleteRole(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: `Delete role ${name}` }).click();
+  await page
+    .getByRole('alertdialog', { name: `Delete the role ${name}?` })
+    .getByRole('button', { name: 'Delete role' })
+    .click();
 }
 
 /** A role name nobody else uses, so runs against the same local data stay apart. */

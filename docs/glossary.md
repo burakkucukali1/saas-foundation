@@ -112,7 +112,7 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **Stage.** One step of the foundation's construction, done on a `stage/*` branch and summarized in the [stage log](stage-log.md).
 
-**Tenant.** One customer organization using a product. Users can belong to several tenants.
+**Tenant.** One customer organization using a product. Users can belong to several tenants. The app and its emails call it a "workspace" ([ADR 0054](adr/0054-one-look-and-the-word-workspace.md)).
 
 **Testcontainers.** A library that starts real PostgreSQL, RabbitMQ, Redis, Keycloak and Mailpit containers for integration tests.
 

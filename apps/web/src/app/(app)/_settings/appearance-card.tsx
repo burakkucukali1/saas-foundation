@@ -5,6 +5,7 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Field,
   Label,
   NativeSelect,
   NativeSelectOption,
@@ -39,21 +40,23 @@ export async function AppearanceCard({
         <CardDescription>{t('description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
-        <form method="post" action="/preferences/locale" className="flex flex-col gap-1">
-          <Label htmlFor={LANGUAGE_ID}>{layout('language')}</Label>
-          <div className="flex flex-wrap items-center gap-2">
-            <NativeSelect id={LANGUAGE_ID} name="locale" defaultValue={locale}>
-              {LOCALES.map((each) => (
-                <NativeSelectOption key={each} value={each} lang={each}>
-                  {names(each)}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <input type="hidden" name="returnTo" value={returnTo} />
-            <Button type="submit" variant="outline">
-              {layout('changeLanguage')}
-            </Button>
-          </div>
+        <form method="post" action="/preferences/locale">
+          <Field>
+            <Label htmlFor={LANGUAGE_ID}>{layout('language')}</Label>
+            <div className="flex items-center gap-2 [&>[data-slot=native-select-wrapper]]:flex-1">
+              <NativeSelect id={LANGUAGE_ID} name="locale" defaultValue={locale}>
+                {LOCALES.map((each) => (
+                  <NativeSelectOption key={each} value={each} lang={each}>
+                    {names(each)}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <input type="hidden" name="returnTo" value={returnTo} />
+              <Button type="submit" variant="outline">
+                {layout('changeLanguage')}
+              </Button>
+            </div>
+          </Field>
         </form>
         <ThemeSelect />
       </CardContent>

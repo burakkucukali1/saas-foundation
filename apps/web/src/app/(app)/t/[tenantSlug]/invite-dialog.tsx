@@ -11,6 +11,9 @@ import {
   DialogHeader,
   DialogTitle,
   DialogTrigger,
+  Field,
+  FieldDescription,
+  FieldError,
   Input,
   Label,
   NativeSelect,
@@ -116,7 +119,7 @@ export function InviteDialog({
             <DialogTitle id={`${id}-title`}>{t('title')}</DialogTitle>
             <DialogDescription>{t('description')}</DialogDescription>
           </DialogHeader>
-          <div className="flex min-w-0 flex-col gap-2">
+          <Field>
             <Label htmlFor={`${id}-email`}>{t('email')}</Label>
             <Input
               id={`${id}-email`}
@@ -135,12 +138,10 @@ export function InviteDialog({
               }}
             />
             {problem.email !== undefined && (
-              <p id={`${id}-email-problem`} role="alert" className="text-sm text-destructive">
-                {reasons(problem.email)}
-              </p>
+              <FieldError id={`${id}-email-problem`}>{reasons(problem.email)}</FieldError>
             )}
-          </div>
-          <div className="flex min-w-0 flex-col gap-2">
+          </Field>
+          <Field>
             <Label htmlFor={`${id}-role`}>{t('role')}</Label>
             <NativeSelect
               id={`${id}-role`}
@@ -165,15 +166,13 @@ export function InviteDialog({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            <p id={`${id}-role-hint`} className="text-sm text-muted-foreground">
+            <FieldDescription id={`${id}-role-hint`}>
               {roles === 'error' ? t('rolesFailed') : t('roleHint')}
-            </p>
+            </FieldDescription>
             {problem.role !== undefined && (
-              <p id={`${id}-role-problem`} role="alert" className="text-sm text-destructive">
-                {reasons(problem.role)}
-              </p>
+              <FieldError id={`${id}-role-problem`}>{reasons(problem.role)}</FieldError>
             )}
-          </div>
+          </Field>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline">{t('cancel')}</Button>

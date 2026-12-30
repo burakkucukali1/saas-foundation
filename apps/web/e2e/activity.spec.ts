@@ -48,7 +48,7 @@ test("creating and deleting a role show up in the tenant's activity, recorded by
   ).toHaveCount(0);
 
   // The record is North's: South's activity does not have it.
-  await page.getByLabel('Tenant', { exact: true }).selectOption(SOUTH.slug);
+  await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
   // The panel answered (records or none), so the record's absence is not a failed load.

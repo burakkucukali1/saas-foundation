@@ -315,7 +315,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     const me = alice.getByTestId('tenant-member').filter({ hasText: '(you)' });
     await removeThroughRow(me);
     await expect(toast(alice, 'error')).toHaveText(
-      'The member could not be removed. A tenant must keep at least one owner.',
+      'The member could not be removed. A workspace must keep at least one owner.',
     );
     await removeThroughRow(row);
     await expect(row).toHaveCount(0);

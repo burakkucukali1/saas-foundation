@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { Button, Input, Label } from '@workspace/ui';
+import { Button, Field, FieldDescription, FieldError, Input, Label } from '@workspace/ui';
 import { ApiError, createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -64,7 +64,7 @@ export function ProfileForm({ profile }: { readonly profile: Profile }): ReactNo
 
   return (
     <form className="flex flex-col gap-4" onSubmit={submit} noValidate data-testid="profile-form">
-      <div className="flex flex-col gap-1">
+      <Field>
         <Label htmlFor={nameId}>{t('name')}</Label>
         <Input
           id={nameId}
@@ -81,25 +81,25 @@ export function ProfileForm({ profile }: { readonly profile: Profile }): ReactNo
           }}
         />
         {problem !== undefined && (
-          <p id={nameProblemId} role="alert" className="text-sm text-destructive">
+          <FieldError id={nameProblemId}>
             {t(`problems.${problem}`, { max: FULL_NAME_MAX })}
-          </p>
+          </FieldError>
         )}
-      </div>
-      <div className="flex flex-col gap-1">
+      </Field>
+      <Field>
         <Label htmlFor={emailId}>{t('email')}</Label>
         <Input
           id={emailId}
           type="email"
           value={profile.email ?? ''}
           readOnly
-          className="bg-muted text-muted-foreground"
+          className="bg-muted text-muted-foreground dark:bg-muted"
           aria-describedby={emailHintId}
         />
-        <p id={emailHintId} className="text-sm text-muted-foreground">
+        <FieldDescription id={emailHintId}>
           {t(profile.email === undefined ? 'noEmail' : 'emailHint')}
-        </p>
-      </div>
+        </FieldDescription>
+      </Field>
       <div>
         <Button type="submit" disabled={!changed || problem !== undefined || save.isPending}>
           {save.isPending ? t('saving') : t('save')}

@@ -36,6 +36,17 @@ describe('the messages of every locale', () => {
     expect(empty).toEqual([]);
   });
 
+  // Users read "workspace" (docs/adr/0054); an argument such as {tenant} is not read.
+  it.each(LOCALES)('%s never says "tenant"', (locale) => {
+    const texts = (node: unknown): string[] =>
+      typeof node === 'object' && node !== null
+        ? Object.values(node).flatMap(texts)
+        : [String(node)];
+    const all = texts(read(locale));
+    expect(all.length).toBeGreaterThan(100);
+    expect(all.filter((text) => /tenant|mandant/i.test(text.replace(/\{\w+/g, '')))).toEqual([]);
+  });
+
   // The language menu (docs/adr/0044) lists LOCALES by their `locales.<code>` names, each language
   // named in itself: so every file names exactly the supported locales, with the same names.
   it.each(LOCALES)('%s names every supported language, each in itself', (locale) => {

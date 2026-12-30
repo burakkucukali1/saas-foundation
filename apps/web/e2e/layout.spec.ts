@@ -260,10 +260,10 @@ test.describe('without JavaScript', () => {
     );
 
     // The tenant switcher's select needs a script; its tenants are links instead.
-    const select = page.getByRole('combobox', { name: 'Tenant', includeHidden: true });
+    const select = page.getByRole('combobox', { name: 'Switch workspace', includeHidden: true });
     await expect(select).toHaveCount(1);
     await expect(select).toBeHidden();
-    const tenants = page.getByRole('navigation', { name: 'Tenant' });
+    const tenants = page.getByRole('navigation', { name: 'Workspace' });
     await expect(tenants.getByRole('link', { name: NORTH.name })).toHaveAttribute(
       'aria-current',
       'page',

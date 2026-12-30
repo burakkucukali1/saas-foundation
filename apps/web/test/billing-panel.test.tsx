@@ -81,9 +81,18 @@ afterEach(() => {
 });
 
 describe('the billing panel', () => {
+  it.each([
+    ['active', 'default'],
+    ['past-due', 'destructive'],
+    ['a-status-to-come', 'secondary'],
+  ])('shows the status %s as a %s badge', async (status, variant) => {
+    const html = await render({ ...active, subscription: { ...running, status } });
+    expect(html).toMatch(new RegExp(`data-variant="${variant}"[^>]*data-testid="billing-status"`));
+  });
+
   it('offers each plan to buy while the tenant has no subscription', async () => {
     const html = await render(none);
-    expect(html).toContain('This tenant has no subscription.');
+    expect(html).toContain('This workspace has no subscription.');
     expect(html).toContain('>Buy Team<');
     expect(html).not.toContain('End the subscription');
     expect(html).not.toContain('Manage payment');
@@ -122,7 +131,7 @@ describe('the billing panel', () => {
         currentPeriodEnd: null,
       },
     });
-    expect(html).toContain('This tenant has no subscription.');
+    expect(html).toContain('This workspace has no subscription.');
     expect(html).toContain('>Buy Team<');
   });
 

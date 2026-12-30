@@ -88,7 +88,7 @@ describe('email templates', () => {
     const en = renderEmail(planChanged, 'en', 'North');
     expect(en.subject).toBe('North: plan changed to standard');
     expect(textOf(en)).toContain('The plan of North changed from free to standard.');
-    expect(textOf(en)).toContain('You can stop them on the tenant’s page.');
+    expect(textOf(en)).toContain('You can stop them in the workspace’s settings.');
     const de = renderEmail(planChanged, 'de', 'North');
     expect(de.subject).toBe('North: Tarif auf standard geändert');
     expect(textOf(de)).toContain('Der Tarif von North wurde von free auf standard geändert.');
@@ -181,6 +181,25 @@ describe('the welcome email (docs/adr/0039)', () => {
   it('keeps the subject on one line, without invisible format characters', () => {
     const { subject } = welcome(`North\r\nBcc: x@example.test${String.fromCharCode(0x202e)}`, 'en');
     expect(subject).toBe('Welcome to North Bcc: x@example.test');
+  });
+});
+
+describe('the words (docs/adr/0054)', () => {
+  it.each(LOCALES)('no email in %s says "tenant"', (locale) => {
+    const emails = [
+      renderEmail(planChanged, locale, 'North'),
+      renderEmail(limitReached, locale, 'North'),
+      renderInvitationEmail(
+        { tenantName: 'North', acceptUrl: 'http://localhost:3000/x', expiresAt: NOW },
+        locale,
+      ),
+      renderSystemEmail({ kind: 'welcome', params: { tenantName: 'North' } }, locale),
+      ...(['two-factor-enabled', 'two-factor-disabled', 'recovery-codes-regenerated'] as const).map(
+        (kind) => renderSystemEmail({ kind, params: {} }, locale),
+      ),
+    ].map((email) => `${email.subject} ${textOf(email)}`);
+    for (const email of emails) expect(email).not.toMatch(/tenant|mandant/i);
+    expect(emails.join(' ')).toMatch(/workspace|Arbeitsbereich/);
   });
 });
 

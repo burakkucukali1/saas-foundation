@@ -52,7 +52,7 @@ async function endSubscriptionIfAny(page: Page): Promise<boolean> {
   await page.getByRole('button', { name: 'End subscription now' }).click();
   await expect(page).toHaveURL(BILLING_PAGE);
   await expect(page.getByTestId('billing-subscription')).toHaveText(
-    'This tenant has no subscription.',
+    'This workspace has no subscription.',
   );
   return true;
 }

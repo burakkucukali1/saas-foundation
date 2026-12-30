@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { billingHref } from '../../../../../lib/navigation.ts';
 import { panelState } from '../../../../../lib/panel.ts';
 import { billingOf, entitlementsOf, reportFailure } from '../../../../../server/tenant-data.ts';
+import { PageHeader } from '../../../../_shell/page-header.tsx';
 import { PlanPanel } from '../plan-panel.tsx';
 import { tenantViewer } from '../viewer.ts';
 import { BillingPanel } from './billing-panel.tsx';
@@ -33,10 +34,7 @@ export default async function BillingPage({
   const subscription = panelState(billing);
   return (
     <main className="flex flex-col gap-6">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-xl font-semibold">{t('title')}</h1>
-        <p className="text-sm text-muted-foreground">{t('description', { tenant: tenant.name })}</p>
-      </header>
+      <PageHeader title={t('title')} description={t('description', { tenant: tenant.name })} />
       {plan.show && <PlanPanel entitlements={plan.data} />}
       {subscription.show && <BillingPanel tenantSlug={tenant.slug} billing={subscription.data} />}
       {!plan.show && !subscription.show && (

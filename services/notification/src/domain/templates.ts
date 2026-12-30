@@ -18,8 +18,8 @@ type Template<K extends NotificationKind> = (
 type Templates = { readonly [K in NotificationKind]: Readonly<Record<Locale, Template<K>>> };
 
 const FOOTER: Readonly<Record<Locale, string>> = {
-  en: 'You get this email because you asked for the tenant’s notifications by email. You can stop them on the tenant’s page.',
-  de: 'Sie erhalten diese E-Mail, weil Sie die Benachrichtigungen des Mandanten per E-Mail angefordert haben. Sie können sie auf der Seite des Mandanten abbestellen.',
+  en: 'You get this email because you asked for the workspace’s notifications by email. You can stop them in the workspace’s settings.',
+  de: 'Sie erhalten diese E-Mail, weil Sie die Benachrichtigungen des Arbeitsbereichs per E-Mail angefordert haben. Sie können sie in den Einstellungen des Arbeitsbereichs abbestellen.',
 };
 
 export const TEMPLATES: Templates = {

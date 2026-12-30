@@ -3,7 +3,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
-  Badge,
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
   Button,
   Card,
   CardContent,
@@ -11,6 +19,9 @@ import {
   CardHeader,
   CardTitle,
   Checkbox,
+  Field,
+  FieldDescription,
+  FieldError,
   Input,
   Label,
 } from '@workspace/ui';
@@ -27,6 +38,7 @@ import {
   type Role,
 } from '../../../../lib/tenant-schemas.ts';
 import { useToasts } from '../../../_shell/use-toasts.ts';
+import { RoleBadge } from './role-badge.tsx';
 
 // The roles of one tenant, read, created, edited and deleted through the backend-for-frontend
 // (/api/tenants/...), which adds the user's token on the server. The access service decides what
@@ -61,7 +73,7 @@ function RoleFields({
   const permissionsHintId = useId();
   return (
     <>
-      <div className="flex flex-col gap-1">
+      <Field>
         <Label htmlFor={nameId}>{t('name')}</Label>
         <Input
           id={nameId}
@@ -76,20 +88,12 @@ function RoleFields({
             onName(event.target.value);
           }}
         />
-        <p id={hintId} className="text-sm text-muted-foreground">
-          {t('nameHint')}
-        </p>
-        {nameProblem !== undefined && (
-          <p id={problemId} role="alert" className="text-sm text-destructive">
-            {nameProblem}
-          </p>
-        )}
-      </div>
+        <FieldDescription id={hintId}>{t('nameHint')}</FieldDescription>
+        {nameProblem !== undefined && <FieldError id={problemId}>{nameProblem}</FieldError>}
+      </Field>
       <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={permissionsHintId}>
         <legend className="text-sm font-medium">{t('permissions')}</legend>
-        <p id={permissionsHintId} className="text-sm text-muted-foreground">
-          {t('permissionsHint')}
-        </p>
+        <FieldDescription id={permissionsHintId}>{t('permissionsHint')}</FieldDescription>
         <ul className="grid gap-2 sm:grid-cols-2">
           {permissions.map((key) => (
             <li key={key}>
@@ -154,7 +158,7 @@ function CreateRole({
   }
 
   return (
-    <form className="flex flex-col gap-3" onSubmit={submit} noValidate aria-labelledby={titleId}>
+    <form className="flex flex-col gap-4" onSubmit={submit} noValidate aria-labelledby={titleId}>
       <h3 id={titleId} className="text-sm font-medium">
         {t('title')}
       </h3>
@@ -225,7 +229,7 @@ function EditRole({
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-md border border-border p-4"
+      className="flex flex-col gap-4 rounded-md border p-4"
       onSubmit={submit}
       noValidate
       aria-labelledby={titleId}
@@ -253,6 +257,42 @@ function EditRole({
         </Button>
       </div>
     </form>
+  );
+}
+
+/** The button that deletes a role, and the question before it does. */
+function DeleteRole({
+  name,
+  disabled,
+  onDelete,
+}: {
+  readonly name: string;
+  readonly disabled: boolean;
+  readonly onDelete: () => void;
+}): ReactNode {
+  const t = useTranslations('tenant.roles.delete');
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button variant="outline" size="sm" disabled={disabled} aria-label={t('label', { name })}>
+          {t('submit')}
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle className="wrap-anywhere">
+            {t('confirm.title', { name })}
+          </AlertDialogTitle>
+          <AlertDialogDescription>{t('confirm.description')}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{t('confirm.cancel')}</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDelete}>
+            {t('confirm.submit')}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 
@@ -293,7 +333,11 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
         <CardDescription>{t('description')}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
-        {roles.isPending && <p className="text-muted-foreground">{t('loading')}</p>}
+        {roles.isPending && (
+          <p role="status" className="text-sm text-muted-foreground">
+            {t('loading')}
+          </p>
+        )}
         {roles.isError && <Alert variant="destructive">{t('loadFailed')}</Alert>}
         {roles.data !== undefined && (
           <>
@@ -304,7 +348,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
               <ul className="flex flex-wrap gap-2">
                 {roles.data.systemRoles.map((role) => (
                   <li key={role.key}>
-                    <Badge variant="secondary">{role.key}</Badge>
+                    <RoleBadge kind="system">{role.key}</RoleBadge>
                   </li>
                 ))}
               </ul>
@@ -320,7 +364,7 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                   {roles.data.items.map((role) => (
                     <li key={role.id} className="flex flex-col gap-2">
                       <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span>{role.name}</span>
+                        <RoleBadge kind="tenant">{role.name}</RoleBadge>
                         <span className="flex items-center gap-2">
                           <span className="text-sm text-muted-foreground">
                             {t('permissionCount', { count: role.permissions.length })}
@@ -336,17 +380,13 @@ export function RolesPanel({ tenantSlug }: { readonly tenantSlug: string }): Rea
                           >
                             {t('edit.submit')}
                           </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
+                          <DeleteRole
+                            name={role.name}
                             disabled={remove.isPending}
-                            aria-label={t('delete.label', { name: role.name })}
-                            onClick={() => {
+                            onDelete={() => {
                               remove.mutate(role);
                             }}
-                          >
-                            {t('delete.submit')}
-                          </Button>
+                          />
                         </span>
                       </div>
                       {editing === role.id && (

@@ -3,7 +3,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
-  Badge,
   Button,
   Card,
   CardContent,
@@ -29,6 +28,7 @@ import {
 } from '../../../../lib/tenant-schemas.ts';
 import { useToasts } from '../../../_shell/use-toasts.ts';
 import { bff } from './bff.ts';
+import { RoleBadge } from './role-badge.tsx';
 
 function InvitationRow({
   tenantSlug,
@@ -75,12 +75,9 @@ function InvitationRow({
         </span>
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <Badge
-          variant={invitation.role === undefined ? 'outline' : 'secondary'}
-          className="max-w-full shrink whitespace-normal wrap-anywhere"
-        >
+        <RoleBadge kind={invitation.role?.kind ?? 'none'}>
           {invitation.role === undefined ? t('noRole') : roleLabel(invitation.role, roles)}
-        </Badge>
+        </RoleBadge>
         <Button
           variant="outline"
           size="sm"
@@ -118,7 +115,7 @@ export function InvitationsCard({
       </CardHeader>
       <CardContent>
         {invitations.isPending && (
-          <p role="status" className="text-muted-foreground">
+          <p role="status" className="text-sm text-muted-foreground">
             {t('loading')}
           </p>
         )}
