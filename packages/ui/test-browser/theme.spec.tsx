@@ -235,7 +235,8 @@ async function openDialog(page: Page, css: string, htmlClass?: Mode): Promise<Lo
 /** Waits until everything on the page has stopped moving. */
 async function still(page: Page): Promise<void> {
   await page.evaluate(async () => {
-    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+    // A cancelled one has stopped too.
+    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
   });
 }
 
@@ -335,9 +336,25 @@ for (const theme of THEMES) {
       const text = settings.getByText('Settings');
       const tooltip = page.locator(TOOLTIP_PART.selector);
       await expectParts(page, SIDEBAR_PARTS, theme.tokens, mode.look);
+      // The marked item has an edge, not only its colour.
+      await expect(column.getByRole('link', { name: 'Home' })).toHaveCSS(
+        'border-left-width',
+        '2px',
+      );
       await expect(text).toBeInViewport();
       await settings.hover();
-      await expect(tooltip).toBeHidden();
+      // Two frames later one would be there.
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            requestAnimationFrame(() => {
+              requestAnimationFrame(() => {
+                resolve();
+              });
+            });
+          }),
+      );
+      await expect(tooltip).toHaveCount(0);
       await expectAxeClean(page);
 
       // Icons only: narrower, and an item under the pointer or the focus says what it is.

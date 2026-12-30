@@ -10,7 +10,10 @@ import type { ReactNode } from 'react';
 import { billingHref } from '../../lib/navigation.ts';
 import { upgradeSchema } from '../../lib/tenant-schemas.ts';
 
-/** The answer changes when someone buys a plan, which loads the page again. */
+/**
+ * Buying a plan loads the page again and so asks again. The subscription follows by the provider's
+ * webhook, so the offer can stay for up to this long after a purchase; checkout refuses a second one.
+ */
 const FRESH_MS = 5 * 60_000;
 
 /**

@@ -65,12 +65,12 @@ const HEADER_WAIT_MS = 2_000;
  * The profile for the header's menu (docs/adr/0051), or undefined when Keycloak fails or takes too
  * long: the menu then shows the username of the session, and the page is not held up.
  */
-export async function headerProfile(): Promise<Profile | undefined> {
+export async function headerProfile(waitMs = HEADER_WAIT_MS): Promise<Profile | undefined> {
   const profile = myProfile().catch(async (error: unknown) => {
     await reportFailure('header profile failed', error);
     return undefined;
   });
-  return Promise.race([profile, wait(HEADER_WAIT_MS, undefined, { ref: false })]);
+  return Promise.race([profile, wait(waitMs, undefined, { ref: false })]);
 }
 
 /** Changes the user's full name in Keycloak. The email address and the username stay as they are. */

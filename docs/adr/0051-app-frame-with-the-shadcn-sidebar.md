@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-30
-- Amends: [0016](0016-frontend-foundation.md) (the browser asks one more route), [0025](0025-app-layout-and-viewer-preferences.md) and [0042](0042-public-pages-and-the-app-area.md) (the app area's frame), [0037](0037-billing-and-the-payment-provider-port.md) (billing has a page, and the provider returns to it), [0041](0041-shadcn-components-from-the-theme-file.md) (the frame is shadcn/ui's `Sidebar` now), [0044](0044-language-menu.md) (the menu shows flags)
+- Amends: [0016](0016-frontend-foundation.md) (the browser asks one more route), [0025](0025-app-layout-and-viewer-preferences.md) and [0042](0042-public-pages-and-the-app-area.md) (the app area's frame), [0037](0037-billing-and-the-payment-provider-port.md) (billing has a page, and the provider returns to it), [0041](0041-shadcn-components-from-the-theme-file.md) (the frame is shadcn/ui's `Sidebar` now), [0044](0044-language-menu.md) (the menu shows flags), [0046](0046-the-system-colour-scheme-without-javascript.md) (what collapsed means; the user menu needs a script)
 
 ## Context
 
@@ -23,12 +23,14 @@ ADR 0041 had kept shadcn/ui's `Sidebar` out: it sets its widths in `style` attri
 - **Collapsed means icons.** Links stay reachable and keep their names; a tooltip shows the name under the pointer or the focus. The look hangs on the variant `rail:`, which does not apply without JavaScript: nothing could open the sidebar again there (ADR 0046).
 - **On a phone it is a sheet** over the page. It closes with Escape, its button, a link, or another workspace, and gives the focus back.
 - **The menu** is data (`lib/navigation.ts`), in four groups: General, Workspace, Team, Manage. The same file says which page a path shows, for the marked item and the header's title.
+- **Its links are `next/link`**, so the frame stays and only the page changes. ADR 0025 had them load the page in full. The frame's tenants, name and address are therefore as old as the last full load or `router.refresh()`: whatever changes them in the browser must call it, as creating a tenant, accepting an invitation and changing the name do.
+- **On the page of a tenant that is not in the list**, the sidebar shows the app's own links and no tenant, never another one in its place.
 - **Signing out stays a plain form** at the bottom, which needs no JavaScript.
 
 **The pages**
 
 - **Projects is an extension point.** The page has an empty state and nothing else: no data, no permission, no service. A product replaces it.
-- **Billing has its own page**, `/t/{slug}/billing`, with the plan and the subscription. The payment provider sends the browser back there. The billing service accepts that path besides `/t/{slug}`, so an older web app keeps working.
+- **Billing has its own page**, `/t/{slug}/billing`, with the plan and the subscription. The payment provider sends the browser back there. The billing service accepts that path besides `/t/{slug}`, so an older web app keeps working. The other way round does not: an older billing service refuses the new path, so billing is deployed before the web app.
 - **The upgrade button** asks `GET /api/tenants/{slug}/billing/upgrade` from the browser: yes if the tenant can buy a plan now and the viewer may see the subscription. The rule is the one the billing panel uses. The layout cannot ask on the server, since Next.js keeps it while the tenant changes. Until there is a yes, nothing shows.
 
 **The header**
@@ -51,7 +53,10 @@ Rejected:
 
 - A new page needs a line in `lib/navigation.ts` and its words in every message file.
 - A new locale needs a flag in `LOCALE_FLAGS`; the types refuse one without.
-- Every full page load makes one more call to Keycloak, and each browser asks for the upgrade at most every five minutes per tenant.
+- Every full page load makes one more call to Keycloak, and the browser asks for the upgrade at most every five minutes per tenant until the page is loaded in full again.
+- After a purchase the upgrade button can stay for up to five minutes, when the browser is back before the provider's webhook. Checkout refuses a second subscription.
+- The page stops waiting for the name after two seconds, but the call to Keycloak runs on, up to its own limit of ten. Accepted: the profile page shares the answer.
+- The new pages have no loading screen: the server sends them whole, as every page here (ADR 0050).
 - The sidebar's content renders twice while the phone's sheet is open, so it may hold no fixed ids.
 - Verified by:
   - `packages/ui`: the sidebar open, collapsed and as a sheet, in every theme and mode, with axe (`theme.spec.tsx`); its markup (`semantics.test.tsx`);

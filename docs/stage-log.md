@@ -2612,3 +2612,26 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Flags are decoration: English has the United Kingdom's, German has Germany's. The language's name is what counts.
 - Projects has no data and no permission: an extension point only.
 - The task says "workspace", most of the app still says "tenant". The words are aligned in Stage 50.
+- Links in the sidebar are `next/link`, so what changes the tenants or the name refreshes the frame.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm ui:test`: 56 of 56.
+- `pnpm test:integration`: 14 of 14 tasks. `pnpm copy:drill`: OK. Both ran before the review fixes, which change the web app, its tests and documents only.
+- `pnpm web:e2e`: 82 of 82, with the review fixes.
+- `pnpm images:scan`: not run; no Dockerfile or dependency of a service changed. CI runs it.
+
+**Reviews** (architecture, security, database, test: no critical, one high, fixed; the fixes were checked by the suites, not reviewed again)
+
+- Architecture, high, fixed: after creating a first tenant or accepting an invitation the sidebar did not know the new tenant until a reload. Two e2e checks failed before the fix and pass after it.
+- Architecture, mediums fixed: a tenant that is not in the list is never replaced by the viewer's first; ADR 0051 says how old the frame's data can be; notes in ADRs 0025 and 0046; this entry.
+- Test, mediums fixed: races and time limits in the new e2e tests; the upgrade button is there when axe runs; a long name, address and workspace; the frame when a service does not answer. The missing loading screens are a decision (ADR 0050, 0051).
+- Lows fixed: billing is deployed before the web app (ADR 0051); the upgrade request's real frequency; the status in the billing README; one text per page name; the skip link, the arrow of the user menu and the menu on a phone are tested.
+
+**Deferred**
+
+- Security, low: the header stops waiting for Keycloak after two seconds, but the call runs on for up to ten (accepted in ADR 0051).
+- Architecture, low: the upgrade button can stay for five minutes after a purchase (accepted in ADR 0051).
+- Architecture, low: the settings import `tenantViewer` from the tenant pages' folder.
+- "Tenant" becomes "workspace" in the app's texts in Stage 50.

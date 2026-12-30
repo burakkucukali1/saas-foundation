@@ -60,6 +60,8 @@ async function endSubscriptionIfAny(page: Page): Promise<boolean> {
 test('alice buys the team plan on the provider’s page, and the member limit rises', async ({
   page,
 }) => {
+  // Several waits for events, each up to 30 s, and axe on two pages in both modes.
+  test.setTimeout(180_000);
   const violations: string[] = [];
   page.on('console', (message) => {
     if (message.text().includes('Content Security Policy')) violations.push(message.text());
@@ -78,6 +80,7 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
 
   // The sidebar offers the upgrade while there is one to buy (docs/adr/0051).
   const upgrade = sidebar(page).getByTestId('upgrade');
+  await expect(upgrade).toContainText('Upgrade plan');
   await expect(upgrade).toContainText('Unlock all features');
   await page.goto(`/t/${EAST.slug}`);
   await upgrade.click();

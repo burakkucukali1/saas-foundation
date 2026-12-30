@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   languageButton,
   NORTH,
@@ -22,6 +22,30 @@ async function still(page: Page): Promise<void> {
   await page.evaluate(async () => {
     await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
   });
+}
+
+/** Two frames later: what a hover or a focus would have opened is there. */
+async function settled(page: Page): Promise<void> {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            resolve();
+          });
+        });
+      }),
+  );
+}
+
+/** Reloads until the name is there: a slow Keycloak leaves the username (docs/adr/0051). */
+async function expectFullName(page: Page): Promise<void> {
+  const button = page.getByTestId('header-user');
+  await expect(async () => {
+    await page.reload();
+    await expect(button).toContainText('Alice Example', { timeout: 1_000 });
+  }).toPass({ timeout: 20_000 });
+  await expect(button).toHaveAttribute('data-ready', 'true');
 }
 
 /** The page passes axe and is no wider than the window. */
@@ -111,7 +135,8 @@ test('collapsed, the sidebar shows icons with tooltips, works from the keyboard,
   await still(page);
   const wide = (await column.boundingBox())?.width ?? 0;
   await projects.hover();
-  await expect(tooltip).toBeHidden();
+  await settled(page);
+  await expect(tooltip).toHaveCount(0);
 
   await menu.click();
   await expect(menu).toHaveAttribute('aria-expanded', 'false');
@@ -129,7 +154,10 @@ test('collapsed, the sidebar shows icons with tooltips, works from the keyboard,
   await column.getByRole('link', { name: 'Overview' }).focus();
   await page.keyboard.press('Tab');
   await expect(projects).toBeFocused();
-  await expect(tooltip).toContainText('Projects');
+  await expect(tooltip.filter({ hasText: 'Projects' })).toBeVisible();
+  // The one of the link before has faded out.
+  await expect(tooltip).toHaveCount(1);
+  await expect(column.getByTestId('upgrade')).toBeVisible();
   await expectAccessible(page, 'collapsed');
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('projects-empty')).toBeVisible();
@@ -218,13 +246,17 @@ test("the user's menu says who is signed in, leads to the profile and the worksp
 }) => {
   await signInAsAlice(page, `/t/${NORTH.slug}`);
   const button = page.getByRole('banner').getByTestId('header-user');
-  await expect(button).toHaveAttribute('data-ready', 'true');
+  await expectFullName(page);
+  // It points down, and up while the menu is open.
+  const chevron = button.locator('svg');
+  await expect(chevron).toHaveCSS('rotate', 'none');
   await expect(button).toContainText('Alice Example');
   await expect(button).toContainText('alice@example.test');
   await expect(button.locator('[data-slot="avatar"]')).toHaveText('AE');
   await expect(button).toHaveAttribute('aria-expanded', 'false');
   await button.click();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
+  await expect(chevron).toHaveCSS('rotate', '180deg');
   const menu = page.getByRole('menu');
   await expect(menu).toContainText('alice@example.test');
   const items = menu.getByRole('menuitem');
@@ -241,6 +273,7 @@ test("the user's menu says who is signed in, leads to the profile and the worksp
   await page.keyboard.press('Escape');
   await expect(menu).toBeHidden();
   await expect(button).toBeFocused();
+  await expect(chevron).toHaveCSS('rotate', 'none');
   await page.keyboard.press('Enter');
   await expect(items.first()).toBeFocused();
   await page.keyboard.press('Enter');
@@ -253,6 +286,46 @@ test("the user's menu says who is signed in, leads to the profile and the worksp
   await menu.getByRole('menuitem', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(`${String(baseURL)}/`);
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+});
+
+test('a long name, address and workspace are cut off, and move nothing', async ({ page }) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  const button = page.getByTestId('header-user');
+  await expect(button).toHaveAttribute('data-ready', 'true');
+  const cut = async (texts: Locator, count: number): Promise<void> => {
+    await expect(texts).toHaveCount(count);
+    for (const text of await texts.all()) {
+      const { shown, whole } = await text.evaluate((element) => {
+        element.textContent = 'fictional'.repeat(14);
+        return { shown: element.clientWidth, whole: element.scrollWidth };
+      });
+      expect(whole).toBeGreaterThan(shown);
+    }
+  };
+  await cut(sidebar(page).getByTestId('workspace-name'), 1);
+  await cut(button.locator('.truncate'), 2);
+  expect((await button.boundingBox())?.width ?? 0).toBeLessThanOrEqual(224);
+  await button.click();
+  const menu = page.getByRole('menu');
+  await still(page);
+  const width = (await menu.boundingBox())?.width ?? 0;
+  await cut(menu.locator('.truncate'), 2);
+  expect((await menu.boundingBox())?.width).toBe(width);
+  for (const size of [{ width: 1280, height: 720 }, PHONE]) {
+    await page.setViewportSize(size);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThan(1);
+  }
+});
+
+test('the skip link leads past the sidebar and the header', async ({ page }) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}/projects`);
+  await expect(page.getByTestId('projects-empty')).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'Skip to content' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#content')).toBeFocused();
 });
 
 test("another tenant's projects and billing are not found, and visitors sign in first", async ({
@@ -279,7 +352,10 @@ for (const mode of ['light', 'dark'] as const) {
     test('the frame and its pages pass axe and fit a phone, in both languages', async ({
       page,
     }) => {
+      // Sixteen page loads, each with axe.
+      test.setTimeout(120_000);
       await signInAsAlice(page, '/app');
+      await expect(page.getByTestId('tenant-list')).toBeVisible();
       const desktop = page.viewportSize() ?? PHONE;
       const paths = ['/app', `/t/${NORTH.slug}`, `/t/${NORTH.slug}/projects`];
       for (const [word, language, next] of [
@@ -291,17 +367,40 @@ for (const mode of ['light', 'dark'] as const) {
           await page.goto(path);
           await expect(page.locator('html')).toHaveAttribute('lang', language);
           await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+          // North can buy a plan: the button comes with an answer of its own.
+          if (path !== '/app') {
+            await expect(sidebar(page).getByTestId('upgrade')).toBeVisible();
+          }
           await expectAccessible(page, `${path} ${language}`);
           await page.setViewportSize(PHONE);
           await expectAccessible(page, `${path} ${language}, phone`);
         }
-        if (next !== undefined) await pickLanguage(page, word, next);
+        if (next !== undefined) {
+          await pickLanguage(page, word, next);
+          await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+        }
       }
       // The sheet, in the longer language.
       await languageButton(page, 'Sprache');
       await page.getByRole('button', { name: 'Menü' }).click();
-      await expect(page.getByRole('dialog', { name: 'Seitenleiste' })).toBeVisible();
+      const sheet = page.getByRole('dialog', { name: 'Seitenleiste' });
+      await expect(sheet.getByTestId('upgrade')).toBeVisible();
       await expectAccessible(page, 'sheet');
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      // The user's menu, on the same phone.
+      await page.getByTestId('header-user').click();
+      const menu = page.getByRole('menu');
+      await expect(menu).toBeVisible();
+      await still(page);
+      const box = await menu.boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? 0) + (box?.width ?? PHONE.width + 1)).toBeLessThanOrEqual(PHONE.width);
+      const results = await new AxeBuilder({ page })
+        .include('[data-slot="dropdown-menu-content"]')
+        .disableRules(['region'])
+        .analyze();
+      expect(results.violations.map((each) => `${each.id}: ${each.help}`)).toEqual([]);
     });
   });
 }

@@ -1,7 +1,7 @@
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
 import { z } from 'zod';
-import { NORTH, signInAs, toast, unique } from './support.ts';
+import { NORTH, sidebar, signInAs, toast, unique } from './support.ts';
 
 // Members who are not the owner (docs/adr/0024, 0035): alice, North's owner, invites bob by email.
 // The link reaches Mailpit through the tenancy and notification services; bob signs in on the way
@@ -146,6 +146,8 @@ async function bobAccepts(browser: Browser, link: string): Promise<{ bob: Page; 
   // The toast of the page before outlives the navigation.
   await expect(toast(bob, 'success')).toContainText(`You joined ${NORTH.name}.`);
   await expect(bob.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  // So does the sidebar, without a reload (docs/adr/0051).
+  await expect(sidebar(bob).getByTestId('workspace-name')).toHaveText(NORTH.name);
   await bob.goto('/account');
   const bobId = (await bob.getByTestId('user-id').textContent())?.trim() ?? '';
   expect(bobId).not.toBe('');

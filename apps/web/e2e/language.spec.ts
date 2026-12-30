@@ -106,7 +106,7 @@ test('the menu tells screen readers the languages, each in itself, and which one
   await expect(button.locator('[lang]')).toHaveAttribute('lang', 'en');
   // The flag of the language that is on and its code; the menu has a flag for each. A picture without
   // a text of its own is nothing to screen readers: the names say the language (docs/adr/0051).
-  await expect(button).toContainText('en');
+  await expect(button).toContainText('EN', { useInnerText: true });
   await expect(button.locator('img')).toHaveAttribute('src', '/flags/gb.svg');
   await expect(items.locator('img')).toHaveCount(2);
   await expect(items.nth(1).locator('img')).toHaveAttribute('src', '/flags/de.svg');

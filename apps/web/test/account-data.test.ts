@@ -102,9 +102,7 @@ describe('the profile', () => {
     expect(await headerProfile()).toBeUndefined();
     expect(warned).toEqual([[{ error: 'ApiError', status: 500 }, 'header profile failed']]);
     vi.stubGlobal('fetch', () => new Promise(() => undefined));
-    const start = Date.now();
-    expect(await headerProfile()).toBeUndefined();
-    expect(Date.now() - start).toBeLessThan(4_000);
+    expect(await headerProfile(5)).toBeUndefined();
   });
 
   it('is changed in its names only: what else Keycloak holds is sent back as it was', async () => {

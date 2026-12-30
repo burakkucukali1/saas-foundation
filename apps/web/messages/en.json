@@ -51,11 +51,6 @@
       "text": "Unlock all features"
     },
     "pages": {
-      "home": "Home",
-      "overview": "Overview",
-      "projects": "Projects",
-      "billing": "Billing",
-      "settings": "Settings",
       "invitation": "Invitation"
     }
   },

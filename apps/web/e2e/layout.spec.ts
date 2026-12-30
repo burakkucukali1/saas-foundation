@@ -1,7 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readTokens } from '@workspace/design-tokens';
-import { NORTH, sidebar, signInAsAlice, SOUTH } from './support.ts';
+import { languageButton, NORTH, sidebar, signInAsAlice, SOUTH } from './support.ts';
 
 // The frames of the pages (docs/adr/0025, 0042), through the real web app: the public pages' header
 // with no sidebar, the landing page, and the signed-in app's frame without JavaScript. The sidebar
@@ -238,7 +238,11 @@ test.describe('without JavaScript', () => {
       await expect(button.last(), name).toBeHidden();
     }
     await expect(page.getByTestId('header-user')).toBeHidden();
-    await expect(banner).toContainText('alice@example.test');
+    // A slow Keycloak leaves the username (docs/adr/0051): ask again.
+    await expect(async () => {
+      await page.reload();
+      await expect(banner).toContainText('alice@example.test', { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(nav).toBeVisible();
     await expect(banner.getByLabel('Language')).toBeVisible();
@@ -279,6 +283,9 @@ test.describe('without JavaScript', () => {
     );
     await expect(sidebar(page)).toHaveCSS('background-color', rgb(tokens.colorDark.card));
     await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+    ).toBeLessThan(1);
   });
 
   test("the language form switches on a tenant page in the app's frame, and back", async ({
@@ -431,6 +438,7 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
 
   // The viewer's choices outlive the session: collapsed before signing out, collapsed after. Signing
   // out ends on the landing page, which has no sidebar.
+  await languageButton(page, 'Language');
   await page.getByRole('button', { name: 'Menu' }).click();
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute(
     'aria-expanded',

@@ -57,7 +57,8 @@ jump, and what "per viewer" means for a viewer who is not signed in.
   the task asks for links to existing pages. Both anchors always exist: a viewer who may not see
   the members gets a card that says so instead of the panel. `NavLink` is a plain anchor, so the
   sidebar's links load the page in full; a `next/link` variant is deferred until a product needs
-  client-side navigation there.
+  client-side navigation there. (Since docs/adr/0051 the links are `next/link`, and what changes
+  the tenants or the name refreshes the frame.)
 - **Phone width:** below the `md` breakpoint the sidebar sits above the content, full width, and
   the header wraps. One layout, no separate mobile navigation.
 - **Home page:** a welcome heading, the viewer's tenants when signed in, and three placeholder

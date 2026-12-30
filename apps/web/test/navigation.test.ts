@@ -98,11 +98,26 @@ describe('the navigation', () => {
     }
   });
 
-  it("shows the first tenant elsewhere, and marks none of its pages on another tenant's", () => {
-    for (const pathname of ['/app', '/account', '/t/west', '/t/west/projects']) {
+  it('shows the first tenant on a page of no tenant', () => {
+    for (const pathname of ['/app', '/account']) {
       expect(navigationOf(pathname, tenants, true).tenant?.slug, pathname).toBe('north');
     }
-    expect(current(navigationOf('/t/west/projects', tenants, true))).toEqual([]);
+  });
+
+  it("shows no other tenant in the place of one that is not the viewer's", () => {
+    for (const pathname of ['/t/west', '/t/west/projects', '/t/west/settings/general']) {
+      const navigation = navigationOf(pathname, tenants, true);
+      expect(navigation.tenant, pathname).toBeUndefined();
+      expect(items(navigation).map((item) => item.href)).toEqual(['/app', '/account/general']);
+    }
+  });
+
+  it('leads only to pages the header has a title for', () => {
+    for (const item of items(navigationOf('/t/north', tenants, true))) {
+      // An anchor is a place on the overview.
+      const [path = '', anchor] = item.href.split('#');
+      expect(pageOf(path), item.key).toBe(anchor === undefined ? item.key : 'overview');
+    }
   });
 
   it('encodes the slug in its links', () => {

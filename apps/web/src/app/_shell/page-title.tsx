@@ -10,11 +10,11 @@ import { pageOf } from '../../lib/navigation.ts';
  * own; nothing on a page the navigation does not know.
  */
 export function PageTitle(): ReactNode {
-  const t = useTranslations('layout.pages');
+  const t = useTranslations('layout');
   const page = pageOf(usePathname());
   return (
     <p className="min-w-0 truncate text-sm font-semibold" data-testid="page-title">
-      {page === undefined ? null : t(page)}
+      {page === undefined ? null : t(page === 'invitation' ? 'pages.invitation' : page)}
     </p>
   );
 }

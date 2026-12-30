@@ -55,7 +55,10 @@ export interface NavGroup {
 }
 
 export interface Navigation {
-  /** The tenant of the page shown now, else the viewer's first; none without tenants. */
+  /**
+   * The tenant of the page shown now; on a page of no tenant, the viewer's first. None without
+   * tenants, and on the page of a tenant that is not among them: another one must not pass for it.
+   */
   readonly tenant?: NavTenant;
   readonly groups: readonly NavGroup[];
 }
@@ -90,7 +93,9 @@ export function navigationOf(
   const shown = TENANT_PATH.exec(pathname)?.[1];
   const home: NavItem = { key: 'home', href: APP_HOME, current: page === 'home' };
   const tenant =
-    tenants.find((each) => tenantHref(each.slug) === `/t/${shown ?? ''}`) ?? tenants[0];
+    shown === undefined
+      ? tenants[0]
+      : tenants.find((each) => tenantHref(each.slug) === `/t/${shown}`);
   if (tenant === undefined) {
     const account: NavItem = {
       key: 'settings',
@@ -100,13 +105,7 @@ export function navigationOf(
     return { groups: [{ key: 'general', items: signedIn ? [home, account] : [home] }] };
   }
   const { slug } = tenant;
-  // The account's settings belong to no tenant; another tenant's page is none of this one's.
-  const here = shown === undefined || tenantHref(slug) === `/t/${shown}`;
-  const link = (key: NavItemKey, href: string): NavItem => ({
-    key,
-    href,
-    current: here && key === page,
-  });
+  const link = (key: NavItemKey, href: string): NavItem => ({ key, href, current: key === page });
   return {
     tenant,
     groups: [
