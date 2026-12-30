@@ -1,6 +1,6 @@
 {
   "name": "@workspace/notification-service",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Notifications: the tenant's notifications from events, sent by email to members who ask for them (docs/adr/0021).",

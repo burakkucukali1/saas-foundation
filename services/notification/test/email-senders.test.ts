@@ -8,7 +8,7 @@ import { smtpEmailSender } from '../src/infrastructure/smtp-email-sender.ts';
 import { TEST_BRAND } from './support/rendered.ts';
 
 // The provider adapters without a provider: Resend's API as a fake fetch, SMTP as a scripted server
-// on this machine. Resend itself is unverified until a real key is used (docs/adr/0048).
+// on this machine. The real Resend: `pnpm resend:check` (docs/adr/0048).
 
 const message: EmailMessage = {
   to: 'alice@example.test',

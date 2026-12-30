@@ -1,6 +1,6 @@
 {
   "name": "@workspace/db",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "PostgreSQL access: pool, transactions, and a forward-only migration runner that only runs as the service migrator role.",

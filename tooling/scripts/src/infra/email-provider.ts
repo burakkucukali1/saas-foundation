@@ -30,6 +30,27 @@ export function withoutResend(
   return { ...dotenv, ...Object.fromEntries(RESEND_KEYS.map((key) => [key, ''])) };
 }
 
+/**
+ * The environment of `pnpm resend:check`: the shell's, with the env file's Resend settings
+ * and the switch the live test asks for. Throws,
+ * without a value, when they are not set.
+ */
+export function resendCheckEnv(
+  shell: Readonly<Record<string, string | undefined>>,
+  dotenv: Readonly<Record<string, string>>,
+): Record<string, string | undefined> {
+  const provider = localEmailProvider(dotenv);
+  if (provider.name !== 'resend') {
+    throw new Error(`Resend is off: ${RESEND_KEYS.join(' and ')} in .env are empty.`);
+  }
+  return {
+    ...shell,
+    RESEND_LIVE: '1',
+    RESEND_API_KEY: provider.apiKey,
+    RESEND_EMAIL_FROM: provider.from,
+  };
+}
+
 /** The notification service's settings for the provider. */
 export function notificationEmailEnv(
   provider: LocalEmailProvider,

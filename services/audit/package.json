@@ -1,6 +1,6 @@
 {
   "name": "@workspace/audit-service",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Audit records: the append-only record of the foundation's events, per tenant (docs/adr/0020).",

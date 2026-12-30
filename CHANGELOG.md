@@ -4,14 +4,13 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## 1.0.0
 
-The first release. Stages 15 to 51 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.
+The first release. Stages 15 to 53 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.
 
 ### Known limitations at v1.0.0
 
 Before a product is public:
 
 - **Hosting is not set up.** There is no production environment, no TLS or `Strict-Transport-Security`, no backups, no secret store and no recipient for the alerts. The Compose stack is for local development only.
-- **Resend is not tested live.** Its adapter is tested against a fake of its API; locally all emails go to Mailpit.
 - **Stripe is not tested live.** Its webhooks are tested with signed samples; its API calls have not been checked against Stripe, not even in test mode. `web:dev` and `web:e2e` use the fake provider.
 - **A user's token is accepted by every service** (one shared audience). A service that receives it can, for the 5 minutes it lives, act as that user in every other service and change that user's Keycloak account, two-factor authentication included ([ADR 0013](docs/adr/0013-access-and-authorization.md), [0053](docs/adr/0053-two-factor-authentication-in-keycloak.md)).
 - The notification service's Keycloak account may manage all users of the realm.
@@ -81,6 +80,7 @@ No migration removes or rewrites data, and none from before Stage 15 has changed
 ### Emails and notifications (Stages 30, 44, 46, 49)
 
 - Every email goes through one provider port in the notification service: Resend with a key, SMTP without (ADR 0048). `@workspace/email-layout` (new) is the one HTML and plain-text layout.
+- `pnpm resend:check` tests the emails against the real Resend, with Resend's own test addresses only.
 - System emails are queued with their state and retried with backoff; an email the provider refuses is given up at once.
 - New emails: invitation, welcome, password reset (sent by Keycloak), and each change of two-factor authentication.
 
@@ -105,7 +105,7 @@ No migration removes or rewrites data, and none from before Stage 15 has changed
 - An optional export of traces, logs and metrics to Grafana Cloud (ADR 0028).
 - Locally, every service and the web app carry the project's name as `service.namespace`, so Prometheus's `job` label is `<name>/<service>`: adapt your own dashboards and alerts. A deployment sets it in `OTEL_RESOURCE_ATTRIBUTES`.
 
-### Tooling, CI and releases (Stages 15, 22, 23, 27, 28, 43, 51)
+### Tooling, CI and releases (Stages 15, 22, 23, 27, 28, 43, 51 to 53)
 
 - `pnpm project:init` takes `--display-name` and renames every spelling of the name; `pnpm copy:drill` fails on an old name left (ADR 0032).
 - The service template and the sample take their outside dependencies from pnpm's catalog (ADR 0029).
@@ -154,7 +154,7 @@ No migration removes or rewrites data, and none from before Stage 15 has changed
 
 ### Stage 11: CI/CD, releases and secret sources
 
-- Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version is pending in `.changeset/`: 1.0.0 since Stage 52 (ADR 0018; amends ADR 0003).
+- Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version is 1.0.0 (ADR 0018; amends ADR 0003).
 - `tooling/scripts`:
   - `images:scan` builds every `services/*` image, writes a CycloneDX SBOM and a Trivy report per image to `.tmp/images`, and fails on a CRITICAL vulnerability with a fix; HIGH and unfixed CRITICAL are reported;
   - `images:selftest` proves the gate fails on a fixture SBOM;

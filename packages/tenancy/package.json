@@ -1,6 +1,6 @@
 {
   "name": "@workspace/tenancy",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Tenant placement for services: a tenant-aware connection factory (pool or silo), the read model of where each tenant lives, fed by the tenancy service's events, and migrations of silo databases.",

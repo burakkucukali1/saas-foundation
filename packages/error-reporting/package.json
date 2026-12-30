@@ -1,6 +1,6 @@
 {
   "name": "@workspace/error-reporting",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Error reporting to Sentry for the services, the web server and the browser: off without SENTRY_DSN, events built from an allowlist and redacted like the logs.",

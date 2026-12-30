@@ -1,6 +1,6 @@
 {
   "name": "@workspace/authz",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Authorization for services: asks the access service for decisions, caches them briefly, forgets them on access events, and guards every operation with its permission.",

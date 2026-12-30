@@ -41,6 +41,7 @@
     "infra:provision": "node tooling/scripts/src/infra/infra-cli.ts provision",
     "infra:test": "pnpm --filter @workspace/scripts test:infra",
     "sentry:check": "node tooling/scripts/src/web/sentry-check-cli.ts",
+    "resend:check": "node tooling/scripts/src/infra/resend-check-cli.ts",
     "web:dev": "node tooling/scripts/src/web/web-cli.ts dev",
     "web:start": "node tooling/scripts/src/web/web-cli.ts start",
     "web:e2e": "node tooling/scripts/src/web/web-cli.ts e2e",

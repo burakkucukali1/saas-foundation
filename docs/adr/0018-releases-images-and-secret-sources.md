@@ -45,7 +45,7 @@ The owner decided the four open questions:
 
 ### Images: built, described and gated in every CI run; pushed only by a tag
 
-- **Which images.** Every directory under `services/` with a Dockerfile: today `tenancy` and `access`. A service made by `pnpm service:new` is included. The sample in `examples/` never is.
+- **Which images.** Every directory under `services/` with a Dockerfile. A service made by `pnpm service:new` is included. The sample in `examples/` never is.
 - **`pnpm images:scan`.** It builds each image with its Dockerfile. Then Trivy reads the saved image (`docker save`; no Docker socket in the scanner) and writes:
   - a CycloneDX SBOM (`<service>.cdx.json`);
   - a JSON vulnerability report (`<service>.trivy.json`).
@@ -131,7 +131,7 @@ The owner decided the four open questions:
 - HIGH findings are not gated. At the time of writing, each image has three HIGH findings in the base image's busybox (CVE-2026-124747, fixed in a newer Alpine package). They go away with a refreshed `node:26.15.0-alpine` digest. (Since ADR 0047 the final stage runs `apk upgrade`, which fixed them while no node image had the fix: 0 HIGH on 2026-12-29.)
 - Not done, and unverified until the first tag:
   - the release workflow has not run: pushing a tag publishes images, which is the owner's call;
-  - the first release is 1.0.0, waiting in `.changeset/` (0.1.0 until Stage 52, when a `major` changeset was added).
+  - the first release is 1.0.0, whose versions Stage 53 set; its tag is not pushed yet.
 - Not done:
   - image signing and provenance attestations;
   - attaching the SBOM to the image in the registry (it is attached to the GitHub release);

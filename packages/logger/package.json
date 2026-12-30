@@ -1,6 +1,6 @@
 {
   "name": "@workspace/logger",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Pino logger with redaction of secrets and personal data.",

@@ -1,6 +1,6 @@
 {
   "name": "@workspace/contracts",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Contracts shared across services and apps: the permission catalog and the access service's versioned decision API and events.",
