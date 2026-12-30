@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { APP_HOME, navigationOf, PROTECTED_PATHS, SIGN_IN_HREF } from '../src/lib/navigation.ts';
+import {
+  APP_HOME,
+  navigationOf,
+  pageOf,
+  PROTECTED_PATHS,
+  SIGN_IN_HREF,
+  type Navigation,
+  type NavItem,
+} from '../src/lib/navigation.ts';
 
 describe("the app's home", () => {
   it('is protected by the proxy, with the account and the tenant pages', () => {
@@ -19,83 +27,106 @@ describe("the app's home", () => {
   });
 });
 
-// The sidebar's links (docs/adr/0025): pages that exist, and the one shown now marked.
+// The sidebar's links (docs/adr/0025, 0051): pages that exist, in groups, and the one shown now marked.
 
 const tenants = [
   { slug: 'north', name: 'North' },
   { slug: 'south', name: 'South' },
 ];
 
+const items = (navigation: Navigation): readonly NavItem[] =>
+  navigation.groups.flatMap((group) => group.items);
+const current = (navigation: Navigation): readonly string[] =>
+  items(navigation)
+    .filter((item) => item.current)
+    .map((item) => item.key);
+
 describe('the navigation', () => {
   it("offers the app's home only to a viewer who is not signed in", () => {
     expect(navigationOf('/app', [], false)).toEqual({
-      app: [{ key: 'home', href: '/app', current: true }],
+      groups: [{ key: 'general', items: [{ key: 'home', href: '/app', current: true }] }],
     });
   });
 
-  it('offers the account to a signed-in viewer and marks the page shown', () => {
-    const { app } = navigationOf('/account', [], true);
-    expect(app).toEqual([
-      { key: 'home', href: '/app', current: false },
-      { key: 'account', href: '/account', current: true },
-    ]);
-  });
-
-  it("leads home to the app's home, not to the public landing page (docs/adr/0042)", () => {
-    expect(navigationOf('/', [], true).app[0]).toEqual({
-      key: 'home',
-      href: '/app',
-      current: false,
-    });
-  });
-
-  it("links to the shown tenant's page, roles and members", () => {
-    expect(navigationOf('/t/south', tenants, true).tenant).toEqual({
-      name: 'South',
-      items: [
-        { key: 'overview', href: '/t/south', current: true },
-        { key: 'roles', href: '/t/south#roles', current: false },
-        { key: 'members', href: '/t/south#members', current: false },
-        { key: 'settings', href: '/t/south/settings/general', current: false },
+  it('offers the account settings to a signed-in viewer without a tenant', () => {
+    expect(navigationOf('/account', [], true)).toEqual({
+      groups: [
+        {
+          key: 'general',
+          items: [
+            { key: 'home', href: '/app', current: false },
+            { key: 'settings', href: '/account/general', current: true },
+          ],
+        },
       ],
     });
   });
 
-  it('falls back to the first tenant elsewhere, and on a tenant the viewer does not have', () => {
-    for (const path of ['/', '/account', '/t/west', '/t/north/other']) {
-      const { tenant } = navigationOf(path, tenants, true);
-      expect(tenant?.name).toBe('North');
-      expect(tenant?.items.some((item) => item.current)).toBe(false);
-    }
-  });
-
-  it('marks the tenant page current with a trailing slash too, and encodes the slug in its links', () => {
-    const { tenant } = navigationOf('/t/south/', tenants, true);
-    expect(tenant?.items[0]).toEqual({ key: 'overview', href: '/t/south', current: true });
-    const odd = navigationOf('/', [{ slug: 'a b', name: 'Odd' }], true).tenant;
-    expect(odd?.items.map((item) => item.href)).toEqual([
-      '/t/a%20b',
-      '/t/a%20b#roles',
-      '/t/a%20b#members',
-      '/t/a%20b/settings/general',
+  it("links to the shown tenant's pages, in groups", () => {
+    const navigation = navigationOf('/t/south', tenants, true);
+    expect(navigation.tenant).toEqual({ slug: 'south', name: 'South' });
+    expect(
+      navigation.groups.map((group) => [group.key, group.items.map((item) => item.href)]),
+    ).toEqual([
+      ['general', ['/app']],
+      ['workspace', ['/t/south', '/t/south/projects']],
+      ['team', ['/t/south#members', '/t/south#roles']],
+      ['manage', ['/t/south/billing', '/t/south/settings/general']],
     ]);
   });
 
-  it("marks the settings current on each of their pages, of the page's own tenant", () => {
-    for (const path of ['/t/south/settings', '/t/south/settings/danger-zone']) {
-      const { tenant } = navigationOf(path, tenants, true);
-      expect(tenant?.name, path).toBe('South');
-      expect(tenant?.items.filter((item) => item.current).map((item) => item.key)).toEqual([
-        'settings',
-      ]);
-    }
-    expect(navigationOf('/account/security', tenants, true).app[1]?.current).toBe(true);
-    expect(navigationOf('/t/south/settingsx', tenants, true).tenant?.items.at(-1)?.current).toBe(
-      false,
-    );
+  it.each([
+    ['/app', 'home'],
+    ['/t/south', 'overview'],
+    ['/t/south/', 'overview'],
+    ['/t/south/projects', 'projects'],
+    ['/t/south/projects/one', 'projects'],
+    ['/t/south/billing', 'billing'],
+    ['/t/south/settings', 'settings'],
+    ['/t/south/settings/danger-zone', 'settings'],
+    ['/account', 'settings'],
+    ['/account/security', 'settings'],
+  ])('marks one item on %s: %s', (pathname, key) => {
+    expect(current(navigationOf(pathname, tenants, true))).toEqual([key]);
+    expect(pageOf(pathname)).toBe(key);
   });
 
-  it('shows no tenant links without tenants', () => {
+  it('marks none on a page it does not know, and names none', () => {
+    for (const pathname of ['/', '/t/south/settingsx', '/t/south/constructor', '/apple']) {
+      expect(current(navigationOf(pathname, tenants, true)), pathname).toEqual([]);
+      expect(pageOf(pathname), pathname).toBeUndefined();
+    }
+  });
+
+  it('shows the first tenant on a page of no tenant', () => {
+    for (const pathname of ['/app', '/account']) {
+      expect(navigationOf(pathname, tenants, true).tenant?.slug, pathname).toBe('north');
+    }
+  });
+
+  it("shows no other tenant in the place of one that is not the viewer's", () => {
+    for (const pathname of ['/t/west', '/t/west/projects', '/t/west/settings/general']) {
+      const navigation = navigationOf(pathname, tenants, true);
+      expect(navigation.tenant, pathname).toBeUndefined();
+      expect(items(navigation).map((item) => item.href)).toEqual(['/app', '/account/general']);
+    }
+  });
+
+  it('leads only to pages the header has a title for', () => {
+    for (const item of items(navigationOf('/t/north', tenants, true))) {
+      // An anchor is a place on the overview.
+      const [path = '', anchor] = item.href.split('#');
+      expect(pageOf(path), item.key).toBe(anchor === undefined ? item.key : 'overview');
+    }
+  });
+
+  it('encodes the slug in its links', () => {
+    const odd = navigationOf('/t/a%20b/billing', [{ slug: 'a b', name: 'Odd' }], true);
+    expect(current(odd)).toEqual(['billing']);
+    expect(items(odd).map((item) => item.href)).toContain('/t/a%20b/billing');
+  });
+
+  it('shows no tenant without tenants', () => {
     expect(navigationOf('/t/north', [], true).tenant).toBeUndefined();
   });
 });

@@ -68,6 +68,7 @@ Read in this order if you are new to the repository:
 | [0048](adr/0048-email-provider-port-and-resend.md)                          | Every email through one provider port, Resend or SMTP, in one layout                  |
 | [0049](adr/0049-toasts-and-problem-codes.md)                                | Results of actions as toasts; problems with a code                                    |
 | [0050](adr/0050-settings-area-and-the-account-in-keycloak.md)               | One settings area; Keycloak keeps the profile and sends the password email            |
+| [0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)                       | The app's frame: shadcn/ui's sidebar, a user menu and flags                           |
 
 ## History
 

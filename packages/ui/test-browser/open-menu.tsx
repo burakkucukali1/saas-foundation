@@ -4,6 +4,7 @@ import {
   Button,
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
@@ -13,7 +14,7 @@ import {
 import type { LivePart } from './live.ts';
 
 // The page of the open-menu test: a menu shaped like the app's theme and language menus (a label, a
-// separator and a radio group with one choice made), held open. A menu's content renders only in
+// separator, a radio group with one choice made and an action), held open. A menu's content renders only in
 // the browser, into a portal, so the test bundles this file and runs it in the page (support.ts).
 
 export const MENU_PARTS: readonly LivePart[] = [
@@ -46,6 +47,15 @@ export const MENU_PARTS: readonly LivePart[] = [
     expect: [{ property: 'background-color', value: (t) => t.color.border }],
   },
   {
+    components: ['DropdownMenuItem'],
+    selector: '[data-slot="dropdown-menu-item"]',
+    focus: true,
+    expect: [
+      { property: 'background-color', value: (t) => t.color.accent },
+      { property: 'color', value: (t) => t.color['accent-foreground'] },
+    ],
+  },
+  {
     components: ['DropdownMenuRadioGroup', 'DropdownMenuRadioItem'],
     selector: '[data-slot="dropdown-menu-radio-item"]',
     focus: true,
@@ -74,6 +84,7 @@ export function OpenMenu(): ReactNode {
             <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
             <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
           </DropdownMenuRadioGroup>
+          <DropdownMenuItem>Reset</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
     </main>

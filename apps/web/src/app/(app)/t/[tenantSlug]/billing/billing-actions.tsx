@@ -6,14 +6,14 @@ import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { hostedPageSchema, type HostedPageRequest } from '../../../../lib/tenant-schemas.ts';
-import { settingsHref } from '../../../../lib/settings.ts';
-import { useToasts } from '../../../_shell/use-toasts.ts';
-import { useRenewal } from './use-renewal.ts';
+import { hostedPageSchema, type HostedPageRequest } from '../../../../../lib/tenant-schemas.ts';
+import { settingsHref } from '../../../../../lib/settings.ts';
+import { useToasts } from '../../../../_shell/use-toasts.ts';
+import { useRenewal } from '../use-renewal.ts';
 
 // The billing panel's buttons, through the backend-for-frontend (/api/tenants/.../billing). Buying
 // and managing go to the payment provider's hosted pages: the browser leaves for the page the
-// billing service names, and the provider sends it back to the tenant's page (docs/adr/0037). Ending the subscription
+// billing service names, and the provider sends it back to this page (docs/adr/0037). Ending the subscription
 // is in the settings' danger zone (docs/adr/0050).
 
 function bff(): ReturnType<typeof createApiClient> {

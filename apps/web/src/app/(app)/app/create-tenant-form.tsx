@@ -43,6 +43,8 @@ export function CreateTenantForm(): ReactNode {
       if (tenant === undefined) return;
       toasts.success(t('created', { name: tenant.name }));
       router.push(`/t/${encodeURIComponent(tenant.slug)}`);
+      // The frame stays on a navigation: its list of tenants has to be read again (docs/adr/0051).
+      router.refresh();
     },
     onError: (error) => {
       // What is wrong with the values stays with the form.

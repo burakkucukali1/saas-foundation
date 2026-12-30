@@ -1,13 +1,22 @@
 'use client';
 
-import { Button, Header, Sidebar, SkipLink } from '@workspace/ui';
-import { useState, type ReactNode } from 'react';
+import {
+  Header,
+  Sidebar,
+  SidebarProvider,
+  SidebarTrigger,
+  SkipLink,
+  useSidebar,
+} from '@workspace/ui';
+import { usePathname } from 'next/navigation';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { sidebarCookie } from '../../lib/preferences.ts';
 
-// The frame of the signed-in app area (docs/adr/0025, 0042): the header, the sidebar and the content. The sidebar's
-// state is this browser's: the toggle writes a cookie, which the server reads for the next page,
-// so a page never renders open and then jumps shut. Without JavaScript the toggle cannot work, so
-// it is not shown, and the sidebar is always open (`noscript:`, docs/adr/0046).
+// The frame of the signed-in app area (docs/adr/0025, 0042, 0051): the sidebar, and beside it the
+// header and the content. The sidebar's state is this browser's: the toggle writes a cookie, which
+// the server reads for the next page, so a page never renders open and then jumps shut. On a phone
+// the sidebar is a sheet that starts closed. Without JavaScript the toggle cannot work, so it is not
+// shown, and the sidebar is always open (docs/adr/0046).
 
 export const SIDEBAR_ID = 'app-sidebar';
 export const CONTENT_ID = 'content';
@@ -19,14 +28,25 @@ export interface AppShellProps {
   readonly labels: {
     readonly skipToContent: string;
     readonly menu: string;
-    readonly navigation: string;
+    readonly sidebar: string;
+    readonly closeMenu: string;
   };
-  /** The app's name, left in the header. */
+  /** The header's left side: where the viewer is. */
   readonly title: ReactNode;
-  /** The header's right side: language, and signing in or out. */
+  /** The header's right side: language, theme, and the user. */
   readonly actions: ReactNode;
-  readonly navigation: ReactNode;
+  readonly sidebar: ReactNode;
   readonly children: ReactNode;
+}
+
+/** Another page closes the phone's sheet, also when the workspace select led there. */
+function CloseOnNavigation(): null {
+  const { setOpenMobile } = useSidebar();
+  const pathname = usePathname();
+  useEffect(() => {
+    setOpenMobile(false);
+  }, [pathname, setOpenMobile]);
+  return null;
 }
 
 export function AppShell({
@@ -35,48 +55,36 @@ export function AppShell({
   labels,
   title,
   actions,
-  navigation,
+  sidebar,
   children,
 }: AppShellProps): ReactNode {
-  const [collapsed, setCollapsed] = useState(initiallyCollapsed);
-
-  function toggle(): void {
-    const next = !collapsed;
-    setCollapsed(next);
-    // A preference of this browser, read by the server on the next page: no personal data.
-    document.cookie = sidebarCookie(sidebarCookieName, next);
-  }
+  const [open, setOpen] = useState(!initiallyCollapsed);
+  const onOpenChange = useCallback(
+    (next: boolean): void => {
+      setOpen(next);
+      // A preference of this browser, read by the server on the next page: no personal data.
+      document.cookie = sidebarCookie(sidebarCookieName, !next);
+    },
+    [sidebarCookieName],
+  );
 
   return (
-    <div className="flex min-h-screen flex-col">
+    <SidebarProvider open={open} onOpenChange={onOpenChange}>
+      <CloseOnNavigation />
       <SkipLink href={`#${CONTENT_ID}`}>{labels.skipToContent}</SkipLink>
-      <Header>
-        <Button
-          variant="outline"
-          size="sm"
-          aria-expanded={!collapsed}
-          aria-controls={SIDEBAR_ID}
-          onClick={toggle}
-          className="noscript:hidden"
-        >
-          {labels.menu}
-        </Button>
-        <div className="mr-auto font-semibold">{title}</div>
-        {actions}
-      </Header>
-      <div className="flex flex-1 flex-col md:flex-row">
-        <Sidebar
-          id={SIDEBAR_ID}
-          label={labels.navigation}
-          collapsed={collapsed}
-          className="noscript:flex"
-        >
-          {navigation}
-        </Sidebar>
+      <Sidebar id={SIDEBAR_ID} label={labels.sidebar} closeLabel={labels.closeMenu}>
+        {sidebar}
+      </Sidebar>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <Header className="h-14 flex-nowrap gap-2 px-3 py-0 noscript:h-auto noscript:flex-wrap noscript:py-2">
+          <SidebarTrigger controls={SIDEBAR_ID} label={labels.menu} />
+          <div className="mr-auto flex min-w-0 items-center gap-2">{title}</div>
+          {actions}
+        </Header>
         <div id={CONTENT_ID} tabIndex={-1} className="flex-1 p-4 focus:outline-none md:p-8">
           <div className="mx-auto flex w-full max-w-lg flex-col gap-6">{children}</div>
         </div>
       </div>
-    </div>
+    </SidebarProvider>
   );
 }

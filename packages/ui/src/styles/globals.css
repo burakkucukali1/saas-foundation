@@ -19,6 +19,16 @@
   }
 }
 
+/* `rail:` applies inside a sidebar that shows icons only (docs/adr/0051). Not without JavaScript:
+   nothing could open the sidebar again there, so it stays open (docs/adr/0046). */
+@custom-variant rail {
+  @media not (scripting: none) {
+    &:is([data-collapsible='icon'], [data-collapsible='icon'] *) {
+      @slot;
+    }
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

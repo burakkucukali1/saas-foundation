@@ -3,3 +3,12 @@
 export const LOCALES = ['en', 'de'] as const;
 export type Locale = (typeof LOCALES)[number];
 export const DEFAULT_LOCALE: Locale = 'en';
+
+/**
+ * The flag beside each language (docs/adr/0051), from public/flags. A flag is a country's, not a
+ * language's, so each is a choice: English has the United Kingdom's, German has Germany's.
+ */
+export const LOCALE_FLAGS: Readonly<Record<Locale, `/flags/${string}.svg`>> = {
+  en: '/flags/gb.svg',
+  de: '/flags/de.svg',
+};

@@ -89,7 +89,7 @@ export function hasChanged(
  * only. The service puts the web app's configured origin in front, so no caller can make the
  * provider redirect anywhere else.
  */
-export const RETURN_PATH = /^\/t\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+export const RETURN_PATH = /^\/t\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/billing)?$/;
 
 export class BillingRuleError extends Error {
   constructor(message: string) {

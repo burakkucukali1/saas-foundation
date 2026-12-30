@@ -1,10 +1,11 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
 import { readTokens } from '@workspace/design-tokens';
-import { NORTH, signInAsAlice, SOUTH } from './support.ts';
+import { languageButton, NORTH, sidebar, signInAsAlice, SOUTH } from './support.ts';
 
 // The frames of the pages (docs/adr/0025, 0042), through the real web app: the public pages' header
-// with no sidebar, the landing page, and the signed-in app's header with its collapsible sidebar.
+// with no sidebar, the landing page, and the signed-in app's frame without JavaScript. The sidebar
+// and the header's menus with it are in shell.spec.ts.
 
 const project = process.env['PROJECT_NAME'] ?? '';
 const sidebarCookie = `__Host-${project}-sidebar`;
@@ -184,55 +185,6 @@ test("the app's home asks for a sign-in, and a signed-in viewer goes from / to i
   await expect(page).toHaveURL(`${String(baseURL)}/app`);
 });
 
-test('the sidebar collapses and opens by mouse and keyboard, and the browser remembers it', async ({
-  page,
-  context,
-  baseURL,
-}) => {
-  await signInAsAlice(page, '/app');
-  await expect(page.getByTestId('header-user')).toContainText('alice');
-  const menu = page.getByRole('button', { name: 'Menu' });
-  const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(menu).toHaveAttribute('aria-controls', 'app-sidebar');
-  await expect(nav).toBeVisible();
-
-  await menu.click();
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await expect(nav).toBeHidden();
-  const [cookie] = (await context.cookies(String(baseURL))).filter(
-    (entry) => entry.name === sidebarCookie,
-  );
-  expect(cookie).toMatchObject({ value: 'collapsed', secure: true, sameSite: 'Lax', path: '/' });
-
-  // A new page renders it collapsed at once.
-  await page.reload();
-  await expect(menu).toHaveAttribute('aria-expanded', 'false');
-  await expect(nav).toBeHidden();
-  expect(await axeViolations(page)).toEqual([]);
-
-  // By keyboard: the second Tab (after "Skip to content") reaches the menu button; Enter and
-  // Space press it. While collapsed, no link of the sidebar takes the focus.
-  await page.keyboard.press('Tab');
-  await page.keyboard.press('Tab');
-  await expect(menu).toBeFocused();
-  for (let step = 0; step < 6; step += 1) {
-    await page.keyboard.press('Tab');
-    expect(
-      await page.evaluate(() => document.activeElement?.closest('#app-sidebar') !== null),
-    ).toBe(false);
-  }
-  await menu.focus();
-  await page.keyboard.press('Enter');
-  await expect(nav).toBeVisible();
-  await page.keyboard.press('Space');
-  await expect(nav).toBeHidden();
-  await page.keyboard.press('Space');
-  await expect(nav).toBeVisible();
-  await page.reload();
-  await expect(menu).toHaveAttribute('aria-expanded', 'true');
-});
-
 test.describe('without JavaScript', () => {
   // With JavaScript, the menu is enough (language.spec.ts); without it, the menu cannot open, and the
   // same form with a select and a button, in <noscript>, changes the language (docs/adr/0044).
@@ -280,14 +232,25 @@ test.describe('without JavaScript', () => {
     const banner = page.getByRole('banner');
     for (const name of ['Menu', 'Theme', 'Language:']) {
       const button = banner.getByRole('button', { name, includeHidden: true });
-      await expect(button, name).toHaveCount(1);
-      await expect(button, name).toBeHidden();
+      // The sidebar has a button for wide windows and one for phones.
+      await expect(button, name).toHaveCount(name === 'Menu' ? 2 : 1);
+      await expect(button.first(), name).toBeHidden();
+      await expect(button.last(), name).toBeHidden();
     }
+    await expect(page.getByTestId('header-user')).toBeHidden();
+    // A slow Keycloak leaves the username (docs/adr/0051): ask again.
+    await expect(async () => {
+      await page.reload();
+      await expect(banner).toContainText('alice@example.test', { timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     const nav = page.getByRole('navigation', { name: 'Main navigation' });
     await expect(nav).toBeVisible();
     await expect(banner.getByLabel('Language')).toBeVisible();
     await expect(banner.getByRole('button', { name: 'Change language' })).toBeVisible();
-    await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
+    // Open, not a rail of icons: its links have their text.
+    await expect(nav.getByText('Projects')).toBeInViewport();
+    expect((await nav.getByText('Projects').boundingBox())?.width ?? 0).toBeGreaterThan(20);
     // The page says that its forms need JavaScript. (Playwright's text matching skips <noscript>
     // content, so the notice is found by its role there.)
     const notice = page.locator('noscript [role="status"]');
@@ -313,13 +276,27 @@ test.describe('without JavaScript', () => {
     await page.setViewportSize({ width: 375, height: 800 });
     await page.emulateMedia({ colorScheme: 'dark' });
     await expect(nav).toBeVisible();
-    await expect(banner.getByRole('button', { name: 'Menu', includeHidden: true })).toBeHidden();
+    await expect(banner.getByRole('button', { name: 'Menu' })).toHaveCount(0);
     await expect(page.locator('body')).toHaveCSS(
       'background-color',
       rgb(tokens.colorDark.background),
     );
-    await expect(nav).toHaveCSS('background-color', rgb(tokens.colorDark.muted));
+    await expect(sidebar(page)).toHaveCSS('background-color', rgb(tokens.colorDark.card));
     await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
+    // Also narrower, and with fonts as wide as Linux's: each system has its own.
+    await page.evaluate(() => {
+      for (const element of document.querySelectorAll<HTMLElement>('body, body *')) {
+        const mono = getComputedStyle(element).fontFamily.includes('mono');
+        element.style.fontFamily = mono ? 'Courier New, monospace' : 'Verdana, DejaVu Sans';
+      }
+    });
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        String(width),
+      ).toBeLessThan(1);
+    }
   });
 
   test("the language form switches on a tenant page in the app's frame, and back", async ({
@@ -424,7 +401,7 @@ test('the language route refuses other sites and unknown languages, and returns 
   );
 });
 
-test("alice's sidebar leads to her tenant, its roles and its members, and she signs out in the header", async ({
+test("alice's sidebar leads to her tenant, its roles and its members, and she signs out there", async ({
   page,
   context,
   baseURL,
@@ -444,7 +421,6 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
   await page.goto('/app');
   await expect(page.getByTestId('header-user')).toContainText('alice');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('link', { name: 'Your account' })).toHaveAttribute('href', '/account');
 
   await nav.getByRole('link', { name: 'Overview' }).click();
   await expect(page.getByTestId('tenant-name')).toBeVisible();
@@ -459,7 +435,7 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
 
   // On North's page, the sidebar is North's.
   await page.goto(`/t/${NORTH.slug}`);
-  await expect(nav.getByRole('heading', { name: NORTH.name })).toBeVisible();
+  await expect(sidebar(page).getByTestId('workspace-name')).toHaveText(NORTH.name);
   await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute(
     'href',
     `/t/${NORTH.slug}#roles`,
@@ -473,9 +449,13 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
 
   // The viewer's choices outlive the session: collapsed before signing out, collapsed after. Signing
   // out ends on the landing page, which has no sidebar.
+  await languageButton(page, 'Language');
   await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(nav).toBeHidden();
-  await page.getByRole('banner').getByRole('button', { name: 'Sign out' }).click();
+  await expect(page.getByRole('button', { name: 'Menu' })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  await sidebar(page).getByRole('button', { name: 'Sign out' }).click();
   await expect(page).toHaveURL(`${String(baseURL)}/`);
   await expect(page.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Menu' })).toHaveCount(0);
@@ -491,20 +471,4 @@ test('the public pages fit a phone and pass axe there', async ({ page }) => {
     expect(await overflows(page), path).toBe(false);
     expect(await axeViolations(page), path).toEqual([]);
   }
-});
-
-test('the pages fit a phone, with the sidebar open or collapsed', async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  await signInAsAlice(page, `/t/${NORTH.slug}`);
-  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  for (const path of ['/app', `/t/${NORTH.slug}`, '/account']) {
-    await page.goto(path);
-    expect(await overflows(page), path).toBe(false);
-  }
-  expect(await axeViolations(page)).toEqual([]);
-  await page.getByRole('button', { name: 'Menu' }).click();
-  await expect(page.getByRole('navigation', { name: 'Main navigation' })).toBeHidden();
-  await page.goto(`/t/${NORTH.slug}`);
-  expect(await overflows(page)).toBe(false);
-  expect(await axeViolations(page)).toEqual([]);
 });

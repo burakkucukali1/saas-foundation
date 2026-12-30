@@ -205,17 +205,21 @@ export const BILLING_PLAN_KEY = /^[a-z][a-z0-9-]{0,62}$/;
 
 /**
  * What the browser may ask for: a checkout page for a plan, or the provider's portal. The page to
- * come back to is the tenant's own page, which the backend-for-frontend sets, never the browser.
+ * come back to is the tenant's billing page, which the backend-for-frontend sets, never the browser.
  */
 export const hostedPageRequestSchema = z.discriminatedUnion('page', [
   z.strictObject({ page: z.literal('checkout'), plan: z.string().regex(BILLING_PLAN_KEY) }),
   z.strictObject({ page: z.literal('portal') }),
 ]);
 
+/** Whether the tenant could buy a plan now: the sidebar's offer (docs/adr/0051). */
+export const upgradeSchema = z.object({ available: z.boolean() });
+
 /** What the browser may send to end the subscription at the end of its period, or to keep it. */
 export const subscriptionRenewalSchema = z.strictObject({ cancelAtPeriodEnd: z.boolean() });
 
 export type Billing = z.infer<typeof billingSchema>;
+export type Upgrade = z.infer<typeof upgradeSchema>;
 export type HostedPage = z.infer<typeof hostedPageSchema>;
 export type HostedPageRequest = z.infer<typeof hostedPageRequestSchema>;
 

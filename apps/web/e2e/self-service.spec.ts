@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
-import { NORTH, password, signInAsAlice, SIGNUP_USER, toast, unique } from './support.ts';
+import { NORTH, password, sidebar, signInAsAlice, SIGNUP_USER, toast, unique } from './support.ts';
 
 // A tenant of one's own through the whole stack (docs/adr/0039): a user with a verified address and
 // no tenant makes one on the home page. The tenancy service runs the provisioning saga, the access
@@ -45,6 +45,12 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   // The toast of the form outlives the navigation.
   await expect(toast(page, 'success')).toHaveText(`${name} is ready.`);
   await expect(page.getByTestId('tenant-name')).toHaveText(name);
+  // The sidebar knows it too, without a reload (docs/adr/0051).
+  await expect(sidebar(page).getByTestId('workspace-name')).toHaveText(name);
+  await expect(sidebar(page).getByRole('link', { name: 'Billing' })).toHaveAttribute(
+    'href',
+    `/t/${slug}/billing`,
+  );
   await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
 
   // The plan comes with the provisioned event, a moment after the tenant is active.

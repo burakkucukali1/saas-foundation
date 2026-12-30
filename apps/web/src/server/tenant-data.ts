@@ -34,6 +34,7 @@ import {
   type Roles,
   type Tenant,
 } from '../lib/tenant-schemas.ts';
+import { billingHref } from '../lib/navigation.ts';
 import { webRuntime } from './runtime.ts';
 import { client } from './service-client.ts';
 
@@ -109,7 +110,7 @@ export async function billingOf(tenant: Tenant): Promise<Billing | 'hidden'> {
 
 /**
  * A hosted page of the payment provider: checkout for a plan, or the portal (needs
- * billing.subscription.manage). The provider sends the user back to the tenant's page, whose path
+ * billing.subscription.manage). The provider sends the user back to the tenant's billing page, whose path
  * comes from the tenancy service's slug, never from the browser.
  */
 export async function hostedPageFor(
@@ -117,7 +118,7 @@ export async function hostedPageFor(
   request: HostedPageRequest,
 ): Promise<HostedPage> {
   const billing = await client('billing');
-  const returnPath = `/t/${tenant.slug}`;
+  const returnPath = billingHref(tenant.slug);
   const page = await billing.request(
     'POST',
     request.page === 'checkout'

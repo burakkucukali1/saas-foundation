@@ -85,7 +85,7 @@ function RoleFields({
           </p>
         )}
       </div>
-      <fieldset className="flex flex-col gap-2" aria-describedby={permissionsHintId}>
+      <fieldset className="flex min-w-0 flex-col gap-2" aria-describedby={permissionsHintId}>
         <legend className="text-sm font-medium">{t('permissions')}</legend>
         <p id={permissionsHintId} className="text-sm text-muted-foreground">
           {t('permissionsHint')}
@@ -102,7 +102,7 @@ function RoleFields({
                     onChosen(toggled(chosen, key, checked === true));
                   }}
                 />
-                <code className="text-sm">{key}</code>
+                <code className="min-w-0 text-sm wrap-anywhere">{key}</code>
               </Label>
             </li>
           ))}

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0050 (ending the subscription is in the settings' danger zone, behind a confirmation)
+- Amended by: docs/adr/0050 (ending the subscription is in the settings' danger zone, behind a confirmation), docs/adr/0051 (billing has a page of its own, `/t/<slug>/billing`, which the return path may name too)
 
 ## Context
 
@@ -98,7 +98,7 @@ Questions:
   tenant is below the limit again. The stage found no reason to do otherwise: removing members
   would need a choice of whom, which only the tenant can make.
 - **Hosted pages only, and back to the tenant's page only.** Checkout and portal take a `returnPath`
-  of the form `/t/<slug>`; billing builds the URL from `WEB_APP_ORIGIN`. The web app's backend sets
+  of the form `/t/<slug>` (or `/t/<slug>/billing`, docs/adr/0051); billing builds the URL from `WEB_APP_ORIGIN`. The web app's backend sets
   that path from the tenancy service's slug, never from the browser. The browser accepts a page URL
   only over https, or plain http on this machine (the fake).
 - **Two example plans join the catalog**: `solo` (1 member) and `team` (10 members,

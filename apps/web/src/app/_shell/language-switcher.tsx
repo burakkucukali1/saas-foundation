@@ -13,16 +13,21 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '@workspace/ui';
-import { Languages } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { LOCALES } from '../../i18n/locales.ts';
+import { DEFAULT_LOCALE, LOCALE_FLAGS, LOCALES, type Locale } from '../../i18n/locales.ts';
 import { useCurrentPath } from '../../lib/current-path.ts';
 
+/** A picture beside the language's name or code, which say it: nothing for screen readers. */
+function Flag({ locale }: { readonly locale: Locale }): ReactNode {
+  return <img src={LOCALE_FLAGS[locale]} alt="" className="h-3 w-4.5 rounded-sm object-cover" />;
+}
+
 /**
- * The header's language choice (docs/adr/0044): shadcn/ui's DropdownMenu behind a button with the
- * language icon and the current language's name, and a radio group of the languages, each named in
- * itself and marked with its `lang`. No flags: a flag is a country, not a language.
+ * The header's language choice (docs/adr/0044): shadcn/ui's DropdownMenu behind a button with a flag
+ * and the current language's short code, and a radio group of the languages, each named in itself and
+ * marked with its `lang`. The flags are pictures only (docs/adr/0051): the name says the language.
  *
  * Picking a language applies it (docs/adr/0040): the menu submits a plain form to POST
  * /preferences/locale, which sets the cookie and sends the viewer back to this page, so the server
@@ -41,7 +46,8 @@ import { useCurrentPath } from '../../lib/current-path.ts';
 export function LanguageSwitcher(): ReactNode {
   const t = useTranslations('layout');
   const names = useTranslations('locales');
-  const locale = useLocale();
+  const current = useLocale();
+  const locale = LOCALES.find((each) => each === current) ?? DEFAULT_LOCALE;
   const returnTo = useCurrentPath();
   const id = useId();
   const form = useRef<HTMLFormElement>(null);
@@ -73,9 +79,12 @@ export function LanguageSwitcher(): ReactNode {
             data-ready={ready ? 'true' : undefined}
             className="noscript:hidden"
           >
-            <Languages aria-hidden="true" />
-            <span className="sr-only">{t('language')}: </span>
-            <span lang={locale}>{names(locale)}</span>
+            <Flag locale={locale} />
+            <span className="sr-only">
+              {t('language')}: <span lang={locale}>{names(locale)}</span>{' '}
+            </span>
+            <span className="uppercase">{locale}</span>
+            <ChevronDown aria-hidden="true" className="text-muted-foreground" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end">
@@ -84,7 +93,14 @@ export function LanguageSwitcher(): ReactNode {
           <DropdownMenuRadioGroup value={locale} onValueChange={apply}>
             {LOCALES.map((each) => (
               <DropdownMenuRadioItem key={each} value={each} lang={each}>
+                <Flag locale={each} />
                 {names(each)}
+                <span
+                  aria-hidden="true"
+                  className="ml-auto text-xs text-muted-foreground uppercase"
+                >
+                  {each}
+                </span>
               </DropdownMenuRadioItem>
             ))}
           </DropdownMenuRadioGroup>

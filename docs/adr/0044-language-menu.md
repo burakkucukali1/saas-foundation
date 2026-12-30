@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0040 (how the switcher looks and is used; the form and the local origin stay), docs/adr/0041 (the language switcher's NativeSelect), docs/adr/0042 (the headers)
-- Amended by: docs/adr/0045 (the switcher keeps the query string), docs/adr/0046 (without JavaScript the menu's button is not shown)
+- Amended by: docs/adr/0045 (the switcher keeps the query string), docs/adr/0046 (without JavaScript the menu's button is not shown), docs/adr/0051 (flags and the short code, as decoration beside the names)
 
 ## Context
 
@@ -14,7 +14,7 @@ The header's language switcher was a native select with a "Change language" butt
 **A shadcn/ui DropdownMenu** (`_shell/language-switcher.tsx`), in the header of both layouts:
 
 - **The button:** a ghost button with lucide's `Languages` icon (hidden from screen readers) and the current language's name, written in that language. Its name for screen readers is "Language: English" ("Sprache: Deutsch"), from a visually hidden prefix, so the visible text is part of it.
-- **No flags.** A flag stands for a country, not a language.
+- **No flags.** A flag stands for a country, not a language. (Since ADR 0051 the menu shows flags, as decoration only.)
 - **The menu:** a label and a radio group with the locales of `LOCALES`, each named in itself (`locales.<code>`) and marked with its `lang`. Screen readers hear which one is chosen (`menuitemradio`, `aria-checked`).
 - **Picking applies it, as in ADR 0040.** The menu fills and submits a hidden plain form to `POST /preferences/locale`. That route is unchanged: Origin check, form body, the `__Host-` cookie, and a 303 back to this page. The server then renders the page in the new language, and Keycloak gets it as `ui_locales`. Picking the language that is already on sends nothing.
 - **The keyboard:** Radix's menu.

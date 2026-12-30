@@ -91,8 +91,8 @@ function render(open: Invitations = invitations): string {
 describe('the members panel', () => {
   it('lists every member with the role it holds, and marks the viewer', () => {
     const html = render();
-    expect(html).toContain(`<code class="text-sm">${ALICE}</code>`);
-    expect(html).toContain(`<code class="text-sm">${BOB}</code>`);
+    expect(html).toContain(`>${ALICE}</code>`);
+    expect(html).toContain(`>${BOB}</code>`);
     expect(html).toContain('readers');
     expect(html.match(/data-testid="tenant-member"/g)).toHaveLength(3);
     expect(html).toContain('>you<');

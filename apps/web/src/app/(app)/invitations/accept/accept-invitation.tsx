@@ -28,6 +28,8 @@ export function AcceptInvitation({ token }: { readonly token: string }): ReactNo
       if (tenant === undefined) return;
       toasts.success(t('accepted', { name: tenant.name }));
       router.push(`/t/${encodeURIComponent(tenant.slug)}`);
+      // The frame stays on a navigation: its list of tenants has to be read again (docs/adr/0051).
+      router.refresh();
     },
   });
   const status = accept.error instanceof ApiError ? accept.error.status : undefined;

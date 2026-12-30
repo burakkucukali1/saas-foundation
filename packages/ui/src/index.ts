@@ -12,15 +12,8 @@ export {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from './components/alert-dialog.tsx';
-export {
-  Header,
-  NavLink,
-  Sidebar,
-  SidebarHeading,
-  SkipLink,
-  type NavLinkProps,
-  type SidebarProps,
-} from './components/app-frame.tsx';
+export { Header, SkipLink } from './components/app-frame.tsx';
+export { Avatar, AvatarFallback } from './components/avatar.tsx';
 export { Badge, badgeVariants } from './components/badge.tsx';
 export { Button, buttonVariants, type ButtonProps } from './components/button.tsx';
 export {
@@ -40,12 +33,20 @@ export { Checkbox } from './components/checkbox.tsx';
 export {
   DropdownMenu,
   DropdownMenuContent,
+  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuRadioGroup,
   DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from './components/dropdown-menu.tsx';
+export {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from './components/empty.tsx';
 export { Input } from './components/input.tsx';
 export { Label } from './components/label.tsx';
 export {
@@ -53,6 +54,21 @@ export {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from './components/native-select.tsx';
+// The app's sidebar (docs/adr/0051); its sheet and tooltips stay inside it until a page needs them.
+export {
+  Sidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from './components/sidebar.tsx';
 // Sonner's toasts (docs/adr/0049). The web app calls `toast` in one place, its useToasts.
 export { Toaster, toast, type ToasterLabels } from './components/sonner.tsx';
 export { cn } from './lib/utils.ts';

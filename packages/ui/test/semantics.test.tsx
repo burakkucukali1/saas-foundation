@@ -1,6 +1,15 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
-import { Alert, Button, CardTitle, Sidebar } from '../src/index.ts';
+import {
+  Alert,
+  Button,
+  CardTitle,
+  Sidebar,
+  SidebarContent,
+  SidebarMenuButton,
+  SidebarProvider,
+  SidebarTrigger,
+} from '../src/index.ts';
 
 // Where the components differ from shadcn/ui's registry in their markup (docs/adr/0041).
 
@@ -56,23 +65,49 @@ describe('Alert', () => {
 });
 
 describe('Sidebar', () => {
-  const nav = (html: string): string => /<nav[^>]*>/.exec(html)?.[0] ?? '';
+  const render = (open: boolean): string =>
+    renderToStaticMarkup(
+      <SidebarProvider open={open} onOpenChange={() => undefined}>
+        <SidebarTrigger controls="side" label="Menu" />
+        <Sidebar id="side" label="Sidebar" closeLabel="Close">
+          <SidebarContent aria-label="Main navigation">
+            <SidebarMenuButton asChild isActive tooltip="Home">
+              <a href="/fictional">
+                <span>Home</span>
+              </a>
+            </SidebarMenuButton>
+          </SidebarContent>
+        </Sidebar>
+      </SidebarProvider>,
+    );
+  const aside = (html: string): string => /<aside[^>]*>/.exec(html)?.[0] ?? '';
 
-  it('is a named navigation, shown unless collapsed', () => {
-    const open = nav(renderToStaticMarkup(<Sidebar label="Main navigation" />));
-    expect(open).toContain('aria-label="Main navigation"');
-    expect(open).not.toMatch(/(?<![\w:-])hidden/);
+  it('is a named landmark with a named navigation, and its button says what it opens', () => {
+    const html = render(true);
+    expect(aside(html)).toContain('aria-label="Sidebar"');
+    expect(aside(html)).not.toContain('data-collapsible');
+    expect(html).toMatch(/<nav[^>]*aria-label="Main navigation"/);
+    expect(html).toMatch(/<button[^>]*aria-expanded="true"[^>]*aria-controls="side"/);
   });
 
-  // A class, not the attribute (docs/adr/0046): Tailwind hides `[hidden]` with `!important`, so an
-  // app could not show it again under a variant.
-  it('collapses with the hidden class, which a class under a variant can still override', () => {
-    const collapsed = nav(
-      renderToStaticMarkup(<Sidebar label="Main navigation" collapsed className="noscript:flex" />),
-    );
-    expect(collapsed).toMatch(/class="[^"]*(?<![\w:-])hidden(?![\w-])/);
-    expect(collapsed).toContain('noscript:flex');
-    expect(collapsed).toContain('data-collapsed="true"');
-    expect(collapsed).not.toMatch(/\shidden=/);
+  it('keeps its links and their text when it shows icons only', () => {
+    const html = render(false);
+    expect(aside(html)).toContain('data-collapsible="icon"');
+    expect(html).toMatch(/<button[^>]*aria-expanded="false"[^>]*aria-controls="side"/);
+    expect(html).toContain('<span>Home</span>');
+  });
+
+  // The app's Content-Security-Policy refuses them in the server's HTML (docs/adr/0051).
+  it('sends no style attribute', () => {
+    expect(render(true) + render(false)).not.toContain('style=');
+  });
+
+  // Without JavaScript the toggle cannot work (docs/adr/0046): it is not shown, and the sidebar is.
+  it('is shown without JavaScript, and its buttons are not', () => {
+    const html = render(false);
+    expect(aside(html)).toContain('noscript:flex');
+    const buttons = html.match(/<button[^>]*sidebar-trigger[^>]*>/g) ?? [];
+    expect(buttons).toHaveLength(2);
+    for (const button of buttons) expect(button).toContain('noscript:hidden');
   });
 });

@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { keyDifferences, messageKeys } from '@workspace/web-core';
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_LOCALE, LOCALES } from '../src/i18n/locales.ts';
+import { DEFAULT_LOCALE, LOCALE_FLAGS, LOCALES } from '../src/i18n/locales.ts';
 
 // Every locale has the same message keys as the default locale, and no empty message.
 
@@ -43,5 +43,13 @@ describe('the messages of every locale', () => {
     const expected: unknown = Reflect.get(reference as object, 'locales');
     expect(names).toEqual(expected);
     expect(Object.keys(names as object).sort()).toEqual([...LOCALES].sort());
+  });
+});
+
+describe('the flags', () => {
+  it('exist for every language (docs/adr/0051)', () => {
+    for (const flag of Object.values(LOCALE_FLAGS)) {
+      expect(existsSync(path.join(import.meta.dirname, '..', 'public', flag)), flag).toBe(true);
+    }
   });
 });

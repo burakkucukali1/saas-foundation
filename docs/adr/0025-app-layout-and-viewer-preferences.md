@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only), docs/adr/0046 (without JavaScript the sidebar's toggle is hidden and the sidebar is always shown; it collapses with a class), docs/adr/0050 (Settings in the sidebar, Back in the header while in the settings; language and theme also in the settings)
+- Amended by: docs/adr/0040 (picking a language applies it; locally, 127.0.0.1 redirects to localhost), docs/adr/0041 (the frame is composed from shadcn/ui's components), docs/adr/0042 (this frame is the signed-in app area's; public pages have a header only), docs/adr/0046 (without JavaScript the sidebar's toggle is hidden and the sidebar is always shown; it collapses with a class), docs/adr/0050 (Settings in the sidebar, Back in the header while in the settings; language and theme also in the settings), docs/adr/0051 (the frame is shadcn/ui's Sidebar: icons when collapsed, a sheet on a phone; the header has the page's title and a user menu; signing out is in the sidebar and in that menu)
 
 ## Context
 
@@ -57,7 +57,8 @@ jump, and what "per viewer" means for a viewer who is not signed in.
   the task asks for links to existing pages. Both anchors always exist: a viewer who may not see
   the members gets a card that says so instead of the panel. `NavLink` is a plain anchor, so the
   sidebar's links load the page in full; a `next/link` variant is deferred until a product needs
-  client-side navigation there.
+  client-side navigation there. (Since docs/adr/0051 the links are `next/link`, and what changes
+  the tenants or the name refreshes the frame.)
 - **Phone width:** below the `md` breakpoint the sidebar sits above the content, full width, and
   the header wraps. One layout, no separate mobile navigation.
 - **Home page:** a welcome heading, the viewer's tenants when signed in, and three placeholder
