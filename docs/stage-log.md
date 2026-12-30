@@ -2905,3 +2905,18 @@ First of ten stages of one task: the work left before and after v1.0.0. Hosting 
 **Deferred**
 
 - Test, medium: the copy drill checks the tag of the version it made, not that the version is the expected one. Its printed version was read by eye here.
+
+## Stage 53: Resend live test (2026-12-31, stopped: the sender's domain is not verified)
+
+**What changed so far**
+
+- `pnpm resend:check` (new): the notification service's emails through the real Resend, with the key and sender of `.env`, to `delivered@resend.dev` and `bounced@resend.dev` only. Never in CI.
+
+**Result**
+
+- Resend refused every email: 403 `validation_error`, "The <sender domain> domain is not verified. Please, add and verify your domain on https://resend.com/domains". Nothing was sent.
+- Seen on the way, as designed: the queued emails stay `queued` for another try, and an invitation fails at once.
+
+**Left to do**
+
+- The user verifies the domain at Resend, or puts a sender of a verified domain in `RESEND_EMAIL_FROM`. Then: `pnpm resend:check`, the invitation and password reset flows in the browser, the look of the emails in both languages, the handbook, the reviews, and the versions (`pnpm changeset version`) as the last change before the tag.
