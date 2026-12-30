@@ -283,9 +283,14 @@ test.describe('without JavaScript', () => {
     );
     await expect(sidebar(page)).toHaveCSS('background-color', rgb(tokens.colorDark.card));
     await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
-    expect(
-      await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
-    ).toBeLessThan(1);
+    // Also narrower: how wide the header's form is depends on the system's fonts.
+    for (const width of [375, 320]) {
+      await page.setViewportSize({ width, height: 800 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+        String(width),
+      ).toBeLessThan(1);
+    }
   });
 
   test("the language form switches on a tenant page in the app's frame, and back", async ({

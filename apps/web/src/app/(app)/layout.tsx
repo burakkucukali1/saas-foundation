@@ -58,7 +58,7 @@ export default async function AppLayout({
         </>
       }
       actions={
-        <div className="flex shrink-0 items-center gap-1 noscript:flex-wrap">
+        <div className="flex shrink-0 items-center gap-1 noscript:shrink noscript:flex-wrap">
           <LanguageSwitcher />
           <ThemeToggle />
           {user === undefined ? (
