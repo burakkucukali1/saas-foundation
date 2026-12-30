@@ -2871,3 +2871,37 @@ First of ten stages of one task: the work left before and after v1.0.0. Hosting 
 **Deferred**
 
 - Security, optional: `.claude/settings.json` has no deny rule for `gh run rerun`, `cancel` and `delete`, so only the hook refuses them. Settings are the user's to change.
+
+## Stage 52: content of the release 1.0.0 (2026-12-31)
+
+**Already there**
+
+- 39 pending changesets, none of them `major`, so the next version would have been 0.1.0.
+- The root `CHANGELOG.md` up to Stage 14, and the release check (`pnpm release:check-tag`).
+
+**What changed**
+
+- `minimatch` 11.0.28 (GHSA-p9q2-3w37-w9wr, fixed in 11.0.25), with its own two dependencies. Nothing else in the lockfile moved.
+- A `major` changeset: `pnpm changeset version` makes every package 1.0.0.
+- `CHANGELOG.md`: Stages 15 to 51 by area, how to upgrade a copy with every new setting, and the known limitations at v1.0.0.
+- The handbook no longer lists the role at invite time as deferred; Stage 48 did it.
+
+**Decisions**
+
+- The versions are not raised yet: that is the last change before the tag, so a fix from the live email test (Stage 53) still belongs to 1.0.0.
+- 11.0.28 instead of the newest `minimatch`: it is the newest one older than three days (`minimumReleaseAge`).
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration` (the migration tool uses `minimatch`): OK. `pnpm audit`: no known vulnerability.
+- `pnpm copy:drill`: OK. In its throwaway copy the versions became 1.0.0 and the check accepted `v1.0.0`. Here, still at 0.0.0, the check refuses that tag.
+
+**Reviews** (architecture, security, database, test: no critical)
+
+- Architecture and database, high, fixed: the upgrade steps left out a product's own services, which would have refused tenancy's new event field `origin` and answered 503 for every new tenant.
+- Mediums fixed: the steps are in the order they must run; the Keycloak settings that are not in the realm file, billing's database, the loss of audit records and the renamed variants are named; the limitations say more about tokens and the audit trail.
+- Lows fixed: more limitations, whose secret each setting is, and the locks of three migrations.
+
+**Deferred**
+
+- Test, medium: the copy drill checks the tag of the version it made, not that the version is the expected one. Its printed version was read by eye here.

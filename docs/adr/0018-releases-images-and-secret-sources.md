@@ -131,7 +131,7 @@ The owner decided the four open questions:
 - HIGH findings are not gated. At the time of writing, each image has three HIGH findings in the base image's busybox (CVE-2026-124747, fixed in a newer Alpine package). They go away with a refreshed `node:26.15.0-alpine` digest. (Since ADR 0047 the final stage runs `apk upgrade`, which fixed them while no node image had the fix: 0 HIGH on 2026-12-29.)
 - Not done, and unverified until the first tag:
   - the release workflow has not run: pushing a tag publishes images, which is the owner's call;
-  - the first release is 0.1.0, waiting in `.changeset/`.
+  - the first release is 1.0.0, waiting in `.changeset/` (0.1.0 until Stage 52, when a `major` changeset was added).
 - Not done:
   - image signing and provenance attestations;
   - attaching the SBOM to the image in the registry (it is attached to the GitHub release);

@@ -2,7 +2,116 @@
 
 Foundation changes that products copied from this repository may want to port (docs/adr/0003).
 
-## Unreleased
+## 1.0.0
+
+The first release. Stages 15 to 51 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.
+
+### Known limitations at v1.0.0
+
+Before a product is public:
+
+- **Hosting is not set up.** There is no production environment, no TLS or `Strict-Transport-Security`, no backups, no secret store and no recipient for the alerts. The Compose stack is for local development only.
+- **Resend is not tested live.** Its adapter is tested against a fake of its API; locally all emails go to Mailpit.
+- **Stripe is not tested live.** Its webhooks are tested with signed samples; its API calls have not been checked against Stripe, not even in test mode. `web:dev` and `web:e2e` use the fake provider.
+- **A user's token is accepted by every service** (one shared audience). A service that receives it can, for the 5 minutes it lives, act as that user in every other service and change that user's Keycloak account, two-factor authentication included ([ADR 0013](docs/adr/0013-access-and-authorization.md), [0053](docs/adr/0053-two-factor-authentication-in-keycloak.md)).
+- The notification service's Keycloak account may manage all users of the realm.
+- No email tells a user that an administrator changed their second factor, or that only the recovery codes were removed.
+- Neither a workspace nor an account can be deleted. Nothing is cleaned up by age: emails, notifications, invitations and audit records stay.
+- Two checkouts started at the same time can both be paid and make two subscriptions.
+- Any well-formed workspace address can be taken, `admin` and `support` included, and a failed sign-up keeps its address.
+- No limit on sign-in starts (`/auth/login`), on profile changes, or on invitations to one address from several workspaces.
+
+Good to know:
+
+- **The audit trail does not say which user made a change.** Operators appear as one shared identity. An event that ends in the dead-letter queue is missing from it, and the database's owner can alter it unnoticed ([ADR 0020](docs/adr/0020-audit-records.md)).
+- Sign-up is closed: an administrator creates users in Keycloak. A signed-in user with a verified address can make one workspace.
+- A user's sessions can be ended only at Keycloak ([ADR 0009](docs/adr/0009-authentication.md)).
+- A member whose role loses the permission for notifications keeps getting the emails they asked for ([ADR 0021](docs/adr/0021-notifications.md)).
+- "Sent" means that the email provider took the email. A bounce afterwards is not known to the app, and operators have no view of failed emails.
+- The upgrade button can stay for five minutes after a purchase.
+- An error in the web app's outermost layout shows Next.js's plain page.
+- **Releases:** the release workflow has not run before; the tag `v1.0.0` is its first run. Images are not signed, and only CRITICAL vulnerabilities block a release ([ADR 0018](docs/adr/0018-releases-images-and-secret-sources.md)).
+
+Most of these have an entry in [future work](docs/future-work.md) or in the [handbook's deferred list](docs/using-the-foundation.md#deferred).
+
+### Upgrading a copy
+
+Locally, `pnpm install`, `pnpm env:init`, `pnpm infra:up` and `pnpm infra:provision` do steps 1 to 3. Where a copy already runs, go in this order:
+
+1. **Keycloak.** Add to the realm what the realm file in `infra/keycloak/realms/` has new, except the client `local-dev-cli` and the fictional users, which are for local use only. Three things are not in that file:
+   - the recovery code step of the sign-in as `ALTERNATIVE`, and `add-recovery-codes` of `CONFIGURE_TOTP` ([ADR 0053](docs/adr/0053-two-factor-authentication-in-keycloak.md)). Without them, a user who loses the authenticator app is locked out;
+   - the realm's mail server ([ADR 0048](docs/adr/0048-email-provider-port-and-resend.md)). Without it, no password email goes out;
+   - the theme in `infra/keycloak/themes/app`.
+2. **Database and broker for billing**, as `infra/postgres/init/10-service-databases.sh` and `infra/rabbitmq/provision.sh` make them: the database `billing` owned by `billing_migrator`, the runtime role `billing_app` with the script's default privileges (not an owner, no `BYPASSRLS`), and the broker user `billing` with its permissions.
+3. **Settings**, from the table below. A service that lacks a required one does not start.
+4. **Services**, each with its migrations first: access, entitlement, audit, notification, billing **and every service of your own that hears tenancy's events (all made from the template), rebuilt with the new `@workspace/contracts`**. Then tenancy, then the web app.
+   - Why: tenancy now sends the optional fields `grant` in `tenancy.member.added.v1` and `origin` in `tenancy.tenant.provisioned.v1`. An older consumer refuses such an event, which then ends in the dead letters. A service of yours would answer 503 for every new tenant.
+   - Access and audit in one step lose the role changes made in between from the audit trail, for good. To keep them, take the three steps of [ADR 0036](docs/adr/0036-role-changes-before-and-after.md).
+
+No migration removes or rewrites data, and none from before Stage 15 has changed. Three of them check an existing table (memberships and provisioning) under a lock that is short unless the table is very large. If a migration gives up after waiting 5 s for a lock, run it again.
+
+| Service      | Required                                                                                                                                         | Optional                                                                                                                                                                                        |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| tenancy      | `SERVICE_CLIENT_SECRET` (of the client `tenancy-service`), `RABBITMQ_URL`, `ACCESS_URL`, `ENTITLEMENT_URL`, `NOTIFICATION_URL`, `INVITATION_URL` | `DIRECTORY_CLIENT_SECRET` (of `directory-service`; without it members are listed by ID), `INVITATIONS_PER_DAY`, `OWNER_CONFIRMATION_TIMEOUT_MS`                                                 |
+| notification | `SERVICE_CLIENT_SECRET` (of the client `notification-service`, another value than tenancy's); `SMTP_URL` only without `RESEND_API_KEY`           | `RESEND_API_KEY`, `EMAIL_PRODUCT_NAME`, `ACCOUNT_CHANGES_INTERVAL_MS`                                                                                                                           |
+| billing      | `DATABASE_URL`, `RABBITMQ_URL`, `OIDC_ISSUER`, `ACCESS_URL`, `WEB_APP_ORIGIN`; for its migrations `MIGRATION_DATABASE_URL`                       | `BILLING_PROVIDER`: `none` (default); `stripe` needs `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_PRICES`; `fake` needs `BILLING_PUBLIC_URL` and `NODE_ENV` `development` or `test` |
+| web app      | `BILLING_URL`                                                                                                                                    | none                                                                                                                                                                                            |
+| all          | none                                                                                                                                             | `SENTRY_DSN`, `SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`                                                                                                                                            |
+
+### Identity and access (Stages 16, 19, 24, 29, 46, 49)
+
+- `services/access`: roles hold several permissions and can be edited (`PUT /v1/tenants/{id}/roles/{roleId}`, compare-and-set, no escalation; ADR 0023). Deleting a role is compare-and-set too.
+- The last-owner race is closed: tenancy reserves a removal at access (`POST /v1/tenants/{id}/removals`) before it deletes the membership (ADR 0031).
+- Services call each other as themselves, with Keycloak client credentials (ADR 0034). `@workspace/auth` exports `clientCredentialsTokens`, `callingService`, `requireCallingService` and `callingServiceGuard`. New clients: `tenancy-service`, `notification-service`, `directory-service` and `operator-service`.
+- Two-factor authentication with an authenticator app and recovery codes, set up on Keycloak's pages (ADR 0053). Failed sign-ins lock an account after 10 attempts instead of 30.
+- Keycloak's login pages and emails take the app's theme, in English and German (ADR 0026, 0048). `pnpm keycloak:theme` generates both.
+
+### Tenants and members (Stages 17, 30, 34, 48)
+
+- Members are invited by email with a single-use link that lives 7 days, and with a role (ADR 0035, 0052). Open invitations count as seats, and a tenant makes at most `INVITATIONS_PER_DAY`.
+- **Removed:** adding a member by user ID (`POST /tenants/{id}/members`).
+- The members list shows names and email addresses. `tenancy.members.read` now shows them, also through existing roles.
+- A signed-in user without a tenant makes one (`POST /tenants`), with the plan `solo` and a welcome email (ADR 0039).
+
+### Billing and plans (Stage 32)
+
+- `services/billing` (new, ADR 0037): subscriptions bought on the payment provider's hosted pages set the tenant's plan. The port `PaymentProvider` has a fake adapter and Stripe. A new database, two roles and a broker user.
+- `billing.subscription.changed.v1`; the entitlement service applies it, and has the example plans `solo` and `team`.
+
+### Emails and notifications (Stages 30, 44, 46, 49)
+
+- Every email goes through one provider port in the notification service: Resend with a key, SMTP without (ADR 0048). `@workspace/email-layout` (new) is the one HTML and plain-text layout.
+- System emails are queued with their state and retried with backoff; an email the provider refuses is given up at once.
+- New emails: invitation, welcome, password reset (sent by Keycloak), and each change of two-factor authentication.
+
+### Audit and operators (Stages 31, 33)
+
+- `access.role.changed.v2` tells what a role was before and after; audit records it instead of version 1, which is still published (ADR 0036).
+- `pnpm cli` has operator actions: `tenants list`, `tenant show`, `members list`, `plan show` and `plan change`, next to `tenant create`. Each is recorded in the touched tenant's audit trail (ADR 0038).
+
+### Web app and design (Stages 18, 36 to 43, 45 to 48, 50)
+
+- `packages/ui` holds shadcn/ui's components, themed only from `packages/design-tokens/tokens.json` (ADR 0041). **Theme file:** the colour keys are shadcn's names (`surface` is now `card`, `danger` is `destructive`; new `popover`, `secondary`, `accent`, `success` and `warning`), and `colorDark` holds the dark set.
+- **Changed in `@workspace/ui`:** `Select` is `NativeSelect`; `Sidebar` is shadcn/ui's; `SidebarHeading` and `NavLink` are gone. Variants are renamed: `danger` is `destructive`, `primary` is `default`, and the look of `secondary` is now `outline`. `secondary` still exists with another look, so check every use of it.
+- A public landing page at `/`; the signed-in home is `/app` (ADR 0042). A sidebar, a header with language, theme and user menus, and a settings area for the tenant and the account (ADR 0050, 0051).
+- Dark and light mode, also without JavaScript (ADR 0043, 0046). A language menu that keeps the page and its query (ADR 0044, 0045).
+- Results of actions are toasts, with a reason from the problem's `code` (ADR 0049).
+- The app and its emails say "workspace" for a tenant; code, APIs and events do not change (ADR 0054).
+- `@workspace/web-core`: `ErrorFallback` requires `retryHref`.
+
+### Observability (Stages 20, 21, 27)
+
+- `@workspace/error-reporting` (new): Sentry for the services, the web server and the browser, off without a DSN (ADR 0027). `pnpm sentry:check` sends one test error.
+- An optional export of traces, logs and metrics to Grafana Cloud (ADR 0028).
+- Locally, every service and the web app carry the project's name as `service.namespace`, so Prometheus's `job` label is `<name>/<service>`: adapt your own dashboards and alerts. A deployment sets it in `OTEL_RESOURCE_ATTRIBUTES`.
+
+### Tooling, CI and releases (Stages 15, 22, 23, 27, 28, 43, 51)
+
+- `pnpm project:init` takes `--display-name` and renames every spelling of the name; `pnpm copy:drill` fails on an old name left (ADR 0032).
+- The service template and the sample take their outside dependencies from pnpm's catalog (ADR 0029).
+- Service images build on `node:26.15.1-alpine` and update their Alpine packages in the last stage (ADR 0047).
+- Integration tests run four packages at a time, and CI starts one Keycloak at a time (ADR 0033, 0055).
+- Working agreements for Claude Code: deleting merged stage branches, and checking the CI run on `main` after every merge (ADR 0014, 0030).
 
 ### Stage 14: notifications
 
@@ -45,7 +154,7 @@ Foundation changes that products copied from this repository may want to port (d
 
 ### Stage 11: CI/CD, releases and secret sources
 
-- Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version, 0.1.0, is pending in `.changeset/` (ADR 0018; amends ADR 0003).
+- Changesets (`pnpm changeset`) versions every workspace package at one version (`fixed`), with package changelogs; nothing is published to a registry. The first version is pending in `.changeset/`: 1.0.0 since Stage 52 (ADR 0018; amends ADR 0003).
 - `tooling/scripts`:
   - `images:scan` builds every `services/*` image, writes a CycloneDX SBOM and a Trivy report per image to `.tmp/images`, and fails on a CRITICAL vulnerability with a fix; HIGH and unfixed CRITICAL are reported;
   - `images:selftest` proves the gate fails on a fixture SBOM;
