@@ -2784,3 +2784,38 @@ Last of the seven stages that began with Stage 44.
 
 - Database, low: Resend can refuse to repeat an email whose text changed between two tries. An email that was waiting for a retry while this version is deployed may be marked as failed.
 - A comparison with the reference screenshots, once they are available.
+
+## One Keycloak at a time in CI (2026-12-30)
+
+The CI run on `main` after Stage 50 (52761416484) failed, though the pull request's run had passed. Only the pull request's run was looked at before the stage was reported as done.
+
+**What was found**
+
+- One job failed, "Integration tests (Testcontainers, Keycloak)": in both of its packages, Keycloak was not ready within 180 s.
+- It was the only failure of this job in the 24 runs looked at (10 on `main`, 14 on pull requests). In the other 23, the whole test step took 48 to 78 s, with the image pull and the tests.
+- That runner was slow before any test ran: `pnpm install` took 11.2 s, against 1.9 to 5.5 s in passing runs. The job added to it by starting two Keycloaks at once on 2 vCPUs.
+- Measured on a development machine, with two cores at quarter speed: one Keycloak was ready after 97 s, two at once after 184 and 200 s.
+
+**What changed**
+
+- The job runs `packages/auth` and `apps/web` one after the other. No test, limit or readiness check changed. Two outdated comments in their Vitest configs are corrected.
+
+**Decisions** (ADR 0055)
+
+- Less load instead of a higher limit or a retry.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- The job's two steps, run locally in the same order: `packages/auth` 14 of 14 tests (28.5 s), `apps/web` 30 of 30 (28.7 s).
+- The CI run on `main` after the merge cannot be recorded here; it is checked before this is reported as done.
+
+**Reviews** (architecture, security, database, test: no critical or high)
+
+- Architecture, mediums fixed: this entry claimed a green `main` before the merge, and ADR 0055 said more about slow runners than was measured.
+- Lows fixed: how the measurement was made, the rule for a further package with a Keycloak, and the comments.
+
+**Deferred**
+
+- ADR 0014 does not ask for a look at the CI run on `main` after a merge, which is how this failure went unnoticed. Adding that step is the user's decision.
+- Test, low: nothing enforces that a new package with a Keycloak gets a step of its own.
