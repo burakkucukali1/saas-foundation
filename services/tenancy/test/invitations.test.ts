@@ -11,6 +11,8 @@ import {
   MemberLimitError,
   MembersForbiddenError,
   MembersUnavailableError,
+  RoleNotAllowedError,
+  RoleNotFoundError,
 } from '../src/application/members.ts';
 import { TenantAccessDeniedError } from '../src/application/tenants.ts';
 import {
@@ -188,6 +190,52 @@ describe('inviting someone', () => {
     ]);
     await invite(invitations);
     expect(mailer.sent[0]?.email.tenantName).toBe('Atlas  Works');
+  });
+});
+
+describe('an invitation that offers a role (docs/adr/0052)', () => {
+  const role = { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' } as const;
+  const inviteWithRole = (invitations: ReturnType<typeof setUp>['invitations']) =>
+    invitations.invite(
+      TOKEN,
+      ATLAS.id,
+      ALICE,
+      { email: BOBS_ADDRESS, locale: 'en', role },
+      'req-1',
+    );
+
+  it('asks with the inviter’s token whether they may give it, and carries it to the membership', async () => {
+    const { members, checks, invitations, tokenOf } = setUp();
+    const invitation = await inviteWithRole(invitations);
+    expect(invitation.role).toEqual(role);
+    expect(checks.asked).toContainEqual({
+      token: TOKEN,
+      what: `role ${ATLAS.id} ${JSON.stringify(role)}`,
+    });
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([invitation]);
+    await invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'req-2');
+    expect(members.events).toEqual([
+      {
+        type: 'added',
+        tenantId: ATLAS.id,
+        subject: BOB,
+        correlationId: 'req-2',
+        grant: { role, grantedBy: ALICE },
+      },
+    ]);
+  });
+
+  it('invites nobody when the inviter may not give the role, it is gone, or nobody can say', async () => {
+    for (const refusal of [
+      new RoleNotAllowedError(),
+      new RoleNotFoundError(),
+      new MembersUnavailableError('down'),
+    ]) {
+      const { store, mailer, invitations } = setUp({ role: refusal });
+      await expect(inviteWithRole(invitations)).rejects.toBe(refusal);
+      expect(store.invitations).toEqual([]);
+      expect(mailer.sent).toEqual([]);
+    }
   });
 });
 

@@ -22,6 +22,7 @@ import {
   withSubjectTransaction,
 } from '../src/infrastructure/postgres-tenant-directory.ts';
 import { invitationSecrets } from '../src/infrastructure/invitation-secrets.ts';
+import { noMemberDirectory } from '../src/infrastructure/keycloak-member-directory.ts';
 import { postgresInvitationStore } from '../src/infrastructure/postgres-invitation-store.ts';
 import { postgresMemberStore } from '../src/infrastructure/postgres-member-store.ts';
 import { postgresOperatorDirectory } from '../src/infrastructure/postgres-operator-directory.ts';
@@ -228,6 +229,7 @@ describe('row-level security on tenants and memberships', () => {
 
 const notAsked: MemberChecks = {
   memberLimit: () => Promise.reject(new Error('not asked here')),
+  mayGiveRole: () => Promise.reject(new Error('not asked here')),
   beginRemoval: () => Promise.reject(new Error('not asked here')),
 };
 
@@ -244,6 +246,7 @@ describe('the HTTP API on the database', () => {
       members: memberUseCases({
         store: postgresMemberStore(app()),
         checks: notAsked,
+        directory: noMemberDirectory,
         clock: () => new Date(),
       }),
       invitations: invitationUseCases({

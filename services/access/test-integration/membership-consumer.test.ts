@@ -26,6 +26,7 @@ import { connect } from 'amqplib';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { membershipUseCases } from '../src/application/memberships.ts';
+import { contractsCatalog } from '../src/catalog.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 import {
@@ -67,7 +68,11 @@ beforeAll(async () => {
     logger,
     retryDelayMs: 200,
     handlers: membershipHandlers(
-      membershipUseCases({ clock: () => new Date(), newId: randomUUID }),
+      membershipUseCases({
+        catalog: contractsCatalog,
+        clock: () => new Date(),
+        newId: randomUUID,
+      }),
       postgresMembershipWriter,
     ),
   });
@@ -162,6 +167,62 @@ async function giveOwner(tenantId: string, version: number): Promise<string> {
   return id;
 }
 
+async function addRole(
+  tenantId: string,
+  name: string,
+  permissions: readonly string[],
+): Promise<string> {
+  const id = randomUUID();
+  await withTenantTransaction(pool, tenantId, (client) =>
+    client.query(
+      `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
+       VALUES ($1, $2, $3, $4, now())`,
+      [tenantId, id, name, permissions],
+    ),
+  );
+  return id;
+}
+
+/** The subject's roles: the key of a system role, the id of one of the tenant's own. */
+function rolesOf(tenantId: string, subject: string): Promise<string[]> {
+  return withTenantTransaction(pool, tenantId, async (client) => {
+    const { rows } = await client.query<{ role: string }>(
+      `SELECT coalesce(system_role, role_id::text) AS role FROM assignments
+       WHERE tenant_id = $1 AND subject = $2`,
+      [tenantId, subject],
+    );
+    return rows.map((row) => row.role);
+  });
+}
+
+type OfferedRole = { kind: 'system'; key: string } | { kind: 'tenant'; roleId: string };
+
+/** Publishes that the subject joined through an invitation that offers a role; the event's id. */
+function offer(
+  tenantId: string,
+  subject: string,
+  grantedBy: string,
+  role: OfferedRole,
+): Promise<string> {
+  return publishAs('tenancy', TENANCY_EVENTS.memberAdded, tenantId, {
+    subject,
+    version: 1,
+    grant: { role, grantedBy },
+  });
+}
+
+async function answered(tenantId: string, id: string): Promise<void> {
+  const rows = await eventually(
+    () => outbox(tenantId),
+    (all) => answers(all).some((row) => row.payload['requestId'] === id),
+  );
+  expect(answers(rows).map((row) => row.payload['requestId'])).toContain(id);
+}
+
+async function join(...offered: Parameters<typeof offer>): Promise<void> {
+  await answered(offered[0], await offer(...offered));
+}
+
 describe('the tenancy membership consumer', () => {
   it('gives the owner role once, and answers each new request but not a redelivery', async () => {
     const tenant = randomUUID();
@@ -189,6 +250,70 @@ describe('the tenancy membership consumer', () => {
     expect(answers(rows).map((row) => row.payload['requestId'])).toEqual([id, second]);
     expect(changes(rows)).toHaveLength(1);
     expect(await assignments(tenant)).toHaveLength(1);
+  });
+
+  it('gives the role an invitation offered, unless whoever offered it may not give it', async () => {
+    const tenant = randomUUID();
+    await giveOwner(tenant, 1);
+    const roleId = await addRole(tenant, 'readers', ['access.roles.read']);
+
+    await join(tenant, 'user-bo', OWNER, { kind: 'tenant', roleId });
+    expect(await rolesOf(tenant, 'user-bo')).toEqual([roleId]);
+    // Bo holds the role now, but not the right to give it; the third one's role does not exist.
+    await join(tenant, 'user-cy', 'user-bo', { kind: 'tenant', roleId });
+    expect(await rolesOf(tenant, 'user-cy')).toEqual([]);
+    await join(tenant, 'user-di', OWNER, { kind: 'tenant', roleId: randomUUID() });
+    expect(await rolesOf(tenant, 'user-di')).toEqual([]);
+    // A system role, by who may give it and by who may not.
+    await join(tenant, 'user-ed', 'user-bo', { kind: 'system', key: 'owner' });
+    await join(tenant, 'user-fay', OWNER, { kind: 'system', key: 'owner' });
+    expect(await rolesOf(tenant, 'user-ed')).toEqual([]);
+    expect(await rolesOf(tenant, 'user-fay')).toEqual(['owner']);
+  });
+
+  it('gives no role of another tenant, nor one offered by an owner of another tenant only', async () => {
+    const [tenant, other] = [randomUUID(), randomUUID()];
+    await giveOwner(tenant, 1);
+    const roleId = await addRole(other, 'readers', ['access.roles.read']);
+    await join(tenant, 'user-bo', OWNER, { kind: 'tenant', roleId });
+    expect(await rolesOf(tenant, 'user-bo')).toEqual([]);
+    // OWNER owns `tenant`, not `other`.
+    await join(other, 'user-cy', OWNER, { kind: 'tenant', roleId });
+    expect(await rolesOf(other, 'user-cy')).toEqual([]);
+  });
+
+  it('waits for an edit of the offered role under way, and judges the role as edited', async () => {
+    const tenant = randomUUID();
+    await giveOwner(tenant, 1);
+    const givers = await addRole(tenant, 'givers', [
+      'access.assignments.manage',
+      'access.roles.read',
+    ]);
+    const roleId = await addRole(tenant, 'readers', ['access.roles.read']);
+    await join(tenant, 'user-gil', OWNER, { kind: 'tenant', roleId: givers });
+    const id = await withTenantTransaction(pool, tenant, async (editor) => {
+      await editor.query('UPDATE roles SET permissions = $3 WHERE tenant_id = $1 AND id = $2', [
+        tenant,
+        roleId,
+        ['access.roles.read', 'access.roles.manage'],
+      ]);
+      const sent = await offer(tenant, 'user-hal', 'user-gil', { kind: 'tenant', roleId });
+      const waiting = await eventually(
+        async () => {
+          const { rows } = await pool.query<{ waiting: number }>(
+            `SELECT count(*)::int AS waiting FROM pg_stat_activity
+             WHERE usename = current_user AND wait_event_type = 'Lock'`,
+          );
+          return rows[0]?.waiting ?? 0;
+        },
+        (count) => count > 0,
+      );
+      expect(waiting).toBe(1);
+      return sent;
+    });
+    await answered(tenant, id);
+    // Gil may give what the role was, not what it became.
+    expect(await rolesOf(tenant, 'user-hal')).toEqual([]);
   });
 
   it('ignores membership events that another service published', async () => {

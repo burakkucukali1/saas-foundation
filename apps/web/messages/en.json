@@ -292,7 +292,7 @@
         "tenancy-tenant-provisioned": "Tenant provisioned",
         "access-assignments-changed": "Assignments changed",
         "access-role-changed": "Role created, changed or deleted",
-        "access-membership-applied": "Member role given",
+        "access-membership-applied": "Membership applied",
         "entitlement-plan-changed": "Plan changed",
         "entitlement-limit-reached": "Limit reached",
         "tenancy-invitation-created": "Invitation sent",
@@ -304,32 +304,47 @@
       }
     },
     "members": {
-      "title": "Members",
+      "title": "Team members",
+      "count": "{count, plural, one {# member} other {# members}}",
+      "joined": "Joined {date}",
       "description": "Who belongs to this tenant, and the role each one holds.",
       "loading": "Loading members…",
       "loadFailed": "The members could not be loaded.",
-      "you": "you",
+      "you": "(you)",
       "noRole": "no role",
-      "roleOf": "Role of {subject}",
+      "roleOf": "Role of {member}",
       "chooseRole": "Choose a role",
       "change": {
         "submit": "Change role",
-        "label": "Change role of {subject}",
+        "label": "Change role of {member}",
         "denied": "You can only give and take away roles whose permissions you hold.",
         "failed": "The role could not be changed.",
         "done": "Role changed."
       },
       "remove": {
         "submit": "Remove",
-        "label": "Remove member {subject}",
+        "label": "Remove member {member}",
+        "confirm": {
+          "title": "Remove {member}?",
+          "description": "They lose every role and all access to this tenant at once. You can invite them again later.",
+          "submit": "Remove member",
+          "cancel": "Cancel"
+        },
         "denied": "You can only remove members whose roles you could take away yourself.",
         "failed": "The member could not be removed.",
         "done": "Member removed."
       },
       "invite": {
+        "open": "Invite member",
         "title": "Invite a member",
+        "description": "They get a link by email. It works once, for 7 days, after they sign in with this address.",
         "email": "Email address",
-        "emailHint": "They get a link that works once, for 7 days, after they sign in with this address. They join without a role.",
+        "role": "Role",
+        "noRole": "No role",
+        "rolesFailed": "The roles could not be loaded. The invitation would offer none.",
+        "roleHint": "They get it when they accept. You can only offer roles whose permissions you hold.",
+        "cancel": "Cancel",
+        "close": "Close",
         "submit": "Send invitation",
         "submitting": "Sending…",
         "sent": "Invitation sent.",
@@ -338,10 +353,16 @@
         "planLimit": "Your plan allows no more members. Remove a member, withdraw an invitation, or change the plan."
       },
       "invitations": {
-        "title": "Open invitations",
-        "empty": "No open invitations.",
+        "title": "Invitations",
+        "description": "Who was invited and has not joined yet. Each one holds a place in your plan.",
+        "loading": "Loading invitations…",
+        "noRole": "no role",
+        "empty": {
+          "title": "No invitations sent",
+          "description": "Invite a member by email, and the invitation shows here until they accept it."
+        },
         "loadFailed": "The invitations could not be loaded.",
-        "until": "until {date}",
+        "until": "Valid until {date}",
         "withdraw": {
           "submit": "Withdraw",
           "label": "Withdraw the invitation to {email}",
@@ -372,6 +393,8 @@
       "planLimit": "The plan’s limit is reached.",
       "dailyLimit": "The limit for today is reached. Try again tomorrow.",
       "alreadyInvited": "This address has an open invitation already.",
+      "roleDenied": "You may not give this role: it allows more than you may do.",
+      "roleGone": "This role no longer exists. Choose another one.",
       "lastOwner": "A tenant must keep at least one owner.",
       "nameTaken": "A role with this name exists already.",
       "slugTaken": "This address name is taken.",

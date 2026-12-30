@@ -1,8 +1,8 @@
 // Application layer: inviting someone to a tenant by email (docs/adr/0035). It replaces adding a
 // user by their id: a member with tenancy.members.manage invites an address, the tenancy service has
 // the notification service email a single-use link, and the user who signs in with that verified
-// address accepts it and becomes a member, without a role. Roles are then given through the access
-// service, under its rules, as before.
+// address accepts it and becomes a member. The invitation can offer a role (docs/adr/0052): the access
+// service says whether the inviter may give it, and gives it, checked again, once the user joined.
 import {
   emailTenantName,
   formatInvitationToken,
@@ -10,6 +10,7 @@ import {
   normalizeEmail,
   parseInvitationToken,
   type InvitationLocale,
+  type InvitedRole,
   type PendingInvitation,
 } from '../domain/invitation.ts';
 import type { Tenant } from '../domain/tenant.ts';
@@ -22,6 +23,7 @@ export interface NewInvitation {
   readonly invitedBy: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
+  readonly role?: InvitedRole;
 }
 
 export type CreateResult =
@@ -73,8 +75,8 @@ export interface InvitationStore {
   ): Promise<boolean>;
   /**
    * Accepts the open, unexpired invitation of `tokenHash` for an acceptor with its address: makes
-   * them a member (with `member.added`) and writes `invitation.accepted`. 'member' when they were
-   * one already (the invitation is used up all the same); 'other-address' leaves it open.
+   * them a member (with `member.added`, which carries the role offered and who offered it) and writes `invitation.accepted`. 'member' when they were
+   * one already (the invitation is used up all the same, and gives no role); 'other-address' leaves it open.
    */
   accept(
     tenantId: string,
@@ -151,13 +153,15 @@ export class InvitationForAnotherAddressError extends Error {
 export interface InvitationRequest {
   readonly email: string;
   readonly locale: InvitationLocale;
+  readonly role?: InvitedRole | undefined;
 }
 
 /** The declared return type of invitationUseCases, not a port: there is one implementation. */
 export interface InvitationUseCases {
   list(tenantId: string): Promise<PendingInvitation[]>;
   /**
-   * `token` is the inviter's verified access token, for the plan's limit; `inviter` their subject.
+   * `token` is the inviter's verified access token, for the plan's limit and the role offered, which
+   * the inviter must be allowed to give; `inviter` their subject.
    * The email is sent before this resolves; an invitation whose email was not sent is withdrawn.
    */
   invite(
@@ -174,7 +178,7 @@ export interface InvitationUseCases {
 
 export interface InvitationDependencies {
   readonly store: InvitationStore;
-  readonly checks: Pick<MemberChecks, 'memberLimit'>;
+  readonly checks: Pick<MemberChecks, 'memberLimit' | 'mayGiveRole'>;
   readonly secrets: InvitationSecrets;
   readonly mailer: InvitationMailer;
   /** The web app's page that accepts the invitation of a token. */
@@ -193,8 +197,12 @@ export function invitationUseCases(dependencies: InvitationDependencies): Invita
     },
 
     async invite(token, tenantId, inviter, request, correlationId) {
+      const { role } = request;
       // The seat is taken now: the limit is not asked again when the invitation is accepted.
-      const limit = await checks.memberLimit(token, tenantId);
+      const [limit] = await Promise.all([
+        checks.memberLimit(token, tenantId),
+        role === undefined ? undefined : checks.mayGiveRole(token, tenantId, role),
+      ]);
       const secret = secrets.create();
       const createdAt = clock();
       const invitation: NewInvitation = {
@@ -203,6 +211,7 @@ export function invitationUseCases(dependencies: InvitationDependencies): Invita
         invitedBy: inviter,
         createdAt,
         expiresAt: new Date(createdAt.getTime() + INVITATION_LIFETIME_MS),
+        ...(role === undefined ? {} : { role }),
       };
       const result = await store.create(tenantId, invitation, limit, correlationId);
       if (result.status === 'limit') throw new MemberLimitError();
@@ -232,6 +241,7 @@ export function invitationUseCases(dependencies: InvitationDependencies): Invita
         invitedBy: inviter,
         createdAt,
         expiresAt: invitation.expiresAt,
+        ...(role === undefined ? {} : { role }),
       };
     },
 

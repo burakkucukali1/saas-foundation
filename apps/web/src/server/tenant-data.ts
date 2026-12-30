@@ -10,6 +10,7 @@ import {
   hostedPageSchema,
   entitlementsSchema,
   invitationsSchema,
+  membersSchema,
   notificationsSchema,
   roleSchema,
   rolesSchema,
@@ -307,11 +308,13 @@ async function assignmentsOf(tenant: Tenant, subject?: string): Promise<Assignme
  * service). `'hidden'` when the user may not see them: only roles with tenancy.members.read and
  * access.assignments.read may, and that is not a failure.
  */
-async function membershipsOf(tenant: Tenant): Promise<{ subject: string; since: string }[]> {
+const membershipSchema = membersSchema.shape.items.element.omit({ roles: true });
+
+async function membershipsOf(tenant: Tenant): Promise<z.infer<typeof membershipSchema>[]> {
   const tenancy = await client('tenancy');
   const { items } = await tenancy.get(
     apiPath`/tenants/${tenant.id}/members`,
-    z.object({ items: z.array(z.object({ subject: z.string(), since: z.iso.datetime() })) }),
+    z.object({ items: z.array(membershipSchema) }),
   );
   return items;
 }
@@ -372,13 +375,13 @@ const INVITE_TIMEOUT_MS = 45_000;
 
 /**
  * Invites an address (tenancy service, within the plan's member limit; needs
- * tenancy.members.manage). The tenancy service has the notification service email the link before
- * it answers; the invited user joins without a role, which a member then gives in the panel.
+ * tenancy.members.manage), and offers a role the user may give themselves, if one is named. The
+ * tenancy service has the notification service email the link before it answers.
  */
 export async function invite(tenant: Tenant, invitation: NewInvitation): Promise<void> {
   const tenancy = await client('tenancy', INVITE_TIMEOUT_MS);
   await tenancy.request('POST', apiPath`/tenants/${tenant.id}/invitations`, {
-    body: { email: invitation.email, locale: invitation.locale },
+    body: invitation,
     schema: z.object({ id: z.uuid() }),
   });
 }

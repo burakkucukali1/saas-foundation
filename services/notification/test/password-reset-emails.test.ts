@@ -14,7 +14,6 @@ import {
   RESETS_PER_WINDOW,
 } from '../src/domain/password-reset.ts';
 import {
-  adminBaseUrl,
   KeycloakAdminError,
   keycloakPasswordResetSender,
 } from '../src/infrastructure/keycloak-password-reset.ts';
@@ -136,16 +135,6 @@ describe('the password reset email', () => {
 });
 
 describe("Keycloak's side of the password reset email", () => {
-  it('finds the Admin REST API beside the issuer, also under a path', () => {
-    expect(adminBaseUrl('http://localhost:8080/realms/example')).toBe(
-      'http://localhost:8080/admin/realms/example',
-    );
-    expect(adminBaseUrl('https://id.example.test/auth/realms/example/')).toBe(
-      'https://id.example.test/auth/admin/realms/example',
-    );
-    expect(() => adminBaseUrl('https://id.example.test/')).toThrow('Keycloak realm');
-  });
-
   it('asks for one action, a new password, with the service’s own token and a short lifespan', async () => {
     const calls: { url: string; init: RequestInit | undefined }[] = [];
     const answers = [204, 500];

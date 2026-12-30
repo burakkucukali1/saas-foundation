@@ -25,22 +25,24 @@ const dotenv = {
   TENANCY_MIGRATOR_PASSWORD: 'fictional-migrator',
   RABBITMQ_TENANCY_PASSWORD: 'fictional-broker',
   TENANCY_CLIENT_SECRET: 'fictional-tenancy-client-secret',
+  DIRECTORY_CLIENT_SECRET: 'fictional-directory-client-secret',
   ACCESS_APP_PASSWORD: 'fictional-access-app',
   ACCESS_MIGRATOR_PASSWORD: 'fictional-access-migrator',
   RABBITMQ_ACCESS_PASSWORD: 'fictional-access-broker',
 };
 
 describe('the local services', () => {
-  it("stops tenancy's start with a hint when .env lacks its client secret", () => {
-    const [tenancy] = LOCAL_SERVICES;
-    if (tenancy === undefined) throw new Error('tenancy is a local service');
-    const without = Object.fromEntries(
-      Object.entries(dotenv).filter(([key]) => key !== 'TENANCY_CLIENT_SECRET'),
-    );
-    expect(() => localServiceEnv(tenancy, context, without)).toThrow(
-      '.env lacks TENANCY_CLIENT_SECRET. Run `pnpm env:init` first.',
-    );
-  });
+  it.each(['TENANCY_CLIENT_SECRET', 'DIRECTORY_CLIENT_SECRET'])(
+    "stops tenancy's start with a hint when .env lacks %s",
+    (missing) => {
+      const [tenancy] = LOCAL_SERVICES;
+      if (tenancy === undefined) throw new Error('tenancy is a local service');
+      const without = Object.fromEntries(Object.entries(dotenv).filter(([key]) => key !== missing));
+      expect(() => localServiceEnv(tenancy, context, without)).toThrow(
+        `.env lacks ${missing}. Run \`pnpm env:init\` first.`,
+      );
+    },
+  );
 
   it('connect each service with its own roles and broker user, on its own port', () => {
     const [tenancy, access] = LOCAL_SERVICES;

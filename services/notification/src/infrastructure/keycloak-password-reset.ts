@@ -1,7 +1,7 @@
 // Infrastructure: the password reset email through Keycloak's Admin REST API (docs/adr/0050). The
 // service calls it as its own client, `notification-service`, whose account may manage users and
 // nothing else. Keycloak makes the link, writes the email with the realm's theme and sends it.
-import type { ServiceTokens } from '@workspace/auth';
+import { adminBaseUrl, type ServiceTokens } from '@workspace/auth';
 import {
   PasswordResetNotSentError,
   type PasswordResetSender,
@@ -21,13 +21,6 @@ export class KeycloakAdminError extends PasswordResetNotSentError {
     super(`Keycloak answered with status ${String(status)}`);
     this.name = `KeycloakAdminError (${String(status)})`;
   }
-}
-
-/** The Admin REST API of the issuer's realm: `<keycloak>/admin/realms/<realm>`. */
-export function adminBaseUrl(issuer: string): string {
-  const match = /^(.*)\/realms\/([^/]+)\/?$/.exec(issuer);
-  if (match === null) throw new Error('The issuer is not the URL of a Keycloak realm.');
-  return `${match[1] ?? ''}/admin/realms/${match[2] ?? ''}`;
 }
 
 export function keycloakPasswordResetSender(options: {

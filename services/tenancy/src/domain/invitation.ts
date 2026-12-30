@@ -1,4 +1,5 @@
 // Domain: an invitation to a tenant by email (docs/adr/0035). Pure values and functions; no I/O.
+import { plainText } from './text.ts';
 
 /** How long an invitation can be accepted. */
 export const INVITATION_LIFETIME_MS = 7 * 24 * 60 * 60 * 1000;
@@ -53,19 +54,17 @@ export const EMAIL_TENANT_NAME_MAX = 200;
  * an email subject; the notification service refuses the first, and the second could disguise it.
  */
 export function emailTenantName(name: string): string {
-  const cleaned = name
-    .replace(/\p{Cc}+/gu, ' ')
-    .replace(/\p{Cf}/gu, '')
-    .trim();
-  // Cut by UTF-16 units, as a string's length counts them, but never inside a character.
-  let short = '';
-  for (const character of cleaned) {
-    if (short.length + character.length > EMAIL_TENANT_NAME_MAX) break;
-    short += character;
-  }
-  short = short.trim();
+  const short = plainText(name, EMAIL_TENANT_NAME_MAX);
   return short === '' ? '-' : short;
 }
+
+/**
+ * The role an invitation offers: a system role by key, or a role of the tenant by id. The access
+ * service owns roles; tenancy only carries the reference (docs/adr/0052).
+ */
+export type InvitedRole =
+  | { readonly kind: 'system'; readonly key: string }
+  | { readonly kind: 'tenant'; readonly roleId: string };
 
 /** An open invitation: neither accepted nor withdrawn, and not expired. */
 export interface PendingInvitation {
@@ -74,4 +73,6 @@ export interface PendingInvitation {
   readonly invitedBy: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
+  /** Absent: whoever accepts joins without a role. */
+  readonly role?: InvitedRole;
 }

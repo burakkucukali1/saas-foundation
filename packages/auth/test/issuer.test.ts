@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { issuerUrl } from '../src/index.ts';
+import { adminBaseUrl, issuerUrl } from '../src/index.ts';
+
+describe('adminBaseUrl', () => {
+  it('finds the Admin REST API beside the issuer, also under a path', () => {
+    expect(adminBaseUrl('http://localhost:8080/realms/example')).toBe(
+      'http://localhost:8080/admin/realms/example',
+    );
+    expect(adminBaseUrl('https://id.example.test/auth/realms/example/')).toBe(
+      'https://id.example.test/auth/admin/realms/example',
+    );
+    expect(() => adminBaseUrl('https://id.example.test/')).toThrow('Keycloak realm');
+  });
+});
 
 describe('issuerUrl', () => {
   it.each([

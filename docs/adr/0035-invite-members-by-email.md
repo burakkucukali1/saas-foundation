@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred), docs/adr/0045 (the page's referrer policy is `same-origin`), docs/adr/0048 (the state of the invitation's email is recorded, without its address or link, and it is tried up to three times)
+- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred), docs/adr/0045 (the page's referrer policy is `same-origin`), docs/adr/0048 (the state of the invitation's email is recorded, without its address or link, and it is tried up to three times), docs/adr/0052 (an invitation may name a role, and the member then joins with it)
 
 ## Context
 

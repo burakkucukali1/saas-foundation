@@ -33,16 +33,28 @@ export const TENANCY_EVENTS = {
  */
 export const membershipVersion = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 
+const systemRole = z.custom<SystemRole>(
+  (value) => typeof value === 'string' && SYSTEM_ROLE_KEYS.some((key) => key === value),
+  'must be a system role',
+);
+
+/** The role an invitation offers: a system role by key, or a role of the tenant by id. */
+export const invitedRole = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('system'), key: systemRole }),
+  z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
+]);
+
 export const memberAddedPayload = z.strictObject({
   subject: subjectSchema,
   version: membershipVersion,
   /** A system role the access service gives the member tenant-wide; the first member gets `owner`. */
-  systemRole: z
-    .custom<SystemRole>(
-      (value) => typeof value === 'string' && SYSTEM_ROLE_KEYS.some((key) => key === value),
-      'must be a system role',
-    )
-    .optional(),
+  systemRole: systemRole.optional(),
+  /**
+   * The role the accepted invitation offered, and the member who offered it. Added compatibly in
+   * Stage 48 (docs/adr/0052). It is a wish, not a decision: the access service gives the role
+   * tenant-wide only if `grantedBy` may still give it when the event is applied.
+   */
+  grant: z.strictObject({ role: invitedRole, grantedBy: subjectSchema }).optional(),
 });
 
 export const memberRemovedPayload = z.strictObject({
@@ -95,6 +107,7 @@ export const tenancyOperatorActionPayload = z.strictObject({
   operator: subjectSchema,
 });
 
+export type InvitedRole = z.infer<typeof invitedRole>;
 export type MemberAddedPayload = z.infer<typeof memberAddedPayload>;
 export type TenancyOperatorAction = (typeof TENANCY_OPERATOR_ACTIONS)[number];
 export type TenancyOperatorActionPayload = z.infer<typeof tenancyOperatorActionPayload>;

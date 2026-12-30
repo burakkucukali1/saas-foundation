@@ -69,6 +69,7 @@ Read in this order if you are new to the repository:
 | [0049](adr/0049-toasts-and-problem-codes.md)                                | Results of actions as toasts; problems with a code                                    |
 | [0050](adr/0050-settings-area-and-the-account-in-keycloak.md)               | One settings area; Keycloak keeps the profile and sends the password email            |
 | [0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)                       | The app's frame: shadcn/ui's sidebar, a user menu and flags                           |
+| [0052](adr/0052-members-with-names-and-a-role-on-the-invitation.md)         | Members shown by name, and a role on the invitation                                   |
 
 ## History
 

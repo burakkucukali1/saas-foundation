@@ -5,14 +5,18 @@ import {
   type OutgoingEvent,
 } from '../src/application/events.ts';
 import { membershipUseCases, type MembershipWriter } from '../src/application/memberships.ts';
-import type { Assignment } from '../src/domain/access.ts';
+import type { Assignment, RoleRef } from '../src/domain/access.ts';
+import { ASSIGNMENTS_MANAGE, READ, testCatalog, WRITE } from './support/fixtures.ts';
 
 // Fictional subjects and ids.
 const NOW = new Date('2026-12-16T10:00:00.000Z');
 const REQUEST = '7c7c7c7c-0000-4000-8000-00000000007c';
 const EVENT = { id: REQUEST, correlationId: 'provision-acme' };
 
-function fakeWriter(existing: Assignment[] = []) {
+function fakeWriter(
+  existing: Assignment[] = [],
+  roles: Readonly<Record<string, readonly string[]>> = {},
+) {
   const assignments = [...existing];
   const published: OutgoingEvent[] = [];
   const versions = new Map<string, number>();
@@ -24,6 +28,20 @@ function fakeWriter(existing: Assignment[] = []) {
       if (last >= version) return Promise.resolve(false);
       versions.set(subject, version);
       return Promise.resolve(true);
+    },
+    grantsOf(subject) {
+      return Promise.resolve(
+        assignments
+          .filter((each) => each.subject === subject)
+          .map(({ role, scope }) => ({
+            role,
+            permissions: role.kind === 'tenant' ? roles[role.roleId] : undefined,
+            scope,
+          })),
+      );
+    },
+    rolePermissions(roleId) {
+      return Promise.resolve(roles[roleId]);
     },
     addAssignmentIfMissing(assignment) {
       const same = assignments.some(
@@ -50,7 +68,11 @@ function fakeWriter(existing: Assignment[] = []) {
   return { writer, assignments, published, changes };
 }
 
-const memberships = membershipUseCases({ clock: () => NOW, newId: () => 'a-new-id' });
+const memberships = membershipUseCases({
+  catalog: testCatalog,
+  clock: () => NOW,
+  newId: () => 'a-new-id',
+});
 
 describe('memberAdded', () => {
   it('gives the named system role tenant-wide and answers with the request id', async () => {
@@ -108,6 +130,70 @@ describe('memberAdded', () => {
     await memberships.memberAdded(writer, { subject: 'user-bo', version: 1 }, EVENT);
     expect(assignments).toEqual([]);
     expect(published.map((event) => event.type)).toEqual([MEMBERSHIP_APPLIED]);
+  });
+});
+
+describe('memberAdded with the role of an invitation', () => {
+  const OWNER_ROLE: RoleRef = { kind: 'system', key: 'owner' };
+  const role = (roleId: string): RoleRef => ({ kind: 'tenant', roleId });
+  const ROLES = {
+    reader: [READ],
+    writer: [READ, WRITE],
+    manager: [READ, ASSIGNMENTS_MANAGE],
+  };
+  const held = (subject: string, ref: RoleRef): Assignment => ({
+    id: `held-${subject}`,
+    subject,
+    role: ref,
+    scope: { kind: 'tenant' },
+    createdAt: NOW,
+  });
+  const join = async (existing: Assignment[], offered: RoleRef) => {
+    const { writer, assignments, published } = fakeWriter(existing, ROLES);
+    await memberships.memberAdded(
+      writer,
+      { subject: 'user-bo', version: 1, grant: { role: offered, grantedBy: 'user-ada' } },
+      EVENT,
+    );
+    return {
+      given: assignments.filter((each) => each.subject === 'user-bo').map((each) => each.role),
+      types: published.map((event) => event.type),
+    };
+  };
+
+  it('gives it tenant-wide when the member who offered it may give it', async () => {
+    const { given, types } = await join([held('user-ada', OWNER_ROLE)], role('writer'));
+    expect(given).toEqual([role('writer')]);
+    expect(types).toEqual([ASSIGNMENTS_CHANGED, MEMBERSHIP_APPLIED]);
+    const manager = await join([held('user-ada', role('manager'))], role('reader'));
+    expect(manager.given).toEqual([role('reader')]);
+  });
+
+  it.each([
+    ['was removed or lost every role since', [], role('reader')],
+    ['may no longer manage assignments', [held('user-ada', role('writer'))], role('reader')],
+    ['holds less than the role grants', [held('user-ada', role('manager'))], role('writer')],
+    ['is no owner, for the owner role', [held('user-ada', role('manager'))], OWNER_ROLE],
+    [
+      'manages one resource only',
+      [
+        {
+          ...held('user-ada', OWNER_ROLE),
+          scope: { kind: 'resource', type: 'demo.item', id: 'one' },
+        } satisfies Assignment,
+      ],
+      role('reader'),
+    ],
+  ])('lets the member join without it when whoever offered it %s', async (_why, existing, ref) => {
+    const { given, types } = await join(existing, ref);
+    expect(given).toEqual([]);
+    expect(types).toEqual([MEMBERSHIP_APPLIED]);
+  });
+
+  it('lets the member join without a role that is gone', async () => {
+    const owner = [held('user-ada', OWNER_ROLE)];
+    expect((await join(owner, role('deleted'))).given).toEqual([]);
+    expect((await join(owner, { kind: 'system', key: 'dropped' })).given).toEqual([]);
   });
 });
 

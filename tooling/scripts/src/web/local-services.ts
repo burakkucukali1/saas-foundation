@@ -26,12 +26,13 @@ export interface LocalService {
 export const LOCAL_SERVICES: readonly LocalService[] = [
   // Inviting a member asks the entitlement service for the plan's member limit (docs/adr/0024) and
   // has the notification service send the email, with tenancy's own identity, as removing a member
-  // is reserved in the access service (docs/adr/0034, 0035). The link goes to the web app's page.
+  // is reserved in the access service (docs/adr/0034, 0035). The link goes to the web app's page. It
+  // reads members' names from Keycloak with a client of its own for that (docs/adr/0052).
   {
     name: 'tenancy',
     dir: 'services/tenancy',
     port: 'TENANCY_PORT',
-    requires: ['TENANCY_CLIENT_SECRET'],
+    requires: ['TENANCY_CLIENT_SECRET', 'DIRECTORY_CLIENT_SECRET'],
     env: ({ ports }, dotenv) => ({
       ENTITLEMENT_URL: `http://127.0.0.1:${String(ports.ENTITLEMENT_PORT)}`,
       NOTIFICATION_URL: `http://127.0.0.1:${String(ports.NOTIFICATION_PORT)}`,
@@ -40,6 +41,7 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
       // Mailpit catches the emails: real ones keep the product's own limit (docs/adr/0048).
       ...(localEmailProvider(dotenv).name === 'mailpit' ? { INVITATIONS_PER_DAY: '10000' } : {}),
       SERVICE_CLIENT_SECRET: dotenv['TENANCY_CLIENT_SECRET'] ?? '',
+      DIRECTORY_CLIENT_SECRET: dotenv['DIRECTORY_CLIENT_SECRET'] ?? '',
     }),
   },
   { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },

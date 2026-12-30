@@ -4,6 +4,8 @@ import {
   MemberHoldsRolesError,
   MembersForbiddenError,
   MembersUnavailableError,
+  RoleNotAllowedError,
+  RoleNotFoundError,
 } from '../src/application/members.ts';
 import { httpMemberChecks, MEMBERS_METER } from '../src/infrastructure/http-member-checks.ts';
 import { ATLAS, BOB } from './support/fixtures.ts';
@@ -125,6 +127,39 @@ describe('reserving a member’s removal', () => {
     await checks.beginRemoval(ATLAS.id, 'user/../x?y', 7);
     expect(new URL(asked[0]?.url ?? '').pathname).toBe(`/v1/tenants/${ATLAS.id}/removals`);
     expect(asked[0]?.body).toEqual({ subject: 'user/../x?y', version: 7 });
+  });
+});
+
+describe('whether the caller may give a role', () => {
+  const role = { kind: 'system', key: 'owner' } as const;
+
+  it('is asked of the access service with the caller’s own token', async () => {
+    const { checks, asked } = checksWith(() => new Response(null, { status: 204 }));
+    await expect(checks.mayGiveRole('token-of-alice', ATLAS.id, role)).resolves.toBeUndefined();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]?.url).toBe(
+      `http://access.example.test:3000/v1/tenants/${ATLAS.id}/assignment-checks`,
+    );
+    expect(asked[0]?.method).toBe('POST');
+    expect(asked[0]?.body).toEqual({ role });
+    expect(asked[0]?.headers.get('authorization')).toBe('Bearer token-of-alice');
+  });
+
+  it.each([
+    [403, RoleNotAllowedError],
+    [404, RoleNotFoundError],
+    // Anything but the one yes is no answer, a 200 too.
+    [200, MembersUnavailableError],
+    [401, MembersUnavailableError],
+    [500, MembersUnavailableError],
+  ])('reads status %i as a refusal of its own kind', async (status, error) => {
+    const { checks } = checksWith(() => json({}, status));
+    await expect(checks.mayGiveRole('t', ATLAS.id, role)).rejects.toThrow(error);
+  });
+
+  it('fails closed without an answer', async () => {
+    const { checks } = checksWith(() => Promise.reject(new Error('connection refused')));
+    await expect(checks.mayGiveRole('t', ATLAS.id, role)).rejects.toThrow(MembersUnavailableError);
   });
 });
 

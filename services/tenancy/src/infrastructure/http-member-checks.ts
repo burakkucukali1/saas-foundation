@@ -1,5 +1,5 @@
 // What the entitlement and access services say about a tenant's members (docs/adr/0024). The plan's
-// limit is asked with the caller's own token, as the services ask the access service for decisions
+// limit, and whether the caller may give a role (docs/adr/0052), are asked with the caller's own token, as the services ask the access service for decisions
 // (docs/adr/0013): each service checks its own permissions, and none trusts another's word for the
 // caller. A removal is reserved with this service's own token (docs/adr/0034): the access service
 // takes it from no one else, so no user picks the version. Answers are parsed with Zod; anything
@@ -10,6 +10,8 @@ import {
   MemberHoldsRolesError,
   MembersForbiddenError,
   MembersUnavailableError,
+  RoleNotAllowedError,
+  RoleNotFoundError,
   type MemberChecks,
 } from '../application/members.ts';
 
@@ -70,6 +72,33 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
     return target;
   }
 
+  /** Posts to the access service and returns the answer's status; its body is not read. */
+  async function post(
+    pathname: string,
+    token: string,
+    body: unknown,
+    what: string,
+  ): Promise<number> {
+    let response: Response;
+    try {
+      response = await send(url(options.accessUrl, pathname), {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${token}`,
+          accept: 'application/json',
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error',
+      });
+    } catch (error) {
+      throw new MembersUnavailableError(`${what}: request failed`, error);
+    }
+    await response.body?.cancel();
+    return response.status;
+  }
+
   return {
     async memberLimit(token, tenantId) {
       const answer = await ask(
@@ -82,6 +111,20 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
       return answer.meters.find((meter) => meter.meter === MEMBERS_METER)?.limit ?? null;
     },
 
+    async mayGiveRole(token, tenantId, role) {
+      const what = 'check the role to give';
+      const status = await post(
+        `/v1/tenants/${encodeURIComponent(tenantId)}/assignment-checks`,
+        token,
+        { role },
+        what,
+      );
+      if (status === 204) return;
+      if (status === 403) throw new RoleNotAllowedError();
+      if (status === 404) throw new RoleNotFoundError();
+      throw new MembersUnavailableError(`${what}: status ${String(status)}`);
+    },
+
     async beginRemoval(tenantId, subject, version) {
       const what = "reserve the member's removal";
       let token: string;
@@ -91,31 +134,17 @@ export function httpMemberChecks(options: MemberChecksOptions): MemberChecks {
         if (!(error instanceof ServiceTokenUnavailableError)) throw error;
         throw new MembersUnavailableError(`${what}: no service token`, error);
       }
-      let response: Response;
-      try {
-        response = await send(
-          url(options.accessUrl, `/v1/tenants/${encodeURIComponent(tenantId)}/removals`),
-          {
-            method: 'POST',
-            headers: {
-              authorization: `Bearer ${token}`,
-              accept: 'application/json',
-              'content-type': 'application/json',
-            },
-            body: JSON.stringify({ subject, version }),
-            signal: AbortSignal.timeout(timeoutMs),
-            redirect: 'error',
-          },
-        );
-      } catch (error) {
-        throw new MembersUnavailableError(`${what}: request failed`, error);
-      }
-      await response.body?.cancel();
-      if (response.status === 204) return;
+      const status = await post(
+        `/v1/tenants/${encodeURIComponent(tenantId)}/removals`,
+        token,
+        { subject, version },
+        what,
+      );
+      if (status === 204) return;
       // The subject still holds roles (or a later membership change came first): nothing reserved.
-      if (response.status === 409) throw new MemberHoldsRolesError();
+      if (status === 409) throw new MemberHoldsRolesError();
       // A refusal of this service's own token is a misconfiguration, not the caller's fault: 503.
-      throw new MembersUnavailableError(`${what}: status ${String(response.status)}`);
+      throw new MembersUnavailableError(`${what}: status ${String(status)}`);
     },
   };
 }

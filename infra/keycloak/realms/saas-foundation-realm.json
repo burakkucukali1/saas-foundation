@@ -159,6 +159,30 @@
       },
       "defaultClientScopes": ["basic", "roles", "kc-admin-api"],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "directory-service",
+      "name": "Member directory (tenancy service)",
+      "description": "The tenancy service reads members' names and addresses from Keycloak's Admin REST API with it (docs/adr/0052). Client credentials only, and it may only view users. The platform's APIs do not accept its tokens.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${DIRECTORY_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"],
+      "optionalClientScopes": []
     }
   ],
   "users": [
@@ -204,6 +228,14 @@
       "serviceAccountClientId": "notification-service",
       "clientRoles": {
         "realm-management": ["manage-users"]
+      }
+    },
+    {
+      "username": "service-account-directory-service",
+      "enabled": true,
+      "serviceAccountClientId": "directory-service",
+      "clientRoles": {
+        "realm-management": ["view-users"]
       }
     }
   ],

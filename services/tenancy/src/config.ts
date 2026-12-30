@@ -29,6 +29,13 @@ export const serviceConfig = z.object({
    */
   SERVICE_CLIENT_SECRET: z.string().min(16),
   /**
+   * The secret of the Keycloak client `directory-service` (docs/adr/0052), whose account may view the
+   * realm's users: the member list reads names and addresses with it. Optional: without it members
+   * are listed by their ids. A client of its own, so the token above, which other services see,
+   * never carries that right. Never log it.
+   */
+  DIRECTORY_CLIENT_SECRET: z.string().min(16).optional(),
+  /**
    * The service's broker user (`<name>`, infra/rabbitmq): publishes the outbox's membership events
    * and hears the access service's events for its decision cache. The service starts and serves
    * without the broker; the events wait in the outbox until it is back.

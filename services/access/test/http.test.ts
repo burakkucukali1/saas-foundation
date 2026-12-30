@@ -99,6 +99,16 @@ describe('access over HTTP', () => {
     expect(response.status).toBe(400);
   });
 
+  it('answers whether the caller may give a role: 204, 403, 404, and 400 for no role', async () => {
+    const route = `/v1/tenants/${TENANT}/assignment-checks`;
+    const owner = { role: { kind: 'system', key: 'owner' } };
+    expect((await call(OWNER, 'POST', route, owner)).status).toBe(204);
+    expect((await call(STRANGER, 'POST', route, owner)).status).toBe(403);
+    const missing = { role: { kind: 'tenant', roleId: '00000000-0000-4000-8000-0000000000ff' } };
+    expect((await call(OWNER, 'POST', route, missing)).status).toBe(404);
+    expect((await call(OWNER, 'POST', route, {})).status).toBe(400);
+  });
+
   it('creates a role, gives it, and takes it away again', async () => {
     const role = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
       name: 'readers',
@@ -336,6 +346,7 @@ describe('access over HTTP', () => {
     ['POST', `/v1/tenants/${TENANT}/decisions`, undefined],
     ['GET', `/v1/tenants/${TENANT}/roles`, { authorization: 'Bearer expired-token' }],
     ['GET', `/v1/tenants/${TENANT}/assignments`, undefined],
+    ['POST', `/v1/tenants/${TENANT}/assignment-checks`, undefined],
   ])('answers 401 for %s %s without a valid token', async (method, route, headers) => {
     const response = await fetch(`${base}${route}`, {
       method,

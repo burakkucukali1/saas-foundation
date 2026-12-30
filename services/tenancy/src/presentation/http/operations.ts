@@ -92,6 +92,21 @@ export const memberSchema = z.strictObject({
   since: z.iso.datetime(),
 });
 
+/**
+ * A member as other members see them (docs/adr/0052). The operator's list has no names or addresses
+ * (memberSchema): an operator needs none to see who is in a tenant.
+ */
+export const listedMemberSchema = memberSchema.extend({
+  name: z.string().optional().describe('From the identity provider; absent when it has none'),
+  email: z.string().optional().describe('Only an address the user verified'),
+});
+
+/** A system role by key, or a role of the tenant by id, as in the access service. */
+export const invitedRoleSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('system'), key: z.string().regex(/^[a-z][a-z0-9-]{0,62}$/) }),
+  z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
+]);
+
 export const invitationParams = z.strictObject({ tenantId: z.uuid(), invitationId: z.uuid() });
 
 export const invitationSchema = z.strictObject({
@@ -100,11 +115,15 @@ export const invitationSchema = z.strictObject({
   invitedBy: subjectSchema.describe('The member who invited'),
   createdAt: z.iso.datetime(),
   expiresAt: z.iso.datetime(),
+  role: invitedRoleSchema.optional().describe('The role offered; absent: none'),
 });
 
 export const createInvitationBody = z.strictObject({
   email: z.email().max(254).describe('The address to invite'),
   locale: z.enum(INVITATION_LOCALES).describe('The language of the email'),
+  role: invitedRoleSchema
+    .optional()
+    .describe('The role to give tenant-wide on acceptance; the caller must be allowed to give it'),
 });
 
 export const acceptInvitationBody = z.strictObject({
@@ -114,20 +133,20 @@ export const acceptInvitationBody = z.strictObject({
 /**
  * A tenant's members (docs/adr/0024). Deny by default: each names the permission it needs, and the
  * access service decides whether the caller holds it in the tenant of the path. Members join by
- * accepting an invitation (docs/adr/0035), without a role: roles are given through the access
- * service.
+ * accepting an invitation (docs/adr/0035); the access service gives the role it offered.
  */
 export const memberOperations = [
   {
     operationId: 'listMembers',
     method: 'get',
     path: '/tenants/:tenantId/members',
-    summary: "The tenant's members, oldest first",
+    summary:
+      "The tenant's members, oldest first, with the name and verified address the identity provider has for them; both are left out when it gives no answer in time",
     params: membersParams,
     responses: {
       200: {
         description: 'The members',
-        schema: z.strictObject({ items: z.array(memberSchema) }),
+        schema: z.strictObject({ items: z.array(listedMemberSchema) }),
       },
     },
     permission: 'tenancy.members.read',
@@ -169,7 +188,7 @@ export const invitationOperations = [
     method: 'post',
     path: '/tenants/:tenantId/invitations',
     summary:
-      "Invite an address: within the plan's member limit (asked of the entitlement service with the caller's token), the notification service emails a single-use link before this answers",
+      "Invite an address: within the plan's member limit (asked of the entitlement service with the caller's token), the notification service emails a single-use link before this answers. A role offered must be one the caller may give (asked of the access service with the caller's token): 403 `role-not-allowed`, 409 `role-gone`",
     params: membersParams,
     body: createInvitationBody,
     responses: { 201: { description: 'The invitation, emailed', schema: invitationSchema } },
@@ -266,7 +285,7 @@ export const acceptOperations = [
     method: 'post',
     path: '/invitations/accept',
     summary:
-      "Accept an invitation with its link's token: the caller, signed in with the address it went to, becomes a member without a role",
+      "Accept an invitation with its link's token: the caller, signed in with the address it went to, becomes a member. The access service gives the role it offered a moment later, if the inviter may still give it",
     body: acceptInvitationBody,
     responses: {
       200: { description: 'The tenant the caller is now a member of', schema: tenantSchema },

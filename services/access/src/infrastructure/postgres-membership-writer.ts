@@ -3,6 +3,7 @@
 import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
 import type { MembershipWriter } from '../application/memberships.ts';
+import { selectGrants } from './grants.ts';
 
 export function postgresMembershipWriter(
   client: pg.PoolClient,
@@ -23,6 +24,19 @@ export function postgresMembershipWriter(
         [tenantId, subject, version],
       );
       return rowCount === 1;
+    },
+
+    grantsOf(subject) {
+      return selectGrants(client, tenantId, subject);
+    },
+
+    async rolePermissions(roleId) {
+      // Locked: a role deleted or changed at the same moment waits, or is seen as it is after.
+      const { rows } = await client.query<{ permissions: string[] }>(
+        'SELECT permissions FROM roles WHERE tenant_id = $1 AND id = $2 FOR SHARE',
+        [tenantId, roleId],
+      );
+      return rows[0]?.permissions;
     },
 
     async addAssignmentIfMissing(assignment) {

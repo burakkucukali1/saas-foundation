@@ -114,12 +114,17 @@ export const assignmentSchema = z.object({
   resource: z.object({ type: z.string(), id: z.string() }).optional(),
 });
 
-/** A tenant's members, with the roles each holds tenant-wide (docs/adr/0024). */
+/**
+ * A tenant's members, with the roles each holds tenant-wide (docs/adr/0024). The name and the address
+ * come from Keycloak through the tenancy service; both can be absent (docs/adr/0052).
+ */
 export const membersSchema = z.object({
   items: z.array(
     z.object({
       subject: z.string(),
       since: z.iso.datetime(),
+      name: z.string().optional(),
+      email: z.string().optional(),
       roles: z.array(roleRefSchema),
     }),
   ),
@@ -133,17 +138,20 @@ export const invitationsSchema = z.object({
       email: z.string(),
       createdAt: z.iso.datetime(),
       expiresAt: z.iso.datetime(),
+      /** The role offered; absent: none. */
+      role: roleRefSchema.optional(),
     }),
   ),
 });
 
 /**
- * What the browser may send to invite: the address, and the language of the email (the inviter's
- * own). The tenant's name in the email comes from the tenancy service, never from the browser.
+ * What the browser may send to invite: the address, the language of the email (the inviter's own),
+ * and the role to offer, which the access service must allow the inviter to give (docs/adr/0052). The tenant's name in the email comes from the tenancy service, never from the browser.
  */
 export const newInvitationSchema = z.strictObject({
   email: z.email().max(254),
   locale: z.enum(EMAIL_LOCALES),
+  role: roleRefSchema.optional(),
 });
 
 /**

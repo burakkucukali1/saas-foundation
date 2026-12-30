@@ -71,6 +71,8 @@ export const createAssignmentBody = z.strictObject({
   resource: resourceRef.optional(),
 });
 
+export const checkAssignmentBody = z.strictObject({ role: roleRefSchema });
+
 export const tenantParams = z.strictObject({ tenantId: z.uuid() });
 export const roleParams = z.strictObject({ tenantId: z.uuid(), roleId: z.uuid() });
 export const assignmentParams = z.strictObject({ tenantId: z.uuid(), assignmentId: z.uuid() });
@@ -182,6 +184,18 @@ export const accessOperations = [
     responses: { 201: { description: 'The created assignment', schema: assignmentSchema } },
     authenticated: true,
     problems: [401, 403, 404, 409],
+  },
+  {
+    operationId: 'checkAssignment',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/assignment-checks',
+    summary:
+      'May the caller give this role tenant-wide? Changes nothing; answers as createAssignment would (needs access.assignments.manage and every permission of the role)',
+    params: tenantParams,
+    body: checkAssignmentBody,
+    responses: { 204: { description: 'The caller may give the role' } },
+    authenticated: true,
+    problems: [401, 403, 404],
   },
   {
     operationId: 'deleteAssignment',

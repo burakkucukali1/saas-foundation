@@ -629,6 +629,22 @@ describe('assignments', () => {
     expect(await access.decide(MEMBER, OTHER_TENANT, { permission: READ })).toBe(false);
   });
 
+  it('says whether a role could be given, by the same rules, and changes nothing', async () => {
+    const check = (caller: string, role: RoleRef) => access.checkAssignment(caller, TENANT, role);
+    const admins: RoleRef = { kind: 'tenant', roleId: ADMINS.id };
+    await expect(check(OWNER, OWNER_ROLE_REF)).resolves.toBeUndefined();
+    await expect(check(ADMIN, admins)).resolves.toBeUndefined();
+    // More than the caller holds, or no right to give anything.
+    await expect(check(ADMIN, OWNER_ROLE_REF)).rejects.toThrow(AccessDeniedError);
+    await expect(check(STRANGER, admins)).rejects.toThrow(AccessDeniedError);
+    await expect(check(OWNER, { kind: 'system', key: 'superuser' })).rejects.toThrow(NotFoundError);
+    const elsewhere: RoleRef = { kind: 'tenant', roleId: OTHER_TENANT_ROLE.id };
+    await expect(check(OWNER, elsewhere)).rejects.toThrow(NotFoundError);
+    // Whoever may give nothing does not learn which roles exist.
+    await expect(check(STRANGER, elsewhere)).rejects.toThrow(AccessDeniedError);
+    expect(store.events).toEqual([]);
+  });
+
   it('refuses an unknown system role and a duplicate assignment', async () => {
     const give = (key: string) =>
       access.createAssignment(

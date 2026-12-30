@@ -4,7 +4,7 @@ export {
   type ClientCredentialsOptions,
   type ServiceTokens,
 } from './client-credentials.ts';
-export { issuerUrl } from './issuer.ts';
+export { adminBaseUrl, issuerUrl } from './issuer.ts';
 export {
   callingService,
   callingServiceGuard,

@@ -2636,3 +2636,48 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Architecture, low: the upgrade button can stay for five minutes after a purchase (accepted in ADR 0051).
 - Architecture, low: the settings import `tenantViewer` from the tenant pages' folder.
 - "Tenant" becomes "workspace" in the app's texts in Stage 50.
+
+## Stage 48: members (2026-12-30)
+
+**Already there**
+
+- The join date (`since`) in the members API; changing roles and removing members, with toasts.
+- Invitations by email through the notification service: create, list, withdraw, a link that works once for seven days, a daily limit.
+- No reference screenshots reached this session, so the page follows the written list.
+
+**What changed**
+
+- "Team members": the total, initials, name and address together, "(you)", the join date and role badges. Removing a member asks for confirmation.
+- "Invite member" opens a dialog with an address and a role. The member joins with that role.
+- "Invitations": a card of its own for the pending ones, with an empty state.
+- Access: `POST /v1/tenants/{id}/assignment-checks`. Tenancy: a role on invitations, names and addresses in the members list.
+- Keycloak: the client `directory-service`, which may view users and nothing else.
+- `packages/ui`: shadcn/ui's Dialog.
+
+**Decisions** (ADR 0052)
+
+- Access decides about the role twice: at the invitation, and again when it is accepted.
+- Names are read live from Keycloak and never stored; the list works without them.
+- Members stay on the tenant's page; the sidebar leads to their card.
+- The new field of `tenancy.member.added.v1` is optional, but its consumers must be updated first.
+
+**Checks**
+
+- `pnpm verify`: OK.
+- `pnpm test:integration`: 14 of 14 tasks. `pnpm copy:drill`: OK.
+- `pnpm web:e2e`: 84 of 84. `pnpm infra:test`: 72 of 72. `pnpm ui:test`: 62 of 62.
+- `pnpm images:scan`: not run; no Dockerfile or dependency of a service changed. CI runs it.
+- All of them ran with the review fixes.
+
+**Reviews** (architecture, security, database, test: no critical or high; the fixes were checked by the suites, not reviewed again)
+
+- Test and security, fixed: an answer of Keycloak that is no JSON could put a part of a name into the log. The log has fixed reasons only.
+- Architecture, mediums fixed: ADR 0052 says when a strict version 1 event may get a field, against ADR 0036, and how to roll back; the activity no longer says "Member role given" when access refused the role.
+- Test, mediums fixed: the error states, German, the waiting state of the dialog (sent once), and axe and the phone width with an invitation and a field error on the page.
+- Lows fixed: after a failure nobody waits for Keycloak for ten seconds; the dialog says when the roles could not be loaded; the lock on the offered role, roles of other tenants and system roles are tested; the permission's text names what it shows; the handbook's architecture page.
+
+**Deferred**
+
+- Security, low: `tenancy.invitation.created.v1` does not name the offered role, so the audit trail shows it only when the invitation is accepted.
+- Security, low: the inviter's own rights are read without a lock when the role is given, as they always were for giving a role.
+- Architecture, low: changing a role reads the members list, names included, to check one member.

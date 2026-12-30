@@ -2,9 +2,9 @@ import {
   AccessConflictError,
   NotFoundError,
   type AccessStore,
-  type StoredGrant,
 } from '../../src/application/access.ts';
 import type { OutgoingEvent } from '../../src/application/events.ts';
+import type { StoredGrant } from '../../src/application/grants.ts';
 import {
   isTenantOwner,
   type Assignment,

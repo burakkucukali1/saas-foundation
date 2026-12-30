@@ -220,7 +220,11 @@ export function postgresProvisioningStore(pool: pg.Pool, locks: pg.Pool = pool):
            ON CONFLICT (tenant_id, subject) DO NOTHING`,
           [tenantId, subject, at],
         );
-        return enqueueMemberAdded(client, { tenantId, subject, correlationId, at }, 'owner');
+        return enqueueMemberAdded(
+          client,
+          { tenantId, subject, correlationId, at },
+          { systemRole: 'owner' },
+        );
       });
     },
 

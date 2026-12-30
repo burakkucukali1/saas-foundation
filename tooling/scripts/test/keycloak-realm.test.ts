@@ -131,7 +131,7 @@ describe('what the account settings need of the realm (docs/adr/0050)', () => {
     },
   );
 
-  it('gives the local users their own account, and only the notification service may manage users', () => {
+  it('gives the local users their own account, and each service account only what it needs of the users', () => {
     const roles = readUserRoles(realm).map((each) => Object.values(each).join(' '));
     expect(roles).toEqual([
       'alice account manage-account',
@@ -139,6 +139,7 @@ describe('what the account settings need of the realm (docs/adr/0050)', () => {
       'bob account manage-account',
       'bob account view-profile',
       'service-account-notification-service realm-management manage-users',
+      'service-account-directory-service realm-management view-users',
     ]);
     // Names go into a command line, so they are plain words.
     const odd = { users: [{ username: 'alice; true', clientRoles: {} }] };
@@ -184,6 +185,7 @@ describe("the services' own clients that infra:up applies (docs/adr/0034)", () =
       ['tenancy-service', 'TENANCY_CLIENT_SECRET'],
       ['operator-service', 'OPERATOR_CLIENT_SECRET'],
       ['notification-service', 'NOTIFICATION_CLIENT_SECRET'],
+      ['directory-service', 'DIRECTORY_CLIENT_SECRET'],
     ]);
     // Keycloak stores a client's name and description in 255 characters; a longer one fails the
     // creation of the client in a running realm, with an unknown error only.

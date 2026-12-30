@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { roleChoices, roleFromValue, roleLabel, roleValue } from '../src/lib/member-form.ts';
+import {
+  memberLabel,
+  roleChoices,
+  roleFromValue,
+  roleLabel,
+  roleValue,
+} from '../src/lib/member-form.ts';
 import { invitationRefusal } from '../src/lib/invitation.ts';
 import {
   acceptInvitationSchema,
@@ -18,6 +24,16 @@ const roles = {
     { id: '0c000000-0000-4000-8000-000000000002', name: 'auditors', permissions: [] },
   ],
 };
+
+describe('what a member is called', () => {
+  it('is the name, else the address, else the id', () => {
+    const subject = 'fictional-id';
+    const email = 'ada@example.test';
+    expect(memberLabel({ subject, email, name: 'Ada Example' })).toBe('Ada Example');
+    expect(memberLabel({ subject, email })).toBe(email);
+    expect(memberLabel({ subject })).toBe(subject);
+  });
+});
 
 describe('the members panel', () => {
   it('turns roles into select values and back', () => {
@@ -45,20 +61,27 @@ describe('the members panel', () => {
     expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, roles)).toBe('editors');
     const gone = '0c000000-0000-4000-8000-0000000000ff';
     expect(roleLabel({ kind: 'tenant', roleId: gone }, roles)).toBe(gone);
+    // The roles could not be read.
+    expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, undefined)).toBe(EDITORS);
   });
 
-  it('invites with an address and a language of the app, and nothing else', () => {
+  it('invites with an address, a language of the app and maybe a role, and nothing else', () => {
     expect(newInvitationSchema.safeParse({ email: 'bob@example.test', locale: 'de' }).success).toBe(
       true,
     );
+    const role = { kind: 'system', key: 'owner' };
+    expect(
+      newInvitationSchema.safeParse({ email: 'bob@example.test', locale: 'en', role }).success,
+    ).toBe(true);
     for (const body of [
       { email: '', locale: 'en' },
       { email: 'not an address', locale: 'en' },
       { email: `${'x'.repeat(250)}@example.test`, locale: 'en' },
       { email: 'bob@example.test', locale: 'fr' },
       { email: 'bob@example.test' },
-      // The role is given after the user joined; the tenant's name comes from the tenancy service.
-      { email: 'bob@example.test', locale: 'en', role: { kind: 'system', key: 'owner' } },
+      { email: 'bob@example.test', locale: 'en', role: 'owner' },
+      { email: 'bob@example.test', locale: 'en', role: { kind: 'tenant', roleId: 'readers' } },
+      // The tenant's name comes from the tenancy service.
       { email: 'bob@example.test', locale: 'en', tenantName: 'Elsewhere' },
     ]) {
       expect(newInvitationSchema.safeParse(body).success).toBe(false);
