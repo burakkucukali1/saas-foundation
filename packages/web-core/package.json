@@ -1,6 +1,6 @@
 {
   "name": "@workspace/web-core",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Shared core of the web app: typed API client (Zod), TanStack Query client, next-intl locale helpers, tenant switcher, error fallback.",

@@ -1,6 +1,6 @@
 {
   "name": "@workspace/auth",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Authentication for services: verifies Keycloak access tokens (RS256, issuer, audience, expiry) and Express middleware that requires them.",

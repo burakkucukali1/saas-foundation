@@ -2,7 +2,7 @@
 
 A reusable foundation for SaaS products: authentication, tenant handling, authorization, observability, CI and shared building blocks, so no product rebuilds them. Each product starts as a **copy** of this repository (see [ADR 0003](docs/adr/0003-distribute-foundation-by-copy.md)).
 
-Status: Phase 1, through Stage 50 (tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with a collapsible sidebar, a user menu, roles, members by name, invitations with a role, dark and light mode, a language menu, a settings area with profile, password email and two-factor authentication, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
+Status: Phase 1, version 1.0.0 (what it holds and its known limitations are in [CHANGELOG.md](CHANGELOG.md); tenancy, access, entitlement, audit, notification and billing services; operator actions in `pnpm cli`; self-service tenants; web app with shadcn/ui components from one theme file, a public landing page, the signed-in app area with a collapsible sidebar, a user menu, roles, members by name, invitations with a role, dark and light mode, a language menu, a settings area with profile, password email and two-factor authentication, and a themed login; observability and error reporting, with an optional export to Grafana Cloud; CI, releases and delivery checks; guarded pushes, merges and stage-branch cleanup; a tenant always keeps an owner). See the [stage log](docs/stage-log.md) and [future work](docs/future-work.md).
 
 **New here? Start with the [handbook](docs/README.md):** getting started, running and checking the stack, architecture, using the foundation, and a glossary. What to do later, when a product needs it, is in [future work](docs/future-work.md).
 
@@ -62,6 +62,7 @@ The password of the fictional users is `LOCAL_TEST_USER_PASSWORD` in `.env`.
 | `pnpm web:start`             | Build the web app and start it in production mode                                                                                                        |
 | `pnpm web:e2e`               | Build the web app and run the Playwright tests (infrastructure running)                                                                                  |
 | `pnpm sentry:check`          | Send one test error to the Sentry project of `.env`'s `SENTRY_DSN`; prints `sent` or why not, never the DSN                                              |
+| `pnpm resend:check`          | Send the emails through the real Resend, to its own test addresses only; needs Docker and `.env` with `RESEND_API_KEY` and `RESEND_EMAIL_FROM`           |
 | `pnpm cli tenant create`     | Provision a tenant and its owner (`--slug --name --owner [--placement silo]`)                                                                            |
 | `pnpm cli <operator action>` | `tenants list`, `tenant show`, `members list`, `plan show`, `plan change`: audited, as `operator-service` (ADR 0038)                                     |
 
@@ -74,7 +75,8 @@ services/    platform services, generated with pnpm service:new: tenancy (tenant
              audit (append-only records), notification (notifications, email),
              billing (subscriptions through a payment provider's hosted pages)
 packages/    shared @workspace/* libraries: config, logger, telemetry, http, db, auth, messaging, contracts,
-             authz, tenancy, testing, design-tokens, ui, web-core, error-reporting
+             authz, tenancy, testing, design-tokens, ui, web-core, error-reporting,
+             email-layout
 examples/    deletable samples: sample (a service generated from the template)
 infra/       local infrastructure: Compose file, Postgres and RabbitMQ provisioning, Keycloak realm, observability
 tooling/     tsconfig, eslint-config, service-template, repository scripts and Claude Code hooks

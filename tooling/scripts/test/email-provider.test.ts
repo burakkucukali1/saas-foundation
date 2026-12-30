@@ -64,8 +64,15 @@ describe('the local email provider (docs/adr/0048)', () => {
 
   it('gives resend:check the settings of the env file over those of the shell, and only when set', () => {
     const shell = { PATH: '/bin', RESEND_API_KEY: 'from-the-shell' };
-    expect(resendCheckEnv(shell, resend)).toEqual({ PATH: '/bin', ...resend });
+    expect(resendCheckEnv(shell, resend)).toEqual({
+      PATH: '/bin',
+      RESEND_LIVE: '1',
+      ...resend,
+    });
     expect(() => resendCheckEnv(shell, {})).toThrow('Resend is off');
+    expect(() =>
+      resendCheckEnv({ RESEND_EMAIL_FROM: 'shell@example.test' }, { RESEND_API_KEY: KEY }),
+    ).toThrow('RESEND_EMAIL_FROM is empty');
   });
 
   it('is always Mailpit for the end-to-end tests', () => {

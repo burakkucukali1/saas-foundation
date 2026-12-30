@@ -1,6 +1,6 @@
 {
   "name": "@workspace/config",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Environment configuration parsed with Zod; invalid configuration stops the process with a clear message.",

@@ -1,5 +1,6 @@
-// The email service against the real Resend (docs/adr/0048). It runs only with a key and a sender in
-// the environment, which `pnpm resend:check` takes from the env file; never in CI. It sends to
+// The email service against the real Resend (docs/adr/0048). It runs only through
+// `pnpm resend:check`, which sets RESEND_LIVE and takes the key and the sender from the env file;
+// never in CI. It sends to
 // Resend's own test addresses and to nobody else (https://resend.com/docs/dashboard/emails/send-test-emails).
 // Nothing it reads or gets back is logged: a failure shows Resend's error code, not its message.
 import { randomUUID } from 'node:crypto';
@@ -11,9 +12,10 @@ import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import type { EmailSender } from '../src/application/email-sender.ts';
 import { invitationEmails } from '../src/application/invitation-emails.ts';
-import { dispatchSystemEmails } from '../src/application/system-emails.ts';
+import { dispatchSystemEmails, type SystemEmailQueue } from '../src/application/system-emails.ts';
 import { emailProvider, SERVICE_NAME } from '../src/config.ts';
 import { LOCALES, type Locale } from '../src/domain/notification.ts';
 import {
@@ -23,12 +25,14 @@ import {
   type SystemEmailKind,
 } from '../src/domain/system-email.ts';
 import { createEmailSender } from '../src/infrastructure/email-provider.ts';
+import { resendEmailSender } from '../src/infrastructure/resend-email-sender.ts';
 import {
   postgresDirectEmailLog,
   postgresSystemEmailQueue,
   SYSTEM_EMAILS_SETTING,
 } from '../src/infrastructure/postgres-system-emails.ts';
 
+const live = process.env['RESEND_LIVE'] === '1';
 const apiKey = process.env['RESEND_API_KEY'] ?? '';
 const from = process.env['RESEND_EMAIL_FROM'] ?? '';
 
@@ -42,10 +46,12 @@ const PAUSE_MS = 700;
 
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 
+const identity = { from, brand: { productName: 'SaaS Foundation', tokens: readTokens() } };
+
 function sender(key: string): EmailSender {
   const real = createEmailSender(
     emailProvider({ RESEND_API_KEY: key, SMTP_URL: undefined, SMTP_REQUIRE_TLS: true }),
-    { from, brand: { productName: 'SaaS Foundation', tokens: readTokens() } },
+    identity,
   );
   return {
     async send(message) {
@@ -66,11 +72,12 @@ interface Row {
   status: string;
   attempts: number;
   address: string | null;
+  params: unknown;
   last_error: string | null;
   failure: string | null;
 }
 
-describe.skipIf(apiKey === '' || from === '')('the email service through the real Resend', () => {
+describe.skipIf(!live)('the email service through the real Resend', () => {
   let postgres: TestPostgres | undefined;
   let appPool: pg.Pool | undefined;
 
@@ -103,7 +110,7 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
   async function rowOf(id: string): Promise<Row | undefined> {
     return withSettingsTransaction(app(), { [SYSTEM_EMAILS_SETTING]: 'on' }, async (client) => {
       const result = await client.query<Row>(
-        'SELECT status, attempts, address, last_error, failure FROM system_emails WHERE id = $1',
+        'SELECT status, attempts, address, params, last_error, failure FROM system_emails WHERE id = $1',
         [id],
       );
       return result.rows[0];
@@ -116,9 +123,18 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
     return id;
   }
 
-  const round = (key = apiKey) =>
+  /** The queue, seeing one email only: no test sends what another one left waiting. */
+  function only(id: string): SystemEmailQueue {
+    const queue = postgresSystemEmailQueue(app());
+    return {
+      ...queue,
+      due: async (_limit, now) => (await queue.due(1000, now)).filter((due) => due === id),
+    };
+  }
+
+  const round = (id: string, key = apiKey) =>
     dispatchSystemEmails({
-      queue: postgresSystemEmailQueue(app()),
+      queue: only(id),
       sender: sender(key),
       clock: () => new Date(),
     });
@@ -127,6 +143,7 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
     status: 'sent',
     attempts: 1,
     address: null,
+    params: {},
     last_error: null,
     failure: null,
   };
@@ -135,14 +152,14 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
     'sends "$kind" in $locale to the address that is delivered',
     async ({ kind, locale }) => {
       const id = await queued(DELIVERED, emailOf(kind), locale);
-      await round();
+      await round(id);
       expect(await rowOf(id)).toEqual(SENT);
     },
   );
 
   it('counts an email that bounces later as sent: the provider took it (ADR 0048)', async () => {
     const id = await queued(BOUNCED, emailOf('welcome'), 'en');
-    await round();
+    await round(id);
     expect(await rowOf(id)).toEqual(SENT);
   });
 
@@ -172,13 +189,28 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
   );
 
   it('takes a repeated email once, by its idempotency key', async () => {
+    // Resend's ids of the emails it took: the adapter has no use for them.
+    const ids: string[] = [];
+    const recording = resendEmailSender({
+      apiKey,
+      ...identity,
+      fetch: async (url, init) => {
+        await sleep(PAUSE_MS);
+        const response = await fetch(url, init);
+        ids.push(z.object({ id: z.string() }).parse(await response.clone().json()).id);
+        return response;
+      },
+    });
     const message = {
       to: DELIVERED,
       content: renderSystemEmail(emailOf('two-factor-enabled'), 'en'),
       idempotencyKey: `resend-live/${randomUUID()}`,
     };
-    await sender(apiKey).send(message);
-    await expect(sender(apiKey).send(message)).resolves.toBeUndefined();
+    await recording.send(message);
+    await recording.send(message);
+    await recording.send({ ...message, idempotencyKey: `resend-live/${randomUUID()}` });
+    expect(ids[1]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[0]);
   });
 
   it('gives up an email that Resend refuses for good', async () => {
@@ -189,7 +221,7 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
       content: renderSystemEmail(emailOf('two-factor-enabled'), 'en'),
       idempotencyKey: `system-email/${id}`,
     });
-    await round();
+    await round(id);
     expect(await rowOf(id)).toMatchObject({
       status: 'failed',
       attempts: 1,
@@ -200,7 +232,13 @@ describe.skipIf(apiKey === '' || from === '')('the email service through the rea
 
   it('keeps an email waiting while the key is refused', async () => {
     const id = await queued(DELIVERED, emailOf('welcome'), 'de');
-    await round('re_fictional_key_that_resend_does_not_know'); // gitleaks:allow (fictional)
-    expect(await rowOf(id)).toMatchObject({ status: 'queued', attempts: 1, address: DELIVERED });
+    await round(id, 're_fictional_key_that_resend_does_not_know'); // gitleaks:allow (fictional)
+    expect(await rowOf(id)).toMatchObject({
+      status: 'queued',
+      attempts: 1,
+      address: DELIVERED,
+      failure: null,
+      last_error: 'EmailSendError (401 validation_error)',
+    });
   });
 });

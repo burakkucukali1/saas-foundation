@@ -1,6 +1,6 @@
 {
   "name": "@workspace/entitlement-service",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Entitlement and metering: plans, features, limits and usage counters (docs/adr/0019).",

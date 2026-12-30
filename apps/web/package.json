@@ -1,6 +1,6 @@
 {
   "name": "@workspace/web",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Web app (Next.js) with a backend-for-frontend: Keycloak login, encrypted server-side sessions in Redis, tenant pages over the tenancy and access services, themed components, next-intl and TanStack Query. Start it with `pnpm web:dev` from the repository root.",

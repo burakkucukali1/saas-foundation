@@ -2906,17 +2906,39 @@ First of ten stages of one task: the work left before and after v1.0.0. Hosting 
 
 - Test, medium: the copy drill checks the tag of the version it made, not that the version is the expected one. Its printed version was read by eye here.
 
-## Stage 53: Resend live test (2026-12-31, stopped: the sender's domain is not verified)
+## Stage 53: Resend live test, and the versions of 1.0.0 (2026-12-31)
 
-**What changed so far**
+**Already there**
 
-- `pnpm resend:check` (new): the notification service's emails through the real Resend, with the key and sender of `.env`, to `delivered@resend.dev` and `bounced@resend.dev` only. Never in CI.
+- The Resend adapter behind the provider port, tested against a fake of its API (Stage 44).
 
-**Result**
+**What changed**
 
-- Resend refused every email: 403 `validation_error`, "The <sender domain> domain is not verified. Please, add and verify your domain on https://resend.com/domains". Nothing was sent.
-- Seen on the way, as designed: the queued emails stay `queued` for another try, and an invitation fails at once.
+- `pnpm resend:check` (new): the notification service's emails through the real Resend, with the key and sender of `.env`, to `delivered@resend.dev` and `bounced@resend.dev` only. Never in CI. No app code changed.
+- "Resend is not tested live" has left the known limitations.
+- `pnpm changeset version`: every package is 1.0.0, the changesets became package changelogs. The tag is the user's to push.
 
-**Left to do**
+**Decisions**
 
-- The user verifies the domain at Resend, or puts a sender of a verified domain in `RESEND_EMAIL_FROM`. Then: `pnpm resend:check`, the invitation and password reset flows in the browser, the look of the emails in both languages, the handbook, the reviews, and the versions (`pnpm changeset version`) as the last change before the tag.
+- The live test takes its settings from `.env` through its own command, so `pnpm test:integration` and CI never send an email.
+- An email that bounces stays `sent`, as ADR 0048 decided: the provider took it.
+
+**Checks**
+
+- First run: Resend refused every email, 403 `validation_error`, "The <sender domain> domain is not verified. Please, add and verify your domain on https://resend.com/domains". Nothing was sent; queued emails stayed `queued`. The user then set a sender of a verified domain.
+- `pnpm resend:check`: 14 of 14. Every system email and the invitation, in English and German, is `sent`; a bounce counts as `sent`; a repeated email is taken once (the same id at Resend); one that Resend refuses for good is `failed`; a refused key (401) leaves the email waiting.
+- In the browser, once, in English, on the local stack, by a script that is not kept: two invitations, a password reset (Keycloak through Resend's SMTP) and the welcome email. Resend reports `delivered` for all to the first address and `bounced` for the second. The invitation link joined the workspace, and the reset link set a new password.
+- The layout of the invitation and a security notice, rendered in Chromium, was looked at in both languages.
+- `pnpm verify`, `pnpm test:integration` (14 of 14 tasks), `pnpm copy:drill` and `pnpm web:e2e`: OK. `pnpm release:check-tag v1.0.0` accepts the tag.
+
+**Reviews** (architecture, security, database, test: no critical or high)
+
+- Test and database, mediums fixed: a refused key and a repeated email could have passed for another reason; both now check what Resend answered.
+- Architecture, medium fixed: this entry lacked the results of the other suites.
+- Lows fixed: the live test needs a switch that only `pnpm resend:check` sets; ADR 0048 names the refused 409; outdated lines in the changelog, ADR 0018 and the README.
+
+**Deferred**
+
+- Security, low: a release that stops halfway cannot run again for the same version; the way out is the next version, never a moved tag.
+- Security, low: the release workflow does not check that CI passed on the tagged commit. Whoever tags waits for the green run on `main` first.
+- Unverified until the first tag: what GHCR answers for an image that was never published. If it is not one of the answers `images.ts` knows, the release stops before it publishes anything.

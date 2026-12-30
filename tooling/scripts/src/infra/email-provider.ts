@@ -31,7 +31,8 @@ export function withoutResend(
 }
 
 /**
- * The environment of `pnpm resend:check`: the shell's, with the env file's Resend settings. Throws,
+ * The environment of `pnpm resend:check`: the shell's, with the env file's Resend settings
+ * and the switch the live test asks for. Throws,
  * without a value, when they are not set.
  */
 export function resendCheckEnv(
@@ -42,7 +43,12 @@ export function resendCheckEnv(
   if (provider.name !== 'resend') {
     throw new Error(`Resend is off: ${RESEND_KEYS.join(' and ')} in .env are empty.`);
   }
-  return { ...shell, RESEND_API_KEY: provider.apiKey, RESEND_EMAIL_FROM: provider.from };
+  return {
+    ...shell,
+    RESEND_LIVE: '1',
+    RESEND_API_KEY: provider.apiKey,
+    RESEND_EMAIL_FROM: provider.from,
+  };
 }
 
 /** The notification service's settings for the provider. */

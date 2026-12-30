@@ -1,6 +1,6 @@
 {
   "name": "@workspace/telemetry",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "OpenTelemetry setup: traces, metrics and logs over OTLP, started with node --import (services) or from instrumentation.ts (the web app).",

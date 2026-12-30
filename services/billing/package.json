@@ -1,6 +1,6 @@
 {
   "name": "@workspace/billing-service",
-  "version": "0.0.0",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "description": "Subscriptions with a payment provider, through a port; they set the tenant's entitlement plan (docs/adr/0037).",
