@@ -1,9 +1,16 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { languageButton, NORTH, password, pickLanguage, signInAsAlice } from './support.ts';
+import {
+  languageButton,
+  NORTH,
+  password,
+  pickLanguage,
+  sidebar,
+  signInAsAlice,
+} from './support.ts';
 
 // The language switcher as a viewer uses it (docs/adr/0040, 0044): a menu in the header with the
-// current language's name; they pick a language and that is all. The choice changes the visible
+// current language's flag and code; they pick a language and that is all. The choice changes the visible
 // text on a public page and in the app area, lasts through a reload, and Keycloak's login page
 // follows it. From the keyboard the menu opens, moves and closes without sending anything, and
 // Enter applies the language.
@@ -27,13 +34,13 @@ test('picking a language changes the text of a public page, the login page and t
   await page.goto('/');
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('link', { name: 'Sign in' })).toBeVisible();
-  await expect(await languageButton(page, 'Language')).toHaveAccessibleName('Language: English');
+  await expect(await languageButton(page, 'Language')).toHaveAccessibleName('Language: English en');
 
   // A public page: picking is enough.
   await pickLanguage(page, 'Language', 'Deutsch');
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(banner.getByRole('link', { name: 'Anmelden' })).toBeVisible();
-  await expect(await languageButton(page, 'Sprache')).toHaveAccessibleName('Sprache: Deutsch');
+  await expect(await languageButton(page, 'Sprache')).toHaveAccessibleName('Sprache: Deutsch de');
   await expect((await languageButton(page, 'Sprache')).locator('[lang]')).toHaveAttribute(
     'lang',
     'de',
@@ -45,7 +52,7 @@ test('picking a language changes the text of a public page, the login page and t
   await (await languageButton(page, 'Sprache')).click();
   await expect(
     page.getByRole('menu', { name: 'Sprache: Deutsch' }).getByRole('menuitemradio'),
-  ).toHaveText(['English', 'Deutsch']);
+  ).toHaveText([/^English/, /^Deutsch/]);
   await page.keyboard.press('Escape');
 
   // Keycloak's login page follows, and signing in keeps the language.
@@ -57,21 +64,21 @@ test('picking a language changes the text of a public page, the login page and t
   await expect(page).toHaveURL(`${String(baseURL)}/app`);
   await page.goto(`/t/${NORTH.slug}`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-  await expect(banner.getByRole('button', { name: 'Abmelden' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: 'Abmelden' })).toBeVisible();
   await expect(page.getByLabel('Mandant', { exact: true })).toBeVisible();
 
   // The app area: back to English on the same page, and it lasts.
   await pickLanguage(page, 'Sprache', 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}`);
-  await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
   await expect(page.getByLabel('Tenant', { exact: true })).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-  await expect(banner.getByRole('button', { name: 'Sign out' })).toBeVisible();
+  await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
 });
 
-test('the menu tells screen readers the languages, each in itself, and which one is on; no flags', async ({
+test('the menu tells screen readers the languages, each in itself, and which one is on; the flags are pictures only', async ({
   page,
 }) => {
   await page.goto('/');
@@ -83,7 +90,9 @@ test('the menu tells screen readers the languages, each in itself, and which one
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitemradio');
-  await expect(items).toHaveText(['English', 'Deutsch']);
+  for (const [index, name] of ['English', 'Deutsch'].entries()) {
+    await expect(items.nth(index)).toHaveAccessibleName(name);
+  }
   await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute(
     'aria-checked',
     'true',
@@ -95,12 +104,19 @@ test('the menu tells screen readers the languages, each in itself, and which one
   await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute('lang', 'en');
   await expect(menu.getByRole('menuitemradio', { name: 'Deutsch' })).toHaveAttribute('lang', 'de');
   await expect(button.locator('[lang]')).toHaveAttribute('lang', 'en');
-  // One icon, lucide's language icon, hidden from screen readers; no picture of a flag.
-  await expect(button.locator('svg')).toHaveCount(1);
-  await expect(button.locator('svg')).toHaveClass(/lucide-languages/);
-  await expect(button.locator('svg')).toHaveAttribute('aria-hidden', 'true');
-  await expect(menu.locator('svg, img')).toHaveCount(1); // the chosen radio's dot
-  await expect(page.locator('header img, [data-slot="dropdown-menu-content"] img')).toHaveCount(0);
+  // The flag of the language that is on and its code; the menu has a flag for each. A picture without
+  // a text of its own is nothing to screen readers: the names say the language (docs/adr/0051).
+  await expect(button).toContainText('en');
+  await expect(button.locator('img')).toHaveAttribute('src', '/flags/gb.svg');
+  await expect(items.locator('img')).toHaveCount(2);
+  await expect(items.nth(1).locator('img')).toHaveAttribute('src', '/flags/de.svg');
+  for (const flag of await page.locator('img[src^="/flags/"]').all()) {
+    await expect(flag).toHaveAttribute('alt', '');
+    // Loaded, and allowed by the Content-Security-Policy.
+    await expect
+      .poll(() => flag.evaluate((img) => img instanceof HTMLImageElement && img.naturalWidth > 0))
+      .toBe(true);
+  }
   // With JavaScript, the <noscript> form is not there: one control, not two.
   const banner = page.getByRole('banner');
   await expect(banner.getByRole('combobox')).toHaveCount(0);

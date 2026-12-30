@@ -1,8 +1,8 @@
-import { notFound, redirect } from 'next/navigation';
-import { settingsHref, type SettingsScope, type SettingsSection } from '../../../lib/settings.ts';
 import type { Tenant } from '../../../lib/tenant-schemas.ts';
+import { redirect } from 'next/navigation';
+import { settingsHref, type SettingsScope, type SettingsSection } from '../../../lib/settings.ts';
 import { currentUser, type SignedInUser } from '../../../server/session.ts';
-import { tenantBySlug } from '../../../server/tenant-data.ts';
+import { tenantViewer } from '../t/[tenantSlug]/viewer.ts';
 
 // Who may see a settings page. The proxy redirects browsers without a session cookie; these checks
 // are the real ones.
@@ -19,13 +19,10 @@ export async function settingsUser(
   return user;
 }
 
-/** The tenant of the section's address, for a member; anyone else gets "not found" (docs/adr/0010). */
+/** The tenant of the section's address, for a member. */
 export async function settingsTenant(
   tenantSlug: string,
   section: SettingsSection,
 ): Promise<{ readonly user: SignedInUser; readonly tenant: Tenant }> {
-  const user = await settingsUser({ tenantSlug }, section);
-  const tenant = await tenantBySlug(tenantSlug);
-  if (tenant === undefined) notFound();
-  return { user, tenant };
+  return tenantViewer(tenantSlug, settingsHref({ tenantSlug }, section));
 }

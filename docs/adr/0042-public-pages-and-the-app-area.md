@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (the theme menu in both headers), docs/adr/0044 (the language menu), docs/adr/0047 (the error boundaries retry with Next.js's `retry`, and are tested)
+- Amended by: docs/adr/0043 (the theme menu in both headers), docs/adr/0044 (the language menu), docs/adr/0047 (the error boundaries retry with Next.js's `retry`, and are tested), docs/adr/0051 (the app area's sidebar and header)
 
 ## Context
 

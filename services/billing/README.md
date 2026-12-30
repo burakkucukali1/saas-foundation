@@ -39,7 +39,7 @@ The billing service holds a tenant's subscription with a payment provider and te
 | `POST /tenants/{tenantId}/subscription/cancel` | `billing.subscription.manage` |
 | `POST /tenants/{tenantId}/subscription/resume` | `billing.subscription.manage` |
 
-- Checkout and portal take a `returnPath` of the web app (`/t/<slug>`); the hosted page sends the browser back to `WEB_APP_ORIGIN` + that path, never anywhere else (422).
+- Checkout and portal take a `returnPath` of the web app (`/t/<slug>` or `/t/<slug>/billing`); the hosted page sends the browser back to `WEB_APP_ORIGIN` + that path, never anywhere else (422).
 - Checkout answers 409 while the tenant has a current subscription: it is changed in the portal. Cancel, resume and the portal answer 409 for a tenant without one. Checkout, portal, cancel and resume answer 503 without a provider; reading still works (`provider: null`).
 - Deny by default (docs/adr/0013): every route but `/health/*`, the webhook and the fake provider's pages requires an access token, and the access service decides on the permission in the tenant of the path.
 

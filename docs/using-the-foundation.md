@@ -13,7 +13,7 @@ How to build a product on this repository: what you get, how to start a copy, th
 - **Operator actions** in `pnpm cli` (list and show tenants, list members, show and change a plan), as the operator's own Keycloak client, each one recorded in the tenant's audit trail ([ADR 0038](adr/0038-operator-actions-as-a-service-client.md)).
 - **Events** with an outbox, an inbox, retries and dead-letter queues.
 - **A service template** (`pnpm service:new`) with all of the above wired in, and its tests.
-- **A web app** with a design-token theme, components, a public landing page with a header of its own, the signed-in app's frame (header, sidebar), a language menu and Light, Dark or System mode in both headers, two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
+- **A web app** with a design-token theme, components, a public landing page with a header of its own, the signed-in app's frame (a collapsible sidebar, a header with a user menu), a language menu and Light, Dark or System mode in both headers, two locales, a typed API client and a tenant switcher; the Keycloak login page uses the same theme.
 - **Observability**: traces, logs and metrics end to end, a dashboard and two alerts, error reports to Sentry when `SENTRY_DSN` is set, and an export to Grafana Cloud when its keys are set.
 - **CI**, image scanning with SBOMs, a secret scan, a release workflow, and a local stack with one command.
 
@@ -105,11 +105,13 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 
 1. Pages live under `apps/web/src/app`, in two route groups ([ADR 0042](adr/0042-public-pages-and-the-app-area.md)): public pages (the landing page at `/`) under `(public)/`, with a header only; signed-in pages under `(app)/`, with the sidebar. Tenant pages go under `src/app/(app)/t/[tenantSlug]/`. A signed-in user's home is `/app`.
 2. A page gets data only through `src/server/session.ts`, `src/server/tenant-data.ts` and `src/server/account-data.ts`, which never return tokens. `pages-get-no-tokens` (`pnpm check:deps`) enforces this.
-3. Resolve the tenant through the tenancy service (as `/t/[tenantSlug]/page.tsx` does); never trust a tenant id from the browser.
+3. Start a tenant's page with `tenantViewer()` (`t/[tenantSlug]/viewer.ts`): it sends visitors to the login and hides the tenant from everyone but its members. Never trust a tenant id from the browser.
 4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts` and the user's account through `src/server/account-data.ts`. Both use `src/server/service-client.ts`, which adds the user's token to `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.
 5. Style only with token classes and `@workspace/ui` components; literal colors and lengths fail lint (`theme/no-literal-styles`).
 6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale.
-7. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
+7. Give it a link in the sidebar: an item in `navigationOf()` and a line for its title in `lib/navigation.ts`, an icon in `_shell/app-sidebar.tsx`, and its words under `layout` in every locale ([ADR 0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)). `/t/[tenantSlug]/projects` is an empty page waiting for the product's first area: replace it.
+8. Without data yet, show `Empty` (icon, title, one sentence) instead of a blank card.
+9. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).
 
@@ -147,13 +149,13 @@ To check Stripe against its test mode: `STRIPE_TEST_SECRET_KEY` (an `sk_test_…
 
 ## Add a locale
 
-1. Add the code to `LOCALES` in `apps/web/src/i18n/locales.ts`.
+1. Add the code to `LOCALES` in `apps/web/src/i18n/locales.ts`, and its flag to `LOCALE_FLAGS` there: an SVG file in `apps/web/public/flags/` ([ADR 0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)).
 2. Add the code to `LOCALES` in `services/notification/src/domain/notification.ts`, and a text for it in every template in `services/notification/src/domain/templates.ts` (the emails). A test requires both locale lists to match.
 3. Add `apps/web/messages/<code>.json` with the same keys as `en.json`, and its import to `MESSAGES` in `apps/web/src/i18n/request.ts`.
 4. Add the code to `supportedLocales` in `infra/keycloak/realms/saas-foundation-realm.json` and to `locales=` in `infra/keycloak/themes/app/login/theme.properties`, and add `infra/keycloak/themes/app/login/messages/messages_<code>.properties` with the same keys as the English file ([ADR 0026](adr/0026-keycloak-login-theme.md)). `pnpm infra:up` applies the realm's languages to an existing realm.
 5. `pnpm verify`: tests fail when the locales' keys differ, when an email template lacks a locale, or when the realm, the login theme or its messages miss one.
 
-The locale comes from the language switcher's cookie, else the browser's `Accept-Language`; URLs carry no locale ([ADR 0025](adr/0025-app-layout-and-viewer-preferences.md)). Picking a language applies it ([ADR 0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)). The switcher is a menu in the header of both layouts, with the current language's name; each language is named in itself ([ADR 0044](adr/0044-language-menu.md)). The switch returns to the same page with its query string, so an invitation link keeps its token; only a same-origin relative path is accepted as the way back, for the switch and for login ([ADR 0045](adr/0045-return-path-keeps-the-query.md)). A new locale appears in it by itself, from `LOCALES` and its `locales.<code>` message. The login page gets it as `ui_locales`.
+The locale comes from the language switcher's cookie, else the browser's `Accept-Language`; URLs carry no locale ([ADR 0025](adr/0025-app-layout-and-viewer-preferences.md)). Picking a language applies it ([ADR 0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)). The switcher is a menu in the header of both layouts, with the current language's flag and code; each language is named in itself ([ADR 0044](adr/0044-language-menu.md)). The switch returns to the same page with its query string, so an invitation link keeps its token; only a same-origin relative path is accepted as the way back, for the switch and for login ([ADR 0045](adr/0045-return-path-keeps-the-query.md)). A new locale appears in it by itself, from `LOCALES` and its `locales.<code>` message. The login page gets it as `ui_locales`.
 
 ## Change the theme
 
@@ -161,7 +163,7 @@ The locale comes from the language switcher's cookie, else the browser's `Accept
 2. The web app regenerates `src/app/theme.css` before `next dev` and `next build`. `pnpm keycloak:theme` regenerates the login page's stylesheet and Keycloak's email templates; forgetting it fails `pnpm verify` ([ADR 0026](adr/0026-keycloak-login-theme.md), [ADR 0048](adr/0048-email-provider-port-and-resend.md)).
 3. `pnpm ui:test` runs the component tests with a fixture theme and an accessibility check, in light and dark mode, an open menu and toasts included ([ADR 0047](adr/0047-open-menus-error-boundaries-and-current-image-packages.md)).
 
-Viewers pick Light, Dark or System in the header of both layouts; the browser keeps the choice, and next-themes applies it before the page paints ([ADR 0043](adr/0043-dark-and-light-mode.md)). Without JavaScript the pages follow the system's colour scheme as a whole, and the header shows no button that needs a script: the theme and language menus and the sidebar's toggle are hidden, the sidebar stays open, the language form takes the menu's place, the tenant switcher shows links, and an error page's retry is a link. The signed-in area's forms need JavaScript, and a notice there says so. The Keycloak login page follows the system's colour scheme, since it cannot read the app's choice ([ADR 0046](adr/0046-the-system-colour-scheme-without-javascript.md)).
+Viewers pick Light, Dark or System in the header of both layouts; the browser keeps the choice, and next-themes applies it before the page paints ([ADR 0043](adr/0043-dark-and-light-mode.md)). Without JavaScript the pages follow the system's colour scheme as a whole, and the header shows no button that needs a script: the theme, language and user menus and the sidebar's toggle are hidden, the sidebar stays open, the language form takes the menu's place, the tenant switcher shows links, and an error page's retry is a link. The signed-in area's forms need JavaScript, and a notice there says so. The Keycloak login page follows the system's colour scheme, since it cannot read the app's choice ([ADR 0046](adr/0046-the-system-colour-scheme-without-javascript.md)).
 
 Every component takes its values from the tokens, so one file restyles the app. Details: [ADR 0016](adr/0016-frontend-foundation.md).
 

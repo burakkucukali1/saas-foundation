@@ -9,6 +9,7 @@ import { Gallery, inDark, SPECIMENS, type Expectation } from './gallery.tsx';
 import type { LivePart } from './live.ts';
 import { DIALOG_PARTS } from './open-dialog.tsx';
 import { MENU_PARTS } from './open-menu.tsx';
+import { SHEET_PART, SIDEBAR_PARTS, TOOLTIP_PART } from './open-sidebar.tsx';
 import {
   bundleLivePage,
   compileCss,
@@ -66,7 +67,14 @@ function wanted(expectation: Expectation, tokens: Tokens, mode: Mode): string {
   return (expectation.dark ?? expectation.value)(inDark(tokens));
 }
 
-const LIVE_PARTS: readonly LivePart[] = [...MENU_PARTS, ...TOAST_PARTS, ...DIALOG_PARTS];
+const LIVE_PARTS: readonly LivePart[] = [
+  ...MENU_PARTS,
+  ...TOAST_PARTS,
+  ...DIALOG_PARTS,
+  ...SIDEBAR_PARTS,
+  TOOLTIP_PART,
+  SHEET_PART,
+];
 
 const markup = renderToStaticMarkup(<Gallery />);
 const sourcesBefore = hashSources();
@@ -173,12 +181,13 @@ test("Tailwind's default palette and spacing scale are gone: only tokens exist",
   expect(css).toContain('.bg-primary');
 });
 
-// An open menu (docs/adr/0047), toasts (docs/adr/0049) and an open dialog (docs/adr/0050) need
-// JavaScript, so the modes are next-themes' classes.
+// An open menu (docs/adr/0047), toasts (docs/adr/0049), an open dialog (docs/adr/0050) and the
+// sidebar (docs/adr/0051) need JavaScript, so the modes are next-themes' classes.
 const LIVE_MODES = MODES.filter((mode) => mode.htmlClass !== undefined);
 const menuScript = await bundleLivePage('open-menu.tsx');
 const toastsScript = await bundleLivePage('toasts.tsx');
 const dialogScript = await bundleLivePage('open-dialog.tsx');
+const sidebarScript = await bundleLivePage('open-sidebar.tsx');
 
 /** Renders the open menu in a page and waits until it has faded and zoomed in. */
 async function openMenu(page: Page, css: string, htmlClass?: Mode): Promise<Locator> {
@@ -221,6 +230,20 @@ async function openDialog(page: Page, css: string, htmlClass?: Mode): Promise<Lo
     });
   }
   return dialog;
+}
+
+/** Waits until everything on the page has stopped moving. */
+async function still(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map((animation) => animation.finished));
+  });
+}
+
+/** With a `popup` open, `region` does not apply: Radix renders it in a portal outside the landmarks. */
+async function expectAxeClean(page: Page, { popup = false } = {}): Promise<void> {
+  const axe = new AxeBuilder({ page });
+  const results = await (popup ? axe.disableRules(['region']) : axe).analyze();
+  expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual([]);
 }
 
 /** Checks the styles of a live page's parts against a theme. */
@@ -298,6 +321,58 @@ for (const theme of THEMES) {
       expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
         [],
       );
+    });
+
+    test(`the sidebar takes its styles from ${theme.name}, open, as icons and in a phone's sheet, and passes axe, in ${mode.name}`, async ({
+      page,
+    }) => {
+      await page.emulateMedia({ colorScheme: mode.colorScheme });
+      const css = await compileCss(theme.tokens);
+      await page.setContent(htmlPage(css, '<div id="root"></div>', mode.htmlClass));
+      await page.addScriptTag({ content: sidebarScript });
+      const column = page.getByRole('complementary', { name: 'Sidebar' });
+      const settings = column.getByRole('link', { name: 'Settings' });
+      const text = settings.getByText('Settings');
+      const tooltip = page.locator(TOOLTIP_PART.selector);
+      await expectParts(page, SIDEBAR_PARTS, theme.tokens, mode.look);
+      await expect(text).toBeInViewport();
+      await settings.hover();
+      await expect(tooltip).toBeHidden();
+      await expectAxeClean(page);
+
+      // Icons only: narrower, and an item under the pointer or the focus says what it is.
+      const width = (await column.boundingBox())?.width ?? 0;
+      await page.getByRole('button', { name: 'Menu' }).click();
+      await still(page);
+      expect((await column.boundingBox())?.width ?? 0).toBeLessThan(width / 3);
+      expect((await text.boundingBox())?.width ?? 0).toBeLessThanOrEqual(1);
+      await settings.hover();
+      await expect(tooltip).toBeVisible();
+      await expect(tooltip).toContainText('Settings');
+      await still(page);
+      await expectParts(page, [TOOLTIP_PART], theme.tokens, mode.look);
+      await expectAxeClean(page, { popup: true });
+
+      // A phone: the column is gone, and the button opens the same items over the page.
+      await page.setViewportSize({ width: 360, height: 740 });
+      await expect(column).toBeHidden();
+      const menu = page.getByRole('button', { name: 'Menu' });
+      await menu.click();
+      const sheet = page.getByRole('dialog', { name: 'Sidebar' });
+      await expect(sheet).toBeVisible();
+      await still(page);
+      await expect(sheet.getByText('Settings')).toBeInViewport();
+      await expectParts(page, [SHEET_PART], theme.tokens, mode.look);
+      await expectAxeClean(page);
+      // One Escape, also with the focus on an item: no tooltip is there to take it.
+      await sheet.getByRole('link', { name: 'Settings' }).focus();
+      await page.keyboard.press('Escape');
+      await expect(sheet).toBeHidden();
+      await expect(menu).toBeFocused();
+      // Following a link closes it too.
+      await menu.click();
+      await sheet.getByRole('link', { name: 'Settings' }).click();
+      await expect(sheet).toBeHidden();
     });
 
     // Radix renders the menu into a portal at the end of the body, outside the landmarks, as a

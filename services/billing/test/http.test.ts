@@ -210,7 +210,7 @@ describe('billing over HTTP, with the fake provider', () => {
   it('ends the subscription in the hosted portal and comes back', async () => {
     const { post, page, get, subscribe } = await world();
     await subscribe();
-    const opened = await post('portal-sessions', { returnPath: '/t/acme' });
+    const opened = await post('portal-sessions', { returnPath: '/t/acme/billing' });
     expect(opened.status).toBe(201);
     const { url } = (await opened.json()) as { url: string };
     const portal = await page(url);
@@ -218,7 +218,7 @@ describe('billing over HTTP, with the fake provider', () => {
     expect(portal.headers.get('referrer-policy')).toBe('no-referrer');
     const ended = await page(url, '/end', 'POST');
     expect(ended.status).toBe(303);
-    expect(ended.headers.get('location')).toBe(`${WEB}/t/acme`);
+    expect(ended.headers.get('location')).toBe(`${WEB}/t/acme/billing`);
     expect(await (await get('billing')).json()).toMatchObject({
       subscription: { status: 'ended' },
     });
@@ -233,7 +233,9 @@ describe('billing over HTTP, with the fake provider', () => {
     ]) {
       expect((await post('checkout-sessions', body)).status).toBe(400);
     }
-    expect((await post('portal-sessions', { returnPath: '/account' })).status).toBe(400);
+    for (const returnPath of ['/account', '/t/acme/', '/t/acme/settings', '/t/acme/billing/x']) {
+      expect((await post('portal-sessions', { returnPath })).status, returnPath).toBe(400);
+    }
   });
 
   it('answers 404 for a hosted page that does not exist', async () => {

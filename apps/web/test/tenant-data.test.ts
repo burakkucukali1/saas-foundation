@@ -248,7 +248,7 @@ describe('hostedPageFor', () => {
       {
         method: 'POST',
         url: `${TENANT_PATH}/checkout-sessions`,
-        body: { plan: 'team', returnPath: '/t/north' },
+        body: { plan: 'team', returnPath: '/t/north/billing' },
       },
     ]);
   });
@@ -257,7 +257,11 @@ describe('hostedPageFor', () => {
     const sent = answerBy(() => ({ status: 201, body: { url: 'https://pay.example.test/p/1' } }));
     await hostedPageFor(tenant, { page: 'portal' });
     expect(sent).toEqual([
-      { method: 'POST', url: `${TENANT_PATH}/portal-sessions`, body: { returnPath: '/t/north' } },
+      {
+        method: 'POST',
+        url: `${TENANT_PATH}/portal-sessions`,
+        body: { returnPath: '/t/north/billing' },
+      },
     ]);
   });
 

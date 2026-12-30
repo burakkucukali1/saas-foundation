@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the sample service runs locally; role deletion), docs/adr/0025 (a language switcher: a cookie of the viewer's choice goes before `Accept-Language`), docs/adr/0027 (`connect-src` gains Sentry's origin when SENTRY_DSN is set), docs/adr/0041 (shadcn/ui components through its CLI, with Radix; shadcn's variable names from the theme file; one hashed style attribute), docs/adr/0043 (the nonce also reaches next-themes, on the server and in the browser, for its inline script and its transition-blocking style element; the layout takes it from `x-nonce` only in the proxy's shape), docs/adr/0049 (Sonner's stylesheet is allowed by its hash), docs/adr/0050 (pages may also read `account-data.ts`)
+- Amended by: docs/adr/0017 (the sample service runs locally; role deletion), docs/adr/0025 (a language switcher: a cookie of the viewer's choice goes before `Accept-Language`), docs/adr/0027 (`connect-src` gains Sentry's origin when SENTRY_DSN is set), docs/adr/0041 (shadcn/ui components through its CLI, with Radix; shadcn's variable names from the theme file; one hashed style attribute), docs/adr/0043 (the nonce also reaches next-themes, on the server and in the browser, for its inline script and its transition-blocking style element; the layout takes it from `x-nonce` only in the proxy's shape), docs/adr/0049 (Sonner's stylesheet is allowed by its hash), docs/adr/0050 (pages may also read `account-data.ts`), docs/adr/0051 (the sidebar asks for an upgrade from the browser)
 
 ## Context
 

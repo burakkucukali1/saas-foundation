@@ -18,7 +18,7 @@ export function SettingsBackLink(): ReactNode {
     <Button asChild variant="ghost" size="sm">
       <Link href={href}>
         <ArrowLeft aria-hidden="true" />
-        {t('back')}
+        <span className="max-sm:sr-only">{t('back')}</span>
       </Link>
     </Button>
   );

@@ -21,7 +21,7 @@ vi.mock('../src/server/runtime.ts', () => ({
     }),
 }));
 
-const { myProfile, requestPasswordReset, updateProfile } =
+const { headerProfile, myProfile, requestPasswordReset, updateProfile } =
   await import('../src/server/account-data.ts');
 
 const ACCOUNT = 'http://identity.example.test/realms/fictional/account/?userProfileMetadata=false';
@@ -93,6 +93,18 @@ describe('the profile', () => {
   it('of an account without names or an address is empty, not a failure', async () => {
     answer(() => ({ status: 200, body: { username: 'carol' } }));
     expect(await myProfile()).toEqual({ username: 'carol', name: '', emailVerified: false });
+  });
+
+  it('is left out of the header when Keycloak fails, which is logged, or takes too long', async () => {
+    answer(works);
+    expect(await headerProfile()).toMatchObject({ name: 'Alice Example' });
+    answer(() => ({ status: 500 }));
+    expect(await headerProfile()).toBeUndefined();
+    expect(warned).toEqual([[{ error: 'ApiError', status: 500 }, 'header profile failed']]);
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    const start = Date.now();
+    expect(await headerProfile()).toBeUndefined();
+    expect(Date.now() - start).toBeLessThan(4_000);
   });
 
   it('is changed in its names only: what else Keycloak holds is sent back as it was', async () => {

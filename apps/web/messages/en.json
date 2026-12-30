@@ -7,7 +7,6 @@
     "menu": "Menu",
     "navigation": "Main navigation",
     "home": "Home",
-    "account": "Your account",
     "overview": "Overview",
     "roles": "Roles",
     "members": "Members",
@@ -16,7 +15,6 @@
     "noScript": "Without JavaScript you can read these pages, move between them, change the language and sign out. The forms on the pages need JavaScript.",
     "signIn": "Sign in",
     "signOut": "Sign out",
-    "signedInAs": "Signed in as {username}",
     "sections": "Sections",
     "openApp": "Open the app",
     "section": {
@@ -33,7 +31,33 @@
       "region": "Messages (Alt+T)",
       "close": "Close message"
     },
-    "settings": "Settings"
+    "settings": "Settings",
+    "sidebar": "Sidebar",
+    "closeMenu": "Close menu",
+    "switcher": "Tenant",
+    "projects": "Projects",
+    "billing": "Billing",
+    "userMenu": "Your account",
+    "profile": "Profile",
+    "workspaces": "Go to workspaces",
+    "groups": {
+      "general": "General",
+      "workspace": "Workspace",
+      "team": "Team",
+      "manage": "Manage"
+    },
+    "upgrade": {
+      "title": "Upgrade plan",
+      "text": "Unlock all features"
+    },
+    "pages": {
+      "home": "Home",
+      "overview": "Overview",
+      "projects": "Projects",
+      "billing": "Billing",
+      "settings": "Settings",
+      "invitation": "Invitation"
+    }
   },
   "locales": {
     "en": "English",
@@ -158,7 +182,6 @@
     }
   },
   "tenant": {
-    "switcher": "Tenant",
     "roles": {
       "title": "Roles",
       "description": "The roles every tenant has, and the roles of this tenant.",
@@ -448,5 +471,17 @@
         "loadFailed": "The subscription could not be loaded."
       }
     }
+  },
+  "projects": {
+    "title": "Projects",
+    "description": "The work of this workspace.",
+    "emptyTitle": "No projects yet",
+    "empty": "A product built on this foundation shows its own content here."
+  },
+  "billingPage": {
+    "title": "Billing",
+    "description": "The plan and the subscription of {tenant}.",
+    "hiddenTitle": "Nothing to see here",
+    "hidden": "Your role does not allow you to see the plan and the subscription."
   }
 }

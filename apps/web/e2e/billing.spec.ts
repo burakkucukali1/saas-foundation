@@ -1,15 +1,24 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { assignPlan, EAST, NORTH, pickLanguage, signInAs, toast, WEST } from './support.ts';
+import {
+  assignPlan,
+  EAST,
+  NORTH,
+  pickLanguage,
+  sidebar,
+  signInAs,
+  toast,
+  WEST,
+} from './support.ts';
 
 // Billing through the whole stack with the fake payment provider (docs/adr/0037): alice buys the
 // team plan on the provider's hosted page; the provider's webhook reaches the billing service,
 // which publishes the subscription; the entitlement service puts the tenant on the team plan, and
 // the member limit rises. East is this test's tenant: no other test reads or changes its plan.
 
-const TENANT_PAGE = new RegExp(`/t/${EAST.slug}$`);
+const BILLING_PAGE = new RegExp(`/t/${EAST.slug}/billing$`);
 
-/** Reloads the tenant page until the plan panel shows `plan`: the change arrives by events. */
+/** Reloads the billing page until the plan panel shows `plan`: the change arrives by events. */
 async function expectPlan(page: Page, plan: string): Promise<void> {
   await expect
     .poll(
@@ -41,7 +50,7 @@ async function endSubscriptionIfAny(page: Page): Promise<boolean> {
   if ((await portal.count()) === 0) return false;
   await portal.click();
   await page.getByRole('button', { name: 'End subscription now' }).click();
-  await expect(page).toHaveURL(TENANT_PAGE);
+  await expect(page).toHaveURL(BILLING_PAGE);
   await expect(page.getByTestId('billing-subscription')).toHaveText(
     'This tenant has no subscription.',
   );
@@ -56,7 +65,9 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     if (message.text().includes('Content Security Policy')) violations.push(message.text());
   });
   await signInAs(page, 'alice', `/t/${EAST.slug}`);
-  await expect(page.getByTestId('tenant-name')).toHaveText(EAST.name);
+  await sidebar(page).getByRole('link', { name: 'Billing' }).click();
+  await expect(page).toHaveURL(BILLING_PAGE);
+  await expect(page.getByRole('main')).toContainText(EAST.name);
   await expect(page.getByRole('heading', { name: 'Subscription' })).toBeVisible();
 
   // From a known state: no subscription (a stopped run may have left one), on the solo plan.
@@ -65,13 +76,20 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
   await expectPlan(page, 'Solo');
   await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 1');
 
+  // The sidebar offers the upgrade while there is one to buy (docs/adr/0051).
+  const upgrade = sidebar(page).getByTestId('upgrade');
+  await expect(upgrade).toContainText('Unlock all features');
+  await page.goto(`/t/${EAST.slug}`);
+  await upgrade.click();
+  await expect(page).toHaveURL(BILLING_PAGE);
+
   try {
     // The provider's hosted page: the price, and payment there; this app never sees card data.
     await page.getByRole('button', { name: 'Buy Team' }).click();
     await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
     await expect(page.getByText('19.00 EUR a month')).toBeVisible();
     await page.getByRole('button', { name: 'Pay' }).click();
-    await expect(page).toHaveURL(TENANT_PAGE);
+    await expect(page).toHaveURL(BILLING_PAGE);
 
     // Webhook, billing's outbox, the broker, the entitlement service: the plan and its limit.
     await expectPlan(page, 'Team');
@@ -80,6 +98,12 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await expect(page.getByTestId('billing-status')).toHaveText('Active');
     await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
     await expect(page.getByRole('button', { name: /^Buy / })).toHaveCount(0);
+    const offer = await page.request.get(`/api/tenants/${EAST.slug}/billing/upgrade`);
+    expect(await offer.json()).toEqual({ available: false });
+    const answered = page.waitForResponse(/\/billing\/upgrade$/);
+    await page.reload();
+    await answered;
+    await expect(upgrade).toHaveCount(0);
 
     // Ending it is in the settings' danger zone (docs/adr/0050), and asks first. The safe answer has
     // the focus; it and Escape change nothing.
@@ -132,6 +156,7 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
 
     // The plan stays until the period ends; resuming keeps it renewing.
     await page.getByRole('banner').getByRole('link', { name: 'Back' }).click();
+    await sidebar(page).getByRole('link', { name: 'Billing' }).click();
     await expect(page.getByTestId('billing-renewal')).toContainText('Ends on');
     await expect(page.getByTestId('tenant-plan')).toHaveText('Team');
     await page.getByRole('button', { name: 'Keep renewing' }).click();
@@ -144,7 +169,7 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await expect(page.getByTestId('tenant-usage-members')).toHaveText('1 of 3');
   } finally {
     // Also when a step above failed: later runs start without a subscription.
-    await page.goto(`/t/${EAST.slug}`);
+    await page.goto(`/t/${EAST.slug}/billing`);
     await endSubscriptionIfAny(page);
   }
 });
@@ -189,6 +214,9 @@ test('the billing routes refuse requests from another site, out of shape, or for
     data: checkout,
   });
   expect(other.status()).toBe(404);
+  const offer = (slug: string): string => `/api/tenants/${slug}/billing/upgrade`;
+  expect((await page.request.get(offer(WEST.slug))).status()).toBe(404);
+  expect((await request.get(offer(NORTH.slug))).status()).toBe(401);
   // Without a session: 401.
   const anonymous = await request.post(pages, { headers: json, data: checkout });
   expect(anonymous.status()).toBe(401);

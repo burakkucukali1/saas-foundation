@@ -9,8 +9,8 @@ import {
 } from '@workspace/ui';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { billingView } from '../../../../lib/billing.ts';
-import type { Billing } from '../../../../lib/tenant-schemas.ts';
+import { billingView } from '../../../../../lib/billing.ts';
+import type { Billing } from '../../../../../lib/tenant-schemas.ts';
 import { BillingActions } from './billing-actions.tsx';
 
 // The tenant's subscription, rendered on the server from the billing service's answer

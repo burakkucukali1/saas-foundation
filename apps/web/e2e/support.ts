@@ -53,6 +53,11 @@ export async function pickLanguage(page: Page, word: string, language: string): 
   await menu.getByRole('menuitemradio', { name: language }).click();
 }
 
+/** The signed-in app's sidebar (docs/adr/0051): the column of a wide window. */
+export function sidebar(page: Page): Locator {
+  return page.locator('#app-sidebar');
+}
+
 /** The toasts on the page, by their kind (docs/adr/0049). */
 export function toast(page: Page, kind: 'success' | 'warning' | 'error'): Locator {
   return page.locator(`[data-sonner-toast][data-type="${kind}"]`);

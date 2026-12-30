@@ -235,9 +235,9 @@ test.describe('on a light device', () => {
     await expect(page.getByTestId('tenant-list')).toBeVisible();
     await expectMode(page, 'dark');
     await expectFirstPaint(page, 'dark');
-    await expect(page.getByRole('navigation', { name: 'Main navigation' })).toHaveCSS(
+    await expect(page.locator('#app-sidebar')).toHaveCSS(
       'background-color',
-      rgb(tokens.colorDark.muted),
+      rgb(tokens.colorDark.card),
     );
     await expectAxeClean(page);
 

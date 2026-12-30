@@ -1,8 +1,8 @@
-// The sidebar's links (docs/adr/0025), as plain data so that they can be tested without a browser.
-// They link to pages that exist: the app's home, the account, a tenant's page with its roles and
-// members panels (anchors on that page), and the tenant's settings (docs/adr/0050).
+// The sidebar's links (docs/adr/0025, 0051), as plain data so that they can be tested without a
+// browser. They link to pages that exist: the app's home, a tenant's pages, its members and roles
+// panels (anchors on its overview), and the settings (docs/adr/0050).
 
-import { settingsHref } from './settings.ts';
+import { settingsHref, settingsSectionOf } from './settings.ts';
 
 /**
  * The signed-in app's home (docs/adr/0042): the viewer's tenants, or the form to make one. "/" is
@@ -20,60 +20,115 @@ export const SIGN_IN_HREF = `/auth/login?returnTo=${APP_HOME}`;
  */
 export const PROTECTED_PATHS = /^\/(?:app|account|t)(?:\/|$)/;
 
+/** A tenant's overview; its other pages are below it. */
+export function tenantHref(slug: string): string {
+  return `/t/${encodeURIComponent(slug)}`;
+}
+
+export function projectsHref(slug: string): string {
+  return `${tenantHref(slug)}/projects`;
+}
+
+export function billingHref(slug: string): string {
+  return `${tenantHref(slug)}/billing`;
+}
+
 export interface NavTenant {
   readonly slug: string;
   readonly name: string;
 }
 
-export type AppItem = 'home' | 'account';
-export type TenantItem = 'overview' | 'roles' | 'members' | 'settings';
+export type NavGroupKey = 'general' | 'workspace' | 'team' | 'manage';
+export type NavItemKey =
+  'home' | 'overview' | 'projects' | 'members' | 'roles' | 'billing' | 'settings';
 
-export interface NavItem<K extends string> {
-  readonly key: K;
+export interface NavItem {
+  readonly key: NavItemKey;
   readonly href: string;
   /** The page shown now; a panel's anchor is never "current", its page is. */
   readonly current: boolean;
 }
 
-export interface Navigation {
-  readonly app: readonly NavItem<AppItem>[];
-  /** The tenant of the page shown now, else the viewer's first; none without tenants. */
-  readonly tenant?: { readonly name: string; readonly items: readonly NavItem<TenantItem>[] };
+export interface NavGroup {
+  readonly key: NavGroupKey;
+  readonly items: readonly NavItem[];
 }
 
-/** A tenant's page, and those below it (its settings). */
-const TENANT_PATH = /^\/t\/([^/]+)(?:\/(.*))?$/;
+export interface Navigation {
+  /** The tenant of the page shown now, else the viewer's first; none without tenants. */
+  readonly tenant?: NavTenant;
+  readonly groups: readonly NavGroup[];
+}
 
-const SETTINGS_BELOW = /^settings(?:\/|$)/;
-const ACCOUNT_PATH = /^\/account(?:\/|$)/;
+/** A tenant's page, and the first part of the path below it. */
+const TENANT_PATH = /^\/t\/([^/]+)(?:\/([^/]*))?/;
+
+/** What a path shows, as the header and the sidebar name it. */
+export type Page = Exclude<NavItemKey, 'members' | 'roles'> | 'invitation';
+
+const TENANT_PAGES: ReadonlyMap<string, Page> = new Map([
+  ['', 'overview'],
+  ['projects', 'projects'],
+  ['billing', 'billing'],
+  ['settings', 'settings'],
+]);
+
+export function pageOf(pathname: string): Page | undefined {
+  if (pathname === APP_HOME) return 'home';
+  if (pathname === '/invitations/accept') return 'invitation';
+  if (settingsSectionOf(pathname) !== undefined) return 'settings';
+  const below = TENANT_PATH.exec(pathname);
+  return below === null ? undefined : TENANT_PAGES.get(below[2] ?? '');
+}
 
 export function navigationOf(
   pathname: string,
   tenants: readonly NavTenant[],
   signedIn: boolean,
 ): Navigation {
-  const app: NavItem<AppItem>[] = [{ key: 'home', href: APP_HOME, current: pathname === APP_HOME }];
-  if (signedIn)
-    app.push({ key: 'account', href: '/account', current: ACCOUNT_PATH.test(pathname) });
-  const [, shown, below = ''] = TENANT_PATH.exec(pathname) ?? [];
-  const tenant = tenants.find((each) => each.slug === shown) ?? tenants[0];
-  if (tenant === undefined) return { app };
-  const page = `/t/${encodeURIComponent(tenant.slug)}`;
-  const onTenant = shown === tenant.slug;
+  const page = pageOf(pathname);
+  const shown = TENANT_PATH.exec(pathname)?.[1];
+  const home: NavItem = { key: 'home', href: APP_HOME, current: page === 'home' };
+  const tenant =
+    tenants.find((each) => tenantHref(each.slug) === `/t/${shown ?? ''}`) ?? tenants[0];
+  if (tenant === undefined) {
+    const account: NavItem = {
+      key: 'settings',
+      href: settingsHref({}, 'general'),
+      current: page === 'settings',
+    };
+    return { groups: [{ key: 'general', items: signedIn ? [home, account] : [home] }] };
+  }
+  const { slug } = tenant;
+  // The account's settings belong to no tenant; another tenant's page is none of this one's.
+  const here = shown === undefined || tenantHref(slug) === `/t/${shown}`;
+  const link = (key: NavItemKey, href: string): NavItem => ({
+    key,
+    href,
+    current: here && key === page,
+  });
   return {
-    app,
-    tenant: {
-      name: tenant.name,
-      items: [
-        { key: 'overview', href: page, current: onTenant && below === '' },
-        { key: 'roles', href: `${page}#roles`, current: false },
-        { key: 'members', href: `${page}#members`, current: false },
-        {
-          key: 'settings',
-          href: settingsHref({ tenantSlug: tenant.slug }, 'general'),
-          current: onTenant && SETTINGS_BELOW.test(below),
-        },
-      ],
-    },
+    tenant,
+    groups: [
+      { key: 'general', items: [home] },
+      {
+        key: 'workspace',
+        items: [link('overview', tenantHref(slug)), link('projects', projectsHref(slug))],
+      },
+      {
+        key: 'team',
+        items: [
+          link('members', `${tenantHref(slug)}#members`),
+          link('roles', `${tenantHref(slug)}#roles`),
+        ],
+      },
+      {
+        key: 'manage',
+        items: [
+          link('billing', billingHref(slug)),
+          link('settings', settingsHref({ tenantSlug: slug }, 'general')),
+        ],
+      },
+    ],
   };
 }

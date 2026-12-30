@@ -37,12 +37,14 @@ export function TenantSwitcher({
     `${basePath.replace(/\/$/, '')}/${encodeURIComponent(slug)}`;
   return (
     <>
-      <div className="flex items-center gap-2 noscript:hidden">
-        <Label htmlFor={id} className="shrink-0">
+      <div className="flex flex-col noscript:hidden [&>[data-slot=native-select-wrapper]]:w-full">
+        <Label htmlFor={id} className="sr-only">
           {label}
         </Label>
         <NativeSelect
           id={id}
+          size="sm"
+          className="w-full"
           value={current}
           onChange={(event) => {
             const slug = event.target.value;

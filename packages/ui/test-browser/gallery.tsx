@@ -1,9 +1,12 @@
 import type { Tokens } from '@workspace/design-tokens';
+import { Inbox } from 'lucide-react';
 import type { ReactNode } from 'react';
 import {
   Alert,
   AlertDescription,
   AlertTitle,
+  Avatar,
+  AvatarFallback,
   Badge,
   Button,
   Card,
@@ -16,15 +19,17 @@ import {
   Checkbox,
   DropdownMenu,
   DropdownMenuTrigger,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
   Header,
   Input,
   Label,
   NativeSelect,
   NativeSelectOptGroup,
   NativeSelectOption,
-  NavLink,
-  Sidebar,
-  SidebarHeading,
   SkipLink,
 } from '../src/index.ts';
 
@@ -38,6 +43,7 @@ export interface Expectation {
     | 'background-color'
     | 'color'
     | 'border-top-color'
+    | 'border-left-color'
     | 'border-top-left-radius'
     | 'font-size'
     | 'font-weight'
@@ -359,54 +365,78 @@ export const SPECIMENS: readonly Specimen[] = [
     ],
   },
   {
-    components: ['Sidebar', 'SidebarHeading', 'NavLink'],
-    id: 'sidebar',
+    components: ['Avatar', 'AvatarFallback'],
+    id: 'avatar',
+    target: '[data-slot="avatar-fallback"]',
     element: (
-      <Sidebar label="Specimen navigation">
-        <SidebarHeading>North</SidebarHeading>
-        <NavLink href="#overview" current>
-          Overview
-        </NavLink>
-        <NavLink href="#roles">Roles</NavLink>
-      </Sidebar>
-    ),
-    expect: [
-      { property: 'background-color', value: (t) => t.color.muted },
-      { property: 'color', value: (t) => t.color.foreground },
-      { property: 'padding-left', value: (t) => times(t.spacing, 3) },
-    ],
-  },
-  {
-    components: ['SidebarHeading'],
-    id: 'sidebar-heading',
-    element: <SidebarHeading>North</SidebarHeading>,
-    expect: [
-      { property: 'color', value: (t) => t.color['muted-foreground'] },
-      { property: 'font-size', value: (t) => t.text.sm.size },
-      { property: 'font-weight', value: (t) => t.fontWeight.semibold },
-    ],
-  },
-  {
-    components: ['NavLink'],
-    id: 'nav-link-current',
-    element: (
-      <NavLink href="#current" current>
-        Overview
-      </NavLink>
+      <Avatar>
+        <AvatarFallback>AE</AvatarFallback>
+      </Avatar>
     ),
     expect: [
       { property: 'background-color', value: (t) => t.color.primary },
       { property: 'color', value: (t) => t.color['primary-foreground'] },
-      { property: 'border-top-left-radius', value: (t) => t.radius.md },
+      { property: 'font-size', value: (t) => t.text.xs.size },
+      { property: 'height', value: (t) => times(t.spacing, 8) },
+    ],
+  },
+  {
+    components: ['Avatar'],
+    id: 'avatar-square',
+    element: (
+      <Avatar square>
+        <AvatarFallback>N</AvatarFallback>
+      </Avatar>
+    ),
+    expect: [{ property: 'border-top-left-radius', value: (t) => t.radius.md }],
+  },
+  {
+    components: ['Empty', 'EmptyHeader', 'EmptyMedia', 'EmptyTitle', 'EmptyDescription'],
+    id: 'empty',
+    element: (
+      <Empty>
+        <EmptyHeader>
+          <EmptyMedia>
+            <Inbox aria-hidden="true" />
+          </EmptyMedia>
+          <EmptyTitle>Nothing here yet</EmptyTitle>
+          <EmptyDescription>What you add shows here.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
+    ),
+    expect: [
+      { property: 'border-top-color', value: (t) => t.color.border },
+      { property: 'border-top-left-radius', value: (t) => t.radius.lg },
+    ],
+  },
+  {
+    components: ['EmptyMedia'],
+    id: 'empty-media',
+    element: (
+      <EmptyMedia>
+        <Inbox aria-hidden="true" />
+      </EmptyMedia>
+    ),
+    expect: [
+      { property: 'background-color', value: (t) => t.color.muted },
+      { property: 'color', value: (t) => t.color.foreground },
+    ],
+  },
+  {
+    components: ['EmptyTitle'],
+    id: 'empty-title',
+    element: <EmptyTitle>Nothing here yet</EmptyTitle>,
+    expect: [
+      { property: 'font-size', value: (t) => t.text.lg.size },
       { property: 'font-weight', value: (t) => t.fontWeight.medium },
     ],
   },
   {
-    components: ['NavLink'],
-    id: 'nav-link',
-    element: <NavLink href="#other">Members</NavLink>,
+    components: ['EmptyDescription'],
+    id: 'empty-description',
+    element: <EmptyDescription>What you add shows here.</EmptyDescription>,
     expect: [
-      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'color', value: (t) => t.color['muted-foreground'] },
       { property: 'font-size', value: (t) => t.text.sm.size },
     ],
   },

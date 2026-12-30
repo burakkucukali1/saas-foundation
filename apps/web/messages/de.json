@@ -7,7 +7,6 @@
     "menu": "Menü",
     "navigation": "Hauptnavigation",
     "home": "Startseite",
-    "account": "Ihr Konto",
     "overview": "Übersicht",
     "roles": "Rollen",
     "members": "Mitglieder",
@@ -16,7 +15,6 @@
     "noScript": "Ohne JavaScript können Sie diese Seiten lesen, zwischen ihnen wechseln, die Sprache ändern und sich abmelden. Die Formulare auf den Seiten brauchen JavaScript.",
     "signIn": "Anmelden",
     "signOut": "Abmelden",
-    "signedInAs": "Angemeldet als {username}",
     "sections": "Bereiche",
     "openApp": "Zur App",
     "section": {
@@ -33,7 +31,33 @@
       "region": "Meldungen (Alt+T)",
       "close": "Meldung schließen"
     },
-    "settings": "Einstellungen"
+    "settings": "Einstellungen",
+    "sidebar": "Seitenleiste",
+    "closeMenu": "Menü schließen",
+    "switcher": "Mandant",
+    "projects": "Projekte",
+    "billing": "Abrechnung",
+    "userMenu": "Ihr Konto",
+    "profile": "Profil",
+    "workspaces": "Zu den Arbeitsbereichen",
+    "groups": {
+      "general": "Allgemein",
+      "workspace": "Arbeitsbereich",
+      "team": "Team",
+      "manage": "Verwaltung"
+    },
+    "upgrade": {
+      "title": "Tarif erweitern",
+      "text": "Alle Funktionen freischalten"
+    },
+    "pages": {
+      "home": "Startseite",
+      "overview": "Übersicht",
+      "projects": "Projekte",
+      "billing": "Abrechnung",
+      "settings": "Einstellungen",
+      "invitation": "Einladung"
+    }
   },
   "locales": {
     "en": "English",
@@ -158,7 +182,6 @@
     }
   },
   "tenant": {
-    "switcher": "Mandant",
     "roles": {
       "title": "Rollen",
       "description": "Die Rollen, die jeder Mandant hat, und die Rollen dieses Mandanten.",
@@ -448,5 +471,17 @@
         "loadFailed": "Das Abonnement konnte nicht geladen werden."
       }
     }
+  },
+  "projects": {
+    "title": "Projekte",
+    "description": "Die Arbeit dieses Arbeitsbereichs.",
+    "emptyTitle": "Noch keine Projekte",
+    "empty": "Ein Produkt auf dieser Grundlage zeigt hier seine eigenen Inhalte."
+  },
+  "billingPage": {
+    "title": "Abrechnung",
+    "description": "Der Tarif und das Abonnement von {tenant}.",
+    "hiddenTitle": "Hier gibt es nichts zu sehen",
+    "hidden": "Mit Ihrer Rolle können Sie den Tarif und das Abonnement nicht sehen."
   }
 }

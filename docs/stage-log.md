@@ -2588,3 +2588,27 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - Security, low: user tokens that reach a service could change that user's Keycloak account (future work, G).
 - Database, low: no constraint that a password email has a user ID; the only writer always sets it.
 - Retention of `system_emails`, the user ID included, with the notifications (ADR 0021).
+
+## Stage 47: app shell (2026-12-30)
+
+**Already there**
+
+- A column of links that collapsed to nothing and was remembered in a cookie; a tenant select on the tenant page; the language and theme menus; the settings area with Back in the header (Stage 46).
+- The billing panel on the tenant page, and the rule for which plans can be bought.
+- No reference screenshots reached this session, so the frame follows the written list.
+
+**What changed**
+
+- Sidebar: the logo, the workspace with its initials, the workspace select under it, seven items with icons in four groups, a marked item with an edge, the upgrade button, and signing out. Collapsed it shows icons with tooltips; on a phone it is a sheet.
+- Header: the page's title, the language with a flag and a code, the theme, and the user's menu with name, address, Profile, Go to workspaces and Sign out.
+- New pages: `/t/{slug}/projects`, an empty state for the product to replace, and `/t/{slug}/billing`, with the plan and the subscription. The payment provider sends the browser back to the billing page.
+- `GET /api/tenants/{slug}/billing/upgrade` for the upgrade button.
+- `packages/ui`: shadcn/ui's Sidebar, Sheet, Tooltip, Avatar and Empty. Our own Sidebar and NavLink are gone.
+
+**Decisions** (ADR 0051)
+
+- shadcn/ui's Sidebar is adapted, not used as it is: its style attributes break our Content-Security-Policy.
+- The upgrade button asks from the browser, since the layout stays while the tenant changes.
+- Flags are decoration: English has the United Kingdom's, German has Germany's. The language's name is what counts.
+- Projects has no data and no permission: an extension point only.
+- The task says "workspace", most of the app still says "tenant". The words are aligned in Stage 50.
