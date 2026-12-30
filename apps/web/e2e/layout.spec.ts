@@ -283,7 +283,13 @@ test.describe('without JavaScript', () => {
     );
     await expect(sidebar(page)).toHaveCSS('background-color', rgb(tokens.colorDark.card));
     await expect(banner).toHaveCSS('background-color', rgb(tokens.colorDark.card));
-    // Also narrower: how wide the header's form is depends on the system's fonts.
+    // Also narrower, and with fonts as wide as Linux's: each system has its own.
+    await page.evaluate(() => {
+      for (const element of document.querySelectorAll<HTMLElement>('body, body *')) {
+        const mono = getComputedStyle(element).fontFamily.includes('mono');
+        element.style.fontFamily = mono ? 'Courier New, monospace' : 'Verdana, DejaVu Sans';
+      }
+    });
     for (const width of [375, 320]) {
       await page.setViewportSize({ width, height: 800 });
       expect(

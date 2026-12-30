@@ -2620,7 +2620,7 @@ First of seven stages of one task (email, toasts, settings, app shell, members, 
 - `pnpm ui:test`: 56 of 56.
 - `pnpm test:integration`: 14 of 14 tasks. `pnpm copy:drill`: OK. Both ran before the review fixes, which change the web app, its tests and documents only.
 - `pnpm web:e2e`: 82 of 82, with the review fixes.
-- CI's first run failed on a new check: without JavaScript the header was 25 pixels too wide for a phone with Linux's fonts. It wraps now, and the check runs at 320 pixels too.
+- CI failed twice on a new check, both times with Linux's wider fonts only: without JavaScript the header was too wide for a phone, and at 320 pixels the form for a new role was. Both wrap now, and the check uses wide fonts on every system.
 - `pnpm images:scan`: not run; no Dockerfile or dependency of a service changed. CI runs it.
 
 **Reviews** (architecture, security, database, test: no critical, one high, fixed; the fixes were checked by the suites, not reviewed again)

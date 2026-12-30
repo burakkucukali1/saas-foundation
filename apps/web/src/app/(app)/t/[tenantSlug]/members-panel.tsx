@@ -112,7 +112,7 @@ function MemberRow({
     <li className="flex flex-col gap-2" data-testid="tenant-member">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex flex-wrap items-center gap-2">
-          <code className="text-sm">{member.subject}</code>
+          <code className="text-sm wrap-anywhere">{member.subject}</code>
           {isYou && <Badge variant="secondary">{t('you')}</Badge>}
           <span className="text-sm text-muted-foreground">
             {member.roles.length === 0
