@@ -266,7 +266,9 @@ describe('the two-factor card', () => {
 
   it('offers to set it up when it is off, as a link that needs no script', async () => {
     const page = await card(off);
-    expect(page).toMatch(/data-testid="two-factor-status"[^>]*>Not enabled</);
+    expect(page).toMatch(
+      /data-variant="secondary"[^>]*data-testid="two-factor-status"[^>]*>Not enabled</,
+    );
     expect(page).toContain(
       'href="/auth/two-factor?action=setup&amp;returnTo=%2Faccount%2Fsecurity"',
     );
@@ -276,7 +278,9 @@ describe('the two-factor card', () => {
 
   it('shows how many recovery codes are left, new ones and turning it off behind questions', async () => {
     const page = await card(on);
-    expect(page).toMatch(/data-testid="two-factor-status"[^>]*>Enabled</);
+    expect(page).toMatch(
+      /data-variant="default"[^>]*data-testid="two-factor-status"[^>]*>Enabled</,
+    );
     expect(page).toContain('9 of 12 codes left');
     expect(button(page, 'Create new codes')).toContain('aria-haspopup="dialog"');
     expect(button(page, 'Turn off')).toContain('aria-haspopup="dialog"');
@@ -339,7 +343,7 @@ describe('the danger zone', () => {
   });
 
   it.each([
-    ['no subscription', { ...running, subscription: null }, 'this tenant has no subscription'],
+    ['no subscription', { ...running, subscription: null }, 'this workspace has no subscription'],
     ['a role that may not see it', 'hidden', 'Your role does not allow any of the actions here.'],
     ['a service that did not answer', new ApiError(502), 'The subscription could not be loaded.'],
     [

@@ -1,4 +1,16 @@
-import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
+import {
+  Alert,
+  Card,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+} from '@workspace/ui';
+import { HistoryIcon } from 'lucide-react';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { activityDetail, activityKey } from '../../../../lib/activity.ts';
@@ -30,7 +42,14 @@ export async function ActivityPanel({
         {records === undefined ? (
           <Alert variant="destructive">{t('loadFailed')}</Alert>
         ) : records.items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">{t('empty')}</p>
+          <Empty>
+            <EmptyHeader>
+              <EmptyMedia>
+                <HistoryIcon aria-hidden="true" />
+              </EmptyMedia>
+              <EmptyDescription>{t('empty')}</EmptyDescription>
+            </EmptyHeader>
+          </Empty>
         ) : (
           <ol className="flex flex-col gap-2 text-sm" data-testid="tenant-activity">
             {records.items.map((record) => {

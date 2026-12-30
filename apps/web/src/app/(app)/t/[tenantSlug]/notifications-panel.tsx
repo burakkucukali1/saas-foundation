@@ -6,7 +6,12 @@ import {
   CardDescription,
   CardHeader,
   CardTitle,
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
 } from '@workspace/ui';
+import { BellIcon } from 'lucide-react';
 import Link from 'next/link';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
@@ -39,7 +44,14 @@ export async function NotificationsPanel({
         ) : (
           <>
             {notifications.items.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t('empty')}</p>
+              <Empty>
+                <EmptyHeader>
+                  <EmptyMedia>
+                    <BellIcon aria-hidden="true" />
+                  </EmptyMedia>
+                  <EmptyDescription>{t('empty')}</EmptyDescription>
+                </EmptyHeader>
+              </Empty>
             ) : (
               <ol className="flex flex-col gap-2 text-sm" data-testid="tenant-notifications">
                 {notifications.items.map((notification) => {

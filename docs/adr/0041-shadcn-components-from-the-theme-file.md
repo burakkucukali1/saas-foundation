@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the frontend foundation), docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript), docs/adr/0046 (the `dark` variant also follows a dark system under a root without `.light`), docs/adr/0049 (Sonner, whose own `<style>` element is allowed by its hash; the colours `success` and `warning`), docs/adr/0051 (the frame is shadcn's `Sidebar` after all, adapted), docs/adr/0052 (shadcn/ui's `Dialog`)
+- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript), docs/adr/0046 (the `dark` variant also follows a dark system under a root without `.light`), docs/adr/0049 (Sonner, whose own `<style>` element is allowed by its hash; the colours `success` and `warning`), docs/adr/0051 (the frame is shadcn's `Sidebar` after all, adapted), docs/adr/0052 (shadcn/ui's `Dialog`), docs/adr/0054 (parts of shadcn/ui's `Field`)
 
 ## Context
 

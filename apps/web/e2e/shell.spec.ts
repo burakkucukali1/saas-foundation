@@ -172,7 +172,7 @@ test('collapsed, the sidebar shows icons with tooltips, works from the keyboard,
   await menu.focus();
   await page.keyboard.press('Space');
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
-  await expect(column.getByRole('combobox', { name: 'Tenant' })).toBeVisible();
+  await expect(column.getByRole('combobox', { name: 'Switch workspace' })).toBeVisible();
   await page.reload();
   await expect(menu).toHaveAttribute('aria-expanded', 'true');
   expect(violations).toEqual([]);
@@ -221,7 +221,7 @@ test('on a phone the sidebar is a sheet: it traps the focus, and closes by key, 
   await expect(sheet).toBeHidden();
   await expect(page.locator('#members')).toBeInViewport();
   await menu.click();
-  await sheet.getByRole('combobox', { name: 'Tenant' }).selectOption(SOUTH.slug);
+  await sheet.getByRole('combobox', { name: 'Switch workspace' }).selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(sheet).toBeHidden();
 

@@ -25,6 +25,9 @@ import {
   EmptyMedia,
   EmptyTitle,
   Header,
+  Field,
+  FieldDescription,
+  FieldError,
   Input,
   Label,
   NativeSelect,
@@ -49,7 +52,8 @@ export interface Expectation {
     | 'font-weight'
     | 'font-family'
     | 'height'
-    | 'padding-left';
+    | 'padding-left'
+    | 'row-gap';
   /** The value in light mode; in dark mode the same, from the dark colours (docs/adr/0043). */
   readonly value: (tokens: Tokens) => string;
   /** Where a `dark:` class gives a component another value, the value in dark mode. */
@@ -222,6 +226,50 @@ export const SPECIMENS: readonly Specimen[] = [
       // `md:text-sm`: the test's window is wider than the theme's `md` breakpoint.
       { property: 'font-size', value: (t) => t.text.sm.size },
       { property: 'height', value: (t) => times(t.spacing, 9) },
+    ],
+  },
+  {
+    components: ['Field'],
+    id: 'field',
+    element: (
+      <Field>
+        <Label htmlFor="specimen-role">Role</Label>
+        <NativeSelect id="specimen-role" defaultValue="owner">
+          <NativeSelectOption value="owner">owner</NativeSelectOption>
+        </NativeSelect>
+      </Field>
+    ),
+    expect: [{ property: 'row-gap', value: (t) => times(t.spacing, 2) }],
+  },
+  {
+    components: ['FieldDescription'],
+    id: 'field-description',
+    element: <FieldDescription>Lowercase letters only.</FieldDescription>,
+    expect: [
+      { property: 'color', value: (t) => t.color['muted-foreground'] },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
+  },
+  {
+    components: ['FieldError'],
+    id: 'field-error',
+    element: <FieldError>This name is taken.</FieldError>,
+    expect: [
+      { property: 'color', value: (t) => t.color.destructive },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
+  },
+  {
+    components: ['Badge'],
+    id: 'badge-destructive',
+    element: <Badge variant="destructive">Payment overdue</Badge>,
+    expect: [
+      {
+        property: 'background-color',
+        value: (t) => t.color.destructive,
+        dark: (t) => faded(t.color.destructive, 60),
+      },
+      { property: 'color', value: (t) => t.color['destructive-foreground'] },
     ],
   },
   {

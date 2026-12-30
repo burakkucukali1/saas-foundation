@@ -65,14 +65,14 @@ test('picking a language changes the text of a public page, the login page and t
   await page.goto(`/t/${NORTH.slug}`);
   await expect(page.locator('html')).toHaveAttribute('lang', 'de');
   await expect(sidebar(page).getByRole('button', { name: 'Abmelden' })).toBeVisible();
-  await expect(page.getByLabel('Mandant', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Arbeitsbereich wechseln')).toBeVisible();
 
   // The app area: back to English on the same page, and it lasts.
   await pickLanguage(page, 'Sprache', 'English');
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}`);
   await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
-  await expect(page.getByLabel('Tenant', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Switch workspace')).toBeVisible();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();

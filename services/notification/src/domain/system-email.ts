@@ -57,8 +57,8 @@ export const SYSTEM_TEMPLATES: Templates = {
         `${tenantName} is ready, and you are its owner.`,
         'Sign in to invite your team and choose a plan.',
       ],
-      closing: ['If you did not make this tenant, ignore this email.'],
-      footer: `You get this email because you made ${tenantName}.`,
+      closing: ['If you did not create this workspace, ignore this email.'],
+      footer: `You get this email because you created ${tenantName}.`,
     }),
     de: ({ tenantName }) => ({
       subject: `Willkommen bei ${tenantName}`,
@@ -67,7 +67,9 @@ export const SYSTEM_TEMPLATES: Templates = {
         `${tenantName} ist bereit, und Sie sind der Eigentümer.`,
         'Melden Sie sich an, um Ihr Team einzuladen und einen Tarif zu wählen.',
       ],
-      closing: ['Wenn Sie diesen Mandanten nicht angelegt haben, ignorieren Sie diese E-Mail.'],
+      closing: [
+        'Wenn Sie diesen Arbeitsbereich nicht angelegt haben, ignorieren Sie diese E-Mail.',
+      ],
       footer: `Sie erhalten diese E-Mail, weil Sie ${tenantName} angelegt haben.`,
     }),
   },

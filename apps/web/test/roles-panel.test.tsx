@@ -22,9 +22,9 @@ const parsed: unknown = JSON.parse(
 if (!isMessages(parsed)) throw new Error('messages/en.json is not an object');
 const messages = parsed;
 
-function render(roles: Roles): string {
+function render(roles?: Roles): string {
   const queryClient = new QueryClient();
-  queryClient.setQueryData(rolesQueryKey('north'), roles);
+  if (roles !== undefined) queryClient.setQueryData(rolesQueryKey('north'), roles);
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
       <QueryClientProvider client={queryClient}>
@@ -66,6 +66,16 @@ describe('the roles panel', () => {
     expect(html).not.toContain('Delete role owner');
   });
 
+  it('shows a role as the members list does: a system role stands out (docs/adr/0054)', () => {
+    const html = render(roles);
+    expect(html).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
+    expect(html).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>editors</);
+  });
+
+  it('says that it loads until there is something to show', () => {
+    expect(render()).toMatch(/role="status"[^>]*>Loading roles…/);
+  });
+
   it('cannot create a role before a name and a permission are chosen', () => {
     expect(render(roles)).toMatch(/<button[^>]*type="submit"[^>]*disabled=""[^>]*>Create role/);
   });
@@ -76,6 +86,7 @@ describe('the roles panel', () => {
       ...['created', 'denied', 'failed'].map((each) => `create.${each}`),
       ...['saved', 'denied', 'failed', 'save', 'cancel'].map((each) => `edit.${each}`),
       ...['done', 'denied', 'conflict', 'failed'].map((each) => `delete.${each}`),
+      ...['title', 'description', 'submit', 'cancel'].map((each) => `delete.confirm.${each}`),
     ]) {
       expect(keys).toContain(`tenant.roles.${key}`);
     }

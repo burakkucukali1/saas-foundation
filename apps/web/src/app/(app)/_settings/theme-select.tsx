@@ -1,6 +1,6 @@
 'use client';
 
-import { Label, NativeSelect, NativeSelectOption } from '@workspace/ui';
+import { Field, Label, NativeSelect, NativeSelectOption } from '@workspace/ui';
 import { useTranslations } from 'next-intl';
 import { useTheme } from 'next-themes';
 import { useEffect, useId, useState, type ReactNode } from 'react';
@@ -17,7 +17,7 @@ export function ThemeSelect(): ReactNode {
     setReady(true);
   }, []);
   return (
-    <div className="flex flex-col gap-1 noscript:hidden">
+    <Field className="noscript:hidden">
       <Label htmlFor={id}>{t('label')}</Label>
       <NativeSelect
         id={id}
@@ -33,6 +33,6 @@ export function ThemeSelect(): ReactNode {
           </NativeSelectOption>
         ))}
       </NativeSelect>
-    </div>
+    </Field>
   );
 }

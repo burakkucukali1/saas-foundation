@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { PageHeader } from './page-header.tsx';
 
 /**
  * What a page that does not exist says, in either frame (docs/adr/0042). Also what a tenant page
@@ -10,11 +11,8 @@ export async function NotFoundContent({ home }: { readonly home: string }): Prom
   const t = await getTranslations('errors');
   return (
     <main className="flex flex-col gap-4">
-      <h1 className="text-xl font-semibold" data-testid="not-found">
-        {t('notFoundTitle')}
-      </h1>
-      <p>{t('notFoundBody')}</p>
-      <Link className="text-primary underline underline-offset-4" href={home}>
+      <PageHeader title={t('notFoundTitle')} description={t('notFoundBody')} testId="not-found" />
+      <Link className="text-sm text-primary underline underline-offset-4" href={home}>
         {t('backHome')}
       </Link>
     </main>

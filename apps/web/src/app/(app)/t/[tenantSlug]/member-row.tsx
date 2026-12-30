@@ -13,7 +13,6 @@ import {
   AlertDialogTrigger,
   Avatar,
   AvatarFallback,
-  Badge,
   Button,
   Label,
   NativeSelect,
@@ -33,6 +32,7 @@ import {
 import { membersQueryKey, type Member, type Roles } from '../../../../lib/tenant-schemas.ts';
 import { useToasts } from '../../../_shell/use-toasts.ts';
 import { bff } from './bff.ts';
+import { RoleBadge } from './role-badge.tsx';
 
 /** Who the member is: a name and an address, or the id while Keycloak gives neither. */
 function Identity({
@@ -136,15 +136,11 @@ export function MemberRow({
       <Identity member={member} isYou={isYou} />
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <span className="flex min-w-0 flex-wrap gap-1" data-testid="member-roles">
-          {member.roles.length === 0 && <Badge variant="outline">{t('noRole')}</Badge>}
+          {member.roles.length === 0 && <RoleBadge kind="none">{t('noRole')}</RoleBadge>}
           {member.roles.map((role) => (
-            <Badge
-              key={roleValue(role)}
-              variant={role.kind === 'system' ? 'default' : 'secondary'}
-              className="max-w-full shrink whitespace-normal wrap-anywhere"
-            >
+            <RoleBadge key={roleValue(role)} kind={role.kind}>
               {roleLabel(role, roles)}
-            </Badge>
+            </RoleBadge>
           ))}
         </span>
         <Label htmlFor={roleId} className="sr-only">

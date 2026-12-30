@@ -71,7 +71,7 @@ export function MembersPanel({
         </CardHeader>
         <CardContent>
           {members.isPending && (
-            <p role="status" className="text-muted-foreground">
+            <p role="status" className="text-sm text-muted-foreground">
               {t('loading')}
             </p>
           )}

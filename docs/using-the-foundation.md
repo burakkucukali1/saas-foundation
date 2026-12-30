@@ -108,9 +108,9 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 3. Start a tenant's page with `tenantViewer()` (`t/[tenantSlug]/viewer.ts`): it sends visitors to the login and hides the tenant from everyone but its members. Never trust a tenant id from the browser.
 4. Browser calls go to JSON route handlers under `src/app/api/` (`route.ts`). Pages and route handlers reach the services through `src/server/tenant-data.ts` and the user's account through `src/server/account-data.ts`. Both use `src/server/service-client.ts`, which adds the user's token to `createApiClient` from `@workspace/web-core`; the client validates every answer with Zod. In the browser, the same client calls the route handlers.
 5. Style only with token classes and `@workspace/ui` components; literal colors and lengths fail lint (`theme/no-literal-styles`).
-6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale.
+6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale. Users read "workspace", never "tenant" ([ADR 0054](adr/0054-one-look-and-the-word-workspace.md)).
 7. Give it a link in the sidebar: an item in `navigationOf()` and a line for its title in `lib/navigation.ts`, an icon in `_shell/app-sidebar.tsx`, and its words under `layout` in every locale ([ADR 0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)). `/t/[tenantSlug]/projects` is an empty page waiting for the product's first area: replace it.
-8. Without data yet, show `Empty` (icon, title, one sentence) instead of a blank card.
+8. Start the page with `PageHeader` (`_shell/page-header.tsx`), put its parts in cards, and build forms from `Field`, `FieldDescription` and `FieldError`. Without data yet, show `Empty` (icon, title, one sentence) instead of a blank card. An action that takes something away for good asks first, with `AlertDialog`.
 9. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).

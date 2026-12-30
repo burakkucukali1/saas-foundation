@@ -34,7 +34,7 @@
     "settings": "Einstellungen",
     "sidebar": "Seitenleiste",
     "closeMenu": "Menü schließen",
-    "switcher": "Mandant",
+    "switcher": "Arbeitsbereich wechseln",
     "projects": "Projekte",
     "billing": "Abrechnung",
     "userMenu": "Ihr Konto",
@@ -59,18 +59,18 @@
     "de": "Deutsch"
   },
   "home": {
-    "tenants": "Ihre Mandanten",
-    "noTenants": "Sie sind noch Mitglied keines Mandanten.",
+    "tenants": "Ihre Arbeitsbereiche",
+    "noTenants": "Sie sind noch Mitglied keines Arbeitsbereichs.",
     "create": {
-      "title": "Eigenen Mandanten anlegen",
+      "title": "Eigenen Arbeitsbereich anlegen",
       "name": "Name",
       "slug": "Adressname",
-      "slugHint": "3 bis 63 Kleinbuchstaben, Ziffern und Bindestriche; er ist Teil der Adresse des Mandanten.",
-      "submit": "Mandanten anlegen",
-      "submitting": "Der Mandant wird angelegt…",
-      "unverified": "Nur ein Konto mit bestätigter E-Mail-Adresse kann einen Mandanten anlegen.",
+      "slugHint": "3 bis 63 Kleinbuchstaben, Ziffern und Bindestriche; er ist Teil der Adresse des Arbeitsbereichs.",
+      "submit": "Arbeitsbereich anlegen",
+      "submitting": "Der Arbeitsbereich wird angelegt…",
+      "unverified": "Nur ein Konto mit bestätigter E-Mail-Adresse kann einen Arbeitsbereich anlegen.",
       "invalid": "Der Name oder der Adressname wird nicht angenommen.",
-      "failed": "Der Mandant konnte nicht angelegt werden.",
+      "failed": "Der Arbeitsbereich konnte nicht angelegt werden.",
       "created": "{name} ist bereit."
     },
     "welcome": "Willkommen",
@@ -89,7 +89,8 @@
         "body": "Hier stehen später Zahlen zum Tarif."
       }
     },
-    "tenantsFailed": "Ihre Mandanten konnten nicht geladen werden. Versuchen Sie es später erneut."
+    "tenantsFailed": "Ihre Arbeitsbereiche konnten nicht geladen werden. Versuchen Sie es später erneut.",
+    "lead": "Ihre Arbeitsbereiche, und wie es weitergeht."
   },
   "landing": {
     "placeholder": "Platzhalter",
@@ -106,7 +107,7 @@
       "items": {
         "tenants": {
           "title": "Ein Bereich pro Team",
-          "body": "Jedes Team arbeitet in seinem eigenen Mandanten, getrennt von allen anderen."
+          "body": "Jedes Team arbeitet in seinem eigenen Arbeitsbereich, getrennt von allen anderen."
         },
         "team": {
           "title": "Mitglieder und Rollen",
@@ -179,10 +180,10 @@
   "tenant": {
     "roles": {
       "title": "Rollen",
-      "description": "Die Rollen, die jeder Mandant hat, und die Rollen dieses Mandanten.",
+      "description": "Die Rollen, die jeder Arbeitsbereich hat, und die Rollen dieses Arbeitsbereichs.",
       "system": "Systemrollen",
-      "own": "Rollen dieses Mandanten",
-      "none": "Dieser Mandant hat noch keine eigenen Rollen.",
+      "own": "Rollen dieses Arbeitsbereichs",
+      "none": "Dieser Arbeitsbereich hat noch keine eigenen Rollen.",
       "loading": "Rollen werden geladen …",
       "loadFailed": "Die Rollen konnten nicht geladen werden.",
       "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
@@ -204,7 +205,13 @@
         "denied": "Sie dürfen diese Rolle nicht löschen: Sie gewährt mehr, als Sie haben.",
         "conflict": "Die Rolle wurde inzwischen geändert. Sie wird jetzt so gezeigt, wie sie ist; prüfen Sie sie und versuchen Sie es erneut.",
         "failed": "Die Rolle konnte nicht gelöscht werden.",
-        "done": "Rolle {name} gelöscht."
+        "done": "Rolle {name} gelöscht.",
+        "confirm": {
+          "title": "Rolle {name} löschen?",
+          "description": "Wer sie hat, verliert, was sie erlaubt. Das lässt sich nicht rückgängig machen.",
+          "submit": "Rolle löschen",
+          "cancel": "Abbrechen"
+        }
       },
       "edit": {
         "submit": "Bearbeiten",
@@ -220,7 +227,7 @@
     },
     "plan": {
       "title": "Tarif",
-      "description": "Was der Tarif dieses Mandanten enthält und wie viel davon genutzt wird.",
+      "description": "Was der Tarif dieses Arbeitsbereichs enthält und wie viel davon genutzt wird.",
       "current": "Aktueller Tarif",
       "usage": "Nutzung",
       "used": "{used} von {limit}",
@@ -233,8 +240,8 @@
     },
     "billing": {
       "title": "Abonnement",
-      "description": "Wofür dieser Mandant bezahlt. Zahlungs- und Kartendaten bleiben beim Zahlungsanbieter.",
-      "none": "Dieser Mandant hat kein Abonnement.",
+      "description": "Wofür dieser Arbeitsbereich bezahlt. Zahlungs- und Kartendaten bleiben beim Zahlungsanbieter.",
+      "none": "Dieser Arbeitsbereich hat kein Abonnement.",
       "subscribed": "Abonniert: {plan}",
       "unknownPlan": "ein Preis ohne bekanntes Angebot",
       "status": {
@@ -258,13 +265,13 @@
     },
     "notifications": {
       "title": "Benachrichtigungen",
-      "description": "Was die Mitglieder dieses Mandanten erfahren, neueste zuerst.",
+      "description": "Was die Mitglieder dieses Arbeitsbereichs erfahren, neueste zuerst.",
       "empty": "Noch keine Benachrichtigungen.",
       "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden.",
       "kinds": {
         "plan-changed": "Der Tarif wurde von {previousPlan} auf {plan} geändert.",
         "limit-reached": "Die Grenze für {meter} ({limit, number}) ist erreicht.",
-        "other": "Eine Benachrichtigung dieses Mandanten."
+        "other": "Eine Benachrichtigung dieses Arbeitsbereichs."
       },
       "email": {
         "off": "Sie erhalten diese Benachrichtigungen nicht per E-Mail.",
@@ -276,20 +283,20 @@
         "started": "Sie erhalten diese Benachrichtigungen jetzt per E-Mail.",
         "stopped": "Sie erhalten diese Benachrichtigungen nicht mehr per E-Mail.",
         "title": "Benachrichtigungen per E-Mail",
-        "description": "Die Benachrichtigungen dieses Mandanten, zusätzlich an Ihre eigene Adresse.",
+        "description": "Die Benachrichtigungen dieses Arbeitsbereichs, zusätzlich an Ihre eigene Adresse.",
         "loadFailed": "Die Auswahl konnte nicht geladen werden."
       },
       "toSettings": "Per E-Mail erhalten"
     },
     "activity": {
       "title": "Aktivität",
-      "description": "Die zuletzt aufgezeichneten Ereignisse dieses Mandanten, neueste zuerst.",
+      "description": "Die zuletzt aufgezeichneten Ereignisse dieses Arbeitsbereichs, neueste zuerst.",
       "empty": "Noch nichts aufgezeichnet.",
       "loadFailed": "Die Aktivität konnte nicht geladen werden.",
       "events": {
         "tenancy-member-added": "Mitglied hinzugefügt",
         "tenancy-member-removed": "Mitglied entfernt",
-        "tenancy-tenant-provisioned": "Mandant bereitgestellt",
+        "tenancy-tenant-provisioned": "Arbeitsbereich bereitgestellt",
         "access-assignments-changed": "Zuweisungen geändert",
         "access-role-changed": "Rolle erstellt, geändert oder gelöscht",
         "access-membership-applied": "Mitgliedschaft übernommen",
@@ -307,7 +314,7 @@
       "title": "Teammitglieder",
       "count": "{count, plural, one {# Mitglied} other {# Mitglieder}}",
       "joined": "Beigetreten am {date}",
-      "description": "Wer zu diesem Mandanten gehört, und welche Rolle jede Person hat.",
+      "description": "Wer zu diesem Arbeitsbereich gehört, und welche Rolle jede Person hat.",
       "loading": "Mitglieder werden geladen …",
       "loadFailed": "Die Mitglieder konnten nicht geladen werden.",
       "you": "(Sie)",
@@ -326,7 +333,7 @@
         "label": "Entfernen: Mitglied {member}",
         "confirm": {
           "title": "{member} entfernen?",
-          "description": "Die Person verliert sofort alle Rollen und jeden Zugriff auf diesen Mandanten. Sie können sie später erneut einladen.",
+          "description": "Die Person verliert sofort alle Rollen und jeden Zugriff auf diesen Arbeitsbereich. Sie können sie später erneut einladen.",
           "submit": "Mitglied entfernen",
           "cancel": "Abbrechen"
         },
@@ -371,14 +378,15 @@
           "done": "Einladung zurückgezogen."
         }
       },
-      "hidden": "Sie können die Mitglieder dieses Mandanten nicht sehen: Ihre Rolle erlaubt es nicht."
-    }
+      "hidden": "Sie können die Mitglieder dieses Arbeitsbereichs nicht sehen: Ihre Rolle erlaubt es nicht."
+    },
+    "description": "Der Tarif, das Team und was zuletzt geschehen ist."
   },
   "errors": {
     "title": "Etwas ist schiefgegangen.",
     "retry": "Erneut versuchen",
     "notFoundTitle": "Nicht gefunden",
-    "notFoundBody": "Diese Seite gibt es nicht, oder Sie sind nicht Mitglied ihres Mandanten.",
+    "notFoundBody": "Diese Seite gibt es nicht, oder Sie sind nicht Mitglied ihres Arbeitsbereichs.",
     "backHome": "Zur Startseite",
     "because": "{what} {reason}",
     "reasons": {
@@ -395,15 +403,15 @@
       "alreadyInvited": "Für diese Adresse gibt es schon eine offene Einladung.",
       "roleDenied": "Sie dürfen diese Rolle nicht vergeben: Sie erlaubt mehr, als Sie dürfen.",
       "roleGone": "Diese Rolle gibt es nicht mehr. Wählen Sie eine andere.",
-      "lastOwner": "Ein Mandant muss mindestens einen Eigentümer behalten.",
+      "lastOwner": "Ein Arbeitsbereich muss mindestens einen Eigentümer behalten.",
       "nameTaken": "Eine Rolle mit diesem Namen gibt es schon.",
       "slugTaken": "Dieser Adressname ist vergeben.",
-      "hasTenant": "Sie sind bereits Mitglied eines Mandanten."
+      "hasTenant": "Sie sind bereits Mitglied eines Arbeitsbereichs."
     }
   },
   "invitation": {
     "title": "Einladung annehmen",
-    "description": "Sie sind eingeladen, einem Mandanten beizutreten. Nehmen Sie mit dem Konto der Adresse an, an die die Einladung ging.",
+    "description": "Sie sind eingeladen, einem Arbeitsbereich beizutreten. Nehmen Sie mit dem Konto der Adresse an, an die die Einladung ging.",
     "submit": "Einladung annehmen",
     "submitting": "Wird angenommen …",
     "missing": "Dieser Link enthält keine Einladung. Öffnen Sie den Link aus der E-Mail erneut.",
@@ -428,8 +436,8 @@
       "danger-zone": "Aktionen, die etwas beenden. Jede fragt vorher nach."
     },
     "tenant": {
-      "title": "Mandant",
-      "description": "Der Mandant, zu dem diese Einstellungen gehören.",
+      "title": "Arbeitsbereich",
+      "description": "Der Arbeitsbereich, zu dem diese Einstellungen gehören.",
       "name": "Name",
       "slug": "Adressname"
     },
@@ -439,7 +447,7 @@
     },
     "profile": {
       "title": "Persönliche Angaben",
-      "description": "Ihr Name, wie andere ihn sehen, und die Adresse, an die wir schreiben.",
+      "description": "Mitglieder Ihrer Arbeitsbereiche können Ihren Namen und Ihre Adresse sehen. An diese Adresse schreiben wir auch.",
       "name": "Vollständiger Name",
       "email": "E-Mail-Adresse",
       "emailHint": "Mit Ihrer E-Mail-Adresse melden Sie sich an, und Einladungen gehen an sie. Deshalb lässt sie sich hier nicht ändern.",
@@ -455,7 +463,7 @@
         "characters": "Ein Name enthält keine Sonderzeichen wie < > & $ oder %."
       },
       "account": "Konto",
-      "accountHint": "Mitglieder eines Mandanten sehen Sie unter Ihrer Benutzer-ID in dessen Mitgliedern und Aktivitäten.",
+      "accountHint": "So kennt Sie diese App. Beides bleibt gleich, wenn Sie Ihren Namen ändern.",
       "username": "Benutzername",
       "userId": "Benutzer-ID"
     },
@@ -503,11 +511,11 @@
     },
     "danger": {
       "denied": "Ihre Rolle erlaubt keine der Aktionen hier.",
-      "tenantEmpty": "Es gibt nichts zu beenden: Dieser Mandant hat kein Abonnement.",
+      "tenantEmpty": "Es gibt nichts zu beenden: Dieser Arbeitsbereich hat kein Abonnement.",
       "accountEmpty": "Für Ihr Konto gibt es nichts zu beenden.",
       "subscription": {
         "title": "Abonnement beenden",
-        "description": "Der Mandant behält seinen Tarif bis zum Ende des bezahlten Zeitraums und wechselt dann zu Tarif und Grenzen eines Mandanten ohne Abonnement.",
+        "description": "Der Arbeitsbereich behält seinen Tarif bis zum Ende des bezahlten Zeitraums und wechselt dann zu Tarif und Grenzen eines Arbeitsbereichs ohne Abonnement.",
         "submit": "Abonnement beenden",
         "submitting": "Wird beendet …",
         "confirmTitle": "Abonnement beenden?",

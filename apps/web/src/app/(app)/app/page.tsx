@@ -1,5 +1,7 @@
 import {
   Alert,
+  Avatar,
+  AvatarFallback,
   Badge,
   Card,
   CardContent,
@@ -7,16 +9,20 @@ import {
   CardHeader,
   CardTitle,
 } from '@workspace/ui';
+import { ChevronRight } from 'lucide-react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
+import { initialsOf } from '../../../lib/initials.ts';
 import { SIGN_IN_HREF } from '../../../lib/navigation.ts';
 import { currentUser } from '../../../server/session.ts';
 import { myTenants, reportFailure } from '../../../server/tenant-data.ts';
+import { PageHeader } from '../../_shell/page-header.tsx';
 import { CreateTenantForm } from './create-tenant-form.tsx';
 
-const LINK = 'text-primary underline underline-offset-4';
+const WORKSPACE =
+  '-mx-2 flex items-center gap-3 rounded-md p-2 text-sm font-medium transition-colors outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50';
 
 /** The home page's placeholder cards: no data, only where a product's own content will go. */
 const PLACEHOLDERS = ['start', 'team', 'usage'] as const;
@@ -35,7 +41,7 @@ export default async function AppHomePage(): Promise<ReactNode> {
   });
   return (
     <main className="flex flex-col gap-6">
-      <h1 className="text-xl font-semibold">{t('welcome')}</h1>
+      <PageHeader title={t('welcome')} description={t('lead')} />
       <Card>
         <CardHeader>
           <CardTitle>{t('tenants')}</CardTitle>
@@ -45,15 +51,22 @@ export default async function AppHomePage(): Promise<ReactNode> {
             <Alert variant="destructive">{t('tenantsFailed')}</Alert>
           ) : tenants.length === 0 ? (
             <div className="flex flex-col gap-4">
-              <p className="text-muted-foreground">{t('noTenants')}</p>
+              <p className="text-sm text-muted-foreground">{t('noTenants')}</p>
               <CreateTenantForm />
             </div>
           ) : (
-            <ul className="flex flex-col gap-2" data-testid="tenant-list">
+            <ul className="flex flex-col gap-1" data-testid="tenant-list">
               {tenants.map((tenant) => (
                 <li key={tenant.slug}>
-                  <Link className={LINK} href={`/t/${tenant.slug}`}>
-                    {tenant.name}
+                  <Link className={WORKSPACE} href={`/t/${tenant.slug}`}>
+                    <Avatar square aria-hidden="true">
+                      <AvatarFallback>{initialsOf(tenant.name)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0 wrap-anywhere">{tenant.name}</span>
+                    <ChevronRight
+                      aria-hidden="true"
+                      className="ml-auto size-4 shrink-0 text-muted-foreground"
+                    />
                   </Link>
                 </li>
               ))}

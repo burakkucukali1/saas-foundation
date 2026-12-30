@@ -17,6 +17,12 @@ import { BillingActions } from './billing-actions.tsx';
 // (docs/adr/0037). Buying and managing happen on the payment provider's hosted pages; the plan and
 // its limits change when the billing service reports the subscription to the entitlement service.
 
+/** What needs attention stands out; a status this app does not know is shown quietly. */
+function statusVariant(status: string): 'default' | 'destructive' | 'secondary' {
+  if (status === 'active') return 'default';
+  return status === 'past-due' ? 'destructive' : 'secondary';
+}
+
 export async function BillingPanel({
   tenantSlug,
   billing,
@@ -48,7 +54,7 @@ export async function BillingPanel({
               <div className="flex flex-col gap-1 text-sm">
                 <p className="flex items-center gap-2" data-testid="billing-subscription">
                   {t('subscribed', { plan: view.current.planName ?? t('unknownPlan') })}
-                  <Badge variant="secondary" data-testid="billing-status">
+                  <Badge variant={statusVariant(view.current.status)} data-testid="billing-status">
                     {status(view.current.status)}
                   </Badge>
                 </p>

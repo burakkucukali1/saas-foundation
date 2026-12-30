@@ -1,4 +1,4 @@
-import { Card, CardContent } from '@workspace/ui';
+import { Card, CardContent, Empty, EmptyDescription, EmptyHeader, EmptyMedia } from '@workspace/ui';
 import { ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 
@@ -6,9 +6,15 @@ import type { ReactNode } from 'react';
 export function NothingDestructive({ children }: { readonly children: ReactNode }): ReactNode {
   return (
     <Card data-testid="danger-zone-empty">
-      <CardContent className="flex flex-col items-center gap-2 text-center text-sm text-muted-foreground">
-        <ShieldCheck aria-hidden="true" className="size-6" />
-        <p>{children}</p>
+      <CardContent>
+        <Empty>
+          <EmptyHeader>
+            <EmptyMedia>
+              <ShieldCheck aria-hidden="true" />
+            </EmptyMedia>
+            <EmptyDescription>{children}</EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       </CardContent>
     </Card>
   );

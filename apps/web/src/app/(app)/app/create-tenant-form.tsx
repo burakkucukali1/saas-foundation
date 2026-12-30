@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation } from '@tanstack/react-query';
-import { Alert, Button, Input, Label } from '@workspace/ui';
+import { Alert, Button, Field, FieldDescription, FieldError, Input, Label } from '@workspace/ui';
 import { createApiClient } from '@workspace/web-core';
 import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
@@ -62,7 +62,7 @@ export function CreateTenantForm(): ReactNode {
 
   return (
     <form
-      className="flex flex-col gap-3"
+      className="flex flex-col gap-4"
       onSubmit={submit}
       noValidate
       aria-labelledby={titleId}
@@ -71,7 +71,7 @@ export function CreateTenantForm(): ReactNode {
       <h2 id={titleId} className="text-sm font-medium">
         {t('title')}
       </h2>
-      <div className="flex flex-col gap-1">
+      <Field>
         <Label htmlFor={nameId}>{t('name')}</Label>
         <Input
           id={nameId}
@@ -85,8 +85,8 @@ export function CreateTenantForm(): ReactNode {
             setName(event.target.value);
           }}
         />
-      </div>
-      <div className="flex flex-col gap-1">
+      </Field>
+      <Field>
         <Label htmlFor={slugId}>{t('slug')}</Label>
         <Input
           id={slugId}
@@ -103,15 +103,9 @@ export function CreateTenantForm(): ReactNode {
             setSlug(event.target.value);
           }}
         />
-        <p id={slugHintId} className="text-sm text-muted-foreground">
-          {t('slugHint')}
-        </p>
-        {slugTaken && (
-          <p id={slugProblemId} role="alert" className="text-sm text-destructive">
-            {reasons('slugTaken')}
-          </p>
-        )}
-      </div>
+        <FieldDescription id={slugHintId}>{t('slugHint')}</FieldDescription>
+        {slugTaken && <FieldError id={slugProblemId}>{reasons('slugTaken')}</FieldError>}
+      </Field>
       <div>
         <Button type="submit" disabled={create.isPending || create.isSuccess || !ready}>
           {create.isPending ? t('submitting') : t('submit')}
