@@ -139,7 +139,8 @@ jobs:
 
   # The integration tests run in two jobs, each on its own runner: on one runner of a private
   # repository (2 vCPUs, 8 GB), Keycloak did not get ready within 180 s next to every other
-  # package's containers and image builds (docs/adr/0006). New packages land in the services job.
+  # package's containers and image builds (docs/adr/0006). New packages land in the services job; one
+  # that starts a Keycloak needs a step here and an exclusion there (docs/adr/0055).
   integration-keycloak:
     name: Integration tests (Testcontainers, Keycloak)
     runs-on: ubuntu-24.04
@@ -154,7 +155,10 @@ jobs:
           node-version-file: .nvmrc
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm test:integration --filter=./packages/auth --filter=./apps/web
+      # One package after the other: each starts a Keycloak of its own. Two at once took about twice as
+      # long when measured, and one slow runner missed the 180 s limit (docs/adr/0055).
+      - run: pnpm test:integration --filter=./packages/auth
+      - run: pnpm test:integration --filter=./apps/web
 
   integration-services:
     name: Integration tests (Testcontainers, services)

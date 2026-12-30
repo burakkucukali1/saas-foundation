@@ -72,6 +72,7 @@ Read in this order if you are new to the repository:
 | [0052](adr/0052-members-with-names-and-a-role-on-the-invitation.md)         | Members shown by name, and a role on the invitation                                   |
 | [0053](adr/0053-two-factor-authentication-in-keycloak.md)                   | Two-factor authentication stays in Keycloak; the app shows it and turns it off        |
 | [0054](adr/0054-one-look-and-the-word-workspace.md)                         | One look for every page, and the word "workspace"                                     |
+| [0055](adr/0055-one-keycloak-at-a-time-in-ci.md)                            | CI's integration job starts one Keycloak at a time                                    |
 
 ## History
 

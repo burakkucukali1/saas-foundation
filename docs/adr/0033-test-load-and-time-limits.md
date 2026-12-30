@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
+- Amended by: docs/adr/0055 (CI's Keycloak job runs its two packages one after the other)
 
 ## Context
 
