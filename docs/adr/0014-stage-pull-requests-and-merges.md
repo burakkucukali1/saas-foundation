@@ -62,6 +62,7 @@ The PR and merge commands are allowed in Bash only; their PowerShell forms stay 
    - It finds the run of the merge commit with `gh run list` and reads its result with `gh run view`. Both only read.
    - It reports the run's link and result in its report of the stage to the user. The stage log cannot hold them, since it lands with the merge.
    - If the run is green, it starts the next stage as planned.
+   - A cancelled run is neither green nor red: a later push to `main` cancels the run before it (`concurrency` in `ci.yml`). Claude then waits for the run of the latest commit on `main`, which contains this merge too, and that result counts. If no later run exists, it reports the cancelled run to the user and waits.
    - If the run is red, it stops all other work, looks for the cause by reading only, and reports to the user. It does not run it again (`gh run rerun` stays refused) and, unlike in step 4, does not start a fix by itself.
 3. Claude appends a short summary of each stage to `docs/stage-log.md`: what changed, decisions taken, what is deferred. The summary goes into the stage's own pull request, so it lands with the merge, because `main` is never written directly.
 4. When CI is red on a pull request, Claude reads the failed logs and fixes the cause. After two failed attempts it stops and waits for the user.
