@@ -1,7 +1,8 @@
 // Part of the PreToolUse guard (docs/adr/0014, CLAUDE.md working agreements): Claude may push only a
 // stage branch, open a pull request from a stage branch into main, squash-merge it, and delete a
 // stage branch whose pull request was merged (docs/adr/0030), each in one exact form, from the
-// project directory. Other `gh` commands are allowed only when they read. An
+// project directory. It may also create and push one new release tag, but only after the user
+// confirmed that tag on that commit in the chat: the guard cannot see that confirmation. Other `gh` commands are allowed only when they read. An
 // allowlist, because a denylist of flags and refspecs is easy to get around (combined flags,
 // `git -C . push`, `HEAD:refs/heads/main`, `gh api -f`, ...). Best effort only: a shell can always
 // hide a command better than a pattern can find it. The repository has no GitHub branch protection
@@ -18,6 +19,27 @@ const STAGE_BRANCH = /^stage\/[a-z0-9][a-z0-9._-]*$/;
  * by its short name (docs/adr/0030). Whether it may go also depends on its pull requests.
  */
 const ALLOWED_DELETE = /^git push origin --delete (stage\/[a-z0-9][a-z0-9._-]*)$/;
+
+/** A release tag, `v<major>.<minor>.<patch>`, without leading zeros, pre-release or build part. */
+const VERSION_TAG = 'v(?:0|[1-9][0-9]*)[.](?:0|[1-9][0-9]*)[.](?:0|[1-9][0-9]*)';
+
+/** The only accepted push of a tag: `git push origin v1.2.3`. */
+const ALLOWED_TAG_PUSH = new RegExp(`^git push origin (${VERSION_TAG})$`);
+
+/** The start of the only accepted new tag: `git tag -a v1.2.3 <full commit hash>`, then `-m` texts. */
+const ALLOWED_TAG_CREATE = new RegExp(`^git tag -a (${VERSION_TAG}) [0-9a-f]{40}$`);
+
+/** `git tag` options that make it list or verify, whatever follows; without one it creates a tag. */
+const TAG_READ_MODE = /^(-l|--list|-n[0-9]*|--(no-)?(contains|merged)|--points-at|-v|--verify)$/;
+
+/** Further options of a listing. */
+const TAG_READ_OPTION = /^(--sort=.+|--format=.+|-i|--ignore-case)$/;
+
+/**
+ * `git fetch` and `git pull` arguments that can move or delete a local tag: a refspec into the tags,
+ * a forced update, `--prune-tags`. (`git fetch --prune` and `--ff-only` stay allowed.)
+ */
+const FETCH_WRITES_TAGS = /:(refs\/)?tags\/|^--(force|prune-tags)|^-[a-zA-Z]*[fP]/;
 
 /** git options before the subcommand that take a separate value (`git -C dir push`). */
 const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
@@ -36,7 +58,7 @@ const GIT_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set([
  * and the settings that make git run a command of their own (pager, editors, ssh, diff, fsmonitor).
  */
 const PUSH_CONFIG =
-  /(^|=)(remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.(hookspath|pager|editor|sshcommand|fsmonitor)|sequence\.editor|pager\.|diff\.external|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
+  /(^|=)(include\.|includeif\.|remote\.[^=\s]*\.(push|pushurl|mirror|url)|alias\.|core\.(hookspath|pager|editor|sshcommand|fsmonitor)|sequence\.editor|pager\.|diff\.external|url\.[^=\s]*\.(push)?insteadof|push\.)/i;
 
 /** `git config` options that only read. */
 const CONFIG_READ = /^(--get|--get-all|--get-regexp|--list|-l)$/;
@@ -75,11 +97,20 @@ const PUSH_WORD = /^(push|send-pack|receive-pack|http-push)$/;
 const CHANGES_DIRECTORY = /^(cd|pushd|popd|chdir|set-location|sl|push-location)$/i;
 
 const PUSH_REFUSED =
-  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec), or `git push origin --delete stage/<name>` for one merged stage branch';
+  'git push is allowed only as `git push -u origin stage/<name>` (no force, no other branch or refspec), `git push origin --delete stage/<name>` for one merged stage branch, or `git push origin v<major>.<minor>.<patch>` for one new release tag the user confirmed';
+const TAG_REFUSED =
+  'a tag is created only as `git tag -a v<major>.<minor>.<patch> <full commit hash> -m <text>`, after the user confirmed that tag; moving, replacing and deleting tags is refused (list tags with `git tag --list`)';
+const TAG_UNKNOWN =
+  'a release tag is created or pushed only when the tags here and on GitHub can be read, and they could not be';
+const TAG_EXISTS = 'this tag exists already, and a tag is never moved or reused';
+const TAG_ALONE =
+  "a release tag is created or pushed only by a command of its own that starts with `git`, from the project's root directory";
+const TAG_NOT_HERE = 'a tag is pushed only when it exists here as an annotated tag';
 const DELETE_UNKNOWN =
   'a stage branch is deleted only when its pull requests can be read, and they could not be';
 const DELETE_OPEN = 'a stage branch with an open pull request is not deleted';
-const DELETE_SEVERAL = 'one stage branch is deleted per command';
+const SEVERAL_REFS =
+  'one stage branch is deleted per command, and one tag created or pushed per command';
 const DELETE_UNMERGED =
   'a stage branch is deleted only after its pull request from this repository was merged';
 const MERGE_REFUSED =
@@ -176,7 +207,22 @@ export interface BranchPullRequest {
   readonly isCrossRepository: boolean;
 }
 
+/** Where a release tag exists already. */
+export interface ReleaseTagState {
+  /** In this repository: not at all, as an annotated tag, or as something else. */
+  readonly local: 'none' | 'annotated' | 'other';
+  readonly onRemote: boolean;
+}
+
+/** An allowed form that also depends on the state of the repository or of GitHub. */
+interface StateCheck {
+  readonly action: 'delete-branch' | 'create-tag' | 'push-tag';
+  readonly name: string;
+}
+
 export interface GuardContext {
+  /** False when the command runs anywhere but in the project's root directory. */
+  readonly atProjectRoot?: boolean;
   /** False when the command runs outside the project directory. */
   readonly insideProject?: boolean;
   /**
@@ -184,6 +230,11 @@ export interface GuardContext {
    * the allowed deletion form; without it, every deletion is refused.
    */
   readonly pullRequestsOf?: (branch: string) => readonly BranchPullRequest[] | undefined;
+  /**
+   * Where `tag` exists, or undefined when that cannot be read. Asked only for the allowed tag
+   * forms; without it, both are refused.
+   */
+  readonly releaseTagState?: (tag: string) => ReleaseTagState | undefined;
 }
 
 /**
@@ -273,12 +324,61 @@ function deletionRefusal(branch: string, context: GuardContext): string | undefi
   return merged ? undefined : DELETE_UNMERGED;
 }
 
+/** Why creating or pushing `tag` is refused, or undefined when it is new and, for a push, here. */
+function tagRefusal(
+  tag: string,
+  action: 'create-tag' | 'push-tag',
+  context: GuardContext,
+): string | undefined {
+  const state = context.releaseTagState?.(tag);
+  if (state === undefined) return TAG_UNKNOWN;
+  if (state.onRemote) return TAG_EXISTS;
+  if (action === 'create-tag') return state.local === 'none' ? undefined : TAG_EXISTS;
+  return state.local === 'annotated' ? undefined : TAG_NOT_HERE;
+}
+
+function stateRefusal(check: StateCheck, context: GuardContext): string | undefined {
+  return check.action === 'delete-branch'
+    ? deletionRefusal(check.name, context)
+    : tagRefusal(check.name, check.action, context);
+}
+
+/**
+ * Classifies `git tag …`: a listing, or the one form that creates a release tag. After the commit
+ * only `-m` and words that are no flags may follow, since quotes are gone here: a text cannot carry
+ * another flag, and a text with a word that starts with `-` is refused too.
+ */
+function classifyTag(
+  args: readonly string[],
+  globalOptions: readonly string[],
+  checks: StateCheck[],
+): string | undefined {
+  const [mode] = args;
+  if (mode === undefined) return undefined;
+  if (TAG_READ_MODE.test(mode)) {
+    const readsOnly = args.every(
+      (word) => !word.startsWith('-') || TAG_READ_MODE.test(word) || TAG_READ_OPTION.test(word),
+    );
+    return readsOnly ? undefined : TAG_REFUSED;
+  }
+  const tag = ALLOWED_TAG_CREATE.exec(['git', 'tag', ...args.slice(0, 3)].join(' '))?.[1];
+  const texts = args.slice(3);
+  const onlyTexts =
+    texts[0] === '-m' &&
+    texts.every((word, i) =>
+      word === '-m' ? (texts[i + 1] ?? '-m') !== '-m' : !word.startsWith('-'),
+    );
+  if (tag === undefined || !onlyTexts || globalOptions.length > 0) return TAG_REFUSED;
+  checks.push({ action: 'create-tag', name: tag });
+  return undefined;
+}
+
 /**
  * Classifies every git in one simple command. A git after the first is a command that another one
  * runs (`git rebase -x "git push …"`, `git submodule foreach`, a pager set to git): it is checked
  * like the first, and may not push at all, not even the allowed forms.
  */
-function classifyGit(words: readonly string[], deletions: string[]): string | undefined {
+function classifyGit(words: readonly string[], checks: StateCheck[]): string | undefined {
   if (words.some(isGitWriter)) return PUSH_REFUSED;
   const firstGit = words.findIndex(isGit);
   if (firstGit === -1) return undefined;
@@ -297,11 +397,11 @@ function classifyGit(words: readonly string[], deletions: string[]): string | un
   let first = true;
   for (const [start, word] of words.entries()) {
     if (!isGit(word)) continue;
-    const found: string[] = [];
+    const found: StateCheck[] = [];
     const reason = classifyGitAt(words, start, found);
     if (reason !== undefined) return reason;
     if (!first && (found.length > 0 || pushesAt(words, start))) return PUSH_REFUSED;
-    deletions.push(...found);
+    checks.push(...found);
     first = false;
   }
   return undefined;
@@ -324,13 +424,13 @@ function pushesAt(words: readonly string[], start: number): boolean {
 }
 
 /**
- * Classifies the git command at `start`. The allowed deletion form passes here and its branch is
- * added to `deletions`: its pull requests are read only after every other check passed.
+ * Classifies the git command at `start`. The allowed deletion and tag forms pass here and are added
+ * to `checks`: pull requests and tags are read only after every other check passed.
  */
 function classifyGitAt(
   words: readonly string[],
   start: number,
-  deletions: string[],
+  checks: StateCheck[],
 ): string | undefined {
   const index = subcommandIndex(words, start);
   const subcommand = words[index];
@@ -354,6 +454,16 @@ function classifyGitAt(
   if (subcommand === 'send-pack' || (subcommand === 'subtree' && words.includes('push'))) {
     return PUSH_REFUSED;
   }
+  if (subcommand === 'tag') return classifyTag(words.slice(index + 1), globalOptions, checks);
+  // The plumbing behind `git tag -f` and `-d`; `--stdin` hides the refs from the guard.
+  if (subcommand === 'update-ref' && words.some((word) => /refs\/tags|^--std/i.test(word))) {
+    return TAG_REFUSED;
+  }
+  if (subcommand === 'fetch' || subcommand === 'pull') {
+    return words.slice(index + 1).some((word) => FETCH_WRITES_TAGS.test(word))
+      ? TAG_REFUSED
+      : undefined;
+  }
   if (subcommand !== 'push') return undefined;
   // Every word to the end of the command: a later word that looks like git (`refs/heads/git`)
   // does not end the push's arguments.
@@ -361,7 +471,12 @@ function classifyGitAt(
   if (globalOptions.length > 0) return PUSH_REFUSED;
   const deletion = ALLOWED_DELETE.exec(normalized)?.[1];
   if (deletion !== undefined) {
-    deletions.push(deletion);
+    checks.push({ action: 'delete-branch', name: deletion });
+    return undefined;
+  }
+  const tag = ALLOWED_TAG_PUSH.exec(normalized)?.[1];
+  if (tag !== undefined) {
+    checks.push({ action: 'push-tag', name: tag });
     return undefined;
   }
   return ALLOWED_PUSH.test(normalized) ? undefined : PUSH_REFUSED;
@@ -458,8 +573,8 @@ export function classifyGitCommand(
   context: GuardContext = {},
 ): string | undefined {
   const all = segments(command);
-  const deletions: string[] = [];
-  const reason = classifySegments(all, context, deletions);
+  const checks: StateCheck[] = [];
+  const reason = classifySegments(all, context, checks);
   if (reason !== undefined) return reason;
   // Checked after the plain patterns, so their more specific reasons come first.
   const plain = command.replace(/['"`\\]/g, '');
@@ -474,22 +589,31 @@ export function classifyGitCommand(
     if (all.some((words) => INTERPRETER.test(commandWord(words) ?? ''))) return BUILDS_REFUSED;
   }
   // Last, so GitHub is asked only for a command that nothing else refuses.
-  if (deletions.length > 1) return DELETE_SEVERAL;
-  const [deletion] = deletions;
-  return deletion === undefined ? undefined : deletionRefusal(deletion, context);
+  if (checks.length > 1) return SEVERAL_REFS;
+  const [check] = checks;
+  // The lookup reads the project's repository, so the tag command must run there and nowhere else:
+  // no wrapper (`env -C dir git`), no other command on the line, no nested repository.
+  if (
+    check !== undefined &&
+    check.action !== 'delete-branch' &&
+    (all.length !== 1 || all[0]?.[0] !== 'git' || context.atProjectRoot === false)
+  ) {
+    return TAG_ALONE;
+  }
+  return check === undefined ? undefined : stateRefusal(check, context);
 }
 
 function classifySegments(
   all: readonly (readonly string[])[],
   context: GuardContext,
-  deletions: string[],
+  checks: StateCheck[],
 ): string | undefined {
   let writes = false;
   let changesDirectory = false;
   const sensitive = all.some((words) => SENSITIVE.test(words.join(' ')));
   for (const words of all) {
     const first = commandWord(words) ?? '';
-    if (CHANGES_DIRECTORY.test(first)) changesDirectory = true;
+    if (CHANGES_DIRECTORY.test(programWord(words) ?? first)) changesDirectory = true;
     const usesGit = words.some(isGit);
     const gh = words.findIndex(isGh);
     if ((usesGit || gh !== -1) && words.some((word) => OTHER_TARGET.test(word))) {
@@ -526,13 +650,18 @@ function classifySegments(
     // line, so that running git needs `git` spelled out, which makes the line sensitive.
     if (/[$`{}?*[\]]/.test(programWord(words) ?? '')) return BUILDS_REFUSED;
     const reason =
-      classifyGit(words, deletions) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
+      classifyGit(words, checks) ?? (gh === -1 ? undefined : classifyGh(words.slice(gh + 1)));
     if (reason !== undefined) return reason;
+    // `env -C dir git push`: a wrapper can change the directory, too.
+    if (WRAPPERS.test(words[0] ?? '') && words.some((w) => /^(-C|--chdir)/.test(w))) {
+      changesDirectory = true;
+    }
     // Past the checks above, a git segment with `push` is the allowed push, and a gh segment with
     // `create` or `merge` is the allowed pull request command.
     if (usesGit && words.includes('push')) writes = true;
     if (gh !== -1 && words.some((w) => w === 'create' || w === 'merge')) writes = true;
   }
+  if (checks.length > 0) writes = true;
   if (writes && changesDirectory) return TARGET_REFUSED;
   if (writes && context.insideProject === false) return OUTSIDE_REFUSED;
   return undefined;

@@ -221,6 +221,10 @@ describe('classifyGitCommand against ways around the allowlist', () => {
     'Set-Location ../other; gh pr merge stage/a --squash --delete-branch',
     'cd ../other && git push -u origin stage/a',
     'git --git-dir=../other/.git push -u origin stage/a',
+    'env -C ../other git push -u origin stage/a',
+    'env --chdir=../other git push -u origin stage/a',
+    'command cd ../other && git push -u origin stage/a',
+    'builtin cd ../other && git push -u origin stage/a',
   ])('refuses pointing gh or git at another repository or directory: %s', (command) => {
     expect(classifyGitCommand(command)).toBeDefined();
   });

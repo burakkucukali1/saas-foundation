@@ -351,6 +351,8 @@ describe('git configuration that runs a command', () => {
     'git -c core.sshCommand=ssh fetch',
     'git config pager.log cat',
     'git config diff.external x',
+    'git config include.path /tmp/x',
+    'git -c includeIf.gitdir:/x.path=/tmp/x fetch',
     'git --config-env=core.editor=X commit --allow-empty',
     'git --config-env core.pager=X log',
   ])('refuses %s', (command) => {
@@ -482,8 +484,20 @@ describe('pullRequestsOf', () => {
     ['git@github.com:fictional-owner/fictional-repo.git', 'fictional-owner/fictional-repo'],
     ['https://github.com/fictional-owner/fictional-repo', 'fictional-owner/fictional-repo'],
     ['https://github.com/fictional-owner/fictional-repo.git/', 'fictional-owner/fictional-repo'],
+    ['github-b1:fictional-owner/fictional-repo.git', 'fictional-owner/fictional-repo'],
+    ['git@github-b1:fictional-owner/fictional-repo.git', 'fictional-owner/fictional-repo'],
   ])('reads the repository of %s', (url, repository) => {
     expect(repositoryOf(url)).toBe(repository);
+  });
+
+  it.each([
+    'git@example.test:o/r.git',
+    'example.test:o/r.git',
+    'someone@github-b1:o/r.git',
+    'git@c:/repos/o/r',
+    'git@github-b1:/srv/o/r',
+  ])('does not take %s for a repository on GitHub', (url) => {
+    expect(repositoryOf(url)).toBeUndefined();
   });
 
   it('drops the variables that would point gh elsewhere', () => {

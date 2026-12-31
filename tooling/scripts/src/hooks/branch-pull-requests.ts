@@ -16,11 +16,11 @@ const GH_TARGET_VARIABLES =
 
 /**
  * The GitHub remote URLs understood, each ending in `owner/name(.git)`: `https://github.com/`,
- * `ssh://git@github.com/`, `git@github.com:`, and an SSH alias of `~/.ssh/config` (`github-b1:`,
- * no scheme, no user, at least two letters so a Windows drive is none).
+ * `ssh://git@github.com/`, `git@github.com:`, and an SSH alias of `~/.ssh/config` (`github-b1:`
+ * or `git@github-b1:`, without a dot, so no other host; at least two letters, so no Windows drive).
  */
 const GITHUB_URL =
-  /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|[A-Za-z0-9_-]{2,}:(?!\/))([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i;
+  /^(?:https:\/\/github\.com\/|ssh:\/\/git@github\.com\/|git@github\.com:|(?:git@)?[A-Za-z0-9_-]{2,}:(?!\/))([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/i;
 
 /** The most pull requests read; a full page is not trusted to be all of them. */
 const LIMIT = 100;
@@ -49,7 +49,7 @@ export function lookupEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(env).filter(([key]) => !GH_TARGET_VARIABLES.test(key)));
 }
 
-type Run = (
+export type Run = (
   command: string,
   args: readonly string[],
   options: { cwd: string; env: NodeJS.ProcessEnv },
@@ -79,22 +79,30 @@ export function pullRequestsOf(
   }
 }
 
+/** The one URL `origin` pushes to. git pushes on every push URL, so two or more give undefined. */
+export function originPushUrl(
+  projectDir: string,
+  runCommand: Run,
+  options: { cwd: string; env: NodeJS.ProcessEnv },
+): string | undefined {
+  const remote = runCommand(
+    'git',
+    ['-C', projectDir, 'remote', 'get-url', '--push', '--all', 'origin'],
+    options,
+  );
+  if (remote.status !== 0) return undefined;
+  const urls = remote.stdout.split(/\r?\n/).filter((line) => line.trim() !== '');
+  return urls.length === 1 ? urls[0]?.trim() : undefined;
+}
+
 function lookUp(
   branch: string,
   projectDir: string,
   runCommand: Run,
   options: { cwd: string; env: NodeJS.ProcessEnv },
 ): readonly BranchPullRequest[] | undefined {
-  const remote = runCommand(
-    'git',
-    ['-C', projectDir, 'remote', 'get-url', '--push', '--all', 'origin'],
-    options,
-  );
-  // Every push URL: git pushes (and deletes) on each, so exactly one is accepted.
-  const urls = remote.stdout.split(/\r?\n/).filter((line) => line.trim() !== '');
-  const [url] = urls;
-  const repository =
-    remote.status === 0 && urls.length === 1 && url !== undefined ? repositoryOf(url) : undefined;
+  const url = originPushUrl(projectDir, runCommand, options);
+  const repository = url === undefined ? undefined : repositoryOf(url);
   if (repository === undefined) return undefined;
   const listed = runCommand(
     'gh',

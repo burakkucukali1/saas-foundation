@@ -4,6 +4,7 @@
 import { pullRequestsOf } from './branch-pull-requests.ts';
 import { classifyGitCommand, type GuardContext } from './git-push-guard.ts';
 import { getString, isRecord } from './hook-io.ts';
+import { releaseTagState } from './release-tag-state.ts';
 
 export interface Verdict {
   readonly blocked: boolean;
@@ -95,10 +96,14 @@ export function isInside(cwd: string | undefined, projectDir: string | undefined
   return directory === project || directory.startsWith(`${project}/`);
 }
 
-/** `pullRequests` reads a branch's pull requests for the guard's deletion form; tests pass their own. */
+/**
+ * `pullRequests` reads a branch's pull requests for the guard's deletion form, `tagState` a tag's
+ * state for its two tag forms; tests pass their own.
+ */
 export function evaluate(
   input: unknown,
   pullRequests: GuardContext['pullRequestsOf'] = pullRequestsOf,
+  tagState: GuardContext['releaseTagState'] = releaseTagState,
 ): Verdict {
   if (!isRecord(input)) return { blocked: false };
   const tool = getString(input, 'tool_name');
@@ -107,9 +112,15 @@ export function evaluate(
 
   if (SHELL_TOOLS.has(tool)) {
     const command = getString(toolInput, 'command') ?? '';
+    const cwd = getString(input, 'cwd');
+    const project = process.env['CLAUDE_PROJECT_DIR'];
+    const insideProject = isInside(cwd, project);
     const gitReason = classifyGitCommand(command, {
-      insideProject: isInside(getString(input, 'cwd'), process.env['CLAUDE_PROJECT_DIR']),
+      insideProject,
+      // Each inside the other: the same directory.
+      atProjectRoot: insideProject && isInside(project, cwd),
       pullRequestsOf: pullRequests,
+      releaseTagState: tagState,
     });
     if (gitReason !== undefined) return { blocked: true, reason: gitReason, kind: 'git' };
     for (const token of tokenize(command)) {
