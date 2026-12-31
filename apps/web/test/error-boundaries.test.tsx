@@ -80,7 +80,11 @@ async function boundaryOf(frame: string): Promise<ComponentType<BoundaryProps>> 
 const FRAMES = ['', '(app)', '(app)/account', '(app)/t/[tenantSlug]/settings', '(public)'];
 
 // Imported once before the tests: a cold import on a busy machine takes longer than a test may.
-await Promise.all(FRAMES.map(boundaryOf));
+// One after the other, the root first. This file asks for the root's error.tsx by its full path and
+// the frames ask for it as /src/app/error.tsx. When both requests are open at once and Vitest has
+// no cached copy yet, the later answer discards the module already loaded and loads it again: two
+// different PageErrors, and "are the root one in each frame" fails, now and then.
+for (const frame of FRAMES) await boundaryOf(frame);
 
 function render(
   Boundary: ComponentType<BoundaryProps>,
