@@ -2942,3 +2942,42 @@ First of ten stages of one task: the work left before and after v1.0.0. Hosting 
 - Security, low: a release that stops halfway cannot run again for the same version; the way out is the next version, never a moved tag.
 - Security, low: the release workflow does not check that CI passed on the tagged commit. Whoever tags waits for the green run on `main` first.
 - Unverified until the first tag: what GHCR answers for an image that was never published. If it is not one of the answers `images.ts` knows, the release stops before it publishes anything.
+
+## Stage 54: Claude may push a release tag the user confirmed (2026-12-31)
+
+**Already there**
+
+- The push guard refused every push of a tag. It did not look at `git tag` at all, so moving or deleting a local tag passed.
+
+**What changed**
+
+- New rule by the user (ADR 0014, CLAUDE.md): when a tag is needed, Claude stops, gives a short checklist to try by hand, and waits. It pushes the tag only after the user wrote to push that exact tag. One confirmation covers one tag name on one commit.
+- The guard allows two forms: `git tag -a v<major>.<minor>.<patch> <full commit hash> -m <text>` and `git push origin v<major>.<minor>.<patch>`. Each must be a command of its own, run from the project's root. It refuses both when the tag exists already or when that cannot be read. It refuses every other writing `git tag`, tag push and `git update-ref` on tags, and a fetch or pull that can move tags.
+- ADR 0018, the changesets README and the architecture page say the same.
+- Both lookups on GitHub, for tags and for merged stage branches, now also read an `origin` written as `git@<ssh alias>:owner/name`. Without it the guard refused every such command in a clone like the user's; so the deletion form of ADR 0030 works there now, too.
+
+**Decisions**
+
+- The commit is given as its full hash, so the tag lands on the commit the user confirmed and not on what `HEAD` or a branch is by then.
+- The guard cannot see the confirmation. It is a safety net; the rule is the confirmation.
+- `.claude/settings.json` is unchanged: no new allow rule for tags.
+- The tag `v1.0.0` belongs on the merge commit of Stage 53. This stage adds a changeset, so `main` after it already holds a change of the next version.
+
+**Checks**
+
+- `pnpm verify`: OK. The real hook, asked without running a command: creating `v1.0.0` passes, pushing it is refused while the tag is not there.
+- That question also showed what the unit tests could not: the lookup did not understand this clone's `origin`, and would have refused a confirmed tag.
+
+**Reviews** (architecture, security, database, test: no critical or high)
+
+- Security, medium fixed: `env -C <dir> git push …` and `command cd <dir> && git push …` got past the check of the directory, for stage branches before this stage too. Refused for both.
+- Architecture, mediums fixed: the rule now says what to check before asking for a tag, and to compare the tag's commit with the confirmed one before pushing.
+- Test, mediums fixed: moving tags with fetch or pull is refused; a tag created by a git that another git runs, and the lookup against a real repository, are tested.
+- Lows fixed: configuration includes are refused, an abbreviated `--stdin`, the time limit has a test, outdated lines in the ADRs.
+
+**Deferred**
+
+- The comment in `release.yml` still says that only a person pushes the tag. Workflow files change only with the user's approval, and the user did not name this one.
+- Security, low, for the user to decide: an `ask` rule for `git push origin v*` in `.claude/settings.json` would make the tool itself ask before a tag is pushed.
+- Security, low: git configuration set through the environment of a stage push (`GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME`) is not refused; the tag forms are safe from it, since they stand alone.
+- Architecture, low: the helpers that read `origin` are in `branch-pull-requests.ts`, though both lookups use them.

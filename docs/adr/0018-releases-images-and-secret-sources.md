@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0028 (external secrets such as `GRAFANA_CLOUD_API_TOKEN` cannot be generated: they stay empty in `.env.example`, and the person sets them in `.env`), docs/adr/0047 (the final stage of each image runs `apk upgrade` on its pinned base)
+- Amended by: docs/adr/0028 (external secrets such as `GRAFANA_CLOUD_API_TOKEN` cannot be generated: they stay empty in `.env.example`, and the person sets them in `.env`), docs/adr/0047 (the final stage of each image runs `apk upgrade` on its pinned base), docs/adr/0014 as changed on 2026-12-31 (Claude may push a tag that the user confirmed)
 
 ## Context
 
@@ -36,7 +36,7 @@ The owner decided the four open questions:
   - `pnpm check:template` compares the sample at that version and ignores the `CHANGELOG.md` that Changesets writes.
 - A release, step by step:
   1. On a stage branch, run `pnpm changeset version` and merge it.
-  2. A person pushes the tag `v<version>` on a commit of `main`. The agent's push guard allows stage branches only (docs/adr/0014), so the agent never pushes a tag, and never creates a release.
+  2. The tag `v<version>` is pushed on a commit of `main`, by a person, or by the agent after the user confirmed that exact tag on that commit in the chat (docs/adr/0014, workflow step 6). The agent never creates a GitHub release.
 - `pnpm copy:drill` exercises this path on every change:
   1. it adds a changeset in the renamed copy;
   2. it runs `pnpm changeset version` and `pnpm release:check-tag`;
@@ -84,7 +84,7 @@ The owner decided the four open questions:
   - **`github-release`**, with `contents: write`: creates the GitHub release for the tag (`gh release create --verify-tag`), with generated notes and the SBOMs and reports attached.
   - Neither job restores a dependency cache: a job that can publish installs from the lockfile alone.
 - The check that the commit is on `main` catches a tag set on a stage branch by mistake. A tag-triggered run uses the workflow file of the tagged commit, so it does not stop someone who can push a changed workflow. GitHub Free has no tag rulesets for a private repository.
-- Before tagging, the person reviews every change since the last tag to the code that runs in the publishing jobs (docs/adr/0014):
+- Before tagging or confirming a tag, the user reviews every change since the last tag to the code that runs in the publishing jobs (docs/adr/0014):
   - `.github/workflows/release.yml`;
   - `tooling/scripts/src/` (the CLIs in `ci/` and what they import, such as `project/`);
   - the Dockerfiles and the service template;

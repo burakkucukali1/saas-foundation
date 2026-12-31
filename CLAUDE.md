@@ -22,7 +22,7 @@ The handbook explains setup, the stack, the architecture and how to extend the f
 
 - Big tasks: plan first, get approval. Work stage by stage on a `stage/*` branch and commit locally.
 - Pushing and merging (docs/adr/0014):
-  - Push only the current stage branch, and only after all checks and reviewers pass: `git push -u origin <stage branch>`.
+  - Push only the current stage branch (release tags: below), and only after all checks and reviewers pass: `git push -u origin <stage branch>`.
   - Then open its pull request with `gh pr create --base main --head stage/<name> --title <words> --body-file <file>`.
   - Wait for CI with `gh pr checks stage/<name> --watch`.
   - Before merging, check with `gh pr view stage/<name> --json baseRefName,headRefName,isCrossRepository` that the base is `main` and the pull request is not from a fork.
@@ -36,6 +36,7 @@ The handbook explains setup, the stack, the architecture and how to extend the f
   - Each stage's pull request appends its summary (what changed, decisions, what is deferred) to `docs/stage-log.md`.
   - CI red on the pull request: read the failed logs and fix. After two failed attempts, stop and wait for the user.
   - Also stop and wait for a task only the user can do, or for a decision that cannot be undone.
+  - Release tags (docs/adr/0014, workflow step 6): never on your own. When a stage or release needs a tag, check by reading that the commit is on `origin/main` with a green run and that `pnpm release:check-tag` accepts it. Then stop, give the user a short checklist of what to try by hand, and wait. Only after the user wrote in the chat to push that exact tag: `git tag -a v<major>.<minor>.<patch> <full commit hash> -m <text>`, check its commit with `git rev-list -n 1 <tag>`, then `git push origin v<major>.<minor>.<patch>`. One confirmation covers one tag name on one commit, never another. Without it, never push a tag, even if the hook would allow it. Never move, delete or reuse a tag. The release workflow creates the GitHub release.
   - Never push `main`. Never `--force` (or `-f`, `+refspec`). Never delete remote branches other than through the merge or the merged-stage-branch form above. Never change a pull request in any other way. Never make writing `gh api` calls. Use only `gh` commands that read (the allowlist in docs/adr/0014). Never point git or gh at another repository (`-R`, `GH_REPO`, remotes), and never `cd` in a command that pushes, opens or merges.
   - The PreToolUse hook (`git-push-guard.ts`) allows only these exact forms, and `.claude/settings.json` denies the main variants. Both are a safety net only.
   - The repository is on GitHub Free without branch protection (Stage 0 decision), so these local rules are the only guard for `main`. Never weaken them beyond docs/adr/0014.

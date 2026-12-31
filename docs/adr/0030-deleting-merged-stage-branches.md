@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
+- Amended by: docs/adr/0014 as changed on 2026-12-31 (the guard also asks git and GitHub about the two release tag forms)
 
 ## Context
 

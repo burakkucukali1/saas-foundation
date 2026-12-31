@@ -7,6 +7,6 @@ registry: every package is private.
   packages, `patch`, `minor` or `major`, one line on what changed).
 - `fixed` keeps every `@workspace/*` package at one version: the foundation's version.
 - To release, on a stage branch: `pnpm changeset version` (bumps the versions, writes each package's
-  `CHANGELOG.md`, deletes the changeset files). Merge it, then a person pushes the tag
-  `v<version>` on `main`. The release workflow checks the tag against the versions, scans and pushes the
+  `CHANGELOG.md`, deletes the changeset files). Merge it, then push the tag
+  `v<version>` on `main` (Claude only after the user confirmed that exact tag, docs/adr/0014). The release workflow checks the tag against the versions, scans and pushes the
   service images to GHCR and creates the GitHub release.
