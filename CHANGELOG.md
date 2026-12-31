@@ -4,7 +4,7 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## 1.0.0
 
-The first release. Stages 15 to 53 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.
+The first release. Stages 15 to 55 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.
 
 ### Known limitations at v1.0.0
 
@@ -105,13 +105,15 @@ No migration removes or rewrites data, and none from before Stage 15 has changed
 - An optional export of traces, logs and metrics to Grafana Cloud (ADR 0028).
 - Locally, every service and the web app carry the project's name as `service.namespace`, so Prometheus's `job` label is `<name>/<service>`: adapt your own dashboards and alerts. A deployment sets it in `OTEL_RESOURCE_ATTRIBUTES`.
 
-### Tooling, CI and releases (Stages 15, 22, 23, 27, 28, 43, 51 to 53)
+### Tooling, CI and releases (Stages 15, 22, 23, 27, 28, 43, 51 to 55)
 
 - `pnpm project:init` takes `--display-name` and renames every spelling of the name; `pnpm copy:drill` fails on an old name left (ADR 0032).
 - The service template and the sample take their outside dependencies from pnpm's catalog (ADR 0029).
 - Service images build on `node:26.15.1-alpine` and update their Alpine packages in the last stage (ADR 0047).
 - Integration tests run four packages at a time, and CI starts one Keycloak at a time (ADR 0033, 0055).
 - Working agreements for Claude Code: deleting merged stage branches, and checking the CI run on `main` after every merge (ADR 0014, 0030).
+- Claude may create and push a release tag, each one only after the user confirmed that tag on that commit in the chat; the push guard refuses every other command that writes tags (ADR 0014).
+- The web app's test of the error pages no longer fails now and then on the first `pnpm verify` of a fresh copy. A copy made earlier takes `apps/web/test/error-boundaries.test.tsx`.
 
 ### Stage 14: notifications
 

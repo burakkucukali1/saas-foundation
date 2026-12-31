@@ -98,6 +98,9 @@
 
 ### Patch Changes
 
+- 566504b: The push guard lets Claude create and push one new release tag in two exact forms, which CLAUDE.md and
+  ADR 0014 allow only after the user confirmed that tag. Every other `git tag` command that writes is now
+  refused.
 - cbad17b: The error pages retry with Next.js's `retry`, which fetches the page again, instead of `reset`
   (docs/adr/0047). The service images are built on `node:26.15.1-alpine` and bring their Alpine
   packages up to date (`apk upgrade` in the final `runtime` stage, which `pnpm images:scan` builds

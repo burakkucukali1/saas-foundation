@@ -1769,7 +1769,7 @@ Each merged stage appends a short summary: what changed, the decisions taken, an
   - no `entitlement.plan.changed.v1` for a first plan.
 - Notification: `POST /tenants/{id}/welcome-emails` `{to, locale, tenantName}`, for tenancy's own token only; plain text in English and German, no link.
 - e2e:
-  - `pnpm web:e2e` makes a new fictional Keycloak user for each run (`E2E_SIGNUP_USER`, through `kcadm`, with the password on stdin);
+  - `pnpm web:e2e` makes a new fictional Keycloak user for each run (``pnpm web:e2e` was not run here, because the user's test copy was running; CI runs it in full._SIGNUP_USER`, through `kcadm`, with the password on stdin);
   - `self-service.spec.ts`: the user makes a tenant, owns it, starts on Solo ("1 of 1"), gets the welcome email in Mailpit, and is refused a second one;
   - the BFF route refuses another site, a form, an invalid body, no session and a member (409).
 - ADR 0039. Amended: ADR 0015, 0019, 0021 and 0035.
@@ -2981,3 +2981,38 @@ First of ten stages of one task: the work left before and after v1.0.0. Hosting 
 - Security, low, for the user to decide: an `ask` rule for `git push origin v*` in `.claude/settings.json` would make the tool itself ask before a tag is pushed.
 - Security, low: git configuration set through the environment of a stage push (`GIT_CONFIG_GLOBAL`, `XDG_CONFIG_HOME`) is not refused; the tag forms are safe from it, since they stand alone.
 - Architecture, low: the helpers that read `origin` are in `branch-pull-requests.ts`, though both lookups use them.
+
+## Stage 55: a test that failed in a fresh copy (2026-12-31)
+
+Found by the user, trying the commit meant for `v1.0.0` by hand: in a fresh copy on Windows, the first `pnpm verify` failed in one test of the web app, "are the root one in each frame, so each frame shows the root's message".
+
+**Cause**
+
+- The test loaded the five error pages at the same moment. It asked for the root's page by its full path, and the frames ask for the same file as `/src/app/error.tsx`. When both requests are open and Vitest has no cached copy yet, the later answer discards the page already loaded and loads it again. Some frames then hold the first copy and the root is the second: the same code, but two function objects.
+- Only a run in which Vitest has no valid cached copy of the page (`node_modules/.vitest-cache`) can fail, such as the first run of a fresh copy, and only when the answers come in an unlucky order, as on a busy computer. Drive letter, slashes, letter case and the folder's name make no difference (all tried), nor does `project:init`.
+- The app is not affected: Next.js builds it without this loader.
+
+**What changed**
+
+- The test loads the pages one after the other, the root first. What it compares is unchanged.
+- The changelogs hold Stages 54 and 55 as part of 1.0.0, and the changeset of Stage 54 is gone. The test fix is only in the root changelog, which tells copies what to port.
+
+**Decisions**
+
+- The tag `v1.0.0`, not created yet, is now meant for the merge commit of this stage, so that a fresh copy passes. The user confirms it anew for that commit. This replaces the decision of Stage 54.
+- The change of Stage 54 is therefore part of 1.0.0: its changeset became an entry in the changelogs, as `pnpm changeset version` would have made it. No changeset is pending at the tag.
+
+**Checks**
+
+- With an empty cache for each run and that one answer 100 ms late, before the fix: 10 of 10 runs failed with the user's message, here and in the user's copy. After it: 30 of 30 passed, and 20 of 20 without the delay.
+- `pnpm verify`, `pnpm test:integration` (14 of 14 tasks) and `pnpm release:check-tag v1.0.0`: OK. `pnpm copy:drill` on Windows, a real fresh copy without a cache: OK. `pnpm web:e2e` was not run here, because the user's test copy was running; CI runs it in full.
+
+**Reviews** (architecture, security, database, test: no critical, high or medium)
+
+- Test: the cause and the fix were confirmed in the code of Vite and Vitest; no other test loads a file under two addresses.
+- Lows fixed: wording of this entry, and the reason for deferring `glob`.
+
+**Deferred**
+
+- **CI never runs on Windows.** Every job, the copy drill included, runs on Ubuntu; on Windows the suites and the drill run only by hand on the developer's machine. This failure was not one of Windows itself: by the loader's code it can happen on Linux too, though CI has not shown it.
+- `pnpm audit` reports a moderate advisory for `glob` 14.0.9 (GHSA-ph72-6qx5-m2gq, fixed in 15.0.5), through `node-pg-migrate` and `@sentry/node`. CI fails only from high on. Neither path calls it here: migrations do not set `useGlob`, and no Sentry bundler plugin is used. Update when the two packages take 15.0.5 or later.
