@@ -357,6 +357,7 @@ describe('the tenancy membership consumer', () => {
     await publishAs('tenancy', TENANCY_EVENTS.memberRemoved, TENANT, {
       subject: OWNER,
       version: 2,
+      removedBy: 'user-manager',
     });
     expect(
       await eventually(

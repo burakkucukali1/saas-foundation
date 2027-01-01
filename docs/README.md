@@ -78,6 +78,7 @@ Read in this order if you are new to the repository:
 | [0058](adr/0058-pages-for-members-roles-and-activity-and-one-gate.md)       | Pages for members, roles and activity; one gate hides what the user may not do        |
 | [0059](adr/0059-icon-buttons-with-tooltips-in-the-members-table.md)         | Icon buttons with tooltips in the members table                                       |
 | [0060](adr/0060-role-names-and-permission-labels-in-every-language.md)      | A role's key and names per language; labels for permissions                           |
+| [0061](adr/0061-an-activity-page-that-says-who-did-what.md)                 | Who did what, in sentences, on the activity page                                      |
 
 ## History
 

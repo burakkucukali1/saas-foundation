@@ -112,7 +112,11 @@ export function memberHandlers(
     },
     removeMember: async ({ params }, _request, response) => {
       bindRequestTenant(params.tenantId);
-      await mapped(members.remove(params.tenantId, params.subject, correlationId()), logger);
+      const { subject: caller } = principalOf(response);
+      await mapped(
+        members.remove(params.tenantId, params.subject, caller, correlationId()),
+        logger,
+      );
       response.status(204).end();
     },
   };

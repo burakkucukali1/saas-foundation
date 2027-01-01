@@ -32,6 +32,7 @@ const state = vi.hoisted(
     members?: unknown;
     roles?: unknown;
     activity: unknown;
+    names?: Error;
     reported: string[];
   } => ({
     held: [],
@@ -85,6 +86,7 @@ vi.mock('../src/server/tenant-data.ts', () => ({
   membersOf: () => given(state.members ?? members),
   rolesOf: () => given(state.roles ?? roles),
   recentActivityOf: () => given(state.activity),
+  memberNamesOf: () => given(state.names ?? new Map([[ALICE, 'Alice Example']])),
   reportFailure: (message: string) => {
     state.reported.push(message);
     return Promise.resolve();
@@ -120,6 +122,7 @@ afterEach(() => {
   delete state.members;
   delete state.roles;
   state.activity = 'hidden';
+  delete state.names;
   state.reported = [];
   Object.assign(viewer, { signedIn: true, member: true });
 });
@@ -179,6 +182,17 @@ describe('the roles page without an answer', () => {
 
 describe('the activity page', () => {
   const none: AuditRecords = { items: [] };
+  const joined: AuditRecords = {
+    items: [
+      {
+        id: '00000000-0000-4000-8000-000000000001',
+        type: 'tenancy.member.added.v1',
+        subject: ALICE,
+        occurredAt: '2026-12-15T10:00:00.000Z',
+        payload: {},
+      },
+    ],
+  };
 
   it('says so to who may not read it, and no link leads there', async () => {
     const page = await html(ActivityPage(north));
@@ -188,14 +202,45 @@ describe('the activity page', () => {
 
   it('shows the records to who may read them', async () => {
     state.held = ['audit.records.read'];
-    state.activity = none;
+    state.activity = joined;
     const page = await html(ActivityPage(north));
-    expect(page).toContain('Nothing recorded yet.');
+    expect(page).toContain('Alice Example joined the workspace.');
     expect(page).toContain('href="/t/north/settings/activity"');
+  });
+
+  it('says that nothing has happened yet', async () => {
+    state.activity = none;
+    expect(await html(ActivityPage(north))).toContain('Nothing has happened yet.');
+  });
+
+  it('is there while the records load, and says so', async () => {
+    const { renderToReadableStream } = await import('react-dom/server');
+    const waiting = Promise.withResolvers<AuditRecords>();
+    state.activity = waiting.promise;
+    const stream = await renderToReadableStream(await ActivityPage(north));
+    const parts: AsyncIterator<string> = stream
+      .pipeThrough(new TextDecoderStream())
+      [Symbol.asyncIterator]();
+    const first: unknown = (await parts.next()).value;
+    expect(first).toMatch(/<p role="status"[^>]*>Loading the activity…<\/p>/);
+    expect(first).toContain('Latest activity');
+    waiting.resolve(joined);
+    let rest = '';
+    for (let part = await parts.next(); part.done !== true; part = await parts.next()) {
+      rest += part.value;
+    }
+    expect(rest).toContain('Alice Example joined the workspace.');
   });
 
   it('says that the records could not be loaded', async () => {
     state.activity = new Error('fictional');
+    expect(await html(ActivityPage(north))).toContain('The activity could not be loaded.');
+    expect(state.reported).toEqual(['activity failed']);
+  });
+
+  it('says the same when the names of the members could not be loaded', async () => {
+    state.activity = joined;
+    state.names = new Error('fictional');
     expect(await html(ActivityPage(north))).toContain('The activity could not be loaded.');
     expect(state.reported).toEqual(['activity failed']);
   });

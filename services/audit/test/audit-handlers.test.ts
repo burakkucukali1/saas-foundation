@@ -85,7 +85,27 @@ describe('the audited events', () => {
       'user-a',
     ],
     [ACCESS_EVENTS.assignmentsChanged, { subject: 'user-b' }, 'user-b'],
+    [
+      TENANCY_EVENTS.memberRemoved,
+      { subject: 'user-a', version: 2, removedBy: 'user-b' },
+      'user-a',
+    ],
+    [
+      ACCESS_EVENTS_V2.assignmentsChanged,
+      {
+        change: 'given',
+        subject: 'user-b',
+        role: { roleId: ROLE, key: 'readers', names: { en: 'Readers' } },
+        changedBy: 'user-a',
+      },
+      'user-b',
+    ],
     [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'created', after: READERS }, undefined],
+    [
+      ACCESS_EVENTS_V2.roleChanged,
+      { roleId: ROLE, change: 'created', after: READERS, changedBy: 'user-a' },
+      undefined,
+    ],
     [
       ACCESS_EVENTS_V2.roleChanged,
       { roleId: ROLE, change: 'updated', before: READERS, after: MANAGERS },
@@ -141,6 +161,7 @@ describe('the audited events', () => {
     [ACCESS_EVENTS.roleChanged, { roleId: ROLE, extra: true }],
     [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'updated', after: READERS }],
     [ACCESS_EVENTS_V2.roleChanged, { roleId: ROLE, change: 'created', after: READERS, actor: 'x' }],
+    [ACCESS_EVENTS_V2.assignmentsChanged, { change: 'given', subject: 'user-b' }],
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a' }],
     [ENTITLEMENT_EVENTS.planChanged, 'standard'],
     [BILLING_EVENTS.subscriptionChanged, { plan: 'team', status: 'paused', version: 1 }],

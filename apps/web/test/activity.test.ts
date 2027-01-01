@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { activityDetail, activityKey } from '../src/lib/activity.ts';
+import { activityOf, recentActivities } from '../src/lib/activity.ts';
 import type { AuditRecord } from '../src/lib/tenant-schemas.ts';
+import { named } from './support/roles.ts';
 
-function record(type: string, payload: Record<string, unknown>, subject?: string): AuditRecord {
+const ALICE = 'user-a';
+const BOB = 'user-b';
+const ROLE = '0c0c0c0c-0000-4000-8000-00000000000c';
+const READERS = { name: 'readers-0c0c0c0c', names: named('Readers'), permissions: ['demo.read'] };
+
+function record(
+  type: string,
+  payload: Record<string, unknown> = {},
+  subject?: string,
+): AuditRecord {
   return {
     id: '00000000-0000-4000-8000-000000000001',
     type,
@@ -12,99 +22,157 @@ function record(type: string, payload: Record<string, unknown>, subject?: string
   };
 }
 
-const ROLE = '0c0c0c0c-0000-4000-8000-00000000000c';
-const READERS = { name: 'readers', permissions: ['access.roles.read'] };
+const roleChange = (payload: Record<string, unknown>): AuditRecord =>
+  record('access.role.changed.v2', { roleId: ROLE, changedBy: ALICE, ...payload });
 
-describe('the message key of an event type', () => {
+describe('what a record says', () => {
   it.each([
-    ['access.role.changed.v1', 'access-role-changed'],
-    ['tenancy.member.added.v1', 'tenancy-member-added'],
-    ['entitlement.limit.reached.v12', 'entitlement-limit-reached'],
-  ])('of %s is %s', (type, key) => {
-    expect(activityKey(type)).toBe(key);
+    [
+      roleChange({ change: 'created', after: READERS }),
+      { sentence: 'role-created', actor: ALICE, values: { role: 'Readers' } },
+    ],
+    [
+      roleChange({ change: 'updated', before: READERS, after: { ...READERS, permissions: [] } }),
+      { sentence: 'role-changed', actor: ALICE, values: { role: 'Readers' } },
+    ],
+    [
+      roleChange({
+        change: 'updated',
+        before: READERS,
+        after: { ...READERS, names: named('Viewers') },
+      }),
+      { sentence: 'role-renamed', actor: ALICE, values: { before: 'Readers', role: 'Viewers' } },
+    ],
+    [
+      roleChange({ change: 'deleted', before: READERS }),
+      { sentence: 'role-deleted', actor: ALICE, values: { role: 'Readers' } },
+    ],
+    [
+      record('access.assignments.changed.v2', {
+        change: 'given',
+        subject: BOB,
+        role: { key: 'owner', names: named('Owner') },
+        changedBy: ALICE,
+      }),
+      { sentence: 'role-given', actor: ALICE, member: BOB, values: { role: 'Owner' } },
+    ],
+    [
+      record('access.assignments.changed.v2', {
+        change: 'taken',
+        subject: BOB,
+        role: { roleId: ROLE, key: 'readers' },
+        changedBy: ALICE,
+      }),
+      { sentence: 'role-taken', actor: ALICE, member: BOB, values: { role: 'readers' } },
+    ],
+    [record('tenancy.member.added.v1', {}, BOB), { sentence: 'member-added', member: BOB }],
+    [
+      record('tenancy.member.removed.v1', { removedBy: ALICE }, BOB),
+      { sentence: 'member-removed', actor: ALICE, member: BOB },
+    ],
+    [record('tenancy.tenant.provisioned.v1'), { sentence: 'workspace-created' }],
+    [
+      record('tenancy.invitation.created.v1', { invitedBy: ALICE }),
+      { sentence: 'invitation-created', actor: ALICE },
+    ],
+    [
+      record('tenancy.invitation.revoked.v1', { revokedBy: ALICE, reason: 'withdrawn' }),
+      { sentence: 'invitation-revoked', actor: ALICE },
+    ],
+    [
+      record('tenancy.invitation.revoked.v1', { revokedBy: ALICE, reason: 'not-sent' }),
+      { sentence: 'invitation-not-sent' },
+    ],
+    [
+      record('entitlement.plan.changed.v1', { plan: 'team', previousPlan: 'free' }),
+      { sentence: 'plan-changed', values: { before: 'free', plan: 'team' } },
+    ],
+    [
+      record('entitlement.limit.reached.v1', { meter: 'members' }),
+      { sentence: 'limit-reached', values: { meter: 'members' } },
+    ],
+    [
+      record('billing.subscription.changed.v1', { status: 'active', cancelAtPeriodEnd: false }),
+      { sentence: 'subscription-active' },
+    ],
+    [
+      record('billing.subscription.changed.v1', { status: 'active', cancelAtPeriodEnd: true }),
+      { sentence: 'subscription-cancelled' },
+    ],
+    [
+      record('billing.subscription.changed.v1', { status: 'past-due', cancelAtPeriodEnd: true }),
+      { sentence: 'subscription-past-due' },
+    ],
+    [
+      record('billing.subscription.changed.v1', { status: 'ended', plan: null }),
+      { sentence: 'subscription-ended' },
+    ],
+    [
+      record('entitlement.operator.acted.v1', { action: 'plan.change' }),
+      { sentence: 'operator-changed' },
+    ],
+    [
+      record('tenancy.operator.acted.v1', { action: 'tenant.show' }),
+      { sentence: 'operator-looked' },
+    ],
+    [record('example.thing.happened.v1', {}, BOB), { sentence: 'other' }],
+  ])('of %j is %j', (given, activity) => {
+    expect(activityOf(given, 'en')).toEqual(activity);
+  });
+
+  it("names a role in the reader's language, else in the default one, else by its key", () => {
+    const created = (after: unknown): AuditRecord => roleChange({ change: 'created', after });
+    const role = (given: AuditRecord, locale: string): string | undefined =>
+      activityOf(given, locale)?.values?.['role'];
+    const names = { en: 'Readers', de: 'Leser' };
+    expect(role(created({ ...READERS, names }), 'de')).toBe('Leser');
+    expect(role(created({ ...READERS, names }), 'tr')).toBe('Readers');
+    expect(role(created({ name: 'readers' }), 'tr')).toBe('readers');
+  });
+
+  it('knows a role that is for one resource only', () => {
+    const payload = { change: 'given', subject: BOB, role: { key: 'readers' }, changedBy: ALICE };
+    const given = (more: object): AuditRecord =>
+      record('access.assignments.changed.v2', { ...payload, ...more });
+    expect(activityOf(given({ resource: { type: 'item', id: '7' } }), 'en')?.forOneItem).toBe(true);
+    expect(activityOf(given({}), 'en')?.forOneItem).toBeUndefined();
+  });
+
+  it('leaves out who did it in a record from before that was known', () => {
+    const before = record('access.role.changed.v2', { change: 'created', after: READERS });
+    expect(activityOf(before, 'en')?.actor).toBeUndefined();
+    expect(activityOf(record('tenancy.member.removed.v1', {}, BOB), 'en')?.actor).toBeUndefined();
+  });
+
+  it.each([
+    [record('access.role.changed.v1', { roleId: ROLE }), 'role-changed-unnamed'],
+    [roleChange({ change: 'created', after: 'readers' }), 'role-changed-unnamed'],
+    [roleChange({ change: 'updated', before: null, after: { name: 42 } }), 'role-changed-unnamed'],
+    [record('access.assignments.changed.v2', { change: 'given', role: null }), 'other'],
+    [record('entitlement.plan.changed.v1', { plan: 7 }), 'other'],
+  ])('is general when the payload does not hold what it needs: %j', (given, sentence) => {
+    expect(activityOf(given, 'en')?.sentence).toBe(sentence);
   });
 });
 
-describe('the detail of an activity', () => {
-  it.each([
-    [record('access.role.changed.v1', { roleId: ROLE }), ROLE],
-    [
-      record('access.role.changed.v2', { roleId: ROLE, change: 'created', after: READERS }),
-      'readers',
-    ],
-    [
-      record('access.role.changed.v2', {
-        roleId: ROLE,
-        change: 'updated',
-        before: READERS,
-        after: { name: 'readers', permissions: ['access.roles.manage'] },
-      }),
-      'readers',
-    ],
-    [
-      record('access.role.changed.v2', {
-        roleId: ROLE,
-        change: 'updated',
-        before: READERS,
-        after: { ...READERS, name: 'viewers' },
-      }),
-      'readers → viewers',
-    ],
-    [
-      record('access.role.changed.v2', { roleId: ROLE, change: 'deleted', before: READERS }),
-      'readers',
-    ],
-    [record('access.role.changed.v2', { roleId: ROLE, after: { name: 42 } }), ROLE],
-    [
-      record('entitlement.plan.changed.v1', { plan: 'standard', previousPlan: 'free' }),
-      'free → standard',
-    ],
-    [record('entitlement.plan.changed.v1', { plan: 'standard' }), 'standard'],
-    [
-      record('entitlement.limit.reached.v1', { meter: 'api-calls', limit: 1, used: 1 }),
-      'api-calls',
-    ],
-    [record('tenancy.tenant.provisioned.v1', { placement: 'silo' }), 'silo'],
-    [
-      record('billing.subscription.changed.v1', { plan: 'team', status: 'active', version: 1 }),
-      'team: active',
-    ],
-    [record('billing.subscription.changed.v1', { plan: null, status: 'ended' }), 'ended'],
-    [
-      record('tenancy.operator.acted.v1', { action: 'tenant.show' }, 'operator-service'),
-      'tenant.show',
-    ],
-    [
-      record('entitlement.operator.acted.v1', { action: 'plan.change' }, 'operator-service'),
-      'plan.change',
-    ],
-    [record('tenancy.member.added.v1', { subject: 'user-a', version: 1 }, 'user-a'), 'user-a'],
-    [record('example.thing.happened.v1', {}, 'user-b'), 'user-b'],
-  ])('of %j is %s', (given, detail) => {
-    expect(activityDetail(given, 'en')).toBe(detail);
-  });
-
-  it('names a role in the language, or in the default one', () => {
-    const names = { en: 'Readers', de: 'Leser' };
-    const change = record('access.role.changed.v2', {
-      roleId: ROLE,
-      change: 'updated',
-      before: READERS,
-      after: { ...READERS, names },
+describe('the recent activities', () => {
+  it('are the first ten, without the records that say the same again', () => {
+    const repeated = [
+      'access.assignments.changed.v1',
+      'access.membership.applied.v1',
+      'tenancy.invitation.accepted.v1',
+    ].map((type) => record(type, {}, BOB));
+    const joined = Array.from({ length: 12 }, (_, index) => ({
+      ...record('tenancy.member.added.v1', {}, BOB),
+      id: String(index),
+    }));
+    const activities = recentActivities([...repeated, ...joined], 'en');
+    expect(activities.map(({ id }) => id)).toEqual(joined.slice(0, 10).map(({ id }) => id));
+    expect(activities[0]).toMatchObject({
+      type: 'tenancy.member.added.v1',
+      occurredAt: '2026-12-15T10:00:00.000Z',
+      sentence: 'member-added',
     });
-    expect(activityDetail(change, 'de')).toBe('readers → Leser');
-    expect(activityDetail(change, 'tr')).toBe('readers → Readers');
-  });
-
-  it.each([
-    record('access.role.changed.v1', { roleId: 42 }),
-    record('access.role.changed.v2', { before: null, after: 'readers' }),
-    record('entitlement.plan.changed.v1', { previousPlan: 'free' }),
-    record('entitlement.limit.reached.v1', { meter: '' }),
-    record('billing.subscription.changed.v1', { plan: 'team' }),
-    record('entitlement.operator.acted.v1', { action: 7 }, 'operator-service'),
-    record('example.thing.happened.v1', {}),
-  ])('is left out when the payload does not hold it: %j', (given) => {
-    expect(activityDetail(given, 'en')).toBeUndefined();
+    expect(recentActivities(repeated, 'en')).toEqual([]);
   });
 });

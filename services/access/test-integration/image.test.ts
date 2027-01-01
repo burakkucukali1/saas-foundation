@@ -172,7 +172,7 @@ describe('the service image', () => {
           scope: { kind: 'tenant' },
           createdAt: new Date(),
         },
-        assignmentsChanged(subject, 'req-image-1', new Date()),
+        [assignmentsChanged(subject, 'req-image-1', new Date())],
       );
     } finally {
       await pool.end();

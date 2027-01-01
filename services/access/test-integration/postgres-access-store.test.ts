@@ -13,7 +13,12 @@ import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { AccessConflictError, NotFoundError } from '../src/application/access.ts';
-import { assignmentsChanged, roleChanged, roleChangedV2 } from '../src/application/events.ts';
+import {
+  assignmentsChanged,
+  assignmentsChangedV2,
+  roleChanged,
+  roleChangedV2,
+} from '../src/application/events.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Assignment, Role } from '../src/domain/access.ts';
 import { membershipUseCases } from '../src/application/memberships.ts';
@@ -98,16 +103,25 @@ function assignment(n: number, rest: Pick<Assignment, 'role' | 'scope'>): Assign
 
 const store = () => postgresAccessStore(app());
 const addRole = (tenantId: string, item: Role) =>
-  store().addRole(tenantId, item, roleChangedV2({ change: 'created', after: item }, 'req', NOW));
+  store().addRole(
+    tenantId,
+    item,
+    roleChangedV2({ change: 'created', after: item }, ALICE, 'req', NOW),
+  );
 /** The events of a role's deletion: both versions, as the use case writes them. */
 const deletedEvents = (item: Role) => [
   roleChanged(item.id, 'req', NOW),
-  roleChangedV2({ change: 'deleted', before: item }, 'req', NOW),
+  roleChangedV2({ change: 'deleted', before: item }, ALICE, 'req', NOW),
+];
+/** The events of an assignment given or taken: both versions, as the use case writes them. */
+const assignmentEvents = (change: 'given' | 'taken', item: Assignment, role: Role) => [
+  assignmentsChanged(item.subject, 'req', NOW),
+  assignmentsChangedV2({ change, assignment: item, role }, ALICE, 'req', NOW),
 ];
 /** Empties the outbox, so a test counts only the events of what it does after its setup. */
 const clearOutbox = () => migrator().query('TRUNCATE outbox');
 const addAssignment = (tenantId: string, item: Assignment) =>
-  store().addAssignment(tenantId, item, assignmentsChanged(item.subject, 'req-test', NOW));
+  store().addAssignment(tenantId, item, [assignmentsChanged(item.subject, 'req-test', NOW)]);
 
 /** The outbox as the relay sees it (all tenants). */
 async function outbox(): Promise<{ tenant_id: string; type: string; payload: unknown }[]> {
@@ -182,13 +196,16 @@ describe('postgresAccessStore', () => {
       role: { kind: 'tenant', roleId: readers.id },
       scope: { kind: 'tenant' },
     });
-    await addAssignment(TENANT_A, given);
-    await store().removeAssignment(TENANT_A, given.id, assignmentsChanged(ALICE, 'req', NOW));
+    await store().addAssignment(TENANT_A, given, assignmentEvents('given', given, readers));
+    const taken = assignmentEvents('taken', given, readers);
+    await store().removeAssignment(TENANT_A, given.id, taken);
+    await expect(store().removeAssignment(TENANT_A, given.id, taken)).resolves.toBe('missing');
     await store().removeRole(TENANT_A, readers, [
       roleChanged(readers.id, 'req', NOW),
-      roleChangedV2({ change: 'deleted', before: readers }, 'req', NOW),
+      roleChangedV2({ change: 'deleted', before: readers }, ALICE, 'req', NOW),
     ]);
     const state = { name: 'readers', names: named('readers'), permissions: readers.permissions };
+    const roleOfEvent = { roleId: readers.id, key: readers.key, names: readers.names };
     // The same occurred_at for all: the outbox is sorted by type, then by payload.
     expect(
       (await outbox()).toSorted((a, b) =>
@@ -199,16 +216,26 @@ describe('postgresAccessStore', () => {
     ).toEqual([
       { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
       { tenant_id: TENANT_A, type: 'access.assignments.changed.v1', payload: { subject: ALICE } },
+      {
+        tenant_id: TENANT_A,
+        type: 'access.assignments.changed.v2',
+        payload: { change: 'given', subject: ALICE, role: roleOfEvent, changedBy: ALICE },
+      },
+      {
+        tenant_id: TENANT_A,
+        type: 'access.assignments.changed.v2',
+        payload: { change: 'taken', subject: ALICE, role: roleOfEvent, changedBy: ALICE },
+      },
       { tenant_id: TENANT_A, type: 'access.role.changed.v1', payload: { roleId: readers.id } },
       {
         tenant_id: TENANT_A,
         type: 'access.role.changed.v2',
-        payload: { roleId: readers.id, change: 'created', after: state },
+        payload: { roleId: readers.id, change: 'created', after: state, changedBy: ALICE },
       },
       {
         tenant_id: TENANT_A,
         type: 'access.role.changed.v2',
-        payload: { roleId: readers.id, change: 'deleted', before: state },
+        payload: { roleId: readers.id, change: 'deleted', before: state, changedBy: ALICE },
       },
     ]);
   });
@@ -392,7 +419,7 @@ describe('postgresAccessStore', () => {
     await addAssignment(TENANT_A, resourceOwner);
     await addAssignment(TENANT_B, assignment(3, { role: owner, scope: { kind: 'tenant' } }));
     const remove = (id: string) =>
-      store().removeAssignment(TENANT_A, id, assignmentsChanged(ALICE, 'req', NOW));
+      store().removeAssignment(TENANT_A, id, [assignmentsChanged(ALICE, 'req', NOW)]);
     await expect(remove(tenantWide.id)).resolves.toBe('last-owner');
     await expect(remove(resourceOwner.id)).resolves.toBe('removed');
     await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([tenantWide]);
@@ -408,7 +435,7 @@ describe('postgresAccessStore', () => {
     await addAssignment(TENANT_A, first);
     await addAssignment(TENANT_A, second);
     const remove = (id: string) =>
-      store().removeAssignment(TENANT_A, id, assignmentsChanged(ALICE, 'req', NOW));
+      store().removeAssignment(TENANT_A, id, [assignmentsChanged(ALICE, 'req', NOW)]);
     // A third transaction holds both owner rows until both removals wait on them, so the two
     // removals truly overlap: without a lock taken before the count, both would count two owners.
     const removals = await withTenantTransaction(app(), TENANT_A, async (blocker) => {
@@ -434,7 +461,7 @@ describe('postgresAccessStore', () => {
     await expect(store().findRole(TENANT_B, readersOfA.id)).resolves.toBeUndefined();
     await expect(store().findAssignment(TENANT_B, givenInA.id)).resolves.toBeUndefined();
     await expect(
-      store().removeAssignment(TENANT_B, givenInA.id, assignmentsChanged(ALICE, 'req', NOW)),
+      store().removeAssignment(TENANT_B, givenInA.id, [assignmentsChanged(ALICE, 'req', NOW)]),
     ).resolves.toBe('missing');
     await expect(store().removeRole(TENANT_B, readersOfA, deletedEvents(readersOfA))).resolves.toBe(
       'missing',
@@ -804,7 +831,9 @@ describe('reserved removals and the last owner', () => {
     // Both other owners step down: the second is refused, as Carol counts for nothing. (That
     // two step-downs that truly overlap cannot both pass is the removeAssignment test above.)
     const remove = (n: number) =>
-      store().removeAssignment(TENANT_A, ownerOf(n, '').id, assignmentsChanged(ALICE, 'req', NOW));
+      store().removeAssignment(TENANT_A, ownerOf(n, '').id, [
+        assignmentsChanged(ALICE, 'req', NOW),
+      ]);
     await expect(remove(1)).resolves.toBe('removed');
     await expect(remove(2)).resolves.toBe('last-owner');
     // The removal event takes away what Carol holds: nothing. Bob still owns the tenant.

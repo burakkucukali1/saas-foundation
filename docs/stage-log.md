@@ -3193,3 +3193,40 @@ Stage E of the user's task "members, roles and activity".
 - A later migration that fills the names of roles made during a replacement and requires the column.
 - A native speaker should read the German and Turkish labels.
 - Readable sentences on the activity page (Stage 61).
+
+## Stage 61: an activity page that says who did what (2027-01-01)
+
+Stage F of the user's task "members, roles and activity".
+
+**Already there**
+
+- A page with the ten latest audit records by kind of event, with ids and codes (Stage 58).
+
+**What changed**
+
+- The page shows the ten latest activities as sentences in the reader's language: who did what, to whom, how long ago and when. It says when it is loading, when there is nothing yet and when it could not be loaded.
+- The events about roles and members say who acted: `changedBy` in `access.role.changed.v2`, the new `access.assignments.changed.v2`, and `removedBy` in `tenancy.member.removed.v1`.
+- Names come from the members' directory; the audit trail still holds ids only. Who may see the page is unchanged.
+
+**Decisions**
+
+- ADR 0061. In short: three payloads name who acted, instead of an actor in every event; the web app makes the sentences; three kinds of records that repeat another one are left out.
+- The upgrade order is audit, entitlement and notification, then access, tenancy and the web app (CHANGELOG).
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration`, `pnpm web:e2e` and `pnpm copy:drill`.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers: no critical or high finding.
+- Fixed: a role for one resource read like one for the whole workspace; a README said that no event names who acted; access's copy of the event's rules was looser than the contract; nothing tested that the HTTP layer passes the caller as the one who removed, nor that both versions of the event reach the outbox.
+- Accepted, and in ADR 0061: roles given before the upgrade are no longer on the page; names are not evidence; two records per role given.
+- Accepted: the name of a role is read just before the change, so a rename at the same moment can be missed.
+- Seen, not from this stage: the browser tests for members and roles use the sample's permissions, so a copy without the sample has to change them.
+
+**Deferred**
+
+- An actor for the other events (plans, billing, operators by person).
+- A role that came with an accepted invitation has no activity of its own.
+- A native speaker should read the German and Turkish sentences.

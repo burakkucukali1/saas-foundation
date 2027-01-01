@@ -31,8 +31,9 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 Every change writes an event to the outbox in its transaction (docs/adr/0012). Other services forget cached decisions on the version 1 events (`@workspace/authz`):
 
 - `access.assignments.changed.v1` `{ subject }`: an assignment of that subject was given or taken away, or it joined or left the tenant;
+- `access.assignments.changed.v2` `{ change, subject, role, resource?, changedBy }`, next to version 1, for the audit trail (docs/adr/0061): a user gave (`given`) or took away (`taken`) a role. `role` is its key and names, and its id if it is the tenant's own. Not published for the roles that come and go with a membership;
 - `access.role.changed.v1` `{ roleId }`: a role was edited (names or permissions), or deleted with its assignments. An edit that changes nothing reports nothing. Creating a role changes no decision and reports nothing in version 1.
-- `access.role.changed.v2`, next to version 1, for the audit trail (docs/adr/0036): `{ roleId, change, before?, after? }`, where `change` is `created`, `updated` or `deleted`, and `before` and `after` are the role's `{ name, names, permissions }`: `name` is its key, and the permissions are sorted. Also published for a new role, with `after` only. It names no member. The audit trail keeps role names for good, so a role name must not name a person.
+- `access.role.changed.v2`, next to version 1, for the audit trail (docs/adr/0036): `{ roleId, change, before?, after?, changedBy }`, where `change` is `created`, `updated` or `deleted`, and `before` and `after` are the role's `{ name, names, permissions }`: `name` is its key, and the permissions are sorted. `changedBy` is the user who did it (docs/adr/0061). Also published for a new role, with `after` only. It never says who holds the role. The audit trail keeps role names for good, so a role name must not name a person.
 
 An edit and a deletion are compare-and-set: they apply only while the role is the version the checks, and the event's `before`, were made against; otherwise 409.
 
@@ -40,7 +41,7 @@ It consumes the tenancy service's membership events (consumer `tenancy-members`,
 
 - Each carries a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
 - `tenancy.member.added.v1` `{ subject, version, systemRole?, grant? }`: gives the named system role across the tenant, once. `grant` `{ role, grantedBy }` is the role of an accepted invitation: it is given only if the role exists and `grantedBy` may still give it, checked in the same transaction; else the member joins without a role (docs/adr/0052). It answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
-- `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too, and ends a removal reserved at that version (`POST /removals`, docs/adr/0031). While a removal is reserved, `POST /assignments` refuses the subject (409), so the event takes nothing given meanwhile.
+- `tenancy.member.removed.v1` `{ subject, version, removedBy? }`: removes all of the subject's assignments in the tenant, the last owner's too, and ends a removal reserved at that version (`POST /removals`, docs/adr/0031). While a removal is reserved, `POST /assignments` refuses the subject (409), so the event takes nothing given meanwhile.
 - `tenancy.member.confirmed.v1` `{ subject, version }`: a member from before this service kept memberships. It changes no role and has no answer (docs/adr/0057).
 
 ## Tenant data

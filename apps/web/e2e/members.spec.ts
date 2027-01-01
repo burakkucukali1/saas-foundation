@@ -434,6 +434,18 @@ test('bob, invited to North and given a role of its own, can do what the role al
       expect(await membersUsed(alice)).toBe(usedBefore + 1);
     }).toPass({ timeout: 10_000 });
 
+    // The activity says who gave it to whom (docs/adr/0061).
+    await expect(async () => {
+      await alice.goto(`${OVERVIEW}/settings/activity`);
+      await expect(alice.getByTestId('tenant-activity')).toContainText(
+        `Alice Example gave ${BOB} the role ${readers}.`,
+        { timeout: 1_000 },
+      );
+    }).toPass({ timeout: 30_000 });
+    await expect(alice.getByTestId('tenant-activity')).toContainText(
+      `${BOB} joined the workspace.`,
+    );
+
     // Bob sees North, its members and its roles, but not its plan, and can change none of them.
     // What he may not do is not there, rather than disabled.
     await bob.goto(OVERVIEW);
@@ -532,6 +544,14 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await expect(async () => {
       expect(await membersUsed(alice)).toBe(usedBefore);
     }).toPass({ timeout: 10_000 });
+    // He is no member any more, so the directory has no name for him.
+    await expect(async () => {
+      await alice.goto(`${OVERVIEW}/settings/activity`);
+      await expect(alice.getByTestId('tenant-activity')).toContainText(
+        'Alice Example removed a member from the workspace.',
+        { timeout: 1_000 },
+      );
+    }).toPass({ timeout: 30_000 });
   } finally {
     await cleanUp(alice, origin, bobId === '' ? [] : [bobId], [readers, notes]);
   }

@@ -49,8 +49,8 @@ export interface Catalog {
   memberPermissions(): readonly string[];
   /** The languages a role has a name in; the first is the default. */
   locales(): readonly [string, ...string[]];
-  /** What people call the system roles: names a tenant's role must not take. */
-  systemRoleNames(): readonly RoleNames[];
+  /** The system roles and what people call them: names a tenant's role must not take. */
+  systemRoles(): readonly { readonly key: string; readonly names: RoleNames }[];
   /** Permissions of a system role; undefined for a key that is none. */
   systemRolePermissions(key: string): readonly string[] | undefined;
 }
@@ -171,8 +171,8 @@ export function readsLikeSystemRole(names: RoleNames, catalog: Catalog): boolean
     catalog.locales().map((locale) => name.normalize('NFKC').toLocaleLowerCase(locale));
   const taken = new Set(
     catalog
-      .systemRoleNames()
-      .flatMap(Object.values<string>)
+      .systemRoles()
+      .flatMap((role) => Object.values(role.names))
       .flatMap(folded),
   );
   return Object.values(names)

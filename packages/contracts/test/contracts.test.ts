@@ -4,6 +4,7 @@ import {
   LOCALES,
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
+  assignmentsChangedV2Payload,
   BILLING_EVENTS,
   decisionPath,
   decisionRequest,
@@ -112,6 +113,32 @@ describe('the role event v2 (docs/adr/0036)', () => {
     ]) {
       expect(roleChangedV2Payload.parse(payload)).toEqual(payload);
     }
+  });
+
+  it('says who changed the role, and who gave or took one (docs/adr/0061)', () => {
+    const changed = { roleId, change: 'deleted', before: readers, changedBy: 'user-a' };
+    expect(roleChangedV2Payload.parse(changed)).toEqual(changed);
+    expect(roleChangedV2Payload.safeParse({ ...changed, changedBy: 'two words' }).success).toBe(
+      false,
+    );
+    const given = {
+      change: 'given',
+      subject: 'user-b',
+      role: { roleId, key: 'readers', names: { en: 'Readers', de: 'Leser', tr: 'Okurlar' } },
+      resource: { type: 'item', id: '7' },
+      changedBy: 'user-a',
+    };
+    expect(assignmentsChangedV2Payload.parse(given)).toEqual(given);
+    for (const invalid of [
+      { ...given, change: 'changed' },
+      { ...given, changedBy: undefined },
+      { ...given, role: { roleId } },
+      { ...given, email: 'bob@example.test' },
+    ]) {
+      expect(assignmentsChangedV2Payload.safeParse(invalid).success).toBe(false);
+    }
+    const removed = { subject: 'user-b', version: 2, removedBy: 'user-a' };
+    expect(memberRemovedPayload.parse(removed)).toEqual(removed);
   });
 
   it('refuses a state the change does not have, or a state that is no role', () => {

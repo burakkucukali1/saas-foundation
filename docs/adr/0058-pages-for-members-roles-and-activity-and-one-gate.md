@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Amends: [0023](0023-role-editing-and-the-permission-choice.md), [0024](0024-tenant-members-through-tenancy.md), [0020](0020-audit-records.md) (the panels leave the tenant page), [0025](0025-app-layout-and-viewer-preferences.md) (no anchors any more), [0035](0035-invite-members-by-email.md) (a button sends an invitation again), [0050](0050-settings-area-and-the-account-in-keycloak.md) (three more sections, of a tenant only), [0051](0051-app-frame-with-the-shadcn-sidebar.md) (where the sidebar's Members and Roles lead), [0052](0052-members-with-names-and-a-role-on-the-invitation.md) (the two cards are on the members page)
+- Amended by: [0061](0061-an-activity-page-that-says-who-did-what.md) (the activity page says who did what, in sentences)
 
 ## Context
 

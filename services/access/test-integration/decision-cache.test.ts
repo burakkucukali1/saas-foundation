@@ -79,7 +79,7 @@ beforeAll(async () => {
       scope: { kind: 'tenant' },
       createdAt: new Date(),
     },
-    assignmentsChanged(OWNER, 'seed', new Date()),
+    [assignmentsChanged(OWNER, 'seed', new Date())],
   );
   relay = startOutboxRelay({
     pool,

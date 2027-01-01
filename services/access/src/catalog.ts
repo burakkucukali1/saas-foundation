@@ -21,6 +21,6 @@ export const contractsCatalog: Catalog = {
   permissions: () => PERMISSION_KEYS,
   memberPermissions: () => MEMBER_PERMISSIONS,
   locales: () => LOCALES,
-  systemRoleNames: () => SYSTEM_ROLE_KEYS.map((key) => SYSTEM_ROLES[key].names),
+  systemRoles: () => SYSTEM_ROLE_KEYS.map((key) => ({ key, names: SYSTEM_ROLES[key].names })),
   systemRolePermissions: (key) => (isSystemRole(key) ? SYSTEM_ROLES[key].permissions : undefined),
 };

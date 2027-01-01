@@ -18,11 +18,11 @@ Contracts that several services share. The decisions and their reasons are in [A
 
 ## Access service, version 2 (`src/access-v2.ts`)
 
-- `ACCESS_EVENTS_V2`: `access.role.changed.v2` `{ roleId, change, before?, after? }`, a role's key (`name`), names and permissions before and after it was created, changed or deleted, for the audit trail (docs/adr/0036). A catalog of its own: the decision caches bind every type of `ACCESS_EVENTS`.
+- `ACCESS_EVENTS_V2`: `access.assignments.changed.v2` `{ change, subject, role, resource?, changedBy }`, who gave or took which role (docs/adr/0061), and `access.role.changed.v2` `{ roleId, change, before?, after?, changedBy? }`, a role's key (`name`), names and permissions before and after it was created, changed or deleted, for the audit trail (docs/adr/0036). A catalog of its own: the decision caches bind every type of `ACCESS_EVENTS`.
 
 ## Tenancy service, version 1 (`src/tenancy-v1.ts`)
 
-- `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, version, systemRole? }`, `tenancy.member.removed.v1` `{ subject, version }` (the version orders one subject's changes), `tenancy.member.confirmed.v1` `{ subject, version }` (a member from before access kept memberships; sent once, docs/adr/0057) and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.
+- `TENANCY_EVENTS`: `tenancy.member.added.v1` `{ subject, version, systemRole? }`, `tenancy.member.removed.v1` `{ subject, version, removedBy? }` (the version orders one subject's changes), `tenancy.member.confirmed.v1` `{ subject, version }` (a member from before access kept memberships; sent once, docs/adr/0057) and `tenancy.tenant.provisioned.v1` `{ placement }`, with their payload schemas.
 - `PLACEMENTS`: `pool` or `silo`. Details in [ADR 0015](../../docs/adr/0015-tenant-provisioning-saga-and-silo-placement.md).
 
 A change that is not backwards compatible is a new version next to `access-v1.ts`, never an edit of it.

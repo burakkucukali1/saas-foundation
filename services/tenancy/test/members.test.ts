@@ -43,10 +43,17 @@ describe('removing a member', () => {
     const { store, checks, members } = setUp({ holdsRoles: false });
     store.join(ATLAS.id, { subject: BOB, since: NOW }, 'r');
     store.events.length = 0;
-    await members.remove(ATLAS.id, BOB, 'req-2');
+    await members.remove(ATLAS.id, BOB, ALICE, 'req-2');
     expect((await members.list(ATLAS.id, ALICE)).map((member) => member.subject)).toEqual([ALICE]);
     expect(store.events).toEqual([
-      { type: 'removed', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-2', version: 1 },
+      {
+        type: 'removed',
+        tenantId: ATLAS.id,
+        subject: BOB,
+        removedBy: ALICE,
+        correlationId: 'req-2',
+        version: 1,
+      },
     ]);
     // The event carries the version the removal was reserved at, asked as the service itself.
     expect(checks.asked.at(-1)).toEqual({ what: `removal ${ATLAS.id} ${BOB} 1` });
@@ -54,14 +61,16 @@ describe('removing a member', () => {
 
   it('refuses a member who still holds roles: they go first, under the access service’s rules', async () => {
     const { store, members } = setUp({ holdsRoles: true });
-    await expect(members.remove(ATLAS.id, ALICE, 'r')).rejects.toThrow(MemberHoldsRolesError);
+    await expect(members.remove(ATLAS.id, ALICE, ALICE, 'r')).rejects.toThrow(
+      MemberHoldsRolesError,
+    );
     expect(await members.list(ATLAS.id, ALICE)).toHaveLength(1);
     expect(store.events).toEqual([]);
   });
 
   it('answers not found for someone who is no member, and reserves nothing', async () => {
     const { checks, members } = setUp();
-    await expect(members.remove(ATLAS.id, NOBODY, 'r')).rejects.toThrow(MemberNotFoundError);
+    await expect(members.remove(ATLAS.id, NOBODY, ALICE, 'r')).rejects.toThrow(MemberNotFoundError);
     expect(checks.asked).toEqual([]);
   });
 
@@ -71,7 +80,7 @@ describe('removing a member', () => {
       new MembersForbiddenError('roles'),
     ]) {
       const { store, members } = setUp({ holdsRoles });
-      await expect(members.remove(ATLAS.id, ALICE, 'r')).rejects.toBe(holdsRoles);
+      await expect(members.remove(ATLAS.id, ALICE, ALICE, 'r')).rejects.toBe(holdsRoles);
       expect(store.events).toEqual([]);
     }
   });

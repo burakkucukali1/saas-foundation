@@ -7,6 +7,7 @@ import {
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
   assignmentsChangedPayload,
+  assignmentsChangedV2Payload,
   BILLING_EVENTS,
   ENTITLEMENT_EVENTS,
   entitlementOperatorActionPayload,
@@ -105,7 +106,13 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
     assignmentsChangedPayload,
     (payload) => payload.subject,
   ),
-  // Version 2 says what the role was before and is after; it names no member (docs/adr/0036).
+  // Next to version 1, which also tells of roles that came or went with a membership: version 2 says
+  // which role someone gave or took away, and who (docs/adr/0061). The activity page shows version 2.
+  [ACCESS_EVENTS_V2.assignmentsChanged]: audited(
+    assignmentsChangedV2Payload,
+    (payload) => payload.subject,
+  ),
+  // Version 2 says what the role was before and is after; its subject is no member (docs/adr/0036).
   [ACCESS_EVENTS.roleChanged]: superseded(roleChangedPayload, ACCESS_EVENTS_V2.roleChanged),
   [ACCESS_EVENTS_V2.roleChanged]: audited(roleChangedV2Payload),
   [ACCESS_EVENTS.membershipApplied]: audited(

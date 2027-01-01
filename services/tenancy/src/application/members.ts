@@ -42,11 +42,12 @@ export interface MemberStore {
   nextVersion(tenantId: string): Promise<number>;
   /**
    * Removes the member and writes `tenancy.member.removed.v1` with `version`, the one its
-   * removal was reserved at; false when it was none.
+   * removal was reserved at, and who removed it; false when it was none.
    */
   remove(
     tenantId: string,
     subject: string,
+    removedBy: string,
     version: number,
     correlationId: string,
     at: Date,
@@ -141,7 +142,7 @@ export interface MemberUseCases {
    * outage, and until then still lets the removed person read (docs/adr/0057).
    */
   list(tenantId: string, caller: string): Promise<ListedMember[]>;
-  remove(tenantId: string, subject: string, correlationId: string): Promise<void>;
+  remove(tenantId: string, subject: string, caller: string, correlationId: string): Promise<void>;
 }
 
 // The caller's permission for each operation (tenancy.members.read or .manage) is checked before
@@ -163,13 +164,13 @@ export function memberUseCases(dependencies: {
       return members.map((member) => ({ ...profiles.get(member.subject), ...member }));
     },
 
-    async remove(tenantId, subject, correlationId) {
+    async remove(tenantId, subject, caller, correlationId) {
       if (!(await store.has(tenantId, subject))) throw new MemberNotFoundError();
       // Reserved in the access service at the version of the removal's event, which then ends the
       // reservation: a role given meanwhile is refused there, so the event takes nothing away.
       const version = await store.nextVersion(tenantId);
       await checks.beginRemoval(tenantId, subject, version);
-      if (!(await store.remove(tenantId, subject, version, correlationId, clock()))) {
+      if (!(await store.remove(tenantId, subject, caller, version, correlationId, clock()))) {
         throw new MemberNotFoundError();
       }
     },

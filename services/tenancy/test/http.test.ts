@@ -239,7 +239,10 @@ describe('members over HTTP', () => {
     const removed = await fetch(`${base}${membersRoute}`, { headers: bearer(BOB) });
     expect(removed.status).toBe(403);
     expect(directory.asked.length).toBe(names);
-    expect(members.events.slice(recorded).map((event) => event.type)).toEqual(['removed']);
+    // Who removed the member is the caller of the verified token (docs/adr/0061).
+    expect(members.events.slice(recorded)).toEqual([
+      expect.objectContaining({ type: 'removed', subject: BOB, removedBy: ALICE }),
+    ]);
   });
 
   it('has no operation that adds a user by id: members join by invitation', async () => {
@@ -355,7 +358,7 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
     expect(await members.has(ATLAS.id, BOB)).toBe(true);
     // Single use.
     expect((await accept(lastToken(), BOB)).status).toBe(404);
-    await members.remove(ATLAS.id, BOB, 1000, 'r', NOW);
+    await members.remove(ATLAS.id, BOB, ALICE, 1000, 'r', NOW);
   });
 
   it('sends an invitation again with a new link, and the old one stops working', async () => {
