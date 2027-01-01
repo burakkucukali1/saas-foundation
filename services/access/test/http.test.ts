@@ -13,6 +13,7 @@ import {
   CATALOG_PERMISSIONS,
   idSequence,
   MEMBER,
+  named,
   NOW,
   OTHER_TENANT,
   OWNER,
@@ -38,7 +39,13 @@ const PLAIN = 'user-plain';
 beforeAll(async () => {
   await store.addRole(
     TENANT,
-    { id: HELPERS.roleId, name: 'helpers', permissions: [READ], createdAt: NOW },
+    {
+      id: HELPERS.roleId,
+      key: 'helpers',
+      names: named('helpers'),
+      permissions: [READ],
+      createdAt: NOW,
+    },
     roleChanged(HELPERS.roleId, 'seed', NOW),
   );
   store.join(TENANT, PLAIN);
@@ -122,7 +129,7 @@ describe('access over HTTP', () => {
 
   it('creates a role, gives it, and takes it away again', async () => {
     const role = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
-      name: 'readers',
+      names: named('readers'),
       permissions: [READ],
     });
     expect(role.status).toBe(201);
@@ -199,7 +206,7 @@ describe('access over HTTP', () => {
   describe('without a permission for it (docs/adr/0057)', () => {
     const roles = `/v1/tenants/${TENANT}/roles`;
     const assignments = `/v1/tenants/${TENANT}/assignments`;
-    const role = { name: 'intruders', permissions: [READ] };
+    const role = { names: named('intruders'), permissions: [READ] };
     const changes = [
       ['creating a role', 'POST', roles, role],
       ['editing a role', 'PUT', `${roles}/${HELPERS.roleId}`, role],
@@ -237,7 +244,7 @@ describe('access over HTTP', () => {
       });
       expect(given.status).toBe(403);
       const renamed = await call(OWNER, 'PUT', `${roles}/${HELPERS.roleId}`, {
-        name: 'owner',
+        names: named('owner'),
         permissions: [READ],
       });
       expect(renamed.status).toBe(409);
@@ -262,7 +269,8 @@ describe('access over HTTP', () => {
       TENANT,
       {
         id: '0d0d0d0d-0000-4000-8000-00000000000d',
-        name: 'legacy',
+        key: 'legacy',
+        names: { en: 'Old hands', de: 'Alte Hasen', tr: 'Eskiler' },
         permissions: [READ, 'demo.legacy.purge'],
         createdAt: NOW,
       },
@@ -271,15 +279,19 @@ describe('access over HTTP', () => {
     const response = await call(OWNER, 'GET', `/v1/tenants/${TENANT}/roles`);
     expect(response.status).toBe(200);
     const body = (await response.json()) as {
-      systemRoles: { key: string }[];
+      systemRoles: { key: string; names: Record<string, string> }[];
       permissions: string[];
-      items: { name: string; unknownPermissions: string[] }[];
+      items: { key: string; unknownPermissions: string[] }[];
     };
-    expect(body.systemRoles.map((role) => role.key)).toEqual(['owner']);
+    expect(body.systemRoles).toMatchObject([
+      { key: 'owner', names: { en: 'Owner', de: 'Inhaber', tr: 'Sahip' } },
+    ]);
     // Every permission of the service's catalog can be chosen: the fictional one here, whose
     // permissions differ from the system roles the answer lists (those of @workspace/contracts).
     expect(body.permissions).toEqual([...CATALOG_PERMISSIONS]);
-    expect(body.items.find((role) => role.name === 'legacy')).toMatchObject({
+    expect(body.items.find((role) => role.key === 'legacy')).toMatchObject({
+      names: { en: 'Old hands', de: 'Alte Hasen', tr: 'Eskiler' },
+      name: 'Old hands',
       unknownPermissions: ['demo.legacy.purge'],
     });
   });
@@ -318,7 +330,7 @@ describe('access over HTTP', () => {
 
   it('deletes a role with DELETE: 204, then 404', async () => {
     const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
-      name: 'short-lived',
+      names: named('short-lived'),
       permissions: [READ],
     });
     const { id } = (await created.json()) as { id: string };
@@ -329,7 +341,7 @@ describe('access over HTTP', () => {
 
   it('answers 409 for a deletion of a role that changed after the checks, and keeps it', async () => {
     const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
-      name: 'raced',
+      names: named('raced'),
       permissions: [READ],
     });
     const role = (await created.json()) as { id: string };
@@ -366,12 +378,12 @@ describe('access over HTTP', () => {
     } finally {
       await new Promise((resolve) => stale.close(resolve));
     }
-    expect(await store.findRole(TENANT, role.id)).toMatchObject({ name: 'raced' });
+    expect(await store.findRole(TENANT, role.id)).toMatchObject({ names: named('raced') });
   });
 
   it('answers 409 for a duplicate role and 422 for a permission outside the catalog', async () => {
     const create = (name: string, permissions: string[]) =>
-      call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, { name, permissions });
+      call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, { names: named(name), permissions });
     expect((await create('writers', [WRITE])).status).toBe(201);
     const taken = await create('writers', [WRITE]);
     expect(taken.status).toBe(409);
@@ -379,42 +391,87 @@ describe('access over HTTP', () => {
     expect((await create('purgers', ['demo.legacy.purge'])).status).toBe(422);
   });
 
-  it('edits a role’s name and permissions with PUT', async () => {
+  it('takes the one name of an older caller as the name in every language', async () => {
+    const roles = `/v1/tenants/${TENANT}/roles`;
+    const created = await call(OWNER, 'POST', roles, { name: 'older', permissions: [READ] });
+    expect(created.status).toBe(201);
+    const role = (await created.json()) as { id: string };
+    expect(role).toMatchObject({ name: 'older', names: named('older') });
+    const edited = { name: 'older-still', permissions: [READ] };
+    const answer = await call(OWNER, 'PUT', `${roles}/${role.id}`, edited);
+    expect(await answer.json()).toMatchObject({ name: 'older-still', names: named('older-still') });
+  });
+
+  it('keeps every name when an older caller sends back the one it was given', async () => {
+    const roles = `/v1/tenants/${TENANT}/roles`;
+    const names = { en: 'Shift Lead', de: 'Schichtführung', tr: 'Vardiya Şefi' };
+    const created = await call(OWNER, 'POST', roles, { names, permissions: [READ] });
+    const { id, name } = (await created.json()) as { id: string; name: string };
+    const edited = await call(OWNER, 'PUT', `${roles}/${id}`, { name, permissions: [WRITE] });
+    expect(await edited.json()).toMatchObject({ names, permissions: [WRITE] });
+  });
+
+  it('takes no key from a caller', async () => {
+    const roles = `/v1/tenants/${TENANT}/roles`;
+    const body = { names: named('keyless'), permissions: [READ] };
+    expect((await call(OWNER, 'POST', roles, { ...body, key: 'mine' })).status).toBe(400);
+    const { id } = (await (await call(OWNER, 'POST', roles, body)).json()) as { id: string };
+    const edit = await call(OWNER, 'PUT', `${roles}/${id}`, { ...body, key: 'mine' });
+    expect(edit.status).toBe(400);
+  });
+
+  it('refuses a role without a name in every language: 400, and 422 for a blank one', async () => {
+    const create = (names: unknown) =>
+      call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, { names, permissions: [READ] });
+    expect((await create({ en: 'Half', de: 'Halb' })).status).toBe(400);
+    expect((await create({ ...named('Whole'), fr: 'Entier' })).status).toBe(400);
+    expect((await create({ ...named('Whole'), tr: '' })).status).toBe(400);
+    expect((await create({ ...named('Whole'), tr: '  ' })).status).toBe(422);
+  });
+
+  it('edits a role’s names and permissions with PUT', async () => {
     const created = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
-      name: 'editable',
+      names: named('editable'),
       permissions: [READ],
     });
-    const { id: roleId } = (await created.json()) as { id: string };
+    const { id: roleId, key } = (await created.json()) as { id: string; key: string };
     const route = `/v1/tenants/${TENANT}/roles/${roleId}`;
 
-    const edited = await call(OWNER, 'PUT', route, { name: 'edited', permissions: [WRITE, READ] });
+    const edited = await call(OWNER, 'PUT', route, {
+      names: named('edited'),
+      permissions: [WRITE, READ],
+    });
     expect(edited.status).toBe(200);
     expect(await edited.json()).toMatchObject({
       id: roleId,
-      name: 'edited',
+      key,
+      names: named('edited'),
       permissions: [READ, WRITE],
     });
 
     await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
-      name: 'occupied',
+      names: named('occupied'),
       permissions: [READ],
     });
-    const taken = await call(OWNER, 'PUT', route, { name: 'occupied', permissions: [READ] });
+    const taken = await call(OWNER, 'PUT', route, {
+      names: named('occupied'),
+      permissions: [READ],
+    });
     expect(taken.status).toBe(409);
     expect(await taken.json()).toMatchObject({ code: 'name-taken' });
     const outside = await call(OWNER, 'PUT', route, {
-      name: 'edited',
+      names: named('edited'),
       permissions: ['demo.legacy.purge'],
     });
     expect(outside.status).toBe(422);
-    expect((await call(OWNER, 'PUT', route, { name: 'edited' })).status).toBe(400);
-    expect((await call(ADMIN, 'PUT', route, { name: 'edited', permissions: [READ] })).status).toBe(
-      403,
-    );
+    expect((await call(OWNER, 'PUT', route, { names: named('edited') })).status).toBe(400);
+    expect(
+      (await call(ADMIN, 'PUT', route, { names: named('edited'), permissions: [READ] })).status,
+    ).toBe(403);
     const unknown = `/v1/tenants/${TENANT}/roles/00000000-0000-4000-8000-0000000000ff`;
-    expect((await call(OWNER, 'PUT', unknown, { name: 'x', permissions: [READ] })).status).toBe(
-      404,
-    );
+    expect(
+      (await call(OWNER, 'PUT', unknown, { names: named('x'), permissions: [READ] })).status,
+    ).toBe(404);
   });
 
   it.each([

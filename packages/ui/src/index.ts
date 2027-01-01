@@ -82,6 +82,7 @@ export {
 } from './components/sidebar.tsx';
 // Sonner's toasts (docs/adr/0049). The web app calls `toast` in one place, its useToasts.
 export { Toaster, toast, type ToasterLabels } from './components/sonner.tsx';
+export { Tabs, TabsContent, TabsList, TabsTrigger } from './components/tabs.tsx';
 // What an icon button says in short (docs/adr/0059). SidebarProvider brings the TooltipProvider; a
 // component rendered without it needs its own.
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './components/tooltip.tsx';

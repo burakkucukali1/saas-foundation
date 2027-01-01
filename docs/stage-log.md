@@ -3156,3 +3156,40 @@ Stage D of the user's task "members, roles and activity".
 **Deferred**
 
 - Readable names for permissions and roles in every language (Stage 60), readable sentences on the activity page (Stage 61).
+
+## Stage 60: role names and permission labels in every language (2027-01-01)
+
+Stage E of the user's task "members, roles and activity".
+
+**Already there**
+
+- A role with one name, a slug, and a form that listed permission codes.
+
+**What changed**
+
+- A role has a key that never changes and a name in English, German and Turkish. A migration copies the one name into every language. The owner is Owner, Inhaber, Sahip.
+- The role form has a tab per language, marks the tabs whose name is not right, opens the first of them on a submit, and can copy the English name.
+- Every permission has a label and a description in every language, in the form (by area), in the reader's list and wherever else a role is described. `pnpm service:new` writes them for a new service.
+- `packages/ui` has shadcn's tabs.
+
+**Decisions**
+
+- ADR 0060. In short: the column `name` became the key, so the version before runs next to the new one; the labels are texts of the web app, not of the catalog; at most 190 permissions in a role instead of 200, for the size of an event.
+- The upgrade order is audit, access, web app (CHANGELOG).
+- The Content-Security-Policy allows two more style attributes by their hashes, those of Radix's tabs. A browser test found that the policy refused them.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration`, `pnpm ui:test` (62 tests), `pnpm web:e2e` and `pnpm copy:drill`.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers. No critical finding; two high ones, both in tests and both fixed: a browser test's helper called itself, and a unit test needed the sample's words, which a copy removes.
+- Fixed: invisible characters and a system role's name in another language were accepted; an edit in the old form wiped the translations; the unique index folded the Turkish I and İ wrongly and depended on the cluster's collation; the table accepted `null` as a name; compare-and-set ignored the key; the limit of 190 had no test that could fail; the service's "name taken" had no browser test; "Add a locale" did not mention roles.
+- Accepted: letters of another script that look like "Owner"; a role an old instance makes during the replacement is outside the unique names until someone edits it; a permission the web app does not know yet is "Another permission", without its code.
+
+**Deferred**
+
+- A later migration that fills the names of roles made during a replacement and requires the column.
+- A native speaker should read the German and Turkish labels.
+- Readable sentences on the activity page (Stage 61).

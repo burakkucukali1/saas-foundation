@@ -16,22 +16,34 @@ class HoldsRoles extends Error {}
 
 const UNIQUE_VIOLATION = '23505';
 const FOREIGN_KEY_VIOLATION = '23503';
-/** Named in the migration; any other violation (a reused id, an outbox row) stays an error. */
-const ROLE_NAME_UNIQUE = 'roles_name_unique';
-const ASSIGNMENT_UNIQUE = 'assignments_unique';
+/**
+ * Named in the migrations: the key's, and one per language. Any other violation (a reused id, an
+ * outbox row) stays an error.
+ */
+const ROLE_NAME_UNIQUE = /^roles_name_(?:[a-z]{2}_)?unique$/;
+const ASSIGNMENT_UNIQUE = /^assignments_unique$/;
 
-function violates(error: unknown, code: string, constraint?: string): boolean {
+/** A role an instance of the version before made has no names: its key was its name. */
+const NAMES = "COALESCE(names, jsonb_build_object('en', name, 'de', name, 'tr', name))";
+/** The column `name` holds the role's key (docs/adr/0060). */
+const ROLE_COLUMNS = `id, name AS key, ${NAMES} AS names, permissions, created_at`;
+
+function violates(error: unknown, code: string, constraint?: RegExp): boolean {
   return (
     error instanceof Error &&
     'code' in error &&
     error.code === code &&
-    (constraint === undefined || ('constraint' in error && error.constraint === constraint))
+    (constraint === undefined ||
+      ('constraint' in error &&
+        typeof error.constraint === 'string' &&
+        constraint.test(error.constraint)))
   );
 }
 
 interface RoleRow {
   readonly id: string;
-  readonly name: string;
+  readonly key: string;
+  readonly names: Record<string, string>;
   readonly permissions: string[];
   readonly created_at: Date;
 }
@@ -47,7 +59,8 @@ interface AssignmentRow {
 }
 
 function toRole(row: RoleRow): Role {
-  return { id: row.id, name: row.name, permissions: row.permissions, createdAt: row.created_at };
+  const { id, key, names, permissions, created_at: createdAt } = row;
+  return { id, key, names, permissions, createdAt };
 }
 
 function toAssignment(row: AssignmentRow): Assignment {
@@ -101,8 +114,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     async listRoles(tenantId) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         client.query<RoleRow>(
-          `SELECT id, name, permissions, created_at FROM roles WHERE tenant_id = $1
-            ORDER BY name`,
+          `SELECT ${ROLE_COLUMNS} FROM roles WHERE tenant_id = $1 ORDER BY created_at, id`,
           [tenantId],
         ),
       );
@@ -112,7 +124,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     async findRole(tenantId, roleId) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         client.query<RoleRow>(
-          'SELECT id, name, permissions, created_at FROM roles WHERE tenant_id = $1 AND id = $2',
+          `SELECT ${ROLE_COLUMNS} FROM roles WHERE tenant_id = $1 AND id = $2`,
           [tenantId, roleId],
         ),
       );
@@ -124,9 +136,9 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       try {
         await withTenantTransaction(pool, tenantId, async (client) => {
           await client.query(
-            `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
-             VALUES ($1, $2, $3, $4, $5)`,
-            [tenantId, role.id, role.name, role.permissions, role.createdAt],
+            `INSERT INTO roles (tenant_id, id, name, names, permissions, created_at)
+             VALUES ($1, $2, $3, $4, $5, $6)`,
+            [tenantId, role.id, role.key, role.names, role.permissions, role.createdAt],
           );
           // For the audit trail: a new role changes no decision.
           await enqueue(client, tenantId, event);
@@ -134,7 +146,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
           throw new AccessConflictError(
-            `The tenant has a role named ${role.name} already.`,
+            'The tenant has a role of this name already.',
             'name-taken',
           );
         }
@@ -149,8 +161,9 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
         // role events make every service forget the tenant's cached decisions, and audit record it.
         const { rowCount } = await client.query(
           `DELETE FROM roles
-            WHERE tenant_id = $1 AND id = $2 AND name = $3 AND permissions = $4`,
-          [tenantId, previous.id, previous.name, previous.permissions],
+            WHERE tenant_id = $1 AND id = $2 AND ${NAMES} = $3::jsonb AND permissions = $4
+              AND name = $5`,
+          [tenantId, previous.id, previous.names, previous.permissions, previous.key],
         );
         if (rowCount === 1) {
           await enqueueAll(client, tenantId, events);
@@ -165,15 +178,17 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
         return await withTenantTransaction(pool, tenantId, async (client) => {
           // Compare and set: only the version the caller's checks were made against is replaced.
           const { rowCount } = await client.query(
-            `UPDATE roles SET name = $3, permissions = $4
-              WHERE tenant_id = $1 AND id = $2 AND name = $5 AND permissions = $6`,
+            `UPDATE roles SET names = $3, permissions = $4
+              WHERE tenant_id = $1 AND id = $2 AND ${NAMES} = $5::jsonb AND permissions = $6
+                AND name = $7`,
             [
               tenantId,
               previous.id,
-              next.name,
+              next.names,
               next.permissions,
-              previous.name,
+              previous.names,
               previous.permissions,
+              previous.key,
             ],
           );
           if (rowCount === 1) {
@@ -186,7 +201,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ROLE_NAME_UNIQUE)) {
           throw new AccessConflictError(
-            `The tenant has a role named ${next.name} already.`,
+            'The tenant has a role of this name already.',
             'name-taken',
           );
         }

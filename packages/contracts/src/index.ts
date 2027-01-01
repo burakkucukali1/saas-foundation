@@ -28,6 +28,8 @@ export type {
   LimitReachedPayload,
   PlanChangedPayload,
 } from './entitlement-v1.ts';
+export { DEFAULT_LOCALE, LOCALES } from './locales.ts';
+export type { Locale } from './locales.ts';
 export { OPERATOR_SERVICE } from './operator.ts';
 export {
   isPermission,

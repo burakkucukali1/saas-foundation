@@ -2,12 +2,14 @@ import {
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
   assignmentsChangedPayload,
+  LOCALES,
   membershipAppliedPayload,
   PERMISSION_KEY,
   PERMISSION_KEYS,
   roleChangedPayload,
   roleChangedV2Payload as contractV2Payload,
   SYSTEM_ROLE_KEYS,
+  SYSTEM_ROLES,
 } from '@workspace/contracts';
 import { MAX_PAYLOAD_BYTES } from '@workspace/messaging';
 import { describe, expect, it } from 'vitest';
@@ -27,6 +29,7 @@ import {
   type Role,
 } from '../src/domain/access.ts';
 import { contractsCatalog } from '../src/catalog.ts';
+import { named } from './support/fixtures.ts';
 
 // The application layer cannot import @workspace/contracts; these tests keep its copies in step.
 
@@ -53,11 +56,16 @@ describe('the access contract', () => {
   it('publishes role changes of version 2 of the type and payload the contract names', () => {
     const before: Role = {
       id: '0c0c0c0c-0000-4000-8000-00000000000c',
-      name: 'readers',
+      key: 'readers',
+      names: named('Readers'),
       permissions: ['access.roles.read'],
       createdAt: NOW,
     };
-    const after: Role = { ...before, name: 'managers', permissions: ['access.roles.manage'] };
+    const after: Role = {
+      ...before,
+      names: named('Managers'),
+      permissions: ['access.roles.manage'],
+    };
     for (const change of [
       { change: 'created', after },
       { change: 'updated', before, after },
@@ -73,6 +81,10 @@ describe('the access contract', () => {
     { name: 'readers', permissions: ['access.roles.read'] },
     { name: 'Readers', permissions: ['access.roles.read'] },
     { name: 'x'.repeat(64), permissions: ['access.roles.read'] },
+    { name: 'readers', names: named('Readers'), permissions: ['access.roles.read'] },
+    { name: 'readers', names: { en: '' }, permissions: ['access.roles.read'] },
+    { name: 'readers', names: { en: 'x'.repeat(64) }, permissions: ['access.roles.read'] },
+    { name: 'readers', names: { english: 'Readers' }, permissions: ['access.roles.read'] },
     { name: 'readers', permissions: [] },
     { name: 'readers', permissions: ['a.b.c'] },
     { name: 'readers', permissions: ['access.roles'] },
@@ -88,12 +100,13 @@ describe('the access contract', () => {
   });
 
   it('fits the largest role change the rules allow into one event', () => {
-    // The longest name and 200 of the longest permission keys, before and after.
+    // The longest names (three bytes a character) and the most of the longest permission keys, before and after.
     const longest = (n: number) =>
       `${'p'.repeat(26)}${String(n).padStart(4, '0')}.${'r'.repeat(63)}.${'a'.repeat(63)}`;
     const role = (offset: number): Role => ({
       id: '0c0c0c0c-0000-4000-8000-00000000000c',
-      name: `x${'y'.repeat(62)}`,
+      key: `x${'y'.repeat(62)}`,
+      names: named('€'.repeat(63)),
       permissions: Array.from({ length: MAX_ROLE_PERMISSIONS }, (_, i) => longest(i + offset)),
       createdAt: NOW,
     });
@@ -139,6 +152,11 @@ describe('the access contract', () => {
     for (const permission of Object.values(ACCESS_PERMISSIONS)) {
       expect(contractsCatalog.isPermission(permission)).toBe(true);
     }
+  });
+
+  it('knows the languages and the names of the system roles', () => {
+    expect(contractsCatalog.locales()).toEqual(LOCALES);
+    expect(contractsCatalog.systemRoleNames()).toEqual([SYSTEM_ROLES.owner.names]);
   });
 
   it('offers every permission of the catalog for tenant roles', () => {

@@ -1,3 +1,4 @@
+import { byName, roleName } from './role-name.ts';
 import type { Member, RoleRef, Roles } from './tenant-schemas.ts';
 
 // The rules of the members panel, kept out of the component so they can be tested without a
@@ -35,22 +36,34 @@ export function isOwnerRole(role: RoleRef): boolean {
 }
 
 /** The roles a member can be given: the other system roles, then the tenant's own, by name. */
-export function roleChoices(roles: Pick<Roles, 'systemRoles' | 'items'>): RoleChoice[] {
+export function roleChoices(
+  roles: Pick<Roles, 'systemRoles' | 'items'>,
+  locale: string,
+): RoleChoice[] {
   return [
     ...roles.systemRoles
       .filter((role) => role.key !== OWNER)
       .map((role) => ({
         value: roleValue({ kind: 'system', key: role.key }),
-        label: role.key,
+        label: roleName(role, locale),
       })),
-    ...[...roles.items]
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((role) => ({ value: roleValue({ kind: 'tenant', roleId: role.id }), label: role.name })),
+    ...byName(roles.items, locale).map((role) => ({
+      value: roleValue({ kind: 'tenant', roleId: role.id }),
+      label: roleName(role, locale),
+    })),
   ];
 }
 
-/** A role's name for the list: the system role's key, the tenant role's name, or its id. */
-export function roleLabel(role: RoleRef, roles: Pick<Roles, 'items'> | undefined): string {
-  if (role.kind === 'system') return role.key;
-  return roles?.items.find((each) => each.id === role.roleId)?.name ?? role.roleId;
+/** What a role is called in a language; its key or id when the roles could not be read. */
+export function roleLabel(
+  role: RoleRef,
+  roles: Pick<Roles, 'systemRoles' | 'items'> | undefined,
+  locale: string,
+): string {
+  const known =
+    role.kind === 'system'
+      ? roles?.systemRoles.find((each) => each.key === role.key)
+      : roles?.items.find((each) => each.id === role.roleId);
+  if (known !== undefined) return roleName(known, locale);
+  return role.kind === 'system' ? role.key : role.roleId;
 }

@@ -188,8 +188,6 @@
       "permissionCount": "{count, plural, one {# izin} other {# izin}}",
       "create": {
         "title": "Yeni rol",
-        "name": "Ad",
-        "nameHint": "Küçük harf, rakam ve kısa çizgi; bir harfle başlar.",
         "submit": "Rol oluştur",
         "submitting": "Oluşturuluyor…",
         "created": "Rol oluşturuldu.",
@@ -224,7 +222,21 @@
         "failed": "Rol kaydedilemedi.",
         "denied": "Yalnızca izinleri sizde de olan rolleri değiştirebilir ve yalnızca kendinizde olan izinleri verebilirsiniz."
       },
-      "permissionsOf": "{name} rolünün izin verdikleri"
+      "permissionsOf": "{name} rolünün izin verdikleri",
+      "form": {
+        "nameIn": "Ad ({language})",
+        "names": "Her dilde ad",
+        "nameHint": "Herkes adı kendi kullandığı dilde görür. En fazla 63 karakter.",
+        "sameAs": "{language} ile aynısını kullan",
+        "incomplete": "ad gerekiyor",
+        "refused": "bu ad kullanılamaz",
+        "problems": {
+          "missing": "Bir ad girin.",
+          "invalid": "En fazla 63 karakter kullanın; satır sonu veya görünmez karakter olmasın.",
+          "taken": "Bu adda bir rol zaten var."
+        },
+        "permissionsMissing": "En az bir izin seçin."
+      }
     },
     "plan": {
       "title": "Plan",
@@ -558,5 +570,108 @@
     "description": "{tenant} çalışma alanının planı ve aboneliği.",
     "hiddenTitle": "Burada görülecek bir şey yok",
     "hidden": "Rolünüz planı ve aboneliği görmenize izin vermiyor."
+  },
+  "permissions": {
+    "other": "Başka bir izin",
+    "otherArea": "Diğer",
+    "areas": {
+      "access": "Roller",
+      "tenancy": "Üyeler",
+      "sample": "Sample",
+      "entitlement": "Plan ve kullanım",
+      "audit": "Etkinlik",
+      "notification": "Bildirimler",
+      "billing": "Faturalandırma"
+    },
+    "codes": {
+      "access": {
+        "roles": {
+          "read": {
+            "label": "Rolleri görme",
+            "description": "Çalışma alanının rollerini ve her birinin neye izin verdiğini görür."
+          },
+          "manage": {
+            "label": "Rolleri yönetme",
+            "description": "Çalışma alanının rollerini oluşturur, değiştirir ve siler."
+          }
+        },
+        "assignments": {
+          "read": {
+            "label": "Kimin hangi rolde olduğunu görme",
+            "description": "Her üyenin hangi role sahip olduğunu görür."
+          },
+          "manage": {
+            "label": "Üyelere rol verme",
+            "description": "Bir üyenin rolünü değiştirir ve davetle birlikte rol önerir."
+          }
+        }
+      },
+      "tenancy": {
+        "members": {
+          "read": {
+            "label": "Üyeleri görme",
+            "description": "Çalışma alanında kimlerin olduğunu, adları ve e-posta adresleriyle görür."
+          },
+          "manage": {
+            "label": "Üye davet etme ve çıkarma",
+            "description": "Davet gönderir, yeniden gönderir ve iptal eder; üyeleri çıkarır."
+          }
+        }
+      },
+      "sample": {
+        "notes": {
+          "read": {
+            "label": "Notları okuma",
+            "description": "Çalışma alanının notlarını okur."
+          },
+          "write": {
+            "label": "Not yazma",
+            "description": "Çalışma alanında not oluşturur."
+          }
+        }
+      },
+      "entitlement": {
+        "entitlements": {
+          "read": {
+            "label": "Plan ve kullanımı görme",
+            "description": "Çalışma alanının planını, özelliklerini, sınırlarını ve kullanımını görür."
+          }
+        },
+        "usage": {
+          "record": {
+            "label": "Kullanım kaydetme",
+            "description": "Kullanımı planın sınırlarına sayar."
+          }
+        }
+      },
+      "audit": {
+        "records": {
+          "read": {
+            "label": "Etkinliği görme",
+            "description": "Çalışma alanında neyin ne zaman değiştiğini görür."
+          }
+        }
+      },
+      "notification": {
+        "notifications": {
+          "read": {
+            "label": "Bildirim alma",
+            "description": "Çalışma alanının bildirimlerini görür ve e-postayla alır."
+          }
+        }
+      },
+      "billing": {
+        "subscription": {
+          "read": {
+            "label": "Faturalandırmayı görme",
+            "description": "Çalışma alanının aboneliğini ve faturalarını görür."
+          },
+          "manage": {
+            "label": "Faturalandırmayı yönetme",
+            "description": "Çalışma alanının aboneliğini başlatır, değiştirir, iptal eder ve sürdürür."
+          }
+        }
+      }
+    }
   }
 }

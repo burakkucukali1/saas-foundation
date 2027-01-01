@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { LOCALES } from '@workspace/contracts';
 import {
   createPool,
   rowSecurityProblems,
@@ -19,6 +20,7 @@ import { membershipUseCases } from '../src/application/memberships.ts';
 import { contractsCatalog } from '../src/catalog.ts';
 import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
+import { named } from '../test/support/fixtures.ts';
 
 // The PostgreSQL adapter against a real database, migrated by the service's own migrations and used
 // through the app role, as in production. Each test starts from empty tables.
@@ -78,7 +80,8 @@ const NOW = new Date('2026-12-15T10:00:00.000Z');
 function role(n: number, name: string, permissions: string[] = ['demo.items.read']): Role {
   return {
     id: `0c000000-0000-4000-8000-${String(n).padStart(12, '0')}`,
-    name,
+    key: name,
+    names: named(name),
     permissions,
     createdAt: NOW,
   };
@@ -185,7 +188,7 @@ describe('postgresAccessStore', () => {
       roleChanged(readers.id, 'req', NOW),
       roleChangedV2({ change: 'deleted', before: readers }, 'req', NOW),
     ]);
-    const state = { name: 'readers', permissions: readers.permissions };
+    const state = { name: 'readers', names: named('readers'), permissions: readers.permissions };
     // The same occurred_at for all: the outbox is sorted by type, then by payload.
     expect(
       (await outbox()).toSorted((a, b) =>
@@ -212,7 +215,7 @@ describe('postgresAccessStore', () => {
 
   it.each([
     ['its permissions', { permissions: ['demo.items.read', 'demo.items.write'] }],
-    ['its name', { name: 'renamed' }],
+    ['its name in one language', { names: { ...named('readers'), tr: 'okurlar' } }],
   ])(
     'deletes a role only while it is the version the checks were made against: not after a change of %s',
     async (_what, change) => {
@@ -323,10 +326,54 @@ describe('postgresAccessStore', () => {
     );
   });
 
+  it.each(LOCALES)(
+    'refuses a second role of the same name in one language, whatever the case: %s',
+    async (locale) => {
+      await addRole(TENANT_A, role(1, 'readers'));
+      const other = role(2, 'writers');
+      const names = { ...other.names, [locale]: 'READERS' };
+      await expect(addRole(TENANT_A, { ...other, names })).rejects.toMatchObject({
+        name: 'AccessConflictError',
+        reason: 'name-taken',
+      });
+    },
+  );
+
+  it('folds the Turkish I and İ as Turkish does, and other letters beyond ASCII too', async () => {
+    const add = (n: number, names: Record<string, string>) => {
+      const each = role(n, `role-${String(n)}`);
+      return addRole(TENANT_A, { ...each, names: { ...each.names, ...names } });
+    };
+    await add(1, { tr: 'ışık' });
+    await expect(add(2, { tr: 'IŞIK' })).rejects.toMatchObject({ reason: 'name-taken' });
+    await add(3, { tr: 'ilik', de: 'Übung' });
+    await expect(add(4, { tr: 'İLİK' })).rejects.toMatchObject({ reason: 'name-taken' });
+    await expect(add(5, { de: 'ÜBUNG' })).rejects.toMatchObject({ reason: 'name-taken' });
+    // Two words in Turkish.
+    await expect(add(6, { tr: 'ILIK' })).resolves.toBeUndefined();
+  });
+
+  it('reads, edits and deletes a role an instance of the version before made, without names', async () => {
+    const readers = role(1, 'readers');
+    const old = { ...readers, permissions: ['demo.items.read'] };
+    await withTenantTransaction(app(), TENANT_A, (client) =>
+      client.query(
+        `INSERT INTO roles (tenant_id, id, name, permissions, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [TENANT_A, old.id, old.key, old.permissions, old.createdAt],
+      ),
+    );
+    await expect(store().listRoles(TENANT_A)).resolves.toEqual([old]);
+    const renamed = { ...old, names: { en: 'Readers', de: 'Leser', tr: 'Okurlar' } };
+    await expect(store().updateRole(TENANT_A, old, renamed, [])).resolves.toBe('updated');
+    await expect(store().findRole(TENANT_A, old.id)).resolves.toEqual(renamed);
+    await expect(store().removeRole(TENANT_A, renamed, [])).resolves.toBe('removed');
+  });
+
   it('reports a reused id as an error, not as a conflict', async () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);
-    const error = await addRole(TENANT_A, { ...readers, name: 'writers' }).catch(
+    const error = await addRole(TENANT_A, { ...readers, names: named('writers') }).catch(
       (caught: unknown) => caught,
     );
     expect(error).toBeInstanceOf(Error);
@@ -403,7 +450,7 @@ describe('postgresAccessStore', () => {
       TENANT_A,
       assignment(1, { role: { kind: 'tenant', roleId: readers.id }, scope: { kind: 'tenant' } }),
     );
-    const writers = { ...readers, name: 'writers', permissions: ['demo.items.write'] };
+    const writers = { ...readers, names: named('writers'), permissions: ['demo.items.write'] };
     const event = roleChanged(readers.id, 'req-edit', NOW);
 
     await expect(store().updateRole(TENANT_A, readers, writers, [event])).resolves.toBe('updated');
@@ -413,7 +460,7 @@ describe('postgresAccessStore', () => {
     });
     // A second edit made against the old version must not overwrite the first.
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'other' }, [event]),
+      store().updateRole(TENANT_A, readers, { ...readers, names: named('other') }, [event]),
     ).resolves.toBe('stale');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
     await expect(store().updateRole(TENANT_B, writers, readers, [event])).resolves.toBe('missing');
@@ -430,7 +477,7 @@ describe('postgresAccessStore', () => {
     const event = roleChanged(readers.id, 'req', NOW);
     await expect(store().updateRole(TENANT_A, readers, wider, [event])).resolves.toBe('updated');
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'renamed' }, [event]),
+      store().updateRole(TENANT_A, readers, { ...readers, names: named('renamed') }, [event]),
     ).resolves.toBe('stale');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(wider);
   });
@@ -439,8 +486,8 @@ describe('postgresAccessStore', () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);
     const edits = [
-      { ...readers, name: 'first' },
-      { ...readers, name: 'second' },
+      { ...readers, names: named('first') },
+      { ...readers, names: named('second') },
     ];
     await clearOutbox();
     // A third transaction holds the row until both edits wait on it, so they truly overlap: an
@@ -466,7 +513,7 @@ describe('postgresAccessStore', () => {
     await clearOutbox();
     await store().removeRole(TENANT_A, readers, [roleChanged(readers.id, 'req', NOW)]);
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'gone' }, [
+      store().updateRole(TENANT_A, readers, { ...readers, names: named('gone') }, [
         roleChanged(readers.id, 'req', NOW),
       ]),
     ).resolves.toBe('missing');
@@ -481,13 +528,13 @@ describe('postgresAccessStore', () => {
     await addRole(TENANT_B, role(3, 'auditors'));
     await clearOutbox();
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'writers' }, [
+      store().updateRole(TENANT_A, readers, { ...readers, names: named('writers') }, [
         roleChanged(readers.id, 'req', NOW),
       ]),
     ).rejects.toThrow(AccessConflictError);
     // Names are unique per tenant only.
     await expect(
-      store().updateRole(TENANT_A, readers, { ...readers, name: 'auditors' }, [
+      store().updateRole(TENANT_A, readers, { ...readers, names: named('auditors') }, [
         roleChanged(readers.id, 'req', NOW),
       ]),
     ).resolves.toBe('updated');
@@ -512,6 +559,25 @@ describe('postgresAccessStore', () => {
 });
 
 describe('the roles and assignments tables', () => {
+  it.each([
+    ['no name in one language', { en: 'Readers', de: 'Leser' }],
+    ['an empty name', { ...named('Readers'), tr: '' }],
+    ['a name that is too long', { ...named('Readers'), de: 'x'.repeat(64) }],
+    ['null for a name', { ...named('Readers'), en: null }],
+    ['a number for a name', { ...named('Readers'), en: 7 }],
+    ['a list for its names', ['Readers']],
+  ])('refuse a role with %s', async (_case, names) => {
+    await expect(
+      withTenantTransaction(app(), TENANT_A, (client) =>
+        client.query(
+          `INSERT INTO roles (tenant_id, id, name, names, permissions, created_at)
+           VALUES ($1, gen_random_uuid(), 'broken', $2, ARRAY['demo.items.read'], now())`,
+          [TENANT_A, JSON.stringify(names)],
+        ),
+      ),
+    ).rejects.toThrow(/check constraint/);
+  });
+
   it.each([
     ['a two-dimensional array', "ARRAY[ARRAY['demo.items.read']]"],
     ['a NULL entry', 'ARRAY[NULL]::text[]'],

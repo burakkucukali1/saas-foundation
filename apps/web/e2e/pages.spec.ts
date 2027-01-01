@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { NORTH, signInAs, signInAsAlice, TWO_FACTOR_USER, unique } from './support.ts';
+import { named, NORTH, signInAs, signInAsAlice, TWO_FACTOR_USER, unique } from './support.ts';
 
 // What the app's pages have in common (docs/adr/0054), measured in the browser, and axe on the pages
 // and questions no other spec opens: a user without a workspace, an invitation, deleting a role.
@@ -131,7 +131,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const name = unique('question');
     const created = await alice.request.post(`/api/tenants/${NORTH.slug}/roles`, {
       headers: { origin: String(baseURL) },
-      data: { name, permissions: ['access.roles.read'] },
+      data: { names: named(name), permissions: ['access.roles.read'] },
     });
     expect(created.status()).toBe(201);
     const { id } = (await created.json()) as { id: string };

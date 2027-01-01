@@ -188,8 +188,6 @@
       "permissionCount": "{count, plural, one {# Berechtigung} other {# Berechtigungen}}",
       "create": {
         "title": "Neue Rolle",
-        "name": "Name",
-        "nameHint": "Kleinbuchstaben, Ziffern und Bindestriche, beginnend mit einem Buchstaben.",
         "submit": "Rolle anlegen",
         "submitting": "Wird angelegt …",
         "created": "Rolle angelegt.",
@@ -224,7 +222,21 @@
         "failed": "Die Rolle konnte nicht gespeichert werden.",
         "denied": "Sie können nur Rollen ändern, deren Berechtigungen Sie haben, und nur Berechtigungen vergeben, die Sie selbst haben."
       },
-      "permissionsOf": "Was die Rolle {name} erlaubt"
+      "permissionsOf": "Was die Rolle {name} erlaubt",
+      "form": {
+        "nameIn": "Name ({language})",
+        "names": "Name in jeder Sprache",
+        "nameHint": "Alle sehen den Namen in der Sprache, die sie verwenden. Höchstens 63 Zeichen.",
+        "sameAs": "Wie {language} übernehmen",
+        "incomplete": "braucht einen Namen",
+        "refused": "der Name ist nicht möglich",
+        "problems": {
+          "missing": "Geben Sie einen Namen ein.",
+          "invalid": "Höchstens 63 Zeichen, ohne Zeilenumbrüche oder unsichtbare Zeichen.",
+          "taken": "Es gibt schon eine Rolle mit diesem Namen."
+        },
+        "permissionsMissing": "Wählen Sie mindestens eine Berechtigung."
+      }
     },
     "plan": {
       "title": "Tarif",
@@ -558,5 +570,108 @@
     "description": "Der Tarif und das Abonnement von {tenant}.",
     "hiddenTitle": "Hier gibt es nichts zu sehen",
     "hidden": "Mit Ihrer Rolle können Sie den Tarif und das Abonnement nicht sehen."
+  },
+  "permissions": {
+    "other": "Weitere Berechtigung",
+    "otherArea": "Weitere",
+    "areas": {
+      "access": "Rollen",
+      "tenancy": "Mitglieder",
+      "sample": "Sample",
+      "entitlement": "Tarif und Nutzung",
+      "audit": "Aktivität",
+      "notification": "Benachrichtigungen",
+      "billing": "Abrechnung"
+    },
+    "codes": {
+      "access": {
+        "roles": {
+          "read": {
+            "label": "Rollen ansehen",
+            "description": "Die Rollen des Arbeitsbereichs ansehen und was jede erlaubt."
+          },
+          "manage": {
+            "label": "Rollen verwalten",
+            "description": "Rollen des Arbeitsbereichs anlegen, ändern und löschen."
+          }
+        },
+        "assignments": {
+          "read": {
+            "label": "Rollenverteilung ansehen",
+            "description": "Ansehen, welches Mitglied welche Rolle hat."
+          },
+          "manage": {
+            "label": "Mitgliedern Rollen geben",
+            "description": "Die Rolle eines Mitglieds ändern und mit einer Einladung eine Rolle anbieten."
+          }
+        }
+      },
+      "tenancy": {
+        "members": {
+          "read": {
+            "label": "Mitglieder ansehen",
+            "description": "Ansehen, wer zum Arbeitsbereich gehört, mit Namen und E-Mail-Adressen."
+          },
+          "manage": {
+            "label": "Mitglieder einladen und entfernen",
+            "description": "Einladungen senden, erneut senden und zurückziehen sowie Mitglieder entfernen."
+          }
+        }
+      },
+      "sample": {
+        "notes": {
+          "read": {
+            "label": "Notizen lesen",
+            "description": "Die Notizen des Arbeitsbereichs lesen."
+          },
+          "write": {
+            "label": "Notizen schreiben",
+            "description": "Notizen im Arbeitsbereich anlegen."
+          }
+        }
+      },
+      "entitlement": {
+        "entitlements": {
+          "read": {
+            "label": "Tarif und Nutzung ansehen",
+            "description": "Den Tarif des Arbeitsbereichs, seine Funktionen, Grenzen und die Nutzung ansehen."
+          }
+        },
+        "usage": {
+          "record": {
+            "label": "Nutzung erfassen",
+            "description": "Nutzung auf die Grenzen des Tarifs anrechnen."
+          }
+        }
+      },
+      "audit": {
+        "records": {
+          "read": {
+            "label": "Aktivität ansehen",
+            "description": "Ansehen, was im Arbeitsbereich wann geändert wurde."
+          }
+        }
+      },
+      "notification": {
+        "notifications": {
+          "read": {
+            "label": "Benachrichtigungen erhalten",
+            "description": "Die Benachrichtigungen des Arbeitsbereichs ansehen und per E-Mail erhalten."
+          }
+        }
+      },
+      "billing": {
+        "subscription": {
+          "read": {
+            "label": "Abrechnung ansehen",
+            "description": "Das Abonnement und die Rechnungen des Arbeitsbereichs ansehen."
+          },
+          "manage": {
+            "label": "Abrechnung verwalten",
+            "description": "Das Abonnement des Arbeitsbereichs abschließen, ändern, kündigen und fortsetzen."
+          }
+        }
+      }
+    }
   }
 }

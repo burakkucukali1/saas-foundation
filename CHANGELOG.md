@@ -14,6 +14,11 @@ Foundation changes that products copied from this repository may want to port (d
   - Changing the role of the only owner, or removing them, is refused before anything changes.
 - **Pages for members, roles and activity** (ADR 0058), in the settings of a workspace; the overview keeps the plan and the notifications. What a user may not do is not shown any more: a product's own controls can use the same gate, `<Can>`, below a `PermissionsProvider`, which only the settings of a workspace have so far. An open invitation can be sent again. The anchors `#members` and `#roles` are gone.
 - **Icon buttons in the members table** (ADR 0059), with tooltips; the role is changed in a dialog, and the owner's row offers nothing. `IconButton` is there for a product's own tables.
+- **Role names and permission labels in every language** (ADR 0060). Upgrading, in this order: replace every instance of the audit service; then migrate access and replace every instance of it; then the web app. In another order, role changes are refused by the audit service and end in its dead-letter queue.
+  - A role has a key that never changes and a name in English, German and Turkish. Existing roles keep their name as the key and as the name in every language; someone should edit them once.
+  - The API's `name` of a role is deprecated: use `names` and `key`.
+  - The app shows what a permission is called, never its code. A product's own permissions need a label and a description in `apps/web/messages` (a test says which are missing).
+  - New in `@workspace/ui`: `Tabs`.
 
 ## 1.0.0
 

@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { expect, test } from '@playwright/test';
-import { NORTH, signInAsAlice, unique } from './support.ts';
+import { named, NORTH, signInAsAlice, unique } from './support.ts';
 
 // Observability end to end (docs/adr/0017): the web app and the local services send traces and logs
 // to the local collector, which forwards them to Tempo and Loki. These tests read both back through
@@ -157,7 +157,7 @@ test('one request makes one trace across the web app, tenancy, access and a cons
 
   const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
     headers: { origin: String(baseURL), 'content-type': 'application/json' },
-    data: JSON.stringify({ name: unique('traced'), permissions: ['access.roles.read'] }),
+    data: JSON.stringify({ names: named(unique('traced')), permissions: ['access.roles.read'] }),
   });
   expect(created.status()).toBe(201);
   const { id: roleId } = (await created.json()) as { id: string };

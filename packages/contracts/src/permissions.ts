@@ -1,7 +1,11 @@
 // The permission catalog (docs/adr/0013): every permission any service checks, defined in code.
 // Roles are data (per tenant, in the access service) and refer to these keys; a key removed from
 // here makes every role that still names it show up as flagged, and it grants nothing any more.
+// The words people read for each key, in every language, are the web app's: `permissions` in
+// apps/web/messages (docs/adr/0060); a test there fails when a key has none.
 // Never use a removed key again for another meaning: those roles would grant it again unreviewed.
+
+import type { Locale } from './locales.ts';
 
 /** `<service>.<resource>.<action>`: the service that checks it comes first. */
 export const PERMISSION_KEY = /^[a-z][a-z0-9]{1,29}\.[a-z][a-z0-9-]{0,62}\.[a-z][a-z0-9-]{0,62}$/;
@@ -57,9 +61,21 @@ export function isPermission(value: string): value is Permission {
  * the catalog; provisioning gives it to a tenant's first user (Stage 8).
  */
 export const SYSTEM_ROLES = {
-  owner: { description: 'Everything in the tenant', permissions: PERMISSION_KEYS },
+  owner: {
+    names: { en: 'Owner', de: 'Inhaber', tr: 'Sahip' },
+    description: 'Everything in the tenant',
+    permissions: PERMISSION_KEYS,
+  },
 } as const satisfies Readonly<
-  Record<string, { readonly description: string; readonly permissions: readonly Permission[] }>
+  Record<
+    string,
+    {
+      /** What people call it, in every language (docs/adr/0060). */
+      readonly names: Readonly<Record<Locale, string>>;
+      readonly description: string;
+      readonly permissions: readonly Permission[];
+    }
+  >
 >;
 
 /**

@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (roles have a page; a reader sees no controls)
+- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (roles have a page; a reader sees no controls), [0060](0060-role-names-and-permission-labels-in-every-language.md) (the form has the names and the permissions' labels; 190 permissions at most)
 
 ## Context
 

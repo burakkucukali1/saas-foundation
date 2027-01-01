@@ -284,7 +284,7 @@ export async function deleteRole(tenant: Tenant, roleId: string): Promise<void> 
 export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
   const access = await client('access');
   const created = await access.request('POST', apiPath`/v1/tenants/${tenant.id}/roles`, {
-    body: { name: role.name, permissions: role.permissions },
+    body: { names: role.names, permissions: role.permissions },
     schema: roleSchema,
   });
   if (created === undefined) throw new ApiError(502);
@@ -292,14 +292,14 @@ export async function createRole(tenant: Tenant, role: NewRole): Promise<Role> {
 }
 
 /**
- * Replaces a tenant role's name and permissions (needs access.roles.manage, and both the old and
+ * Replaces a tenant role's names and permissions (needs access.roles.manage, and both the old and
  * the new permissions). The access service then tells the services caching its decisions
  * (access.role.changed.v1).
  */
 export async function updateRole(tenant: Tenant, roleId: string, role: NewRole): Promise<Role> {
   const access = await client('access');
   const updated = await access.request('PUT', apiPath`/v1/tenants/${tenant.id}/roles/${roleId}`, {
-    body: { name: role.name, permissions: role.permissions },
+    body: { names: role.names, permissions: role.permissions },
     schema: roleSchema,
   });
   if (updated === undefined) throw new ApiError(502);

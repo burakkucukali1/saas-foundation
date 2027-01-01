@@ -19,6 +19,7 @@ import {
   ASSIGNMENTS_READ,
   idSequence,
   MEMBER,
+  named,
   NOW,
   OTHER_TENANT,
   OWNER,
@@ -37,19 +38,22 @@ import { inMemoryAccessStore, type InMemoryAccessStore } from './support/in-memo
 
 const ADMINS: Role = {
   id: '0c0c0c0c-0000-4000-8000-00000000000c',
-  name: 'admins',
+  key: 'admins',
+  names: named('admins'),
   permissions: [ASSIGNMENTS_MANAGE, ASSIGNMENTS_READ, READ, ROLES_MANAGE, ROLES_READ],
   createdAt: NOW,
 };
 const LEGACY: Role = {
   id: '0d0d0d0d-0000-4000-8000-00000000000d',
-  name: 'legacy',
+  key: 'legacy',
+  names: named('legacy'),
   permissions: [READ, REMOVED],
   createdAt: NOW,
 };
 const OTHER_TENANT_ROLE: Role = {
   id: '0e0e0e0e-0000-4000-8000-00000000000e',
-  name: 'readers',
+  key: 'readers',
+  names: named('readers'),
   permissions: [READ],
   createdAt: NOW,
 };
@@ -113,9 +117,9 @@ describe('decisions', () => {
 describe('roles', () => {
   it('lists the tenant’s roles with the permissions the catalog no longer has flagged', async () => {
     const roles = (await access.listRoles(ADMIN, TENANT)).items;
-    expect(roles.map(({ name, unknownPermissions }) => ({ name, unknownPermissions }))).toEqual([
-      { name: 'admins', unknownPermissions: [] },
-      { name: 'legacy', unknownPermissions: [REMOVED] },
+    expect(roles.map(({ key, unknownPermissions }) => ({ key, unknownPermissions }))).toEqual([
+      { key: 'admins', unknownPermissions: [] },
+      { key: 'legacy', unknownPermissions: [REMOVED] },
     ]);
   });
 
@@ -140,12 +144,17 @@ describe('roles', () => {
     const role = await access.createRole(
       ADMIN,
       TENANT,
-      { name: 'readers', permissions: [READ] },
+      { names: named('readers'), permissions: [READ] },
       'req-1',
     );
-    expect(role).toMatchObject({ name: 'readers', permissions: [READ], unknownPermissions: [] });
-    expect((await access.listRoles(ADMIN, TENANT)).items.map((each) => each.name)).toContain(
-      'readers',
+    expect(role).toMatchObject({
+      key: 'readers-00000000',
+      names: named('readers'),
+      permissions: [READ],
+      unknownPermissions: [],
+    });
+    expect((await access.listRoles(ADMIN, TENANT)).items.map((each) => each.key)).toContain(
+      'readers-00000000',
     );
     expect(store.events).toEqual([
       {
@@ -156,7 +165,7 @@ describe('roles', () => {
         payload: {
           roleId: role.id,
           change: 'created',
-          after: { name: 'readers', permissions: [READ] },
+          after: { name: 'readers-00000000', names: named('readers'), permissions: [READ] },
         },
       },
     ]);
@@ -164,15 +173,17 @@ describe('roles', () => {
 
   it('refuses a role with a permission the caller does not hold (no escalation)', async () => {
     await expect(
-      access.createRole(ADMIN, TENANT, { name: 'writers', permissions: [WRITE] }, 'req-1'),
+      access.createRole(ADMIN, TENANT, { names: named('writers'), permissions: [WRITE] }, 'req-1'),
     ).rejects.toThrow(AccessDeniedError);
     expect(store.events).toEqual([]);
   });
 
-  it('refuses a second role of the same name', async () => {
-    await expect(
-      access.createRole(OWNER, TENANT, { name: 'admins', permissions: [READ] }, 'req-1'),
-    ).rejects.toThrow(AccessConflictError);
+  it('refuses a second role of the same name, in one language and in another case too', async () => {
+    for (const names of [named('admins'), { ...named('chiefs'), de: 'Admins' }]) {
+      await expect(
+        access.createRole(OWNER, TENANT, { names, permissions: [READ] }, 'req-1'),
+      ).rejects.toThrow(AccessConflictError);
+    }
   });
 
   it('refuses to delete a role with more than the caller holds (no escalation)', async () => {
@@ -180,7 +191,7 @@ describe('roles', () => {
       OWNER,
       TENANT,
       {
-        name: 'writers',
+        names: named('writers'),
         permissions: [WRITE],
       },
       'req-1',
@@ -214,7 +225,11 @@ describe('roles', () => {
           roleId: ADMINS.id,
           change: 'deleted',
           // Sorted, whatever the order the store holds them in.
-          before: { name: 'admins', permissions: [...ADMINS.permissions].sort() },
+          before: {
+            name: 'admins',
+            names: named('admins'),
+            permissions: [...ADMINS.permissions].sort(),
+          },
         },
       }),
     ]);
@@ -260,7 +275,7 @@ describe('roles', () => {
         payload: {
           roleId: LEGACY.id,
           change: 'deleted',
-          before: { name: 'legacy', permissions: [READ, REMOVED] },
+          before: { name: 'legacy', names: named('legacy'), permissions: [READ, REMOVED] },
         },
       }),
     ]);
@@ -273,7 +288,7 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       {
-        name: 'readers',
+        names: named('readers'),
         permissions: [READ],
       },
       'req-1',
@@ -287,12 +302,13 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       readers.id,
-      { name: 'writers', permissions: [WRITE, READ, WRITE] },
+      { names: named('writers'), permissions: [WRITE, READ, WRITE] },
       'req-7',
     );
     expect(edited).toMatchObject({
       id: readers.id,
-      name: 'writers',
+      key: readers.key,
+      names: named('writers'),
       permissions: [READ, WRITE],
       createdAt: readers.createdAt,
     });
@@ -311,8 +327,9 @@ describe('editing a role', () => {
         payload: {
           roleId: readers.id,
           change: 'updated',
-          before: { name: 'readers', permissions: [READ] },
-          after: { name: 'writers', permissions: [READ, WRITE] },
+          // The key stays when every name changes.
+          before: { name: readers.key, names: named('readers'), permissions: [READ] },
+          after: { name: readers.key, names: named('writers'), permissions: [READ, WRITE] },
         },
       }),
     ]);
@@ -323,7 +340,7 @@ describe('editing a role', () => {
       ADMIN,
       TENANT,
       {
-        name: 'readers',
+        names: named('readers'),
         permissions: [READ],
       },
       'req-1',
@@ -334,7 +351,7 @@ describe('editing a role', () => {
         ADMIN,
         TENANT,
         readers.id,
-        { name: 'readers', permissions: [READ, WRITE] },
+        { names: named('readers'), permissions: [READ, WRITE] },
         'r',
       ),
     ).rejects.toThrow(AccessDeniedError);
@@ -347,14 +364,20 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       {
-        name: 'writers',
+        names: named('writers'),
         permissions: [WRITE],
       },
       'req-1',
     );
     store.events.length = 0;
     await expect(
-      access.updateRole(ADMIN, TENANT, writers.id, { name: 'writers', permissions: [READ] }, 'r'),
+      access.updateRole(
+        ADMIN,
+        TENANT,
+        writers.id,
+        { names: named('writers'), permissions: [READ] },
+        'r',
+      ),
     ).rejects.toThrow(AccessDeniedError);
     expect((await store.findRole(TENANT, writers.id))?.permissions).toEqual([WRITE]);
     expect(store.events).toEqual([]);
@@ -366,7 +389,7 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       {
-        name: 'viewers',
+        names: named('viewers'),
         permissions: [READ, ROLES_READ],
       },
       'req-1',
@@ -377,18 +400,30 @@ describe('editing a role', () => {
     });
     store.events.length = 0;
     await expect(
-      access.updateRole(MEMBER, TENANT, viewers.id, { name: 'viewers', permissions: [READ] }, 'r'),
+      access.updateRole(
+        MEMBER,
+        TENANT,
+        viewers.id,
+        { names: named('viewers'), permissions: [READ] },
+        'r',
+      ),
     ).rejects.toThrow(AccessDeniedError);
     expect(store.events).toEqual([]);
     await expect(
-      access.updateRole(STRANGER, TENANT, ADMINS.id, { name: 'x', permissions: [READ] }, 'r'),
+      access.updateRole(
+        STRANGER,
+        TENANT,
+        ADMINS.id,
+        { names: named('x'), permissions: [READ] },
+        'r',
+      ),
     ).rejects.toThrow(AccessDeniedError);
     await expect(
       access.updateRole(
         ADMIN,
         OTHER_TENANT,
         OTHER_TENANT_ROLE.id,
-        { name: 'x', permissions: [READ] },
+        { names: named('x'), permissions: [READ] },
         'r',
       ),
     ).rejects.toThrow(AccessDeniedError);
@@ -396,7 +431,13 @@ describe('editing a role', () => {
 
   it('refuses a name another role of the tenant has', async () => {
     await expect(
-      access.updateRole(OWNER, TENANT, LEGACY.id, { name: 'admins', permissions: [READ] }, 'r'),
+      access.updateRole(
+        OWNER,
+        TENANT,
+        LEGACY.id,
+        { names: named('admins'), permissions: [READ] },
+        'r',
+      ),
     ).rejects.toThrow(AccessConflictError);
     expect(store.events).toEqual([]);
   });
@@ -407,17 +448,17 @@ describe('editing a role', () => {
         OWNER,
         TENANT,
         OTHER_TENANT_ROLE.id,
-        { name: 'x', permissions: [READ] },
+        { names: named('x'), permissions: [READ] },
         'r',
       ),
     ).rejects.toThrow(NotFoundError);
-    expect((await store.findRole(OTHER_TENANT, OTHER_TENANT_ROLE.id))?.name).toBe('readers');
+    expect((await store.findRole(OTHER_TENANT, OTHER_TENANT_ROLE.id))?.key).toBe('readers');
     await expect(
       access.updateRole(
         OWNER,
         TENANT,
         '00000000-0000-4000-8000-0000000000ff',
-        { name: 'x', permissions: [READ] },
+        { names: named('x'), permissions: [READ] },
         'r',
       ),
     ).rejects.toThrow(NotFoundError);
@@ -429,7 +470,7 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       ADMINS.id,
-      { name: 'admins', permissions: [...ADMINS.permissions].reverse() },
+      { names: named('admins'), permissions: [...ADMINS.permissions].reverse() },
       'r',
     );
     expect(same.permissions).toEqual(ADMINS.permissions);
@@ -445,7 +486,13 @@ describe('editing a role', () => {
       newId: idSequence(),
     });
     await expect(
-      stale.updateRole(OWNER, TENANT, ADMINS.id, { name: 'renamed', permissions: [READ] }, 'r'),
+      stale.updateRole(
+        OWNER,
+        TENANT,
+        ADMINS.id,
+        { names: named('renamed'), permissions: [READ] },
+        'r',
+      ),
     ).rejects.toThrow(AccessConflictError);
     expect((await store.findRole(TENANT, ADMINS.id))?.permissions).toEqual(ADMINS.permissions);
     expect(store.events).toEqual([]);
@@ -457,7 +504,7 @@ describe('editing a role', () => {
       OWNER,
       TENANT,
       LEGACY.id,
-      { name: LEGACY.name, permissions: [READ] },
+      { names: LEGACY.names, permissions: [READ] },
       'r',
     );
     expect(cleaned).toMatchObject({ permissions: [READ], unknownPermissions: [] });
@@ -468,8 +515,8 @@ describe('editing a role', () => {
         payload: {
           roleId: LEGACY.id,
           change: 'updated',
-          before: { name: 'legacy', permissions: [READ, REMOVED] },
-          after: { name: 'legacy', permissions: [READ] },
+          before: { name: 'legacy', names: named('legacy'), permissions: [READ, REMOVED] },
+          after: { name: 'legacy', names: named('legacy'), permissions: [READ] },
         },
       }),
     ]);
@@ -477,9 +524,10 @@ describe('editing a role', () => {
 
   it('checks the new name and permissions as for a new role', async () => {
     for (const input of [
-      { name: 'Bad Name', permissions: [READ] },
-      { name: 'empty', permissions: [] },
-      { name: 'unknown', permissions: [REMOVED] },
+      { names: named(' '), permissions: [READ] },
+      { names: { en: 'English only' }, permissions: [READ] },
+      { names: named('empty'), permissions: [] },
+      { names: named('unknown'), permissions: [REMOVED] },
     ]) {
       await expect(access.updateRole(OWNER, TENANT, ADMINS.id, input, 'r')).rejects.toThrow(
         AccessRuleError,
@@ -543,7 +591,7 @@ describe('assignments', () => {
       OWNER,
       TENANT,
       {
-        name: 'managers',
+        names: named('managers'),
         permissions: [ASSIGNMENTS_MANAGE],
       },
       'req-1',
@@ -552,7 +600,7 @@ describe('assignments', () => {
       OWNER,
       TENANT,
       {
-        name: 'readers',
+        names: named('readers'),
         permissions: [READ],
       },
       'req-1',
@@ -589,7 +637,7 @@ describe('assignments', () => {
       OWNER,
       TENANT,
       {
-        name: 'managers',
+        names: named('managers'),
         permissions: [ASSIGNMENTS_MANAGE, READ],
       },
       'req-1',
@@ -761,22 +809,29 @@ describe('the one owner (docs/adr/0057)', () => {
   );
 
   it('refuses a tenant role that takes the name of a system role, new or renamed', async () => {
-    const input = { name: 'owner', permissions: [READ] };
-    await expect(access.createRole(OWNER, TENANT, input, 'r')).rejects.toMatchObject({
-      name: 'AccessConflictError',
-      reason: 'name-taken',
-    });
+    const input = { names: named('owner'), permissions: [READ] };
+    const inTurkish = { ...input, names: { ...named('keepers'), tr: 'SAHİP' } };
+    for (const taken of [input, inTurkish, { ...input, names: named('Owner') }]) {
+      await expect(access.createRole(OWNER, TENANT, taken, 'r')).rejects.toMatchObject({
+        name: 'AccessConflictError',
+        reason: 'name-taken',
+      });
+    }
     await expect(access.updateRole(OWNER, TENANT, ADMINS.id, input, 'r')).rejects.toMatchObject({
       reason: 'name-taken',
     });
     // One named so before the rule gets another name with its next edit.
-    await store.addRole(TENANT, { ...LEGACY, id: PLAIN_ROLE, name: 'owner' }, seedEvent);
+    await store.addRole(
+      TENANT,
+      { ...LEGACY, id: PLAIN_ROLE, key: 'owner', names: named('owner') },
+      seedEvent,
+    );
     await expect(access.updateRole(OWNER, TENANT, PLAIN_ROLE, input, 'r')).rejects.toMatchObject({
       reason: 'name-taken',
     });
     await expect(
-      access.updateRole(OWNER, TENANT, PLAIN_ROLE, { ...input, name: 'keepers' }, 'r'),
-    ).resolves.toMatchObject({ name: 'keepers' });
+      access.updateRole(OWNER, TENANT, PLAIN_ROLE, { ...input, names: named('keepers') }, 'r'),
+    ).resolves.toMatchObject({ key: 'owner', names: named('keepers') });
   });
 });
 
@@ -795,7 +850,7 @@ describe('a member without a role (docs/adr/0057)', () => {
   });
 
   it('may change nothing', async () => {
-    const role = { name: 'helpers', permissions: [ROLES_READ] };
+    const role = { names: named('helpers'), permissions: [ROLES_READ] };
     const attempts = [
       access.createRole(MEMBER, TENANT, role, 'r'),
       access.updateRole(MEMBER, TENANT, LEGACY.id, role, 'r'),
@@ -815,7 +870,13 @@ describe('a member without a role (docs/adr/0057)', () => {
 
   it('may not delete or take away a role either that holds only what every member may do', async () => {
     // No escalation would allow it: only the missing permission refuses.
-    const role: Role = { ...LEGACY, id: PLAIN_ROLE, name: 'plain', permissions: [ROLES_READ] };
+    const role: Role = {
+      ...LEGACY,
+      id: PLAIN_ROLE,
+      key: 'plain',
+      names: named('plain'),
+      permissions: [ROLES_READ],
+    };
     await store.addRole(TENANT, role, seedEvent);
     const assignment = 'a0000000-0000-4000-8000-000000000040';
     await assign(TENANT, assignment, ADMIN, { kind: 'tenant', roleId: PLAIN_ROLE });

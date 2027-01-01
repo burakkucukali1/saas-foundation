@@ -26,6 +26,7 @@ if (!isMessages(parsed)) throw new Error('messages/en.json is not an object');
 const messages = parsed;
 
 vi.mock('next-intl/server', () => ({
+  getLocale: () => Promise.resolve('en'),
   getTranslations: (namespace: string) =>
     Promise.resolve(createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' })),
   getFormatter: () => Promise.resolve(createFormatter({ locale: 'en', timeZone: 'UTC' })),

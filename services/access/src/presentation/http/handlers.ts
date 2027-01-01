@@ -3,7 +3,7 @@
 // The caller is the verified access token's subject (requireAuthentication), never a request value.
 import { randomUUID } from 'node:crypto';
 import { principalOf, requireCallingService } from '@workspace/auth';
-import { SYSTEM_ROLE_KEYS, SYSTEM_ROLES } from '@workspace/contracts';
+import { DEFAULT_LOCALE, SYSTEM_ROLE_KEYS, SYSTEM_ROLES } from '@workspace/contracts';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import {
@@ -24,7 +24,9 @@ import type {
 function roleJson(role: RoleView): z.input<typeof roleSchema> {
   return {
     id: role.id,
-    name: role.name,
+    key: role.key,
+    names: { ...role.names },
+    name: role.names[DEFAULT_LOCALE] ?? role.key,
     permissions: [...role.permissions],
     unknownPermissions: [...role.unknownPermissions],
     createdAt: role.createdAt.toISOString(),
@@ -77,6 +79,7 @@ function correlationId(): string {
 
 const systemRoles = SYSTEM_ROLE_KEYS.map((key) => ({
   key,
+  names: { ...SYSTEM_ROLES[key].names },
   description: SYSTEM_ROLES[key].description,
   permissions: [...SYSTEM_ROLES[key].permissions],
 }));

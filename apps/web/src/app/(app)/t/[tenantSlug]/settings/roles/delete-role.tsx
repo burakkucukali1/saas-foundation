@@ -14,8 +14,9 @@ import {
   Button,
 } from '@workspace/ui';
 import { apiPath } from '@workspace/web-core';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { roleName } from '../../../../../../lib/role-name.ts';
 import { rolesQueryKey, type Role } from '../../../../../../lib/tenant-schemas.ts';
 import { useToasts } from '../../../../../_shell/use-toasts.ts';
 import { bff } from '../../bff.ts';
@@ -31,7 +32,7 @@ export function DeleteRole({
   const t = useTranslations('tenant.roles.delete');
   const toasts = useToasts();
   const queryClient = useQueryClient();
-  const { name } = role;
+  const name = roleName(role, useLocale());
   const remove = useMutation({
     mutationFn: () => bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/roles/${role.id}`),
     onSuccess: () => {

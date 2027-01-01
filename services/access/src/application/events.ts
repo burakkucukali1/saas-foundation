@@ -2,12 +2,7 @@
 // forget cached decisions, and the audit trail what changed. The types and payloads are the
 // contract in @workspace/contracts (access-v1.ts, access-v2.ts); a test keeps these in step with it.
 import { z } from 'zod';
-import {
-  MAX_ROLE_PERMISSIONS,
-  PERMISSION_KEY_FORM,
-  ROLE_NAME,
-  type Role,
-} from '../domain/access.ts';
+import { PERMISSION_KEY_FORM, ROLE_KEY, MAX_ROLE_NAME, type Role } from '../domain/access.ts';
 
 export const ASSIGNMENTS_CHANGED = 'access.assignments.changed.v1';
 export const ROLE_CHANGED = 'access.role.changed.v1';
@@ -74,8 +69,10 @@ export const ROLE_CHANGED_V2 = 'access.role.changed.v2';
 
 /** The same rules as roleState in @workspace/contracts (access-v2.ts); a test keeps them equal. */
 const roleState = z.strictObject({
-  name: z.string().regex(ROLE_NAME),
-  permissions: z.array(z.string().regex(PERMISSION_KEY_FORM)).min(1).max(MAX_ROLE_PERMISSIONS),
+  name: z.string().regex(ROLE_KEY),
+  names: z.record(z.string().regex(/^[a-z]{2}$/), z.string().min(1).max(MAX_ROLE_NAME)).optional(),
+  // More than MAX_ROLE_PERMISSIONS: a role of before docs/adr/0060 may hold 200.
+  permissions: z.array(z.string().regex(PERMISSION_KEY_FORM)).min(1).max(200),
 });
 
 export const roleChangedV2Payload = z.discriminatedUnion('change', [
@@ -89,9 +86,9 @@ export const roleChangedV2Payload = z.discriminatedUnion('change', [
   z.strictObject({ roleId: z.uuid(), change: z.literal('deleted'), before: roleState }),
 ]);
 
-/** A role's name and permissions, sorted, the only facts of it the event carries. */
-function stateOf(role: Role): { name: string; permissions: string[] } {
-  return { name: role.name, permissions: [...role.permissions].sort() };
+/** A role's key, names and permissions, sorted: the only facts of it the event carries. */
+function stateOf(role: Role): z.input<typeof roleState> {
+  return { name: role.key, names: { ...role.names }, permissions: [...role.permissions].sort() };
 }
 
 function payloadOf(change: RoleChange): unknown {

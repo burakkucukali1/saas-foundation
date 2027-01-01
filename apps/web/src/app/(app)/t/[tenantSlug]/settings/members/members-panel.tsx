@@ -12,7 +12,7 @@ import {
   CardTitle,
 } from '@workspace/ui';
 import { apiPath } from '@workspace/web-core';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { roleChoices } from '../../../../../../lib/member-form.ts';
 import { membersQueryKey, membersSchema } from '../../../../../../lib/tenant-schemas.ts';
@@ -38,13 +38,14 @@ export function MembersPanel({
   readonly you: string;
 }): ReactNode {
   const t = useTranslations('tenant.members');
+  const locale = useLocale();
   const members = useQuery({
     queryKey: membersQueryKey(tenantSlug),
     queryFn: () => bff().get(apiPath`/api/tenants/${tenantSlug}/members`, membersSchema),
   });
   // The same query as the roles page's: the role names and the roles that can be given.
   const roles = useRoles(tenantSlug);
-  const choices = roles.data === undefined ? [] : roleChoices(roles.data);
+  const choices = roles.data === undefined ? [] : roleChoices(roles.data, locale);
 
   return (
     <>

@@ -188,8 +188,6 @@
       "permissionCount": "{count, plural, one {# permission} other {# permissions}}",
       "create": {
         "title": "New role",
-        "name": "Name",
-        "nameHint": "Lowercase letters, digits and hyphens, starting with a letter.",
         "submit": "Create role",
         "submitting": "Creating…",
         "created": "Role created.",
@@ -224,7 +222,21 @@
         "failed": "The role could not be saved.",
         "denied": "You can only change roles whose permissions you hold, and only give permissions you hold yourself."
       },
-      "permissionsOf": "What the role {name} allows"
+      "permissionsOf": "What the role {name} allows",
+      "form": {
+        "nameIn": "Name ({language})",
+        "names": "Name in every language",
+        "nameHint": "People see the name in the language they use. Up to 63 characters.",
+        "sameAs": "Use the same as {language}",
+        "incomplete": "needs a name",
+        "refused": "the name cannot be used",
+        "problems": {
+          "missing": "Enter a name.",
+          "invalid": "Use up to 63 characters, without line breaks or invisible characters.",
+          "taken": "There is already a role with this name."
+        },
+        "permissionsMissing": "Choose at least one permission."
+      }
     },
     "plan": {
       "title": "Plan",
@@ -558,5 +570,108 @@
     "description": "The plan and the subscription of {tenant}.",
     "hiddenTitle": "Nothing to see here",
     "hidden": "Your role does not allow you to see the plan and the subscription."
+  },
+  "permissions": {
+    "other": "Another permission",
+    "otherArea": "More",
+    "areas": {
+      "access": "Roles",
+      "tenancy": "Members",
+      "sample": "Sample",
+      "entitlement": "Plan and usage",
+      "audit": "Activity",
+      "notification": "Notifications",
+      "billing": "Billing"
+    },
+    "codes": {
+      "access": {
+        "roles": {
+          "read": {
+            "label": "See roles",
+            "description": "See the roles of the workspace and what each one allows."
+          },
+          "manage": {
+            "label": "Manage roles",
+            "description": "Create, change and delete the roles of the workspace."
+          }
+        },
+        "assignments": {
+          "read": {
+            "label": "See who has which role",
+            "description": "See which role each member has."
+          },
+          "manage": {
+            "label": "Give roles to members",
+            "description": "Change the role of a member, and offer a role with an invitation."
+          }
+        }
+      },
+      "tenancy": {
+        "members": {
+          "read": {
+            "label": "See members",
+            "description": "See who belongs to the workspace, with names and email addresses."
+          },
+          "manage": {
+            "label": "Invite and remove members",
+            "description": "Send, repeat and cancel invitations, and remove members."
+          }
+        }
+      },
+      "sample": {
+        "notes": {
+          "read": {
+            "label": "Read notes",
+            "description": "Read the notes of the workspace."
+          },
+          "write": {
+            "label": "Write notes",
+            "description": "Create notes in the workspace."
+          }
+        }
+      },
+      "entitlement": {
+        "entitlements": {
+          "read": {
+            "label": "See plan and usage",
+            "description": "See the plan of the workspace, its features, its limits and how much is used."
+          }
+        },
+        "usage": {
+          "record": {
+            "label": "Record usage",
+            "description": "Count usage against the limits of the plan."
+          }
+        }
+      },
+      "audit": {
+        "records": {
+          "read": {
+            "label": "See activity",
+            "description": "See what was changed in the workspace, and when."
+          }
+        }
+      },
+      "notification": {
+        "notifications": {
+          "read": {
+            "label": "Get notifications",
+            "description": "See the notifications of the workspace, and get them by email."
+          }
+        }
+      },
+      "billing": {
+        "subscription": {
+          "read": {
+            "label": "See billing",
+            "description": "See the subscription and the invoices of the workspace."
+          },
+          "manage": {
+            "label": "Manage billing",
+            "description": "Start, change, cancel and resume the subscription of the workspace."
+          }
+        }
+      }
+    }
   }
 }

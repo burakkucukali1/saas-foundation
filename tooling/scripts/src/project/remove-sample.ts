@@ -2,6 +2,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { CATALOG_FILE, updateCatalog, withoutServicePermissions } from '../service/catalog.ts';
+import { removePermissionMessages } from '../service/permission-messages.ts';
 import { TEMPLATE_MODULES, unlinkTemplateModules } from '../service/template-link.ts';
 import { SAMPLE } from '../service/template.ts';
 
@@ -54,8 +55,9 @@ export function withoutSampleBlocks(text: string): string {
 
 /**
  * Deletes the samples that exist, then their parent folders when that leaves them empty, and the
- * sample's permissions from the catalog and its blocks from SAMPLE_BLOCK_FILES. Returns what it removed (paths relative, posix style);
- * empty when there was nothing to remove.
+ * sample's permissions from the catalog, their labels from the web app's messages, and its blocks
+ * from SAMPLE_BLOCK_FILES. Returns what it removed (paths relative, posix style); empty when there
+ * was nothing to remove.
  */
 export function removeSamples(root: string): string[] {
   const removed: string[] = [];
@@ -74,6 +76,9 @@ export function removeSamples(root: string): string[] {
   if (unlinkTemplateModules(root)) removed.push(`${TEMPLATE_MODULES} (link)`);
   if (updateCatalog(root, (source) => withoutServicePermissions(source, SAMPLE.name))) {
     removed.push(SAMPLE_PERMISSIONS);
+  }
+  for (const file of removePermissionMessages(root, SAMPLE.name)) {
+    removed.push(`${file} (the ${SAMPLE.name} permissions)`);
   }
   for (const relative of SAMPLE_BLOCK_FILES) {
     const file = path.join(root, relative);

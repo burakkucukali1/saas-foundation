@@ -4,13 +4,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
 import { apiPath } from '@workspace/web-core';
 import { useTranslations } from 'next-intl';
-import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { failureReason } from '../../../../../../lib/failure.ts';
-import { canSubmit } from '../../../../../../lib/role-form.ts';
+import { useId, useState, type ReactNode } from 'react';
 import { roleSchema, rolesQueryKey, type NewRole } from '../../../../../../lib/tenant-schemas.ts';
 import { useToasts } from '../../../../../_shell/use-toasts.ts';
 import { bff } from '../../bff.ts';
-import { RoleFields } from './role-fields.tsx';
+import { RoleForm } from './role-form.tsx';
 import { useRoles } from './use-roles.ts';
 
 /**
@@ -20,13 +18,12 @@ import { useRoles } from './use-roles.ts';
  */
 export function NewRoleCard({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
   const t = useTranslations('tenant.roles.create');
-  const reasons = useTranslations('errors.reasons');
   const toasts = useToasts();
   const queryClient = useQueryClient();
   const roles = useRoles(tenantSlug);
   const titleId = useId();
-  const [name, setName] = useState('');
-  const [chosen, setChosen] = useState<string[]>([]);
+  // A role that was made leaves an empty form: a new one, by its key.
+  const [made, setMade] = useState(0);
 
   const create = useMutation({
     mutationFn: (role: NewRole) =>
@@ -34,25 +31,16 @@ export function NewRoleCard({ tenantSlug }: { readonly tenantSlug: string }): Re
         body: role,
         schema: roleSchema,
       }),
-    onSuccess: async () => {
+    onSuccess: () => {
       toasts.success(t('created'));
-      setName('');
-      setChosen([]);
-      await queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) });
+      setMade((count) => count + 1);
     },
     onError: (error) => {
-      // A taken name is said at the field.
-      if (failureReason(error) === 'nameTaken') return;
       toasts.failure(error, t('failed'), { denied: t('denied') });
     },
+    // Also after a refusal: with the roles as they are now, the form says which name is taken.
+    onSettled: () => queryClient.invalidateQueries({ queryKey: rolesQueryKey(tenantSlug) }),
   });
-  const taken = create.isError && failureReason(create.error) === 'nameTaken';
-
-  function submit(event: SyntheticEvent<HTMLFormElement>): void {
-    event.preventDefault();
-    if (!canSubmit(name, chosen)) return;
-    create.mutate({ name, permissions: chosen });
-  }
 
   if (roles.data === undefined) return null;
   return (
@@ -62,29 +50,21 @@ export function NewRoleCard({ tenantSlug }: { readonly tenantSlug: string }): Re
         <CardDescription>{t('description')}</CardDescription>
       </CardHeader>
       <CardContent>
-        <form
+        <RoleForm
+          key={made}
           className="flex flex-col gap-4"
-          onSubmit={submit}
-          noValidate
-          aria-labelledby={titleId}
+          labelledBy={titleId}
+          roles={roles.data}
+          onRole={(role) => {
+            if (!create.isPending) create.mutate(role);
+          }}
         >
-          <RoleFields
-            name={name}
-            onName={(next) => {
-              if (create.isError) create.reset();
-              setName(next);
-            }}
-            nameProblem={taken ? reasons('nameTaken') : undefined}
-            permissions={roles.data.permissions}
-            chosen={chosen}
-            onChosen={setChosen}
-          />
           <div>
-            <Button type="submit" disabled={create.isPending || !canSubmit(name, chosen)}>
+            <Button type="submit" disabled={create.isPending}>
               {create.isPending ? t('submitting') : t('submit')}
             </Button>
           </div>
-        </form>
+        </RoleForm>
       </CardContent>
     </Card>
   );

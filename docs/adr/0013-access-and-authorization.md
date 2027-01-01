@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-16
-- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner), docs/adr/0034 (a service's own identity as a second kind of caller; access's service-only operation checks it in presentation), docs/adr/0036 (`access.role.changed.v2` next to version 1, also for a new role; deleting a role is compare-and-set), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`)
+- Amended by: docs/adr/0017 (the decision-cache listener traces access events; its queues are not scraped), docs/adr/0023 (tenant roles are edited as a whole, with compare-and-set; the roles list carries the whole permission catalog), docs/adr/0024 (`tenancy.members.read` and `tenancy.members.manage`; members other than the owner), docs/adr/0034 (a service's own identity as a second kind of caller; access's service-only operation checks it in presentation), docs/adr/0036 (`access.role.changed.v2` next to version 1, also for a new role; deleting a role is compare-and-set), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`), [0060](0060-role-names-and-permission-labels-in-every-language.md) (a role has a key and a name per language)
 
 ## Context
 

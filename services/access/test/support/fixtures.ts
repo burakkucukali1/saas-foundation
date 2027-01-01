@@ -1,4 +1,4 @@
-import type { Catalog } from '../../src/domain/access.ts';
+import type { Catalog, RoleNames } from '../../src/domain/access.ts';
 
 // Fictional catalog, tenants and users for the unit tests. The real catalog lives in
 // @workspace/contracts; these tests must not change when it grows.
@@ -24,7 +24,12 @@ export const CATALOG_PERMISSIONS = [
   ASSIGNMENTS_MANAGE,
 ] as const;
 
+/** A role's names: the same in every language, as a role of before docs/adr/0060 has them. */
+export const named = (name: string): RoleNames => ({ en: name, de: name, tr: name });
+
 export const testCatalog: Catalog = {
+  locales: () => ['en', 'de', 'tr'],
+  systemRoleNames: () => [{ en: 'Owner', de: 'Inhaber', tr: 'Sahip' }],
   isPermission: (key) => (CATALOG_PERMISSIONS as readonly string[]).includes(key),
   permissions: () => CATALOG_PERMISSIONS,
   memberPermissions: () => [ROLES_READ, ASSIGNMENTS_READ],
