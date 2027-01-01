@@ -99,10 +99,10 @@ describe('the migration that confirms the members of before', () => {
     expect(events.filter((event) => event.tenant_id === BOREAS.id)).toHaveLength(1);
     expect(payloads.every((each) => each.version > reserved)).toBe(true);
 
-    expect(await store.remove(ATLAS.id, BOB, reserved, 'r', NOW)).toBe(false);
+    expect(await store.remove(ATLAS.id, BOB, ALICE, reserved, 'r', NOW)).toBe(false);
     expect(await store.has(ATLAS.id, BOB)).toBe(true);
     const next = await store.nextVersion(ATLAS.id);
-    expect(await store.remove(ATLAS.id, BOB, next, 'r', NOW)).toBe(true);
+    expect(await store.remove(ATLAS.id, BOB, ALICE, next, 'r', NOW)).toBe(true);
     // Every table is under forced row-level security again (docs/adr/0011).
     expect(await rowSecurityProblems(pool)).toEqual([]);
   });

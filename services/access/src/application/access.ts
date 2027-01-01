@@ -26,7 +26,14 @@ import {
   type RoleRef,
   type Scope,
 } from '../domain/access.ts';
-import { assignmentsChanged, roleChanged, roleChangedV2, type OutgoingEvent } from './events.ts';
+import {
+  assignmentsChanged,
+  assignmentsChangedV2,
+  roleChanged,
+  roleChangedV2,
+  type NamedRole,
+  type OutgoingEvent,
+} from './events.ts';
 import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type SubjectGrants } from './grants.ts';
 
 /**
@@ -74,7 +81,11 @@ export interface AccessStore {
    * more) in this tenant. The reservation and the assignment lock the subject's row, so one of the
    * two waits for the other and sees its result.
    */
-  addAssignment(tenantId: string, assignment: Assignment, event: OutgoingEvent): Promise<void>;
+  addAssignment(
+    tenantId: string,
+    assignment: Assignment,
+    events: readonly OutgoingEvent[],
+  ): Promise<void>;
   /**
    * Reserves the subject's removal from the tenant at membership `version` (docs/adr/0031): until
    * a membership event with this version or a later one, no assignment is given to it. 'holds-roles'
@@ -86,7 +97,11 @@ export interface AccessStore {
    * Deletes the assignment, unless it is the tenant's last tenant-wide owner: the check and the
    * delete are one transaction, so two owners removing each other cannot both succeed.
    */
-  removeAssignment(tenantId: string, id: string, event: OutgoingEvent): Promise<RemoveResult>;
+  removeAssignment(
+    tenantId: string,
+    id: string,
+    events: readonly OutgoingEvent[],
+  ): Promise<RemoveResult>;
 }
 
 export type RemoveResult = 'removed' | 'missing' | 'last-owner';
@@ -247,32 +262,40 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     throw new AccessConflictError('A system role has one of these names.', 'name-taken');
   }
 
-  async function rolePermissionsOf(tenantId: string, role: RoleRef): Promise<readonly string[]> {
+  async function roleOf(
+    tenantId: string,
+    role: RoleRef,
+  ): Promise<NamedRole & Pick<Role, 'permissions'>> {
     if (role.kind === 'system') {
       const permissions = catalog.systemRolePermissions(role.key);
       if (permissions === undefined) throw new NotFoundError(`System role ${role.key}`);
-      return permissions;
+      const names = catalog.systemRoles().find((each) => each.key === role.key)?.names;
+      return { key: role.key, names, permissions };
     }
     const found = await store.findRole(tenantId, role.roleId);
     if (found === undefined) throw new NotFoundError(`Role ${role.roleId}`);
-    return found.permissions;
+    return found;
   }
 
-  /** Throws unless the caller may give the role for the scope: the one rule of every way to do it. */
+  /**
+   * The role, if the caller may give it for the scope; throws otherwise: the one rule of every way to
+   * do it.
+   */
   async function requireMayAssign(
     caller: string,
     tenantId: string,
     role: RoleRef,
     scope: Scope,
-  ): Promise<void> {
+  ): Promise<NamedRole> {
     // Before the role is read: a caller without the permission does not learn which roles exist.
     const grants = await requireTenantPermission(
       caller,
       tenantId,
       ACCESS_PERMISSIONS.assignmentsManage,
     );
-    const permissions = await rolePermissionsOf(tenantId, role);
-    if (!mayAssign(grants, role, permissions, scope, catalog)) throw new AccessDeniedError();
+    const found = await roleOf(tenantId, role);
+    if (!mayAssign(grants, role, found.permissions, scope, catalog)) throw new AccessDeniedError();
+    return found;
   }
 
   function view(role: Role): RoleView {
@@ -316,7 +339,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       await store.addRole(
         tenantId,
         role,
-        roleChangedV2({ change: 'created', after: role }, correlationId, now),
+        roleChangedV2({ change: 'created', after: role }, caller, correlationId, now),
       );
       return view(role);
     },
@@ -335,7 +358,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const now = dependencies.clock();
       const result = await store.removeRole(tenantId, role, [
         roleChanged(roleId, correlationId, now),
-        roleChangedV2({ change: 'deleted', before: role }, correlationId, now),
+        roleChangedV2({ change: 'deleted', before: role }, caller, correlationId, now),
       ]);
       if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
       if (result === 'stale') {
@@ -364,7 +387,12 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const now = dependencies.clock();
       const result = await store.updateRole(tenantId, existing, edited, [
         roleChanged(roleId, correlationId, now),
-        roleChangedV2({ change: 'updated', before: existing, after: edited }, correlationId, now),
+        roleChangedV2(
+          { change: 'updated', before: existing, after: edited },
+          caller,
+          correlationId,
+          now,
+        ),
       ]);
       if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
       if (result === 'stale') {
@@ -388,14 +416,13 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     },
 
     async createAssignment(caller, tenantId, input, correlationId) {
-      await requireMayAssign(caller, tenantId, input.role, input.scope);
+      const role = await requireMayAssign(caller, tenantId, input.role, input.scope);
       const now = dependencies.clock();
       const assignment: Assignment = { id: dependencies.newId(), ...input, createdAt: now };
-      await store.addAssignment(
-        tenantId,
-        assignment,
+      await store.addAssignment(tenantId, assignment, [
         assignmentsChanged(input.subject, correlationId, now),
-      );
+        assignmentsChangedV2({ change: 'given', assignment, role }, caller, correlationId, now),
+      ]);
       return assignment;
     },
 
@@ -408,21 +435,21 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const assignment = await store.findAssignment(tenantId, assignmentId);
       if (assignment === undefined) throw new NotFoundError(`Assignment ${assignmentId}`);
       // Taking a role away needs the same as giving it: otherwise a manager could strip an owner.
-      const permissions = await rolePermissionsOf(tenantId, assignment.role).catch(
-        (error: unknown) => {
-          // A system role the catalog dropped grants nothing; it may go.
-          if (error instanceof NotFoundError) return [];
-          throw error;
-        },
-      );
-      if (!mayHandOver(grants, permissions, assignment.scope, catalog)) {
+      const role = await roleOf(tenantId, assignment.role).catch((error: unknown) => {
+        // A system role the catalog dropped grants nothing; it may go.
+        if (error instanceof NotFoundError && assignment.role.kind === 'system') {
+          return { key: assignment.role.key, permissions: [] };
+        }
+        throw error;
+      });
+      if (!mayHandOver(grants, role.permissions, assignment.scope, catalog)) {
         throw new AccessDeniedError();
       }
-      const result = await store.removeAssignment(
-        tenantId,
-        assignmentId,
-        assignmentsChanged(assignment.subject, correlationId, dependencies.clock()),
-      );
+      const now = dependencies.clock();
+      const result = await store.removeAssignment(tenantId, assignmentId, [
+        assignmentsChanged(assignment.subject, correlationId, now),
+        assignmentsChangedV2({ change: 'taken', assignment, role }, caller, correlationId, now),
+      ]);
       if (result === 'last-owner') {
         throw new AccessConflictError('The tenant’s last owner cannot be removed.', 'last-owner');
       }

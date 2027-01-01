@@ -58,6 +58,8 @@ export interface RecordedEvent {
   readonly tenantId: string;
   readonly subject: string;
   readonly correlationId: string;
+  /** Who removed the member. */
+  readonly removedBy?: string;
   /** The version a removal event carries: the one its removal was reserved at. */
   readonly version?: number;
   /** The role the accepted invitation offered, and who offered it. */
@@ -120,14 +122,21 @@ export function inMemoryMemberStore(
       version += 1;
       return Promise.resolve(version);
     },
-    remove(tenantId, subject, reserved, correlationId) {
+    remove(tenantId, subject, removedBy, reserved, correlationId) {
       const current = members.get(tenantId) ?? [];
       if (!current.some((each) => each.subject === subject)) return Promise.resolve(false);
       members.set(
         tenantId,
         current.filter((each) => each.subject !== subject),
       );
-      events.push({ type: 'removed', tenantId, subject, correlationId, version: reserved });
+      events.push({
+        type: 'removed',
+        tenantId,
+        subject,
+        removedBy,
+        correlationId,
+        version: reserved,
+      });
       return Promise.resolve(true);
     },
   };

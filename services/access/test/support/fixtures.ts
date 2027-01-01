@@ -29,7 +29,7 @@ export const named = (name: string): RoleNames => ({ en: name, de: name, tr: nam
 
 export const testCatalog: Catalog = {
   locales: () => ['en', 'de', 'tr'],
-  systemRoleNames: () => [{ en: 'Owner', de: 'Inhaber', tr: 'Sahip' }],
+  systemRoles: () => [{ key: 'owner', names: { en: 'Owner', de: 'Inhaber', tr: 'Sahip' } }],
   isPermission: (key) => (CATALOG_PERMISSIONS as readonly string[]).includes(key),
   permissions: () => CATALOG_PERMISSIONS,
   memberPermissions: () => [ROLES_READ, ASSIGNMENTS_READ],

@@ -19,6 +19,9 @@ Foundation changes that products copied from this repository may want to port (d
   - The API's `name` of a role is deprecated: use `names` and `key`.
   - The app shows what a permission is called, never its code. A product's own permissions need a label and a description in `apps/web/messages` (a test says which are missing).
   - New in `@workspace/ui`: `Tabs`.
+- **An activity page that says who did what** (ADR 0061), in the reader's language. Upgrading, in this order: audit, entitlement, notification and every service of your own that consumes `tenancy.member.removed.v1`, rebuilt with the new `@workspace/contracts`; then access; then tenancy; then the web app. In another order, removals and role changes end in the dead letters, and a person removed keeps their roles at access; who gave which role is lost if access comes before audit. The page no longer shows roles given or taken before the upgrade, because their records name neither the role nor who did it.
+  - New: the event `access.assignments.changed.v2`, `changedBy` in `access.role.changed.v2` and `removedBy` in `tenancy.member.removed.v1`.
+  - An event of your own that audit records needs a sentence in `apps/web/src/lib/activity.ts` and `apps/web/messages`; until then it reads "Something else happened."
 
 ## 1.0.0
 

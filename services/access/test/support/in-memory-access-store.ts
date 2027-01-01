@@ -156,7 +156,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     findAssignment(tenantId, id) {
       return Promise.resolve(data(tenantId).assignments.get(id));
     },
-    addAssignment(tenantId, assignment, event) {
+    addAssignment(tenantId, assignment, added) {
       const { roles, assignments, memberships } = data(tenantId);
       const { role } = assignment;
       if (memberships.get(assignment.subject)?.removing === true) {
@@ -173,7 +173,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       );
       if (duplicate) return Promise.reject(new AccessConflictError('duplicate assignment'));
       assignments.set(assignment.id, assignment);
-      events.push({ ...event, tenantId });
+      events.push(...added.map((event) => ({ ...event, tenantId })));
       return Promise.resolve();
     },
     beginRemoval(tenantId, subject, version) {
@@ -185,14 +185,14 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       memberships.set(subject, { version, removing: true });
       return Promise.resolve('begun');
     },
-    removeAssignment(tenantId, id, event) {
+    removeAssignment(tenantId, id, removed) {
       const { assignments } = data(tenantId);
       const assignment = assignments.get(id);
       if (assignment === undefined) return Promise.resolve('missing');
       const owners = [...assignments.values()].filter(isTenantOwner);
       if (isTenantOwner(assignment) && owners.length <= 1) return Promise.resolve('last-owner');
       assignments.delete(id);
-      events.push({ ...event, tenantId });
+      events.push(...removed.map((event) => ({ ...event, tenantId })));
       return Promise.resolve('removed');
     },
   };

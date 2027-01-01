@@ -165,8 +165,8 @@ export async function setCancelAtPeriodEnd(tenant: Tenant, cancel: boolean): Pro
   );
 }
 
-/** How many of the latest audit records the activity page shows. */
-export const RECENT_ACTIVITY = 10;
+/** How many audit records the activity page reads: more than it shows, as some say the same again. */
+const AUDIT_PAGE = 50;
 
 /**
  * The tenant's latest audit records, newest first. `'hidden'` when the user may not see them (only
@@ -176,7 +176,7 @@ export async function recentActivityOf(tenant: Tenant): Promise<AuditRecords | '
   const audit = await client('audit');
   try {
     return await audit.get(
-      apiPath`/tenants/${tenant.id}/audit-records?limit=${String(RECENT_ACTIVITY)}`,
+      apiPath`/tenants/${tenant.id}/audit-records?limit=${String(AUDIT_PAGE)}`,
       auditRecordsSchema,
     );
   } catch (error) {
@@ -328,6 +328,15 @@ async function membershipsOf(tenant: Tenant): Promise<z.infer<typeof membershipS
     z.object({ items: z.array(membershipSchema) }),
   );
   return items;
+}
+
+/**
+ * What to call the tenant's members, by their subject: the name, else the address; undefined when the
+ * directory gave neither. The audit trail holds no names (docs/adr/0061).
+ */
+export async function memberNamesOf(tenant: Tenant): Promise<Map<string, string | undefined>> {
+  const members = await membershipsOf(tenant);
+  return new Map(members.map((member) => [member.subject, member.name ?? member.email]));
 }
 
 /**

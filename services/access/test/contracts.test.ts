@@ -7,6 +7,7 @@ import {
   PERMISSION_KEY,
   PERMISSION_KEYS,
   roleChangedPayload,
+  assignmentsChangedV2Payload as contractAssignmentsV2,
   roleChangedV2Payload as contractV2Payload,
   SYSTEM_ROLE_KEYS,
   SYSTEM_ROLES,
@@ -16,6 +17,8 @@ import { describe, expect, it } from 'vitest';
 import { ACCESS_PERMISSIONS } from '../src/application/grants.ts';
 import {
   assignmentsChanged,
+  assignmentsChangedV2,
+  assignmentsChangedV2Payload as serviceAssignmentsV2,
   assignmentsChangedPayload as servicePayload,
   membershipApplied,
   roleChanged,
@@ -71,7 +74,7 @@ describe('the access contract', () => {
       { change: 'updated', before, after },
       { change: 'deleted', before },
     ] as const) {
-      const event = roleChangedV2(change, 'req-1', NOW);
+      const event = roleChangedV2(change, 'user-admin', 'req-1', NOW);
       expect(event.type).toBe(ACCESS_EVENTS_V2.roleChanged);
       expect(contractV2Payload.parse(event.payload)).toEqual(event.payload);
     }
@@ -93,10 +96,64 @@ describe('the access contract', () => {
       permissions: Array.from({ length: 201 }, (_, i) => `demo.r${String(i)}.read`),
     },
   ])('accepts exactly the role states the contract accepts: %j', (after) => {
-    const payload = { roleId: '0c0c0c0c-0000-4000-8000-00000000000c', change: 'created', after };
+    const payload = {
+      roleId: '0c0c0c0c-0000-4000-8000-00000000000c',
+      change: 'created',
+      after,
+      changedBy: 'user-a',
+    };
     expect(serviceV2Payload.safeParse(payload).success).toBe(
       contractV2Payload.safeParse(payload).success,
     );
+  });
+
+  it.each([
+    [
+      { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+      { kind: 'tenant' },
+      named('Readers'),
+    ],
+    [{ kind: 'system', key: 'owner' }, { kind: 'resource', type: 'item', id: '7' }, named('Owner')],
+    // A system role the catalog dropped has no names.
+    [{ kind: 'system', key: 'dropped' }, { kind: 'tenant' }, undefined],
+  ] as const)(
+    'publishes who gave or took the role %j, of the type and payload the contract names',
+    (role, scope, names) => {
+      for (const change of ['given', 'taken'] as const) {
+        const assignment = { id: 'a1', subject: 'user-member', role, scope, createdAt: NOW };
+        const event = assignmentsChangedV2(
+          { change, assignment, role: { key: 'readers', names } },
+          'user-admin',
+          'req-1',
+          NOW,
+        );
+        expect(event.type).toBe(ACCESS_EVENTS_V2.assignmentsChanged);
+        expect(contractAssignmentsV2.parse(event.payload)).toEqual(event.payload);
+      }
+    },
+  );
+
+  it.each([
+    [{}, true],
+    [{ resource: { type: 'item', id: 'a.B_7:x-1' } }, true],
+    [{ resource: { type: 'Item', id: '7' } }, false],
+    [{ resource: { type: 'item', id: '' } }, false],
+    [{ resource: { type: 'item', id: 'a b' } }, false],
+    [{ resource: { type: 'item', id: 'x'.repeat(201) } }, false],
+    [{ change: 'moved' }, false],
+    [{ role: { key: 'Readers' } }, false],
+    [{ changedBy: undefined }, false],
+    [{ extra: 1 }, false],
+  ])('has the rules of the contract for an assignment with %j: %s', (more, valid) => {
+    const payload = {
+      change: 'given',
+      subject: 'user-member',
+      role: { key: 'readers' },
+      changedBy: 'user-admin',
+      ...more,
+    };
+    expect(serviceAssignmentsV2.safeParse(payload).success).toBe(valid);
+    expect(contractAssignmentsV2.safeParse(payload).success).toBe(valid);
   });
 
   it('fits the largest role change the rules allow into one event', () => {
@@ -112,6 +169,7 @@ describe('the access contract', () => {
     });
     const event = roleChangedV2(
       { change: 'updated', before: role(0), after: role(MAX_ROLE_PERMISSIONS) },
+      'u'.repeat(255),
       'req-1',
       NOW,
     );
@@ -156,7 +214,9 @@ describe('the access contract', () => {
 
   it('knows the languages and the names of the system roles', () => {
     expect(contractsCatalog.locales()).toEqual(LOCALES);
-    expect(contractsCatalog.systemRoleNames()).toEqual([SYSTEM_ROLES.owner.names]);
+    expect(contractsCatalog.systemRoles()).toEqual([
+      { key: 'owner', names: SYSTEM_ROLES.owner.names },
+    ]);
   });
 
   it('offers every permission of the catalog for tenant roles', () => {

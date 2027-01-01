@@ -31,6 +31,7 @@ const {
   emailSubscriptionOf,
   notificationsOf,
   recentActivityOf,
+  memberNamesOf,
   emailTenantName,
   subscribeByEmail,
   unsubscribeByEmail,
@@ -105,7 +106,7 @@ describe('recentActivityOf', () => {
     payload: { roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
   };
 
-  it("reads the tenant's ten latest audit records with the user's token", async () => {
+  it("reads the tenant's latest audit records with the user's token", async () => {
     answer(200, { items: [item], nextCursor: 'eyJ9' });
     // A tolerant reader: only the fields the page uses.
     expect(await recentActivityOf(tenant)).toEqual({
@@ -120,7 +121,7 @@ describe('recentActivityOf', () => {
     });
     expect(requests).toEqual([
       {
-        url: 'http://audit.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/audit-records?limit=10',
+        url: 'http://audit.example.test/tenants/0a0a0a0a-0000-4000-8000-00000000000a/audit-records?limit=50',
         authorization: 'Bearer fictional-token',
       },
     ]);
@@ -143,6 +144,24 @@ describe('recentActivityOf', () => {
   it('fails on any other error, so the panel says the activity could not be loaded', async () => {
     answer(503, { status: 503, title: 'Service Unavailable' });
     await expect(recentActivityOf(tenant)).rejects.toBeInstanceOf(ApiError);
+  });
+});
+
+describe('memberNamesOf', () => {
+  it('calls a member by the name, else the address, and knows who has neither', async () => {
+    const since = '2026-12-01T10:00:00.000Z';
+    answer(200, {
+      items: [
+        { subject: 'user-a', since, name: 'Alice Example', email: 'alice@example.test' },
+        { subject: 'user-b', since, email: 'bob@example.test' },
+        { subject: 'user-c', since },
+      ],
+    });
+    expect([...(await memberNamesOf(tenant))]).toEqual([
+      ['user-a', 'Alice Example'],
+      ['user-b', 'bob@example.test'],
+      ['user-c', undefined],
+    ]);
   });
 });
 

@@ -236,7 +236,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       return row === undefined ? undefined : toAssignment(row);
     },
 
-    async addAssignment(tenantId, assignment, event) {
+    async addAssignment(tenantId, assignment, events) {
       const { role, scope } = assignment;
       try {
         await withTenantTransaction(pool, tenantId, async (client) => {
@@ -266,7 +266,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
               assignment.createdAt,
             ],
           );
-          await enqueue(client, tenantId, event);
+          await enqueueAll(client, tenantId, events);
         });
       } catch (error) {
         if (violates(error, UNIQUE_VIOLATION, ASSIGNMENT_UNIQUE)) {
@@ -307,7 +307,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
       }
     },
 
-    async removeAssignment(tenantId, id, event) {
+    async removeAssignment(tenantId, id, events) {
       return withTenantTransaction(pool, tenantId, async (client) => {
         // Locks the tenant-wide owners first: a second removal waits here, then sees the first one's
         // result, so the last owner always stays.
@@ -324,7 +324,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
           [tenantId, id],
         );
         if (rowCount !== 1) return 'missing';
-        await enqueue(client, tenantId, event);
+        await enqueueAll(client, tenantId, events);
         return 'removed';
       });
     },

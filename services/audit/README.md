@@ -6,7 +6,7 @@ The audit service keeps an append-only record of the facts the foundation's serv
 
 - Every event of the foundation's services, by its newest version, from the `events` exchange. The list is `AUDITED_EVENTS` in `src/presentation/messaging/audit-handlers.ts`, and a test keeps it equal to the event catalogs of `@workspace/contracts`:
   - tenancy: `tenancy.member.added.v1`, `tenancy.member.removed.v1`, `tenancy.tenant.provisioned.v1`, `tenancy.invitation.created.v1`, `tenancy.invitation.accepted.v1`, `tenancy.invitation.revoked.v1` (their subject is the member who invited, the user who accepted, the member who withdrew; no address, docs/adr/0035), `tenancy.operator.acted.v1` (its subject is the operator's client, `operator-service`; docs/adr/0038);
-  - access: `access.assignments.changed.v1`, `access.role.changed.v2` (the role's key, names and permissions before and after; docs/adr/0036), `access.membership.applied.v1`. `access.role.changed.v1` is checked and acknowledged but not recorded: version 2 says the same change in full, so each change is recorded once, and its binding stays, so it must not go to the dead-letter queue;
+  - access: `access.assignments.changed.v1` and `.v2` (version 2: which role, and who gave or took it; both are recorded, docs/adr/0061), `access.role.changed.v2` (the role's key, names and permissions before and after; docs/adr/0036), `access.membership.applied.v1`. `access.role.changed.v1` is checked and acknowledged but not recorded: version 2 says the same change in full, so each change is recorded once, and its binding stays, so it must not go to the dead-letter queue;
   - entitlement: `entitlement.plan.changed.v1`, `entitlement.limit.reached.v1`, `entitlement.operator.acted.v1` (subject `operator-service`; docs/adr/0038).
 - Each event is parsed with its contract version. One that does not match goes to the dead-letter queue (`audit.events.dlq`), where it stays for inspection: records hold only facts in their published form.
 - A record holds:
@@ -17,7 +17,7 @@ The audit service keeps an append-only record of the facts the foundation's serv
 - The source service is the type's first segment. The consumer accepts an event only from the broker user of that name (docs/adr/0012).
 - An event is recorded once, however often it is delivered: the inbox and the key `(tenant_id, event_id)` each see to that.
 - A new event type is audited once it is added to `AUDITED_EVENTS` (and the test); until then no queue of this service receives it.
-- Events carry no actor (the user who caused them) yet. The correlation id ties a record to the request's logs and trace (docs/adr/0017). See docs/adr/0020 for what is deferred.
+- The events about roles, members and invitations name the user who made the change (`changedBy`, `removedBy`, `invitedBy`, `revokedBy`; docs/adr/0061). The others do not. The correlation id ties a record to the request's logs and trace (docs/adr/0017). See docs/adr/0020 for what is deferred.
 
 ## Append-only
 

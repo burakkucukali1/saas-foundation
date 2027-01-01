@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`), docs/adr/0035 (members are invited by email; `POST /tenants/{id}/members`, naming a member by user ID and the BFF's compensation are gone; the limit counts open invitations), docs/adr/0052 (the members API adds names and verified addresses, read live from Keycloak), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (members have a page; controls are shown by permission)
+- Amended by: docs/adr/0031 (removals reserved in access; the last-owner race closed), docs/adr/0034 (the reservation uses tenancy's own token; removing needs only `tenancy.members.manage`), docs/adr/0035 (members are invited by email; `POST /tenants/{id}/members`, naming a member by user ID and the BFF's compensation are gone; the limit counts open invitations), docs/adr/0052 (the members API adds names and verified addresses, read live from Keycloak), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (members have a page; controls are shown by permission), [0061](0061-an-activity-page-that-says-who-did-what.md) (the removal event says who removed)
 
 ## Context
 

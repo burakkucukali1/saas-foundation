@@ -29,10 +29,10 @@ test("an operator's plan change shows up in the tenant's activity as an operator
   await page.goto(`/t/${SOUTH.slug}/settings/activity`);
   const activity = page.getByTestId('tenant-activity');
   const changed = activity.locator('li[data-event-type="entitlement.operator.acted.v1"]', {
-    hasText: 'plan.change',
+    hasText: 'Support changed the plan.',
   });
   const lookedUp = activity.locator('li[data-event-type="tenancy.operator.acted.v1"]', {
-    hasText: 'tenant.show',
+    hasText: 'Support looked at the workspace’s details.',
   });
   // Eventually consistent: outbox, broker and the audit service's consumer take a moment.
   await expect(async () => {
@@ -40,5 +40,4 @@ test("an operator's plan change shows up in the tenant's activity as an operator
     expect(await anySince(changed, since)).toBe(true);
     expect(await anySince(lookedUp, since)).toBe(true);
   }).toPass({ timeout: 30_000 });
-  await expect(changed.first()).toContainText('Operator action');
 });

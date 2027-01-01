@@ -70,6 +70,11 @@ export const memberConfirmedPayload = z.strictObject({
 export const memberRemovedPayload = z.strictObject({
   subject: subjectSchema,
   version: membershipVersion,
+  /**
+   * The member who removed it. Added compatibly (docs/adr/0061); absent in an event from before, and
+   * when a provisioning that failed takes the first member back.
+   */
+  removedBy: subjectSchema.optional(),
 });
 
 /**

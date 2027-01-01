@@ -58,7 +58,7 @@ beforeAll(async () => {
       scope: { kind: 'tenant' },
       createdAt: NOW,
     },
-    roleChanged('a0000000-0000-4000-8000-000000000001', 'seed', NOW),
+    [roleChanged('a0000000-0000-4000-8000-000000000001', 'seed', NOW)],
   );
   const app = createServiceApp({
     logger: createLogger({ name: 'access-test', level: 'silent' }),

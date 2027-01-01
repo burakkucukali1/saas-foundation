@@ -44,7 +44,7 @@ await invalidation.stop();
 ```
 
 - Decisions, allowed and denied, are cached for 30 seconds (`cacheTtlMs`), at most 10 000 (`maxEntries`).
-- `access.assignments.changed.v1` forgets one subject's decisions in a tenant; `access.role.changed.v1` forgets the tenant's. Only events published by the `access` broker user count. Version 2 of the role event (docs/adr/0036) is for the audit trail; the cache does not bind it.
+- `access.assignments.changed.v1` forgets one subject's decisions in a tenant; `access.role.changed.v1` forgets the tenant's. Only events published by the `access` broker user count. Version 2 of both (docs/adr/0036, docs/adr/0061) is for the audit trail; the cache does not bind it.
 - Each instance listens on its own exclusive queue, `<service>.decision-cache.<uuid>`, and forgets everything whenever it (re)connects. Without the broker the service still serves; decisions then only expire.
 
 ## Tests

@@ -39,7 +39,7 @@ export function postgresMemberStore(pool: pg.Pool): MemberStore {
       return withTenantTransaction(pool, tenantId, (client) => nextMembershipVersion(client));
     },
 
-    async remove(tenantId, subject, version, correlationId, at) {
+    async remove(tenantId, subject, removedBy, version, correlationId, at) {
       return withTenantTransaction(pool, tenantId, async (client) => {
         // Only a membership made before the removal was reserved: one added again meanwhile
         // stays (docs/adr/0031).
@@ -48,7 +48,11 @@ export function postgresMemberStore(pool: pg.Pool): MemberStore {
           [tenantId, subject, version],
         );
         if (rowCount !== 1) return false;
-        await enqueueMemberRemoved(client, { tenantId, subject, correlationId, at }, version);
+        await enqueueMemberRemoved(
+          client,
+          { tenantId, subject, correlationId, at },
+          { version, removedBy },
+        );
         return true;
       });
     },

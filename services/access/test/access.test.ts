@@ -8,6 +8,7 @@ import {
 } from '../src/application/access.ts';
 import {
   ASSIGNMENTS_CHANGED,
+  ASSIGNMENTS_CHANGED_V2,
   ROLE_CHANGED,
   ROLE_CHANGED_V2,
   roleChanged,
@@ -75,7 +76,7 @@ function assign(
   role: RoleRef,
   scope: Scope = { kind: 'tenant' },
 ) {
-  return store.addAssignment(tenantId, { id, subject, role, scope, createdAt: NOW }, seedEvent);
+  return store.addAssignment(tenantId, { id, subject, role, scope, createdAt: NOW }, [seedEvent]);
 }
 
 beforeEach(async () => {
@@ -166,6 +167,7 @@ describe('roles', () => {
           roleId: role.id,
           change: 'created',
           after: { name: 'readers-00000000', names: named('readers'), permissions: [READ] },
+          changedBy: ADMIN,
         },
       },
     ]);
@@ -230,6 +232,7 @@ describe('roles', () => {
             names: named('admins'),
             permissions: [...ADMINS.permissions].sort(),
           },
+          changedBy: OWNER,
         },
       }),
     ]);
@@ -276,6 +279,7 @@ describe('roles', () => {
           roleId: LEGACY.id,
           change: 'deleted',
           before: { name: 'legacy', names: named('legacy'), permissions: [READ, REMOVED] },
+          changedBy: OWNER,
         },
       }),
     ]);
@@ -330,6 +334,7 @@ describe('editing a role', () => {
           // The key stays when every name changes.
           before: { name: readers.key, names: named('readers'), permissions: [READ] },
           after: { name: readers.key, names: named('writers'), permissions: [READ, WRITE] },
+          changedBy: OWNER,
         },
       }),
     ]);
@@ -517,6 +522,7 @@ describe('editing a role', () => {
           change: 'updated',
           before: { name: 'legacy', names: named('legacy'), permissions: [READ, REMOVED] },
           after: { name: 'legacy', names: named('legacy'), permissions: [READ] },
+          changedBy: OWNER,
         },
       }),
     ]);
@@ -554,6 +560,18 @@ describe('assignments', () => {
         payload: { subject: MEMBER },
         correlationId: 'req-4',
       }),
+      // For the audit trail: which role, and who gave it (docs/adr/0061).
+      expect.objectContaining({
+        tenantId: TENANT,
+        type: ASSIGNMENTS_CHANGED_V2,
+        payload: {
+          change: 'given',
+          subject: MEMBER,
+          role: { roleId: LEGACY.id, key: LEGACY.key, names: LEGACY.names },
+          changedBy: ADMIN,
+        },
+        correlationId: 'req-4',
+      }),
     ]);
   });
 
@@ -572,6 +590,10 @@ describe('assignments', () => {
     expect(await access.decide(MEMBER, TENANT, item('7'))).toBe(true);
     expect(await access.decide(MEMBER, TENANT, item('8'))).toBe(false);
     expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(false);
+    expect(store.events.at(-1)?.payload).toMatchObject({
+      change: 'given',
+      resource: { type: 'item', id: '7' },
+    });
   });
 
   it('refuses to give a role with more than the caller holds (no escalation)', async () => {
@@ -747,6 +769,16 @@ describe('assignments', () => {
     expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(false);
     expect(store.events).toEqual([
       expect.objectContaining({ type: ASSIGNMENTS_CHANGED, payload: { subject: MEMBER } }),
+      expect.objectContaining({
+        type: ASSIGNMENTS_CHANGED_V2,
+        payload: {
+          change: 'taken',
+          subject: MEMBER,
+          role: { roleId: LEGACY.id, key: LEGACY.key, names: LEGACY.names },
+          changedBy: ADMIN,
+        },
+        correlationId: 'req-11',
+      }),
     ]);
   });
 
@@ -776,6 +808,13 @@ describe('assignments', () => {
     const second = 'a0000000-0000-4000-8000-000000000004';
     await assign(TENANT, second, MEMBER, OWNER_ROLE_REF);
     await access.deleteAssignment(OWNER, TENANT, OWNER_ASSIGNMENT, 'r');
+    // A system role has its names in code, and no id.
+    expect(store.events.at(-1)?.payload).toEqual({
+      change: 'taken',
+      subject: OWNER,
+      role: { key: 'owner', names: { en: 'Owner', de: 'Inhaber', tr: 'Sahip' } },
+      changedBy: OWNER,
+    });
     expect(await access.decide(OWNER, TENANT, { permission: WRITE })).toBe(false);
     await expect(access.deleteAssignment(MEMBER, TENANT, second, 'r')).rejects.toThrow(
       AccessConflictError,
@@ -788,6 +827,7 @@ describe('assignments', () => {
       key: 'retired',
     });
     await access.deleteAssignment(ADMIN, TENANT, 'a0000000-0000-4000-8000-000000000020', 'r');
+    expect(store.events.at(-1)?.payload).toMatchObject({ role: { key: 'retired' } });
     expect((await access.listAssignments(ADMIN, TENANT, { subject: MEMBER })).items).toEqual([]);
   });
 });
