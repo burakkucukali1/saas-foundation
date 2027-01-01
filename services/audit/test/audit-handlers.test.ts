@@ -55,9 +55,12 @@ beforeEach(() => {
 
 describe('the audited events', () => {
   it('are every event of the foundation’s services, of every version', () => {
+    const { memberConfirmed, ...changes } = TENANCY_EVENTS;
+    // Said once by a migration about members of before: nobody did anything (docs/adr/0057).
+    expect(Object.keys(handlers)).not.toContain(memberConfirmed);
     expect(Object.keys(handlers).sort()).toEqual(
       [
-        ...Object.values(TENANCY_EVENTS),
+        ...Object.values(changes),
         ...Object.values(ACCESS_EVENTS),
         ...Object.values(ACCESS_EVENTS_V2),
         ...Object.values(ENTITLEMENT_EVENTS),

@@ -135,8 +135,12 @@ export class MembersUnavailableError extends Error {
 
 /** The declared return type of memberUseCases, not a port: there is one implementation. */
 export interface MemberUseCases {
-  /** The members, oldest first, with their names and addresses where the directory gives them. */
-  list(tenantId: string): Promise<ListedMember[]>;
+  /**
+   * The members, oldest first, with their names and addresses where the directory gives them. For
+   * members only: the access service hears of a removal a moment later, or much later after an
+   * outage, and until then still lets the removed person read (docs/adr/0057).
+   */
+  list(tenantId: string, caller: string): Promise<ListedMember[]>;
   remove(tenantId: string, subject: string, correlationId: string): Promise<void>;
 }
 
@@ -150,8 +154,11 @@ export function memberUseCases(dependencies: {
 }): MemberUseCases {
   const { store, checks, directory, clock } = dependencies;
   return {
-    async list(tenantId) {
+    async list(tenantId, caller) {
       const members = await store.list(tenantId);
+      if (!members.some((member) => member.subject === caller)) {
+        throw new MembersForbiddenError('only members see the members');
+      }
       const profiles = await directory.profilesOf(members.map((member) => member.subject));
       return members.map((member) => ({ ...profiles.get(member.subject), ...member }));
     },

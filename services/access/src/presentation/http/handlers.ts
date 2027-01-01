@@ -87,6 +87,13 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
       const allowed = await access.decide(principalOf(response).subject, params.tenantId, body);
       response.json({ allowed });
     },
+    listMyPermissions: async ({ params }, _request, response) => {
+      const permissions = await access.permissionsOf(
+        principalOf(response).subject,
+        params.tenantId,
+      );
+      response.json({ permissions: [...permissions] });
+    },
     listRoles: async ({ params }, _request, response) => {
       const roles = await mapped(access.listRoles(principalOf(response).subject, params.tenantId));
       response.json({

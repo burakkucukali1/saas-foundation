@@ -49,6 +49,7 @@ export interface OutgoingEvent {
   readonly occurredAt: Date;
 }
 
+/** What the subject may do in the tenant changed: its roles, or whether it is a member. */
 export function assignmentsChanged(
   subject: string,
   correlationId: string,

@@ -18,7 +18,10 @@ import {
 
 const EDITORS = '0c000000-0000-4000-8000-000000000001';
 const roles = {
-  systemRoles: [{ key: 'owner', permissions: [] }],
+  systemRoles: [
+    { key: 'owner', permissions: [] },
+    { key: 'fictional', permissions: [] },
+  ],
   items: [
     { id: EDITORS, name: 'editors', permissions: ['demo.items.write'] },
     { id: '0c000000-0000-4000-8000-000000000002', name: 'auditors', permissions: [] },
@@ -48,9 +51,9 @@ describe('the members panel', () => {
     }
   });
 
-  it('offers the system roles first, then the tenant’s by name', () => {
+  it('offers the system roles except the owner’s, then the tenant’s by name', () => {
     expect(roleChoices(roles).map((choice) => choice.label)).toEqual([
-      'owner',
+      'fictional',
       'auditors',
       'editors',
     ]);

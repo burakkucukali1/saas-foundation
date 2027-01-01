@@ -103,10 +103,27 @@ export const accessOperations = [
     problems: [401],
   },
   {
+    operationId: 'listMyPermissions',
+    method: 'get',
+    path: '/v1/tenants/:tenantId/permissions',
+    summary:
+      'Everything the caller may do tenant-wide. Answers for the token’s subject only; an app uses it to show what is allowed, and every operation still checks for itself',
+    params: tenantParams,
+    responses: {
+      200: {
+        description: 'The permissions, in the catalog’s order; none for a stranger to the tenant',
+        schema: z.strictObject({ permissions: z.array(permissionKey) }),
+      },
+    },
+    authenticated: true,
+    problems: [401],
+  },
+  {
     operationId: 'listRoles',
     method: 'get',
     path: '/v1/tenants/:tenantId/roles',
-    summary: 'The system roles and the tenant’s roles (needs access.roles.read)',
+    summary:
+      'The system roles and the tenant’s roles (needs access.roles.read, which every member has)',
     params: tenantParams,
     responses: {
       200: {
@@ -161,7 +178,8 @@ export const accessOperations = [
     operationId: 'listAssignments',
     method: 'get',
     path: '/v1/tenants/:tenantId/assignments',
-    summary: 'The tenant’s assignments, oldest first (needs access.assignments.read)',
+    summary:
+      'The tenant’s assignments, oldest first (needs access.assignments.read, which every member has)',
     params: tenantParams,
     query: listAssignmentsQuery,
     responses: {
@@ -178,7 +196,7 @@ export const accessOperations = [
     method: 'post',
     path: '/v1/tenants/:tenantId/assignments',
     summary:
-      'Give a subject a role, tenant-wide or for one resource (needs access.assignments.manage and every permission of the role for that scope)',
+      'Give a subject a role, tenant-wide or for one resource (needs access.assignments.manage and every permission of the role for that scope). Nobody can give the system role owner',
     params: tenantParams,
     body: createAssignmentBody,
     responses: { 201: { description: 'The created assignment', schema: assignmentSchema } },

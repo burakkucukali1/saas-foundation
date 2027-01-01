@@ -126,6 +126,8 @@ export const createInvitationBody = z.strictObject({
     .describe('The role to give tenant-wide on acceptance; the caller must be allowed to give it'),
 });
 
+export const resendInvitationBody = createInvitationBody.pick({ locale: true });
+
 export const acceptInvitationBody = z.strictObject({
   token: z.string().min(1).max(200).describe("The token of the invitation's link"),
 });
@@ -181,7 +183,7 @@ export const invitationOperations = [
         schema: z.strictObject({ items: z.array(invitationSchema) }),
       },
     },
-    permission: 'tenancy.members.read',
+    permission: 'tenancy.members.manage',
   },
   {
     operationId: 'createInvitation',
@@ -193,6 +195,18 @@ export const invitationOperations = [
     body: createInvitationBody,
     responses: { 201: { description: 'The invitation, emailed', schema: invitationSchema } },
     problems: [409, 503],
+    permission: 'tenancy.members.manage',
+  },
+  {
+    operationId: 'resendInvitation',
+    method: 'post',
+    path: '/tenants/:tenantId/invitations/:invitationId/resend',
+    summary:
+      'Send an open invitation again: a new one, with a new link and lifetime, takes the place of the old one, whose link stops working. The rules and answers are those of createInvitation, the daily limit included; the caller becomes the inviter and must be allowed to give the role offered',
+    params: invitationParams,
+    body: resendInvitationBody,
+    responses: { 201: { description: 'The new invitation, emailed', schema: invitationSchema } },
+    problems: [404, 409, 503],
     permission: 'tenancy.members.manage',
   },
   {

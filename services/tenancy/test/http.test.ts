@@ -39,8 +39,8 @@ const NOW = new Date('2026-12-27T10:00:00.000Z');
 let server: Server;
 let base: string;
 
-// The access service: alice manages Atlas's members, bob may only list them, nobody may do
-// anything; the subject `outage` gets no decision at all.
+// The access service: alice manages Atlas's members, bob may only list them, as every member may
+// (docs/adr/0057), nobody may do anything; the subject `outage` gets no decision at all.
 const access = fakeAccessClient((check) => {
   if (check.subject === 'outage') throw new Error('down');
   if (check.tenantId !== ATLAS.id) return false;
@@ -177,6 +177,13 @@ const invite = (email: string, caller = ALICE, body: unknown = { email, locale: 
     body: JSON.stringify(body),
   });
 
+const resend = (id: string, caller = ALICE, body: unknown = { locale: 'en' }) =>
+  fetch(`${base}${invitationsRoute}/${id}/resend`, {
+    method: 'POST',
+    headers: { ...bearer(caller), 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
 const accept = (token: string, caller: string, body: unknown = { token }) =>
   fetch(`${base}/invitations/accept`, {
     method: 'POST',
@@ -227,6 +234,11 @@ describe('members over HTTP', () => {
     expect((await remove(BOB)).status).toBe(204);
     expect(access.checks.at(-1)?.permission).toBe('tenancy.members.manage');
     expect((await remove(BOB)).status).toBe(404);
+    // Access may hear of the removal later and still say yes: the list is for members only.
+    const names = directory.asked.length;
+    const removed = await fetch(`${base}${membersRoute}`, { headers: bearer(BOB) });
+    expect(removed.status).toBe(403);
+    expect(directory.asked.length).toBe(names);
     expect(members.events.slice(recorded).map((event) => event.type)).toEqual(['removed']);
   });
 
@@ -326,9 +338,12 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
       tenantId: ATLAS.id,
       email: { to: `${BOB}@example.test`, locale: 'en', tenantName: ATLAS.name },
     });
-    // Bob may read the invitations, as he may read the members.
-    const listed = await fetch(`${base}${invitationsRoute}`, { headers: bearer(BOB) });
+    const listed = await fetch(`${base}${invitationsRoute}`, { headers: bearer(ALICE) });
     expect(listed.status).toBe(200);
+    expect(access.checks.at(-1)?.permission).toBe('tenancy.members.manage');
+    // Who may only see the members sees no invitation: it names an address of someone outside.
+    const byReader = await fetch(`${base}${invitationsRoute}`, { headers: bearer(BOB) });
+    expect(byReader.status).toBe(403);
     expect(((await listed.json()) as { items: unknown[] }).items).toEqual([invitation]);
 
     // Accepting asks the access service nothing: bob is no member of Atlas yet.
@@ -341,6 +356,21 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
     // Single use.
     expect((await accept(lastToken(), BOB)).status).toBe(404);
     await members.remove(ATLAS.id, BOB, 1000, 'r', NOW);
+  });
+
+  it('sends an invitation again with a new link, and the old one stops working', async () => {
+    await withdrawAll();
+    const { id } = (await (await invite('again@example.test')).json()) as { id: string };
+    const oldLink = lastToken();
+    const again = await resend(id);
+    expect(again.status).toBe(201);
+    const renewed = (await again.json()) as { id: string; email: string };
+    expect(renewed.email).toBe('again@example.test');
+    expect(renewed.id).not.toBe(id);
+    expect(lastToken()).not.toBe(oldLink);
+    expect((await accept(oldLink, BOB)).status).toBe(404);
+    expect((await resend(id)).status).toBe(404);
+    expect((await resend(renewed.id, ALICE, { locale: 'fr' })).status).toBe(400);
   });
 
   it('refuses a second open invitation of an address, and frees it when withdrawn', async () => {
@@ -367,7 +397,7 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
 
   it('takes a role to offer, and answers its refusals with codes of their own', async () => {
     await withdrawAll();
-    const role = { kind: 'system', key: 'owner' };
+    const role = { kind: 'tenant', roleId: '0c000000-0000-4000-8000-000000000001' };
     const send = (body: object) =>
       invite('role@example.test', ALICE, { email: 'role@example.test', locale: 'en', ...body });
     for (const [error, status, code] of [
@@ -384,7 +414,7 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
       );
     }
     expect((await send({ role: 'owner' })).status).toBe(400);
-    expect((await send({ role: { ...role, roleId: ATLAS.id } })).status).toBe(400);
+    expect((await send({ role: { ...role, key: 'owner' } })).status).toBe(400);
     const created = await send({ role });
     expect(created.status).toBe(201);
     expect(await created.json()).toMatchObject({ role });
@@ -428,6 +458,8 @@ describe('invitations over HTTP (docs/adr/0035)', () => {
       headers: bearer(BOB),
     });
     expect(byBob.status).toBe(403);
+    expect((await resend(id, BOB)).status).toBe(403);
+    expect((await resend(id, NOBODY)).status).toBe(403);
     await withChecks(
       {
         ...DEFAULT_CHECKS,

@@ -98,7 +98,8 @@ describe('the activity panel', () => {
       isMessages(node) ? node[key] : undefined;
     const labels = child(child(child(messages, 'tenant'), 'activity'), 'events');
     const types = [
-      ...Object.values(TENANCY_EVENTS),
+      // Not recorded: it repeats what is known already (docs/adr/0057).
+      ...Object.values(TENANCY_EVENTS).filter((type) => type !== TENANCY_EVENTS.memberConfirmed),
       ...Object.values(ACCESS_EVENTS),
       ...Object.values(ACCESS_EVENTS_V2),
       ...Object.values(ENTITLEMENT_EVENTS),

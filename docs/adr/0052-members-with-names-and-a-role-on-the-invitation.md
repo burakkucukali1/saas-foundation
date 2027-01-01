@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-30
 - Amends: [0036](0036-role-changes-before-and-after.md) (when a strict version 1 may get an optional field), [0015](0015-tenant-provisioning-saga-and-silo-placement.md) and [0024](0024-tenant-members-through-tenancy.md) (what `tenancy.member.added.v1` may carry; the members API has names), [0034](0034-service-identities-with-client-credentials.md) (a fourth service client, `directory-service`), [0035](0035-invite-members-by-email.md) (an invitation may name a role; the member joins with it), [0041](0041-shadcn-components-from-the-theme-file.md) (shadcn/ui's `Dialog`), [0050](0050-settings-area-and-the-account-in-keycloak.md) (a second user of Keycloak's Admin API)
+- Amended by: docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`)
 
 ## Context
 

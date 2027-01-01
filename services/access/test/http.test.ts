@@ -31,7 +31,17 @@ let server: Server;
 let base: string;
 const store = inMemoryAccessStore();
 
+/** A role of the tenant to give, and a member who holds none. */
+const HELPERS = { kind: 'tenant', roleId: '0f0f0f0f-0000-4000-8000-00000000000f' } as const;
+const PLAIN = 'user-plain';
+
 beforeAll(async () => {
+  await store.addRole(
+    TENANT,
+    { id: HELPERS.roleId, name: 'helpers', permissions: [READ], createdAt: NOW },
+    roleChanged(HELPERS.roleId, 'seed', NOW),
+  );
+  store.join(TENANT, PLAIN);
   await store.addAssignment(
     TENANT,
     {
@@ -80,7 +90,6 @@ describe('access over HTTP', () => {
   });
 
   it('answers 409 with a code of its own for the tenant’s last owner', async () => {
-    // First: a later test gives the tenant another owner.
     const route = `/v1/tenants/${TENANT}/assignments`;
     const listed = (await (await call(OWNER, 'GET', route)).json()) as {
       items: { id: string; subject: string }[];
@@ -101,9 +110,11 @@ describe('access over HTTP', () => {
 
   it('answers whether the caller may give a role: 204, 403, 404, and 400 for no role', async () => {
     const route = `/v1/tenants/${TENANT}/assignment-checks`;
+    expect((await call(OWNER, 'POST', route, { role: HELPERS })).status).toBe(204);
+    expect((await call(STRANGER, 'POST', route, { role: HELPERS })).status).toBe(403);
+    // The owner role is given by nobody (docs/adr/0057).
     const owner = { role: { kind: 'system', key: 'owner' } };
-    expect((await call(OWNER, 'POST', route, owner)).status).toBe(204);
-    expect((await call(STRANGER, 'POST', route, owner)).status).toBe(403);
+    expect((await call(OWNER, 'POST', route, owner)).status).toBe(403);
     const missing = { role: { kind: 'tenant', roleId: '00000000-0000-4000-8000-0000000000ff' } };
     expect((await call(OWNER, 'POST', route, missing)).status).toBe(404);
     expect((await call(OWNER, 'POST', route, {})).status).toBe(400);
@@ -156,7 +167,7 @@ describe('access over HTTP', () => {
     expect((await removal({ subject, version: 41 })).status).toBe(409);
     const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
       subject,
-      role: { kind: 'system', key: 'owner' },
+      role: HELPERS,
     });
     expect(given.status).toBe(409);
     expect((await removal({ subject: OWNER, version: 42 })).status).toBe(409);
@@ -180,9 +191,69 @@ describe('access over HTTP', () => {
     // Nothing was reserved: the owner may still give the subject a role.
     const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
       subject: 'user-staying',
-      role: { kind: 'system', key: 'owner' },
+      role: HELPERS,
     });
     expect(given.status).toBe(201);
+  });
+
+  describe('without a permission for it (docs/adr/0057)', () => {
+    const roles = `/v1/tenants/${TENANT}/roles`;
+    const assignments = `/v1/tenants/${TENANT}/assignments`;
+    const role = { name: 'intruders', permissions: [READ] };
+    const changes = [
+      ['creating a role', 'POST', roles, role],
+      ['editing a role', 'PUT', `${roles}/${HELPERS.roleId}`, role],
+      ['deleting a role', 'DELETE', `${roles}/${HELPERS.roleId}`, undefined],
+      ['giving a member a role', 'POST', assignments, { subject: PLAIN, role: HELPERS }],
+      [
+        'taking a role away',
+        'DELETE',
+        `${assignments}/a0000000-0000-4000-8000-000000000001`,
+        undefined,
+      ],
+      ['offering a role', 'POST', `/v1/tenants/${TENANT}/assignment-checks`, { role: HELPERS }],
+    ] as const;
+
+    it.each(changes)('refuses %s with 403, to a member and to a stranger', async (...change) => {
+      const [, method, route, body] = change;
+      const events = store.events.length;
+      for (const caller of [PLAIN, STRANGER]) {
+        expect((await call(caller, method, route, body)).status).toBe(403);
+      }
+      expect(store.events.length).toBe(events);
+    });
+
+    it('lets every member read the roles and who holds them, and no stranger', async () => {
+      for (const route of [roles, assignments]) {
+        expect((await call(PLAIN, 'GET', route)).status).toBe(200);
+        expect((await call(STRANGER, 'GET', route)).status).toBe(403);
+      }
+    });
+
+    it('refuses to make anyone an owner, the owner’s own request included', async () => {
+      const given = await call(OWNER, 'POST', assignments, {
+        subject: PLAIN,
+        role: { kind: 'system', key: 'owner' },
+      });
+      expect(given.status).toBe(403);
+      const renamed = await call(OWNER, 'PUT', `${roles}/${HELPERS.roleId}`, {
+        name: 'owner',
+        permissions: [READ],
+      });
+      expect(renamed.status).toBe(409);
+      expect(await renamed.json()).toMatchObject({ code: 'name-taken' });
+    });
+  });
+
+  it('tells a caller what they may do themselves, and a stranger nothing', async () => {
+    const permissionsOf = async (caller: string) => {
+      const response = await call(caller, 'GET', `/v1/tenants/${TENANT}/permissions`);
+      expect(response.status).toBe(200);
+      return ((await response.json()) as { permissions: string[] }).permissions;
+    };
+    expect(await permissionsOf(OWNER)).toEqual([...CATALOG_PERMISSIONS]);
+    expect(await permissionsOf(PLAIN)).toEqual(testCatalog.memberPermissions());
+    expect(await permissionsOf(STRANGER)).toEqual([]);
   });
 
   it('lists the system roles next to the tenant’s, with permissions the catalog dropped flagged', async () => {
@@ -216,7 +287,7 @@ describe('access over HTTP', () => {
   it('lists at most the requested number of assignments, and says when there are more', async () => {
     const given = await call(OWNER, 'POST', `/v1/tenants/${TENANT}/assignments`, {
       subject: 'user-limit-check',
-      role: { kind: 'system', key: 'owner' },
+      role: HELPERS,
     });
     expect(given.status).toBe(201);
     const list = async (limit: number) =>
@@ -324,7 +395,11 @@ describe('access over HTTP', () => {
       permissions: [READ, WRITE],
     });
 
-    const taken = await call(OWNER, 'PUT', route, { name: 'writers', permissions: [READ] });
+    await call(OWNER, 'POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'occupied',
+      permissions: [READ],
+    });
+    const taken = await call(OWNER, 'PUT', route, { name: 'occupied', permissions: [READ] });
     expect(taken.status).toBe(409);
     expect(await taken.json()).toMatchObject({ code: 'name-taken' });
     const outside = await call(OWNER, 'PUT', route, {
@@ -346,6 +421,7 @@ describe('access over HTTP', () => {
     ['POST', `/v1/tenants/${TENANT}/decisions`, undefined],
     ['GET', `/v1/tenants/${TENANT}/roles`, { authorization: 'Bearer expired-token' }],
     ['GET', `/v1/tenants/${TENANT}/assignments`, undefined],
+    ['GET', `/v1/tenants/${TENANT}/permissions`, undefined],
     ['POST', `/v1/tenants/${TENANT}/assignment-checks`, undefined],
   ])('answers 401 for %s %s without a valid token', async (method, route, headers) => {
     const response = await fetch(`${base}${route}`, {

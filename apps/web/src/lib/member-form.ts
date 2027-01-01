@@ -26,13 +26,18 @@ export interface RoleChoice {
   readonly label: string;
 }
 
-/** The roles a member can be given: the system roles, then the tenant's own, by name. */
+/** The one system role nobody can be given: a tenant's owner is set when it is made (docs/adr/0057). */
+const OWNER = 'owner';
+
+/** The roles a member can be given: the other system roles, then the tenant's own, by name. */
 export function roleChoices(roles: Pick<Roles, 'systemRoles' | 'items'>): RoleChoice[] {
   return [
-    ...roles.systemRoles.map((role) => ({
-      value: roleValue({ kind: 'system', key: role.key }),
-      label: role.key,
-    })),
+    ...roles.systemRoles
+      .filter((role) => role.key !== OWNER)
+      .map((role) => ({
+        value: roleValue({ kind: 'system', key: role.key }),
+        label: role.key,
+      })),
     ...[...roles.items]
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((role) => ({ value: roleValue({ kind: 'tenant', roleId: role.id }), label: role.name })),

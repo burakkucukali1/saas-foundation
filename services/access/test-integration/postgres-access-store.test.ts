@@ -158,12 +158,14 @@ describe('postgresAccessStore', () => {
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(readers);
     await expect(store().listAssignments(TENANT_A, {})).resolves.toEqual([tenantWide, ofItem]);
     await expect(store().findAssignment(TENANT_A, ofItem.id)).resolves.toEqual(ofItem);
-    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual(
-      expect.arrayContaining([
+    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual({
+      // An assignment alone makes no member: only the tenancy service's events do.
+      member: false,
+      assignments: expect.arrayContaining([
         { role: tenantWide.role, permissions: readers.permissions, scope: tenantWide.scope },
         { role: ofItem.role, permissions: undefined, scope: ofItem.scope },
-      ]),
-    );
+      ]) as unknown,
+    });
   });
 
   it('writes each change’s event to the outbox in the same transaction, and none for a refused one', async () => {
@@ -273,7 +275,10 @@ describe('postgresAccessStore', () => {
         }),
       ),
     ).rejects.toThrow(NotFoundError);
-    await expect(store().grantsOf(TENANT_B, ALICE)).resolves.toEqual([]);
+    await expect(store().grantsOf(TENANT_B, ALICE)).resolves.toEqual({
+      member: false,
+      assignments: [],
+    });
   });
 
   it('refuses the cross-tenant reference in the database itself (composite foreign key)', async () => {
@@ -403,9 +408,9 @@ describe('postgresAccessStore', () => {
 
     await expect(store().updateRole(TENANT_A, readers, writers, [event])).resolves.toBe('updated');
     await expect(store().findRole(TENANT_A, readers.id)).resolves.toEqual(writers);
-    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toEqual([
-      expect.objectContaining({ permissions: ['demo.items.write'] }),
-    ]);
+    await expect(store().grantsOf(TENANT_A, ALICE)).resolves.toMatchObject({
+      assignments: [{ permissions: ['demo.items.write'] }],
+    });
     // A second edit made against the old version must not overwrite the first.
     await expect(
       store().updateRole(TENANT_A, readers, { ...readers, name: 'other' }, [event]),

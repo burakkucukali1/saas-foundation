@@ -93,7 +93,7 @@ function render(
   return renderPanel(queryClient, locale);
 }
 
-function renderPanel(queryClient: QueryClient, locale: Locale): string {
+function renderPanel(queryClient: QueryClient, locale: Locale, mayManage = true): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider
       locale={locale}
@@ -104,7 +104,7 @@ function renderPanel(queryClient: QueryClient, locale: Locale): string {
       }}
     >
       <QueryClientProvider client={queryClient}>
-        <MembersPanel tenantSlug="north" you={ALICE} />
+        <MembersPanel tenantSlug="north" you={ALICE} mayManage={mayManage} />
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
@@ -215,9 +215,19 @@ describe('the members panel', () => {
     expect(html).toContain(`aria-label="Change role of bob@example.test"`);
   });
 
-  it('offers the system roles and the tenant’s roles to give a member', () => {
+  it('shows the members but neither invitations nor inviting to who may not manage them', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(membersQueryKey('north'), members);
+    queryClient.setQueryData(rolesQueryKey('north'), roles);
+    const html = renderPanel(queryClient, 'en', false);
+    expect(html).toContain('Alice Example');
+    expect(html).not.toContain('id="invitations"');
+    expect(html).not.toContain('Invite member');
+  });
+
+  it('offers the tenant’s roles to give a member, and never the owner’s', () => {
     const html = render();
-    expect(html).toContain('value="system:owner"');
+    expect(html).not.toContain('value="system:owner"');
     expect(html).toContain(`value="tenant:${READERS}"`);
   });
 

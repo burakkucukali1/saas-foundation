@@ -13,8 +13,9 @@ import { NORTH, sidebar, signInAs, toast, unique } from './support.ts';
 
 // Members who are not the owner (docs/adr/0024, 0035, 0052): alice, North's owner, invites bob by email.
 // The link reaches Mailpit through the tenancy and notification services; bob signs in on the way
-// and accepts, and joins without a role. Alice gives him a role of North's own: bob can do what it
-// allows and nothing else, and an edit of the role reaches the services that cached bob's decisions
+// and accepts, and joins without a role: he reads the members and the roles, as every member may
+// (docs/adr/0057). Alice gives him a role of North's own: bob can do what it allows too and nothing
+// else, and an edit of the role reaches the services that cached bob's decisions
 // through access.role.changed.v1 (docs/adr/0023), well before their cache would forget (30 s).
 
 const MAILPIT = process.env['E2E_MAILPIT_URL'] ?? '';
@@ -200,7 +201,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
   let bobId = '';
   try {
     await withdrawAll(alice, origin);
-    await createRole(alice, readers, ['access.roles.read']);
+    await createRole(alice, readers, ['sample.notes.read']);
     await createRole(alice, notes, ['sample.notes.read']);
     // The gauge may count tenants made before the entitlement service ran: compare, do not assume.
     const usedBefore = await membersUsed(alice);
@@ -233,7 +234,16 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await bob.getByRole('button', { name: 'Accept invitation' }).click();
     await expect(bob.getByText('This invitation is no longer valid')).toBeVisible();
 
-    // Bob joined without a role; alice gives him one of North's own.
+    // Bob joined without a role. He reads the members and the roles, but no invitations.
+    await expect(async () => {
+      await bob.goto(`/t/${NORTH.slug}`);
+      await expect(bob.getByTestId('tenant-members')).toContainText(BOB_EMAIL, { timeout: 1_000 });
+      await expect(bob.getByTestId('tenant-roles')).toContainText(readers, { timeout: 1_000 });
+    }).toPass({ timeout: 10_000 });
+    await expect(bob.locator('#invitations')).toHaveCount(0);
+    await expect(bob.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
+
+    // Alice gives him a role of North's own.
     await alice.goto(`/t/${NORTH.slug}`);
     await expect(alice.locator('#invitations')).toContainText('No invitations sent');
     const row = alice.locator(`[data-testid="tenant-member"][data-subject="${bobId}"]`);
@@ -256,17 +266,11 @@ test('bob, invited to North and given a role of its own, can do what the role al
       expect(await membersUsed(alice)).toBe(usedBefore + 1);
     }).toPass({ timeout: 10_000 });
 
-    // Bob sees North and its roles, but not its plan or its members, and cannot change roles. He
-    // opened North before he had a role: the services forget their decisions for him once
-    // access.assignments.changed.v1 reaches them.
-    await expect(async () => {
-      await bob.goto(`/t/${NORTH.slug}`);
-      await expect(bob.getByTestId('tenant-roles')).toContainText(readers, { timeout: 1_000 });
-    }).toPass({ timeout: 10_000 });
+    // Bob sees North, its members and its roles, but not its plan, and can change none of them.
+    await bob.goto(`/t/${NORTH.slug}`);
     await expect(bob.getByTestId('tenant-name')).toHaveText(NORTH.name);
+    await expect(bob.getByTestId('tenant-roles')).toContainText(readers);
     await expect(bob.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
-    // The sidebar's #members leads to a card that says why there is nothing to see.
-    await expect(bob.locator('#members')).toContainText('your role does not allow it');
     await expect(bob.getByRole('button', { name: 'Invite member' })).toHaveCount(0);
     const sidebar = bob.getByRole('navigation', { name: 'Main navigation' });
     for (const href of await sidebar
@@ -281,8 +285,25 @@ test('bob, invited to North and given a role of its own, can do what the role al
       data: { name: unique('bobs'), permissions: ['access.roles.read'] },
     });
     expect(created.status()).toBe(403);
-    expect((await bob.request.get(`/api/tenants/${NORTH.slug}/members`)).status()).toBe(403);
-    expect((await bob.request.get(`/api/tenants/${NORTH.slug}/invitations`)).status()).toBe(403);
+    const north = `/api/tenants/${NORTH.slug}`;
+    const roleId = await roleIdOf(bob, readers);
+    const refused = [
+      await bob.request.get(`${north}/invitations`),
+      await bob.request.delete(`${north}/invitations/e0000000-0000-4000-8000-000000000001`, {
+        headers: { origin },
+      }),
+      await bob.request.put(`${north}/roles/${roleId}`, {
+        headers: json,
+        data: { name: readers, permissions: ['audit.records.read'] },
+      }),
+      await bob.request.delete(`${north}/roles/${roleId}`, { headers: { origin } }),
+      await bob.request.put(`${north}/members/${bobId}`, {
+        headers: json,
+        data: { role: { kind: 'tenant', roleId: await roleIdOf(bob, notes) } },
+      }),
+      await bob.request.delete(`${north}/members/${bobId}`, { headers: { origin } }),
+    ];
+    expect(refused.map((response) => response.status())).toEqual([403, 403, 403, 403, 403, 403]);
     const intrusion = await bob.request.post(`/api/tenants/${NORTH.slug}/invitations`, {
       headers: json,
       data: { email: 'fictional-intruder@example.test', locale: 'en' },
@@ -300,15 +321,14 @@ test('bob, invited to North and given a role of its own, can do what the role al
       await expect(bob.getByRole('heading', { name: 'Plan' })).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
 
-    // Another role: bob loses the roles he could read.
+    // Another role: bob loses the plan, and still reads the roles.
     await row.getByLabel(`Role of ${BOB}`, { exact: true }).selectOption({ label: notes });
     await row.getByRole('button', { name: `Change role of ${BOB}` }).click();
     await expect(roleBadges).toHaveText(notes);
     await expect(async () => {
       await bob.reload();
-      await expect(bob.getByText('The roles could not be loaded.')).toBeVisible({
-        timeout: 1_000,
-      });
+      await expect(bob.getByTestId('tenant-roles')).toContainText(readers, { timeout: 1_000 });
+      await expect(bob.getByRole('heading', { name: 'Plan' })).toHaveCount(0, { timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
 
     // The last owner stays; bob can be removed, and North no longer exists for him.
@@ -339,6 +359,7 @@ test('bob, invited with a role, may manage members but not give or take more tha
   const alice = await signedIn(browser, 'alice', `/t/${NORTH.slug}`);
   await expect(alice.getByTestId('tenant-name')).toHaveText(NORTH.name);
   const managers = unique('managers');
+  const auditors = unique('auditors');
   const stranger = unique('fictional-stranger');
   const json = { origin, 'content-type': 'application/json' };
   let bobId = '';
@@ -352,6 +373,7 @@ test('bob, invited with a role, may manage members but not give or take more tha
       'tenancy.members.manage',
       'entitlement.entitlements.read',
     ]);
+    await createRole(alice, auditors, ['audit.records.read']);
     const roleId = await roleIdOf(alice, managers);
     const accepted = await bobAccepts(browser, await inviteBob(alice, managers));
     const { bob } = accepted;
@@ -359,10 +381,10 @@ test('bob, invited with a role, may manage members but not give or take more tha
     // Nobody gives him a role: the access service gives the one he was invited with, once
     // tenancy.member.added.v1 reaches it (docs/adr/0052).
     await expect(async () => {
-      expect((await bob.request.get(`/api/tenants/${NORTH.slug}/members`)).status()).toBe(200);
+      expect((await bob.request.get(`/api/tenants/${NORTH.slug}/invitations`)).status()).toBe(200);
+      await bob.goto(`/t/${NORTH.slug}`);
+      await expect(bob.getByTestId('tenant-members')).toBeVisible({ timeout: 1_000 });
     }).toPass({ timeout: 10_000 });
-    await bob.goto(`/t/${NORTH.slug}`);
-    await expect(bob.getByTestId('tenant-members')).toBeVisible();
     // Not himself the owner, nor taking alice's owner role away.
     const promoted = await bob.request.put(`/api/tenants/${NORTH.slug}/members/${bobId}`, {
       headers: json,
@@ -373,22 +395,37 @@ test('bob, invited with a role, may manage members but not give or take more tha
     const removed = await bob.request.delete(`/api/tenants/${NORTH.slug}/members/${aliceId}`, {
       headers: { origin },
     });
-    expect(removed.status()).toBe(403);
+    expect(removed.status()).toBe(409);
     expect(await memberSubjects(alice)).toContain(aliceId);
-    // Nor can he invite someone as an owner; with a role he holds himself, he can.
-    const asOwner = await openInvite(bob);
+    // Nobody can make another owner, alice included: not by a role, nor by an invitation.
+    const owner = { kind: 'system', key: 'owner' };
     const guest = `${unique('fictional-guest')}@example.test`;
-    await asOwner.getByLabel('Email address').fill(guest);
-    await asOwner.getByLabel('Role').selectOption({ label: 'owner' });
-    await asOwner.getByRole('button', { name: 'Send invitation' }).click();
+    for (const person of [alice, bob]) {
+      const second = await person.request.put(`/api/tenants/${NORTH.slug}/members/${bobId}`, {
+        headers: json,
+        data: { role: owner },
+      });
+      expect(second.status()).toBe(403);
+      const invited = await person.request.post(`/api/tenants/${NORTH.slug}/invitations`, {
+        headers: json,
+        data: { email: guest, locale: 'en', role: owner },
+      });
+      expect(invited.status()).toBe(403);
+    }
+    // Nor can he invite with a role that holds more than he does; with one he holds himself, he can.
+    const dialog = await openInvite(bob);
+    await expect(dialog.getByRole('option', { name: 'owner' })).toHaveCount(0);
+    await dialog.getByLabel('Email address').fill(guest);
+    await dialog.getByLabel('Role').selectOption({ label: auditors });
+    await dialog.getByRole('button', { name: 'Send invitation' }).click();
     // Said at the field: another role is what helps.
-    await expect(asOwner.getByRole('alert')).toContainText('You may not give this role');
-    await expect(asOwner.getByLabel('Role')).toHaveAttribute('aria-invalid', 'true');
+    await expect(dialog.getByRole('alert')).toContainText('You may not give this role');
+    await expect(dialog.getByLabel('Role')).toHaveAttribute('aria-invalid', 'true');
     expect(await openInvitations(alice)).toEqual([]);
-    await asOwner.getByLabel('Role').selectOption({ label: managers });
-    await expect(asOwner.getByRole('alert')).toHaveCount(0);
-    await asOwner.getByRole('button', { name: 'Send invitation' }).click();
-    await expect(asOwner).toBeHidden();
+    await dialog.getByLabel('Role').selectOption({ label: managers });
+    await expect(dialog.getByRole('alert')).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Send invitation' }).click();
+    await expect(dialog).toBeHidden();
     expect((await openInvitations(alice)).map((each) => each.email)).toEqual([guest]);
     // A role for someone who is not a member is refused too.
     const outsider = await bob.request.put(`/api/tenants/${NORTH.slug}/members/${stranger}`, {
@@ -397,7 +434,7 @@ test('bob, invited with a role, may manage members but not give or take more tha
     });
     expect(outsider.status()).toBe(404);
   } finally {
-    await cleanUp(alice, origin, bobId === '' ? [] : [bobId], [managers]);
+    await cleanUp(alice, origin, bobId === '' ? [] : [bobId], [managers, auditors]);
   }
 });
 
@@ -464,6 +501,8 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await signInAs(alice, 'alice', `/t/${NORTH.slug}`);
     await expect(alice.getByTestId('tenant-name')).toHaveText(NORTH.name);
     await withdrawAll(alice, String(baseURL));
+    const helpers = unique('helpers');
+    await createRole(alice, helpers, ['sample.notes.read']);
     await alice.reload();
     const violations = async (): Promise<string[]> =>
       (await new AxeBuilder({ page: alice }).analyze()).violations.map(
@@ -506,7 +545,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       }
       await route.continue();
     });
-    await dialog.getByLabel('Role').selectOption({ label: 'owner' });
+    await dialog.getByLabel('Role').selectOption({ label: helpers });
     await email.focus();
     await alice.keyboard.press('ControlOrMeta+A');
     await alice.keyboard.type(address);
@@ -518,7 +557,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(dialog).toBeHidden();
     expect(sent).toBe(1);
     await expect(card.getByTestId('tenant-invitation')).toContainText(address);
-    await expect(card.getByTestId('tenant-invitation')).toContainText('owner');
+    await expect(card.getByTestId('tenant-invitation')).toContainText(helpers);
 
     // The same address again: the dialog says what is wrong at the field.
     await expect(open).toBeFocused();
@@ -570,7 +609,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await expect(question).toBeHidden();
     await expect(alice.getByTestId('tenant-member').first()).toBeVisible();
     expect(deletions).toEqual([]);
-    await withdrawAll(alice, String(baseURL));
+    await cleanUp(alice, String(baseURL), [], [helpers]);
   });
 }
 

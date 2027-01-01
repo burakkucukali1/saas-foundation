@@ -48,7 +48,7 @@ export const subjectSchema = z
 
 /** Events of the access service; published through its outbox under its own broker user. */
 export const ACCESS_EVENTS = {
-  /** A subject's assignments in the tenant changed: forget that subject's decisions. */
+  /** A subject's assignments in the tenant changed, or it joined or left: forget its decisions. */
   assignmentsChanged: 'access.assignments.changed.v1',
   /** A role of the tenant changed or was deleted: forget the tenant's decisions. */
   roleChanged: 'access.role.changed.v1',

@@ -28,6 +28,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { membershipUseCases } from '../src/application/memberships.ts';
 import { contractsCatalog } from '../src/catalog.ts';
 import { SERVICE_NAME } from '../src/config.ts';
+import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 import {
   MEMBERSHIP_CONSUMER,
@@ -248,7 +249,8 @@ describe('the tenancy membership consumer', () => {
     const second = await giveOwner(tenant, 2);
     const rows = await outbox(tenant);
     expect(answers(rows).map((row) => row.payload['requestId'])).toEqual([id, second]);
-    expect(changes(rows)).toHaveLength(1);
+    // One per request: each is a newer word on the membership.
+    expect(changes(rows)).toHaveLength(2);
     expect(await assignments(tenant)).toHaveLength(1);
   });
 
@@ -264,11 +266,11 @@ describe('the tenancy membership consumer', () => {
     expect(await rolesOf(tenant, 'user-cy')).toEqual([]);
     await join(tenant, 'user-di', OWNER, { kind: 'tenant', roleId: randomUUID() });
     expect(await rolesOf(tenant, 'user-di')).toEqual([]);
-    // A system role, by who may give it and by who may not.
+    // The owner role comes with no invitation, whoever offers it (docs/adr/0057).
     await join(tenant, 'user-ed', 'user-bo', { kind: 'system', key: 'owner' });
     await join(tenant, 'user-fay', OWNER, { kind: 'system', key: 'owner' });
     expect(await rolesOf(tenant, 'user-ed')).toEqual([]);
-    expect(await rolesOf(tenant, 'user-fay')).toEqual(['owner']);
+    expect(await rolesOf(tenant, 'user-fay')).toEqual([]);
   });
 
   it('gives no role of another tenant, nor one offered by an owner of another tenant only', async () => {
@@ -396,5 +398,75 @@ describe('the tenancy membership consumer', () => {
     expect(answers(await outbox(tenant)).map((row) => row.payload['requestId'])).not.toContain(
       late,
     );
+  });
+
+  it('keeps who is a member, through additions, confirmations and removals in any order', async () => {
+    const tenant = randomUUID();
+    const isMember = async (subject: string) =>
+      (await postgresAccessStore(pool).grantsOf(tenant, subject)).member;
+    const until = (subject: string, member: boolean) =>
+      eventually(
+        () => isMember(subject),
+        (value) => value === member,
+      );
+    const publish = (type: string, subject: string, version: number) =>
+      publishAs('tenancy', type, tenant, { subject, version });
+    const { memberAdded, memberConfirmed, memberRemoved } = TENANCY_EVENTS;
+
+    await publish(memberAdded, 'user-ivy', 10);
+    await publish(memberConfirmed, 'user-jo', 11);
+    expect(await until('user-ivy', true)).toBe(true);
+    expect(await until('user-jo', true)).toBe(true);
+    expect(await isMember('user-nobody')).toBe(false);
+    // Another tenant knows nothing of them.
+    expect((await postgresAccessStore(pool).grantsOf(OTHER_TENANT, 'user-jo')).member).toBe(false);
+
+    // A removal is reserved at a later version than the one that happened (docs/adr/0031).
+    expect(await postgresAccessStore(pool).beginRemoval(tenant, 'user-ivy', 13)).toBe('begun');
+    await publish(memberRemoved, 'user-ivy', 12);
+    expect(await until('user-ivy', false)).toBe(false);
+    // Late words of before change nothing; a marker shows when they were handled.
+    await publish(memberConfirmed, 'user-ivy', 9);
+    await publish(memberConfirmed, 'user-marker', 14);
+    expect(await until('user-marker', true)).toBe(true);
+    expect(await isMember('user-ivy')).toBe(false);
+  });
+
+  it('ends a reserved removal that a later confirmation overtook, and no newer one', async () => {
+    const tenant = randomUUID();
+    const store = postgresAccessStore(pool);
+    const row = (subject: string) =>
+      withTenantTransaction(pool, tenant, async (client) => {
+        const { rows } = await client.query<{ removing: boolean; member: boolean }>(
+          'SELECT removing, member FROM membership_versions WHERE subject = $1',
+          [subject],
+        );
+        return rows[0];
+      });
+    const confirm = (subject: string, version: number) =>
+      withTenantTransaction(pool, tenant, (client) =>
+        postgresMembershipWriter(client, tenant).recordMembership(subject, version, true),
+      );
+    await store.beginRemoval(tenant, 'user-stays', 5);
+    await confirm('user-stays', 6);
+    expect(await row('user-stays')).toEqual({ removing: false, member: true });
+    await store.beginRemoval(tenant, 'user-goes', 8);
+    await confirm('user-goes', 7);
+    expect(await row('user-goes')).toEqual({ removing: true, member: true });
+    // Still a member until the removal happens.
+    expect((await store.grantsOf(tenant, 'user-goes')).member).toBe(true);
+  });
+
+  it('takes nobody for a member whose removal an older version of this service applied', async () => {
+    const tenant = randomUUID();
+    await withTenantTransaction(pool, tenant, async (client) => {
+      await postgresMembershipWriter(client, tenant).recordMembership('user-gone', 5, true);
+      // As that version did: the order of the changes, and not a word about the membership.
+      await client.query(
+        'UPDATE membership_versions SET version = 6, removing = false WHERE subject = $1',
+        ['user-gone'],
+      );
+    });
+    expect((await postgresAccessStore(pool).grantsOf(tenant, 'user-gone')).member).toBe(false);
   });
 });

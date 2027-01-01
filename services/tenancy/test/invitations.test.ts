@@ -130,6 +130,75 @@ describe('inviting someone', () => {
     await expect(invite(invitations, 'three@example.test')).resolves.toBeDefined();
   });
 
+  it('sends an invitation again: a new link and lifetime, the same address and role, in the same seat', async () => {
+    const { store, checks, mailer, invitations, tokenOf, later } = setUp({ limit: 2 });
+    const role = { kind: 'tenant', roleId: '0c000000-0000-4000-8000-000000000001' } as const;
+    const first = await invitations.invite(
+      TOKEN,
+      ATLAS.id,
+      ALICE,
+      { email: BOBS_ADDRESS, locale: 'de', role },
+      'req-1',
+    );
+    later(60_000);
+    checks.asked.length = 0;
+    const again = await invitations.resend(TOKEN, ATLAS.id, first.id, NOBODY, 'tr', 'req-2');
+    expect(again).toMatchObject({ email: BOBS_ADDRESS, role, invitedBy: NOBODY });
+    expect(again.expiresAt.getTime()).toBe(first.expiresAt.getTime() + 60_000);
+    // The one who sends it again is asked about, as for a new invitation.
+    expect(checks.asked.map((each) => each.what)).toEqual([
+      `limit ${ATLAS.id}`,
+      `role ${ATLAS.id} ${JSON.stringify(role)}`,
+    ]);
+    expect(mailer.sent[1]?.email).toMatchObject({ to: BOBS_ADDRESS, locale: 'tr' });
+    expect(tokenOf(1)).not.toBe(tokenOf(0));
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([again]);
+    expect(store.events.map((event) => event.type)).toEqual([
+      'invitation.created',
+      'invitation.revoked',
+      'invitation.created',
+    ]);
+  });
+
+  it('does not send again what is not open, or offers a role the sender may not give', async () => {
+    const { invitations } = setUp({ limit: 3 });
+    const made = await invite(invitations);
+    await invitations.revoke(ATLAS.id, made.id, ALICE, 'r');
+    await expect(invitations.resend(TOKEN, ATLAS.id, made.id, ALICE, 'en', 'r')).rejects.toThrow(
+      InvitationNotFoundError,
+    );
+    const open = await invite(invitations);
+    await expect(invitations.resend(TOKEN, BOREAS.id, open.id, ALICE, 'en', 'r')).rejects.toThrow(
+      InvitationNotFoundError,
+    );
+    const answers: Parameters<typeof fakeMemberChecks>[0] = { limit: 3 };
+    const refusing = setUp(answers);
+    const offered = await refusing.invitations.invite(
+      TOKEN,
+      ATLAS.id,
+      ALICE,
+      { email: BOBS_ADDRESS, locale: 'en', role: { kind: 'system', key: 'owner' } },
+      'r',
+    );
+    answers.role = new RoleNotAllowedError();
+    await expect(
+      refusing.invitations.resend(TOKEN, ATLAS.id, offered.id, ALICE, 'en', 'r'),
+    ).rejects.toThrow(RoleNotAllowedError);
+    await expect(refusing.invitations.list(ATLAS.id)).resolves.toEqual([offered]);
+  });
+
+  it('counts each time toward the day’s invitations, and keeps the open one when they are used up', async () => {
+    const { invitations } = setUp({ limit: 3 });
+    let open = await invite(invitations);
+    for (let each = 1; each < INVITATIONS_PER_DAY; each += 1) {
+      open = await invitations.resend(TOKEN, ATLAS.id, open.id, ALICE, 'en', 'r');
+    }
+    await expect(invitations.resend(TOKEN, ATLAS.id, open.id, ALICE, 'en', 'r')).rejects.toThrow(
+      InvitationBudgetError,
+    );
+    await expect(invitations.list(ATLAS.id)).resolves.toEqual([open]);
+  });
+
   it('stops a tenant that withdraws and invites again after a day’s invitations', async () => {
     const { mailer, invitations, later } = setUp({ limit: 2 });
     for (let each = 0; each < INVITATIONS_PER_DAY; each += 1) {

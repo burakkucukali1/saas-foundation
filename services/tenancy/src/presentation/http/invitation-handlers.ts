@@ -45,6 +45,21 @@ export function invitationHandlers(
       );
       response.status(201).json(invitationJson(invitation));
     },
+    resendInvitation: async ({ params, body }, request, response) => {
+      bindRequestTenant(params.tenantId);
+      const invitation = await mapped(
+        invitations.resend(
+          tokenOf(request),
+          params.tenantId,
+          params.invitationId,
+          principalOf(response).subject,
+          body.locale,
+          correlationId(),
+        ),
+        logger,
+      );
+      response.status(201).json(invitationJson(invitation));
+    },
     revokeInvitation: async ({ params }, _request, response) => {
       bindRequestTenant(params.tenantId);
       await mapped(

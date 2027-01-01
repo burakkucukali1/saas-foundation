@@ -1,7 +1,7 @@
 // Presentation layer: the member API (docs/adr/0024). authorizeOperations has already checked the
 // caller's permission in the tenant of the path; registerOperations has parsed the input.
 import { randomUUID } from 'node:crypto';
-import { bearerToken } from '@workspace/auth';
+import { bearerToken, principalOf } from '@workspace/auth';
 import {
   bindRequestTenant,
   getRequestContext,
@@ -106,7 +106,8 @@ export function memberHandlers(
   return {
     listMembers: async ({ params }, _request, response) => {
       bindRequestTenant(params.tenantId);
-      const items = await members.list(params.tenantId);
+      const { subject } = principalOf(response);
+      const items = await mapped(members.list(params.tenantId, subject), logger);
       response.json({ items: items.map(memberJson) });
     },
     removeMember: async ({ params }, _request, response) => {

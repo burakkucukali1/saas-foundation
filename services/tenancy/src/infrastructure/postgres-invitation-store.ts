@@ -64,6 +64,44 @@ async function lockActiveTenant(
 /** The open invitations of the tenant at `now`: neither accepted nor withdrawn, and not expired. */
 const OPEN = 'accepted_at IS NULL AND revoked_at IS NULL AND expires_at > $2';
 
+/** Withdraws the open invitation and writes its event; false when there is none. */
+async function withdraw(
+  client: pg.PoolClient,
+  tenantId: string,
+  id: string,
+  by: string,
+  reason: 'withdrawn' | 'not-sent',
+  correlationId: string,
+  at: Date,
+): Promise<boolean> {
+  const { rowCount } = await client.query(
+    `UPDATE invitations SET revoked_at = $3, revoked_by = $4
+      WHERE tenant_id = $1 AND id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
+        AND expires_at > $3`,
+    [tenantId, id, at, by],
+  );
+  if (rowCount !== 1) return false;
+  await enqueueInvitationEvent(
+    client,
+    { tenantId, correlationId, at },
+    {
+      type: TENANCY_EVENTS.invitationRevoked,
+      payload: { invitationId: id, revokedBy: by, reason },
+    },
+  );
+  return true;
+}
+
+/** Thrown inside create's transaction to roll it back, a withdrawal it made included. */
+class NotCreated extends Error {
+  readonly result: CreateResult;
+
+  constructor(result: CreateResult) {
+    super(result.status);
+    this.result = result;
+  }
+}
+
 /** `perDay`: how many invitations a tenant may make in the last 24 hours, withdrawn ones included. */
 export function postgresInvitationStore(
   pool: pg.Pool,
@@ -89,10 +127,26 @@ export function postgresInvitationStore(
       }));
     },
 
-    async create(tenantId, invitation, limit, correlationId): Promise<CreateResult> {
-      return withTenantTransaction(pool, tenantId, async (client) => {
+    async create(tenantId, invitation, limit, correlationId, replaces): Promise<CreateResult> {
+      return withTenantTransaction(pool, tenantId, async (client): Promise<CreateResult> => {
         const tenant = await lockActiveTenant(client, tenantId);
         if (tenant === undefined) return { status: 'inactive' };
+        if (replaces !== undefined) {
+          const { invitedBy, createdAt } = invitation;
+          if (
+            !(await withdraw(
+              client,
+              tenantId,
+              replaces,
+              invitedBy,
+              'withdrawn',
+              correlationId,
+              createdAt,
+            ))
+          ) {
+            return { status: 'gone' };
+          }
+        }
         const { rows } = await client.query<{ seats: number; invited: boolean; made: number }>(
           `SELECT ((SELECT count(*) FROM memberships WHERE tenant_id = $1)
                  + (SELECT count(*) FROM invitations WHERE tenant_id = $1 AND ${OPEN}))::int AS seats,
@@ -108,9 +162,9 @@ export function postgresInvitationStore(
           ],
         );
         const seats = rows[0]?.seats ?? 0;
-        if (rows[0]?.invited === true) return { status: 'invited' };
-        if (limit !== null && seats >= limit) return { status: 'limit' };
-        if ((rows[0]?.made ?? 0) >= perDay) return { status: 'budget' };
+        if (rows[0]?.invited === true) throw new NotCreated({ status: 'invited' });
+        if (limit !== null && seats >= limit) throw new NotCreated({ status: 'limit' });
+        if ((rows[0]?.made ?? 0) >= perDay) throw new NotCreated({ status: 'budget' });
         const id = randomUUID();
         await client.query(
           `INSERT INTO invitations
@@ -141,28 +195,16 @@ export function postgresInvitationStore(
           },
         );
         return { status: 'created', id, tenantName: tenant.name };
+      }).catch((error: unknown) => {
+        if (error instanceof NotCreated) return error.result;
+        throw error;
       });
     },
 
     async revoke(tenantId, id, by, reason, correlationId, at) {
-      return withTenantTransaction(pool, tenantId, async (client) => {
-        const { rowCount } = await client.query(
-          `UPDATE invitations SET revoked_at = $3, revoked_by = $4
-            WHERE tenant_id = $1 AND id = $2 AND accepted_at IS NULL AND revoked_at IS NULL
-              AND expires_at > $3`,
-          [tenantId, id, at, by],
-        );
-        if (rowCount !== 1) return false;
-        await enqueueInvitationEvent(
-          client,
-          { tenantId, correlationId, at },
-          {
-            type: TENANCY_EVENTS.invitationRevoked,
-            payload: { invitationId: id, revokedBy: by, reason },
-          },
-        );
-        return true;
-      });
+      return withTenantTransaction(pool, tenantId, (client) =>
+        withdraw(client, tenantId, id, by, reason, correlationId, at),
+      );
     },
 
     async accept(tenantId, tokenHash, acceptor, correlationId, at): Promise<AcceptResult> {

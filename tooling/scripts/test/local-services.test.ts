@@ -32,10 +32,14 @@ const dotenv = {
 };
 
 describe('the local services', () => {
+  it('start access before tenancy, whose events say who is a member (docs/adr/0057)', () => {
+    expect(LOCAL_SERVICES.map(({ name }) => name).slice(0, 2)).toEqual(['access', 'tenancy']);
+  });
+
   it.each(['TENANCY_CLIENT_SECRET', 'DIRECTORY_CLIENT_SECRET'])(
     "stops tenancy's start with a hint when .env lacks %s",
     (missing) => {
-      const [tenancy] = LOCAL_SERVICES;
+      const tenancy = LOCAL_SERVICES.find(({ name }) => name === 'tenancy');
       if (tenancy === undefined) throw new Error('tenancy is a local service');
       const without = Object.fromEntries(Object.entries(dotenv).filter(([key]) => key !== missing));
       expect(() => localServiceEnv(tenancy, context, without)).toThrow(
@@ -45,7 +49,8 @@ describe('the local services', () => {
   );
 
   it('connect each service with its own roles and broker user, on its own port', () => {
-    const [tenancy, access] = LOCAL_SERVICES;
+    const tenancy = LOCAL_SERVICES.find(({ name }) => name === 'tenancy');
+    const access = LOCAL_SERVICES.find(({ name }) => name === 'access');
     if (tenancy === undefined || access === undefined) throw new Error('two services');
     const env = localServiceEnv(tenancy, context, dotenv);
     expect(env['PORT']).toBe('15400');
@@ -165,7 +170,7 @@ describe('the local services', () => {
   });
 
   it('give the migrator role to the migration step only, never to the running service', () => {
-    const [tenancy] = LOCAL_SERVICES;
+    const tenancy = LOCAL_SERVICES.find(({ name }) => name === 'tenancy');
     if (tenancy === undefined) throw new Error('no service');
     const migration = localMigrationEnv(tenancy, context, dotenv);
     expect(migration).toEqual({
@@ -198,7 +203,7 @@ describe('the local services', () => {
   });
 
   it('names a missing password without its value', () => {
-    const [tenancy] = LOCAL_SERVICES;
+    const tenancy = LOCAL_SERVICES.find(({ name }) => name === 'tenancy');
     if (tenancy === undefined) throw new Error('a service');
     expect(() =>
       localServiceEnv(tenancy, context, { ...dotenv, TENANCY_APP_PASSWORD: '' }),

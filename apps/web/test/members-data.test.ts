@@ -30,6 +30,7 @@ const {
   invitationsOf,
   invite,
   membersOf,
+  permissionsOf,
   removeMember,
   withdrawInvitation,
 } = await import('../src/server/tenant-data.ts');
@@ -37,6 +38,7 @@ const {
 const tenant = { id: '0a0a0a0a-0000-4000-8000-00000000000a', slug: 'north', name: 'North' };
 const TENANCY = `http://tenancy.example.test/tenants/${tenant.id}`;
 const ACCESS = `http://access.example.test/v1/tenants/${tenant.id}`;
+const PERMISSIONS = `${ACCESS}/permissions`;
 const BOB = 'b0b00000-0000-4000-8000-000000000002';
 const READERS = '0c000000-0000-4000-8000-000000000001';
 const WRITERS = '0c000000-0000-4000-8000-000000000002';
@@ -158,6 +160,24 @@ describe('membersOf', () => {
   });
 });
 
+describe('permissionsOf (docs/adr/0057)', () => {
+  it('asks the access service, with the user’s token, what the user may do', async () => {
+    const sent = serve(() => ({
+      status: 200,
+      body: { permissions: ['access.roles.read', 'tenancy.members.read'] },
+    }));
+    const permissions = await permissionsOf(tenant);
+    expect([...permissions]).toEqual(['access.roles.read', 'tenancy.members.read']);
+    expect(calls(sent)).toEqual([`GET ${ACCESS}/permissions`]);
+    expect(authorizations).toEqual(['Bearer fictional-token']);
+  });
+
+  it('passes a failure on instead of answering with permissions', async () => {
+    serve(() => ({ status: 503, body: { status: 503 } }));
+    await expect(permissionsOf(tenant)).rejects.toMatchObject({ status: 503 });
+  });
+});
+
 describe('invitations', () => {
   const INVITATION = 'e0000000-0000-4000-8000-000000000001';
   const pending = {
@@ -251,10 +271,22 @@ describe('createTenant (docs/adr/0039)', () => {
   });
 });
 
-/** Bob is a member of North; the access service answers with `held`, and `write` for changes. */
+/** Another owner of North, as a tenant made before docs/adr/0057 may have. */
+const OTHER_OWNER = {
+  id: 'a0000000-0000-4000-8000-000000000009',
+  subject: 'a11ce000-0000-4000-8000-000000000001',
+  role: { kind: 'system', key: 'owner' },
+};
+
+/**
+ * Bob is a member of North; the access service answers with `held` for him, with the `others` too
+ * for the whole tenant, and with `write` for changes.
+ */
 function memberWith(
   held: unknown[],
   write: (method: string) => { status: number; body?: unknown },
+  others: unknown[] = [],
+  permissions = ['access.assignments.manage', 'tenancy.members.manage'],
 ): Sent[] {
   return serve((method, url) => {
     if (url.startsWith(TENANCY)) {
@@ -262,11 +294,33 @@ function memberWith(
         ? { status: 200, body: { items: [{ subject: BOB, since: '2026-12-27T10:00:00.000Z' }] } }
         : { status: 204 };
     }
-    return method === 'GET' ? { status: 200, body: { items: held } } : write(method);
+    if (method !== 'GET') return write(method);
+    if (url === PERMISSIONS) return { status: 200, body: { permissions } };
+    const items = url.includes('subject=') ? held : [...held, ...others];
+    return { status: 200, body: { items } };
   });
 }
 
 const calls = (sent: Sent[]): string[] => sent.map(({ method, url }) => `${method} ${url}`);
+
+describe('changing and removing members without the permissions for it', () => {
+  const owner = [assignment(A1, { kind: 'system', key: 'owner' })];
+  const reader = { kind: 'tenant', roleId: READERS } as const;
+  it.each([
+    ['a role change', [], () => changeMemberRole(tenant, BOB, reader)],
+    ['a removal', [], () => removeMember(tenant, BOB)],
+    [
+      'a removal by who manages only roles',
+      ['access.assignments.manage'],
+      () => removeMember(tenant, BOB),
+    ],
+  ] as const)('refuses %s with 403 before any step, also for the owner', async (...row) => {
+    const [, permissions, change] = row;
+    const sent = memberWith(owner, () => ({ status: 204 }), [], [...permissions]);
+    await expect(change()).rejects.toMatchObject({ status: 403 });
+    expect(calls(sent)).toEqual([`GET ${PERMISSIONS}`]);
+  });
+});
 
 describe('changeMemberRole', () => {
   it('gives the new role first, then takes the other tenant-wide ones away', async () => {
@@ -280,31 +334,88 @@ describe('changeMemberRole', () => {
         method === 'POST'
           ? { status: 201, body: assignment(A1, { kind: 'tenant', roleId: WRITERS }) }
           : { status: 204 },
+      [OTHER_OWNER],
     );
     await changeMemberRole(tenant, BOB, { kind: 'tenant', roleId: WRITERS });
     expect(calls(sent)).toEqual([
+      `GET ${PERMISSIONS}`,
       `GET ${TENANCY}/members`,
       `GET ${ACCESS}/assignments?subject=${BOB}&limit=500`,
+      `GET ${ACCESS}/assignments?limit=500`,
       `POST ${ACCESS}/assignments`,
       `DELETE ${ACCESS}/assignments/${A1}`,
       `DELETE ${ACCESS}/assignments/${A2}`,
     ]);
   });
 
-  it('keeps a role the member holds already, and stops at a refusal (the last owner: 409)', async () => {
+  it('changes nothing when the member is the only owner (409)', async () => {
+    const sent = memberWith([assignment(A1, { kind: 'system', key: 'owner' })], () => ({
+      status: 204,
+    }));
+    await expect(
+      changeMemberRole(tenant, BOB, { kind: 'tenant', roleId: READERS }),
+    ).rejects.toMatchObject({ status: 409, problem: { code: 'last-owner' } });
+    expect(sent.every(({ method }) => method === 'GET')).toBe(true);
+  });
+
+  it('does not count an owner role of one resource as another owner', async () => {
+    const sent = memberWith(
+      [assignment(A1, { kind: 'system', key: 'owner' })],
+      () => ({ status: 204 }),
+      [{ ...OTHER_OWNER, resource: { type: 'note', id: '7' } }],
+    );
+    await expect(
+      changeMemberRole(tenant, BOB, { kind: 'tenant', roleId: READERS }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(sent.every(({ method }) => method === 'GET')).toBe(true);
+  });
+
+  it('leaves it to the access service when there may be more assignments than one page', async () => {
+    const page = Array.from({ length: 499 }, (_, index) => ({
+      ...OTHER_OWNER,
+      subject: `fictional-${String(index)}`,
+      role: { kind: 'tenant', roleId: READERS },
+    }));
+    const sent = memberWith(
+      [assignment(A1, { kind: 'system', key: 'owner' })],
+      (method) =>
+        method === 'POST'
+          ? { status: 201, body: assignment(A2, { kind: 'tenant', roleId: READERS }) }
+          : { status: 204 },
+      page,
+    );
+    await changeMemberRole(tenant, BOB, { kind: 'tenant', roleId: READERS });
+    expect(calls(sent).at(-1)).toBe(`DELETE ${ACCESS}/assignments/${A1}`);
+  });
+
+  it('passes the refusal to make someone an owner on (403), and takes nothing away', async () => {
+    const sent = memberWith([assignment(A1, { kind: 'tenant', roleId: READERS })], () => ({
+      status: 403,
+      body: { status: 403 },
+    }));
+    await expect(
+      changeMemberRole(tenant, BOB, { kind: 'system', key: 'owner' }),
+    ).rejects.toMatchObject({ status: 403 });
+    expect(sent.some(({ method }) => method === 'DELETE')).toBe(false);
+  });
+
+  it('keeps a role the member holds already, and stops at a refusal of the access service', async () => {
     const sent = memberWith(
       [
         assignment(A1, { kind: 'system', key: 'owner' }),
         assignment(A2, { kind: 'tenant', roleId: READERS }),
       ],
       () => ({ status: 409, body: { status: 409 } }),
+      [OTHER_OWNER],
     );
     await expect(
       changeMemberRole(tenant, BOB, { kind: 'tenant', roleId: READERS }),
     ).rejects.toMatchObject({ status: 409 });
     expect(calls(sent)).toEqual([
+      `GET ${PERMISSIONS}`,
       `GET ${TENANCY}/members`,
       `GET ${ACCESS}/assignments?subject=${BOB}&limit=500`,
+      `GET ${ACCESS}/assignments?limit=500`,
       `DELETE ${ACCESS}/assignments/${A1}`,
     ]);
   });
@@ -314,7 +425,7 @@ describe('changeMemberRole', () => {
     await expect(
       changeMemberRole(tenant, 'fictional-stranger', { kind: 'tenant', roleId: READERS }),
     ).rejects.toMatchObject({ status: 404 });
-    expect(calls(sent)).toEqual([`GET ${TENANCY}/members`]);
+    expect(calls(sent)).toEqual([`GET ${PERMISSIONS}`, `GET ${TENANCY}/members`]);
   });
 });
 
@@ -327,10 +438,13 @@ describe('removeMember', () => {
         assignment(A3, { kind: 'tenant', roleId: READERS }, { type: 'note', id: '7' }),
       ],
       () => ({ status: 204 }),
+      [OTHER_OWNER],
     );
     await removeMember(tenant, BOB);
     expect(calls(sent)).toEqual([
+      `GET ${PERMISSIONS}`,
       `GET ${ACCESS}/assignments?subject=${BOB}&limit=500`,
+      `GET ${ACCESS}/assignments?limit=500`,
       `DELETE ${ACCESS}/assignments/${A2}`,
       `DELETE ${ACCESS}/assignments/${A3}`,
       `DELETE ${ACCESS}/assignments/${A1}`,
@@ -338,8 +452,23 @@ describe('removeMember', () => {
     ]);
   });
 
-  it('keeps the membership when a role cannot be taken away (the last owner: 409)', async () => {
-    const sent = memberWith([assignment(A1, { kind: 'system', key: 'owner' })], () => ({
+  it('takes nothing away from the only owner (409), their other roles included', async () => {
+    const sent = memberWith(
+      [
+        assignment(A1, { kind: 'system', key: 'owner' }),
+        assignment(A2, { kind: 'tenant', roleId: READERS }),
+      ],
+      () => ({ status: 204 }),
+    );
+    await expect(removeMember(tenant, BOB)).rejects.toMatchObject({
+      status: 409,
+      problem: { code: 'last-owner' },
+    });
+    expect(sent.every(({ method }) => method === 'GET')).toBe(true);
+  });
+
+  it('keeps the membership when a role cannot be taken away (409)', async () => {
+    const sent = memberWith([assignment(A1, { kind: 'tenant', roleId: READERS })], () => ({
       status: 409,
       body: { status: 409 },
     }));

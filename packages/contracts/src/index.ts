@@ -31,6 +31,7 @@ export type {
 export { OPERATOR_SERVICE } from './operator.ts';
 export {
   isPermission,
+  MEMBER_PERMISSIONS,
   PERMISSION_KEY,
   PERMISSION_KEYS,
   PERMISSIONS,
@@ -44,6 +45,7 @@ export {
   invitationRevokedPayload,
   invitedRole,
   memberAddedPayload,
+  memberConfirmedPayload,
   memberRemovedPayload,
   PLACEMENTS,
   TENANCY_EVENTS,
