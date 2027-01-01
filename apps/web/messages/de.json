@@ -321,14 +321,18 @@
       "loadFailed": "Die Mitglieder konnten nicht geladen werden.",
       "you": "(Sie)",
       "noRole": "keine Rolle",
-      "roleOf": "Rolle von {member}",
       "chooseRole": "Rolle auswählen",
       "change": {
         "submit": "Rolle ändern",
         "label": "Rolle ändern für {member}",
         "denied": "Sie können nur Rollen vergeben und entziehen, deren Berechtigungen Sie haben.",
         "failed": "Die Rolle konnte nicht geändert werden.",
-        "done": "Rolle geändert."
+        "done": "Rolle geändert.",
+        "description": "Das Mitglied darf sofort, was die neue Rolle erlaubt, und verliert die jetzige Rolle.",
+        "role": "Rolle",
+        "save": "Speichern",
+        "saving": "Wird gespeichert …",
+        "cancel": "Abbrechen"
       },
       "remove": {
         "submit": "Entfernen",

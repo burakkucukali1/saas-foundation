@@ -110,7 +110,7 @@ Details: [ADR 0038](adr/0038-operator-actions-as-a-service-client.md).
 5. Style only with token classes and `@workspace/ui` components; literal colors and lengths fail lint (`theme/no-literal-styles`).
 6. Put every visible text in `apps/web/messages/*.json`, under the same key in every locale ([ADR 0056](adr/0056-every-text-in-english-german-and-turkish.md)). Users read "workspace", never "tenant" ([ADR 0054](adr/0054-one-look-and-the-word-workspace.md)).
 7. Give it a link in the sidebar: an item in `navigationOf()` and a line for its title in `lib/navigation.ts`, an icon in `_shell/app-sidebar.tsx`, and its words under `layout` in every locale ([ADR 0051](adr/0051-app-frame-with-the-shadcn-sidebar.md)). `/t/[tenantSlug]/projects` is an empty page waiting for the product's first area: replace it.
-8. Start the page with `PageHeader` (`_shell/page-header.tsx`), put its parts in cards, and build forms from `Field`, `FieldDescription` and `FieldError`. Without data yet, show `Empty` (icon, title, one sentence) instead of a blank card. An action that takes something away for good asks first, with `AlertDialog`.
+8. Start the page with `PageHeader` (`_shell/page-header.tsx`), put its parts in cards, and build forms from `Field`, `FieldDescription` and `FieldError`. Without data yet, show `Empty` (icon, title, one sentence) instead of a blank card. An action that takes something away for good asks first, with `AlertDialog`. An action on a row with only an icon is an `IconButton` (`_shell/icon-button.tsx`): it has a name and a tooltip.
 9. Add a Playwright test in `apps/web/e2e/` if the page is a critical flow, and run `pnpm web:e2e`.
 
 Details: [ADR 0016](adr/0016-frontend-foundation.md).

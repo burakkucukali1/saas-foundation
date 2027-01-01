@@ -29,6 +29,11 @@ export interface RoleChoice {
 /** The one system role nobody can be given: a tenant's owner is set when it is made (docs/adr/0057). */
 const OWNER = 'owner';
 
+/** Is this the role of a workspace's owner? The app neither gives it nor takes it away. */
+export function isOwnerRole(role: RoleRef): boolean {
+  return role.kind === 'system' && role.key === OWNER;
+}
+
 /** The roles a member can be given: the other system roles, then the tenant's own, by name. */
 export function roleChoices(roles: Pick<Roles, 'systemRoles' | 'items'>): RoleChoice[] {
   return [

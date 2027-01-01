@@ -76,6 +76,7 @@ Read in this order if you are new to the repository:
 | [0056](adr/0056-every-text-in-english-german-and-turkish.md)                | Every text a user reads exists in English, German and Turkish                         |
 | [0057](adr/0057-one-owner-and-what-every-member-may-read.md)                | One owner per workspace, and what every member may read                               |
 | [0058](adr/0058-pages-for-members-roles-and-activity-and-one-gate.md)       | Pages for members, roles and activity; one gate hides what the user may not do        |
+| [0059](adr/0059-icon-buttons-with-tooltips-in-the-members-table.md)         | Icon buttons with tooltips in the members table                                       |
 
 ## History
 

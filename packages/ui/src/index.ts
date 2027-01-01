@@ -65,7 +65,7 @@ export {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from './components/native-select.tsx';
-// The app's sidebar (docs/adr/0051); its sheet and tooltips stay inside it until a page needs them.
+// The app's sidebar (docs/adr/0051); its sheet stays inside it until a page needs it.
 export {
   Sidebar,
   SidebarContent,
@@ -82,4 +82,7 @@ export {
 } from './components/sidebar.tsx';
 // Sonner's toasts (docs/adr/0049). The web app calls `toast` in one place, its useToasts.
 export { Toaster, toast, type ToasterLabels } from './components/sonner.tsx';
+// What an icon button says in short (docs/adr/0059). SidebarProvider brings the TooltipProvider; a
+// component rendered without it needs its own.
+export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './components/tooltip.tsx';
 export { cn } from './lib/utils.ts';

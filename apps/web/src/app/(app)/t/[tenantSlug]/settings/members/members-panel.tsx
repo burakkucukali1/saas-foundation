@@ -80,6 +80,7 @@ export function MembersPanel({
                   tenantSlug={tenantSlug}
                   member={member}
                   roles={roles.data}
+                  rolesStatus={roles.status}
                   choices={choices}
                   isYou={member.subject === you}
                 />

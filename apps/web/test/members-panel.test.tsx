@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
+import { TooltipProvider } from '@workspace/ui';
 import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -100,6 +101,7 @@ function renderPanel(
   queryClient: QueryClient,
   locale: Locale,
   held: readonly string[] = MANAGER,
+  you = ALICE,
 ): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider
@@ -112,7 +114,9 @@ function renderPanel(
     >
       <QueryClientProvider client={queryClient}>
         <PermissionsProvider held={held}>
-          <MembersPanel tenantSlug="north" you={ALICE} />
+          <TooltipProvider>
+            <MembersPanel tenantSlug="north" you={you} />
+          </TooltipProvider>
         </PermissionsProvider>
       </QueryClientProvider>
     </NextIntlClientProvider>,
@@ -175,6 +179,8 @@ describe('the members panel', () => {
     expect(html).toMatch(/data-testid="member-count"[^>]*>3 Mitglieder</);
     expect(rowOf(html, ALICE)).toContain('Beigetreten am 1. Dez. 2026');
     expect(rowOf(html, ALICE)).toContain('(Sie)');
+    expect(rowOf(html, BOB)).toContain('aria-label="Rolle ändern für bob@example.test"');
+    expect(rowOf(html, BOB)).toContain('aria-label="Entfernen: Mitglied bob@example.test"');
     expect(html).toContain('Gültig bis 3. Jan. 2027');
     expect(render({ items: [] }, undefined, 'de')).toContain('Keine Einladungen gesendet');
   });
@@ -184,6 +190,8 @@ describe('the members panel', () => {
     expect(html).toMatch(/data-testid="member-count"[^>]*>3 üye</);
     expect(rowOf(html, ALICE)).toContain('Katılma tarihi: 1 Ara 2026');
     expect(rowOf(html, ALICE)).toContain('(siz)');
+    expect(rowOf(html, BOB)).toContain('aria-label="Rolü değiştir: bob@example.test"');
+    expect(rowOf(html, BOB)).toContain('aria-label="Çıkar: bob@example.test"');
     expect(html).toContain('Son geçerlilik: 3 Oca 2027');
     expect(render({ items: [] }, undefined, 'tr')).toContain('Gönderilmiş davet yok');
   });
@@ -195,8 +203,8 @@ describe('the members panel', () => {
           subject: BOB,
           since: '2026-12-27T10:00:00.000Z',
           roles: [
-            { kind: 'system', key: 'owner' },
             { kind: 'tenant', roleId: READERS },
+            { kind: 'system', key: 'owner' },
           ],
         },
       ],
@@ -204,6 +212,8 @@ describe('the members panel', () => {
     const row = rowOf(render(invitations, both), BOB);
     expect(row).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
     expect(row).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>readers</);
+    // One of them is the owner's: nothing to change or to remove.
+    expect(row).not.toContain('<button');
   });
 
   it('lists every member with the role it holds, and marks the viewer', () => {
@@ -213,15 +223,34 @@ describe('the members panel', () => {
     expect(html.match(/data-testid="tenant-member"/g)).toHaveLength(3);
     expect(html.match(/\(you\)/g)).toHaveLength(1);
     expect(rowOf(html, ALICE)).toContain('(you)');
-    // A member without a role says so, and offers a choice instead of a role.
+    // A member without a role says so.
     expect(rowOf(html, CAROL)).toMatch(/data-variant="outline"[^>]*>no role</);
-    expect(rowOf(html, CAROL)).toContain('Choose a role');
   });
 
-  it('offers changing the role and removing for each member, named for screen readers', () => {
+  it('offers changing the role and removing as icons, named for screen readers', () => {
+    const row = rowOf(render(), BOB);
+    const buttons = [...row.matchAll(/<button[^>]*>.*?<\/button>/gs)].map((match) => match[0]);
+    expect(buttons.map((button) => /aria-label="([^"]*)"/.exec(button)?.[1])).toEqual([
+      'Change role of bob@example.test',
+      'Remove member bob@example.test',
+    ]);
+    for (const button of buttons) {
+      expect(button).toMatch(/<svg[^>]*aria-hidden="true"/);
+      // No text on it: the tooltip says what it does (e2e/members.spec.ts).
+      expect(button.replaceAll(/<[^>]*>/g, '')).toBe('');
+    }
+  });
+
+  it('offers neither for the owner, whose role stays', () => {
     const html = render();
-    expect(html).toContain(`aria-label="Remove member bob@example.test"`);
-    expect(html).toContain(`aria-label="Change role of bob@example.test"`);
+    expect(rowOf(html, ALICE)).not.toContain('<button');
+    expect(rowOf(html, CAROL)).toContain('<button');
+    // Nor to another manager.
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(membersQueryKey('north'), members);
+    const seenByBob = renderPanel(queryClient, 'en', MANAGER, BOB);
+    expect(rowOf(seenByBob, ALICE)).not.toContain('<button');
+    expect(rowOf(seenByBob, BOB)).toContain('<button');
   });
 
   it.each([
@@ -239,7 +268,6 @@ describe('the members panel', () => {
     expect(html.includes('id="invitations"')).toBe(invites);
     expect(html.includes('Invite member')).toBe(invites);
     expect(html.includes('Change role of')).toBe(changes);
-    expect(html.includes('<select')).toBe(changes);
     expect(html.includes('Remove member')).toBe(removes);
   });
 
@@ -252,12 +280,6 @@ describe('the members panel', () => {
     expect(html).not.toContain('Send again: invitation to dave@example.test');
     expect(html).toContain('Send again: invitation to erin@example.test');
     expect(html).toContain('Withdraw the invitation to dave@example.test');
-  });
-
-  it('offers the tenant’s roles to give a member, and never the owner’s', () => {
-    const html = render();
-    expect(html).not.toContain('value="system:owner"');
-    expect(html).toContain(`value="tenant:${READERS}"`);
   });
 
   it('invites from a button that opens a dialog (its form: e2e/members.spec.ts)', () => {

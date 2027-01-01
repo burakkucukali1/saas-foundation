@@ -169,6 +169,136 @@ async function inviteBob(alice: Page, role?: string): Promise<string> {
   return invitationLink(seen);
 }
 
+/** The dialog behind the pencil in a member's row. */
+async function openChangeRole(row: Locator, who: string): Promise<Locator> {
+  await row.getByRole('button', { name: `Change role of ${who}` }).click();
+  const dialog = row.page().getByRole('dialog', { name: `Change role of ${who}` });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+/** Gives a member another role through their row. */
+async function changeRole(row: Locator, who: string, role: string): Promise<void> {
+  const dialog = await openChangeRole(row, who);
+  await dialog.getByLabel('Role').selectOption({ label: role });
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+}
+
+/** A refused change says why, and keeps the dialog and the choice; nothing changes. */
+async function refuseChange(page: Page, row: Locator, role: string): Promise<void> {
+  let status = 403;
+  const member = '**/api/tenants/*/members/*';
+  await page.route(member, (route) =>
+    route.fulfill({
+      status,
+      contentType: 'application/problem+json',
+      body: JSON.stringify({ title: 'Fictional', status }),
+    }),
+  );
+  const dialog = await openChangeRole(row, BOB);
+  const choice = dialog.getByLabel('Role');
+  await choice.selectOption({ label: role });
+  const chosen = await choice.inputValue();
+  for (const [answer, text] of [
+    [403, 'You can only give and take away roles whose permissions you hold.'],
+    [502, 'The role could not be changed.'],
+  ] as const) {
+    status = answer;
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    await expect(toast(page, 'error').filter({ hasText: text })).toBeVisible();
+    await expect(choice).toHaveValue(chosen);
+  }
+  await page.unroute(member);
+  await dialog.getByRole('button', { name: 'Cancel' }).last().click();
+  await expect(dialog).toBeHidden();
+}
+
+/**
+ * Nothing moves or fades any more, and axe finds nothing. With a tooltip open, `region` does not
+ * apply: Radix renders it in a portal outside the landmarks (as in packages/ui's tests).
+ */
+async function expectAccessible(page: Page, what: string, tooltip = false): Promise<void> {
+  await page.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+  });
+  const axe = new AxeBuilder({ page });
+  const { violations } = await (tooltip ? axe.disableRules(['region']) : axe).analyze();
+  expect(
+    violations.map((each) => `${each.id}: ${each.help}`),
+    what,
+  ).toEqual([]);
+}
+
+/**
+ * The icons of a member's row: each says what it does in a tooltip, for the pointer and for the
+ * keyboard, and the question before a removal can be answered with no.
+ */
+async function checkIcons(page: Page, row: Locator, who: string): Promise<void> {
+  const change = row.getByRole('button', { name: `Change role of ${who}` });
+  const remove = row.getByRole('button', { name: `Remove member ${who}` });
+  // The open one: another that fades out may still be there.
+  const tooltip = page.getByRole('tooltip').and(page.locator(':not([data-state="closed"])'));
+  for (const [button, text] of [
+    [change, 'Change role'],
+    [remove, 'Remove'],
+  ] as const) {
+    await button.hover();
+    await expect(tooltip).toHaveText(text);
+    await page.mouse.move(0, 0, { steps: 5 });
+    await expect(tooltip).toHaveCount(0);
+  }
+  await change.focus();
+  await page.keyboard.press('Tab');
+  await expect(remove).toBeFocused();
+  await expect(tooltip).toHaveText('Remove');
+  await page.keyboard.press('Shift+Tab');
+  await expect(change).toBeFocused();
+  await expect(tooltip).toHaveText('Change role');
+  await expectAccessible(page, 'the members with a tooltip', true);
+
+  // The role's dialog from the keyboard: nothing to save yet, the owner's role is no choice.
+  await page.keyboard.press('Enter');
+  const dialog = page.getByRole('dialog', { name: `Change role of ${who}` });
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await expect(dialog.getByRole('option', { name: 'owner' })).toHaveCount(0);
+  await expectAccessible(page, 'the dialog for a role');
+  // A choice that was not saved is forgotten.
+  const role = dialog.getByLabel('Role');
+  await role.selectOption({ index: 1 });
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(change).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+
+  const deletions: string[] = [];
+  const watch = (request: { method: () => string; url: () => string }): void => {
+    if (request.method() === 'DELETE') deletions.push(request.url());
+  };
+  page.on('request', watch);
+  await remove.focus();
+  await page.keyboard.press('Enter');
+  const question = page.getByRole('alertdialog');
+  await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
+  await expectAccessible(page, 'the question before a removal');
+  await page.keyboard.press('Escape');
+  await expect(question).toBeHidden();
+  // Closed with the pointer, the question gives the focus back, and no tooltip comes with it.
+  await remove.click();
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(question).toBeHidden();
+  await page.mouse.move(0, 0, { steps: 5 });
+  await expect(remove).toBeFocused();
+  await expect(tooltip).toHaveCount(0);
+  await expect(row).toBeVisible();
+  page.off('request', watch);
+  expect(deletions).toEqual([]);
+}
+
 /** Removes a member through their row, and the question it asks first. */
 async function removeThroughRow(row: Locator): Promise<void> {
   await row.getByRole('button', { name: /^Remove member / }).click();
@@ -277,8 +407,20 @@ test('bob, invited to North and given a role of its own, can do what the role al
     );
     const roleBadges = row.getByTestId('member-roles');
     await expect(roleBadges).toHaveText('no role');
-    await row.getByLabel(`Role of ${BOB}`, { exact: true }).selectOption({ label: readers });
-    await row.getByRole('button', { name: `Change role of ${BOB}` }).click();
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await alice.emulateMedia({ colorScheme });
+      await checkIcons(alice, row, BOB);
+    }
+    // At the narrowest phone, the row and the dialog fit.
+    await alice.setViewportSize({ width: 320, height: 640 });
+    const narrow = await openChangeRole(row, BOB);
+    for (const element of [narrow, alice.locator('#members')]) {
+      expect(await element.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+    }
+    await narrow.getByRole('button', { name: 'Cancel' }).last().click();
+    await alice.setViewportSize({ width: 1280, height: 720 });
+    await refuseChange(alice, row, readers);
+    await changeRole(row, BOB, readers);
     await expect(roleBadges).toHaveText(readers);
     await expect(toast(alice, 'success').filter({ hasText: 'Role changed.' })).toBeVisible();
     // The running tenancy service published tenancy.member.added.v1: the gauge counts bob.
@@ -358,8 +500,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     // Another role: bob loses the plan, and still reads the roles.
     await alice.goto(MEMBERS);
-    await row.getByLabel(`Role of ${BOB}`, { exact: true }).selectOption({ label: notes });
-    await row.getByRole('button', { name: `Change role of ${BOB}` }).click();
+    await changeRole(row, BOB, notes);
     await expect(roleBadges).toHaveText(notes);
     await expect(async () => {
       await bob.goto(OVERVIEW);
@@ -369,12 +510,15 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await bob.goto(ROLES);
     await expect(bob.getByTestId('tenant-roles')).toContainText(readers);
 
-    // The last owner stays; bob can be removed, and North no longer exists for him.
+    // The owner stays: her row offers nothing, and the server refuses it too.
     const me = alice.getByTestId('tenant-member').filter({ hasText: '(you)' });
-    await removeThroughRow(me);
-    await expect(toast(alice, 'error')).toHaveText(
-      'The member could not be removed. A workspace must keep at least one owner.',
-    );
+    await expect(me).toContainText('owner');
+    await expect(me.getByRole('button')).toHaveCount(0);
+    const aliceId = (await me.getAttribute('data-subject')) ?? '';
+    const last = await alice.request.delete(`${north}/members/${aliceId}`, { headers: { origin } });
+    expect(last.status()).toBe(409);
+    expect(await last.json()).toMatchObject({ code: 'last-owner' });
+    // Bob can be removed, and North no longer exists for him.
     await removeThroughRow(row);
     await expect(row).toHaveCount(0);
     await expect(toast(alice, 'success').filter({ hasText: 'Member removed.' })).toBeVisible();
@@ -425,6 +569,12 @@ test('bob, invited with a role, may manage members but not give or take more tha
     // He manages members, not roles: each page offers what its own permission allows.
     await expect(bob.locator('#invitations')).toBeVisible();
     await expect(bob.getByRole('button', { name: /^Change role of / }).first()).toBeVisible();
+    // The owner's row offers him nothing.
+    const owners = bob.getByTestId('tenant-member').filter({
+      has: bob.getByTestId('member-roles').filter({ hasText: 'owner' }),
+    });
+    await expect(owners.first()).toBeVisible();
+    await expect(owners.getByRole('button')).toHaveCount(0);
     await bob.goto(ROLES);
     await expect(bob.getByTestId('tenant-roles')).toContainText(managers);
     await expect(bob.getByRole('form', { name: 'New role' })).toHaveCount(0);
@@ -636,25 +786,6 @@ for (const colorScheme of ['light', 'dark'] as const) {
       expect(wider).toBeLessThanOrEqual(0);
       await settled();
       expect(await violations()).toEqual([]);
-
-      // The question before a member goes, answered with no.
-      const deletions: string[] = [];
-      alice.on('request', (request) => {
-        if (request.method() === 'DELETE') deletions.push(request.url());
-      });
-      await alice
-        .getByRole('button', { name: /^Remove member / })
-        .first()
-        .focus();
-      await alice.keyboard.press('Enter');
-      const question = alice.getByRole('alertdialog');
-      await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused();
-      await settled();
-      expect(await violations()).toEqual([]);
-      await alice.keyboard.press('Escape');
-      await expect(question).toBeHidden();
-      await expect(alice.getByTestId('tenant-member').first()).toBeVisible();
-      expect(deletions).toEqual([]);
     } finally {
       await cleanUp(alice, String(baseURL), [], [helpers]);
     }

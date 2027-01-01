@@ -321,14 +321,18 @@
       "loadFailed": "The members could not be loaded.",
       "you": "(you)",
       "noRole": "no role",
-      "roleOf": "Role of {member}",
       "chooseRole": "Choose a role",
       "change": {
         "submit": "Change role",
         "label": "Change role of {member}",
         "denied": "You can only give and take away roles whose permissions you hold.",
         "failed": "The role could not be changed.",
-        "done": "Role changed."
+        "done": "Role changed.",
+        "description": "The member can do what the new role allows at once, and loses the role they have now.",
+        "role": "Role",
+        "save": "Save",
+        "saving": "Saving…",
+        "cancel": "Cancel"
       },
       "remove": {
         "submit": "Remove",
