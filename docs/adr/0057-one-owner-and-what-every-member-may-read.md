@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Amends: [0013](0013-access-and-authorization.md) (members read without a role; the owner role is given by nobody), [0015](0015-tenant-provisioning-saga-and-silo-placement.md) (a third membership event), [0024](0024-tenant-members-through-tenancy.md) (who sees the members), [0031](0031-reserve-member-removals-to-keep-the-last-owner.md) (access keeps memberships), [0035](0035-invite-members-by-email.md) (who sees the invitations; sending one again), [0052](0052-members-with-names-and-a-role-on-the-invitation.md) (an invitation never offers the owner role)
-- Amended by: [0059](0059-icon-buttons-with-tooltips-in-the-members-table.md) (icon buttons, a dialog for the role, nothing on the owner's row)
+- Amended by: [0059](0059-icon-buttons-with-tooltips-in-the-members-table.md) (icon buttons, a dialog for the role, nothing on the owner's row), [0060](0060-role-names-and-permission-labels-in-every-language.md) (the names of the system roles are kept free in every language)
 
 ## Context
 

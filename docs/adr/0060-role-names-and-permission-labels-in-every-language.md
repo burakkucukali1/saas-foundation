@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2027-01-01
-- Amends: [0013](0013-access-and-authorization.md) (a role has a key and a name per language), [0023](0023-role-editing-and-the-permission-choice.md) (the role form), [0041](0041-shadcn-components-from-the-theme-file.md) (two more style attributes in the policy), [0036](0036-role-changes-before-and-after.md) (the event carries the names), [0056](0056-every-text-in-english-german-and-turkish.md) (`LOCALES` is in `@workspace/contracts` too, for the names of roles)
+- Amends: [0013](0013-access-and-authorization.md) (a role has a key and a name per language), [0023](0023-role-editing-and-the-permission-choice.md) (the role form), [0041](0041-shadcn-components-from-the-theme-file.md) (two more style attributes in the policy), [0036](0036-role-changes-before-and-after.md) (the event carries the names), [0056](0056-every-text-in-english-german-and-turkish.md) (`LOCALES` is in `@workspace/contracts` too, for the names of roles), [0057](0057-one-owner-and-what-every-member-may-read.md) (a role cannot take the name of a system role in any language)
 
 ## Context
 
