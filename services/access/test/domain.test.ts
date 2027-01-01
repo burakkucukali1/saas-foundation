@@ -5,13 +5,15 @@ import {
   decide,
   editRole,
   mayHandOver,
+  readsLikeSystemRole,
+  roleKey,
   sameRole,
   unknownPermissions,
   type DecisionQuery,
   type Grant,
   type Scope,
 } from '../src/domain/access.ts';
-import { NOW, READ, REMOVED, REPORTS, testCatalog, WRITE } from './support/fixtures.ts';
+import { named, NOW, READ, REMOVED, REPORTS, testCatalog, WRITE } from './support/fixtures.ts';
 
 // The permission × role × scope matrix (Stage 7 acceptance criterion). Every cell of the product is
 // checked against an explicit list of what each role and scope allows; anything not listed must be
@@ -125,51 +127,115 @@ describe('roles', () => {
 
   it('creates a role with its permissions deduplicated and sorted', () => {
     const role = createRole(
-      { id: 'r1', name: 'editors', permissions: [WRITE, READ, WRITE] },
+      { id: 'r1', names: named('editors'), permissions: [WRITE, READ, WRITE] },
       testCatalog,
       NOW,
     );
-    expect(role).toEqual({ id: 'r1', name: 'editors', permissions: [READ, WRITE], createdAt: NOW });
+    expect(role).toEqual({
+      id: 'r1',
+      key: 'editors-r1',
+      names: named('editors'),
+      permissions: [READ, WRITE],
+      createdAt: NOW,
+    });
   });
 
   it.each([
-    ['an invalid name', 'Editors', [READ]],
+    ['an empty name', '  ', [READ]],
+    ['a name that is too long', 'x'.repeat(64), [READ]],
+    ['a line break in its name', 'edit\nors', [READ]],
+    ['a character that turns the text around', 'edit\u202Eors', [READ]],
+    ['a character nobody sees', 'editors\uFE0F', [READ]],
+    ['a name that looks empty', '\u3164', [READ]],
+    ['a blank that is no space', 'editors\u2800', [READ]],
     ['no permissions', 'editors', []],
     ['a permission outside the catalog', 'editors', [READ, REMOVED]],
-    [
-      'too many permissions',
-      'editors',
-      Array.from({ length: 201 }, (_, i) => `demo.x.p${String(i)}`),
-    ],
   ])('refuses a role with %s', (_case, name, permissions) => {
-    expect(() => createRole({ id: 'r1', name, permissions }, testCatalog, NOW)).toThrow(
-      AccessRuleError,
-    );
+    expect(() =>
+      createRole({ id: 'r1', names: named(name), permissions }, testCatalog, NOW),
+    ).toThrow(AccessRuleError);
   });
 
-  it('edits a role, keeping its id and creation time, under the same rules as a new one', () => {
-    const role = createRole({ id: 'r1', name: 'editors', permissions: [READ] }, testCatalog, NOW);
+  it('holds 190 permissions at most', () => {
+    const wide = { ...testCatalog, isPermission: () => true };
+    const create = (count: number) => {
+      const permissions = Array.from({ length: count }, (_, i) => `demo.x.p${String(i)}`);
+      return createRole({ id: 'r1', names: named('wide'), permissions }, wide, NOW);
+    };
+    expect(create(190).permissions).toHaveLength(190);
+    expect(() => create(191)).toThrow(/1 to 190 permissions/);
+  });
+
+  it.each([
+    ['without a name in one language', { en: 'Editors', de: 'Redaktion' }],
+    ['with a name in an unknown language', { ...named('Editors'), fr: 'Rédaction' }],
+  ])('refuses a role %s', (_case, names) => {
+    const input = { id: 'r1', names, permissions: [READ] };
+    expect(() => createRole(input, testCatalog, NOW)).toThrow(AccessRuleError);
+  });
+
+  it('takes names as people write them, without the space around them', () => {
+    const names = { en: ' Shift Lead ', de: 'Schichtführung', tr: 'Vardiya Şefi' };
+    const role = createRole({ id: 'r1', names, permissions: [READ] }, testCatalog, NOW);
+    expect(role.names).toEqual({ ...names, en: 'Shift Lead' });
+  });
+
+  it.each([
+    ['Shift Lead', 'shift-lead-0c0c0c0c'],
+    ['Éditeur 2', 'e-diteur-2-0c0c0c0c'],
+    ['24/7 Support', 'support-0c0c0c0c'],
+    ['日本', 'role-0c0c0c0c'],
+    ['x'.repeat(63), `${'x'.repeat(48)}-0c0c0c0c`],
+  ])('makes the key of a role named %s', (name, key) => {
+    expect(roleKey(name, '0c0c0c0c-0000-4000-8000-00000000000c')).toBe(key);
+  });
+
+  it.each([
+    [named('owner'), true],
+    [{ ...named('Editors'), de: 'INHABER' }, true],
+    [{ ...named('Editors'), tr: 'SAHİP' }, true],
+    // Another language's, the Turkish one typed without its dot, and wide letters.
+    [{ ...named('Editors'), en: 'Inhaber' }, true],
+    [{ ...named('Editors'), tr: 'SAHIP' }, true],
+    [{ ...named('Editors'), de: 'Ｏｗｎｅｒ' }, true],
+    [named('Owners'), false],
+  ])('knows names that read like a system role: %j', (names, expected) => {
+    expect(readsLikeSystemRole(names, testCatalog)).toBe(expected);
+  });
+
+  it('edits a role, keeping its id, key and creation time, under the same rules as a new one', () => {
+    const role = createRole(
+      { id: 'r1', names: named('editors'), permissions: [READ] },
+      testCatalog,
+      NOW,
+    );
     const later = new Date('2030-01-01T00:00:00Z');
     expect(
       editRole(
         { ...role, createdAt: later },
-        { name: 'writers', permissions: [WRITE, READ] },
+        { names: named('writers'), permissions: [WRITE, READ] },
         testCatalog,
       ),
-    ).toEqual({ id: 'r1', name: 'writers', permissions: [READ, WRITE], createdAt: later });
-    expect(() => editRole(role, { name: 'writers', permissions: [REMOVED] }, testCatalog)).toThrow(
-      AccessRuleError,
-    );
+    ).toEqual({
+      id: 'r1',
+      key: 'editors-r1',
+      names: named('writers'),
+      permissions: [READ, WRITE],
+      createdAt: later,
+    });
+    expect(() =>
+      editRole(role, { names: named('writers'), permissions: [REMOVED] }, testCatalog),
+    ).toThrow(AccessRuleError);
   });
 
-  it('sees an edit as no change when name and permission set are the same', () => {
+  it('sees an edit as no change when the names and the permission set are the same', () => {
     const role = createRole(
-      { id: 'r1', name: 'editors', permissions: [READ, WRITE] },
+      { id: 'r1', names: named('editors'), permissions: [READ, WRITE] },
       testCatalog,
       NOW,
     );
     expect(sameRole(role, { ...role, permissions: [WRITE, READ, WRITE] })).toBe(true);
-    expect(sameRole(role, { ...role, name: 'writers' })).toBe(false);
+    expect(sameRole(role, { ...role, names: { ...role.names, tr: 'yazarlar' } })).toBe(false);
     expect(sameRole(role, { ...role, permissions: [READ] })).toBe(false);
     expect(sameRole(role, { ...role, permissions: [READ, REPORTS] })).toBe(false);
   });

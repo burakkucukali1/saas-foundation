@@ -4,13 +4,21 @@
 // include the identity provider's origin.
 
 /**
- * The one style attribute a page may carry (docs/adr/0041): the hidden input that Radix renders next
- * to shadcn's Checkbox so a form posts its value, written
+ * A style attribute a page may carry (docs/adr/0041): the hidden input that Radix renders next to shadcn's Checkbox so a form posts its value, written
  * `position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)`.
- * Its SHA-256, base64. A Radix update that changes the style fails test/csp-checkbox.test.tsx, and
+ * Its SHA-256, base64. A Radix update that changes the style fails test/csp-styles.test.tsx, and
  * the e2e checks for CSP violations name the new hash.
  */
 export const RADIX_FORM_INPUT_STYLE = "'sha256-2cnE1GtP/E924RqY1dke4GjgMTwo242VoJSnZn4Jdcw='";
+
+/**
+ * The style attributes of Radix's tabs (docs/adr/0060), by their SHA-256 in the same way: the list's
+ * `outline:none` and the open tab's `animation-duration:0s`. Neither can hide or move anything.
+ */
+export const RADIX_TABS_STYLES = [
+  "'sha256-MtxTLcyxVEJFNLEIqbVTaqR4WWr0+lYSZ78AzGmNsuA='",
+  "'sha256-PhrR5O1xWiklTp5YfH8xWeig83Y/rhbrdb5whLn1pSg='",
+] as const;
 
 /**
  * The one stylesheet a page may add without the nonce (docs/adr/0049): Sonner adds its own when it
@@ -43,7 +51,7 @@ export function contentSecurityPolicy({
   // In next dev, style-src's 'unsafe-inline' already covers style attributes.
   const attributeStyles: [string, ...string[]][] = development
     ? []
-    : [['style-src-attr', "'unsafe-hashes'", RADIX_FORM_INPUT_STYLE]];
+    : [['style-src-attr', "'unsafe-hashes'", RADIX_FORM_INPUT_STYLE, ...RADIX_TABS_STYLES]];
   const directives: [string, ...string[]][] = [
     ['default-src', "'self'"],
     [

@@ -77,12 +77,14 @@ describe('the Content-Security-Policy', () => {
     expect(policy).toContain("form-action 'self' http://localhost:15080;");
   });
 
-  it('allows one style attribute, the hidden form input of the checkbox, by its hash only', () => {
+  it('allows three style attributes, of the checkbox and of the tabs, by their hashes only', () => {
     const policy = contentSecurityPolicy({ nonce: 'n0nce', identityProvider, development: false });
-    const style =
-      'position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)';
-    const hash = createHash('sha256').update(style).digest('base64');
-    expect(policy).toContain(`style-src-attr 'unsafe-hashes' 'sha256-${hash}';`);
+    const hashes = [
+      'position:absolute;pointer-events:none;opacity:0;margin:0;transform:translateX(-100%)',
+      'outline:none',
+      'animation-duration:0s',
+    ].map((style) => `'sha256-${createHash('sha256').update(style).digest('base64')}'`);
+    expect(policy).toContain(`style-src-attr 'unsafe-hashes' ${hashes.join(' ')};`);
     // Style elements still need the nonce, or a hash of csp-toasts.test.ts.
     expect(policy).toContain(
       `style-src 'self' 'nonce-n0nce' ${SONNER_STYLESHEET} ${EMPTY_STYLESHEET};`,

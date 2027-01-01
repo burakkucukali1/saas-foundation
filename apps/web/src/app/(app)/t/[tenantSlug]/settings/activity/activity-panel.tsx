@@ -11,7 +11,7 @@ import {
   EmptyMedia,
 } from '@workspace/ui';
 import { HistoryIcon } from 'lucide-react';
-import { getFormatter, getTranslations } from 'next-intl/server';
+import { getFormatter, getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { activityDetail, activityKey } from '../../../../../../lib/activity.ts';
 import type { AuditRecords } from '../../../../../../lib/tenant-schemas.ts';
@@ -26,6 +26,7 @@ export async function ActivityPanel({
   readonly records: AuditRecords | undefined;
 }): Promise<ReactNode> {
   const t = await getTranslations('tenant.activity');
+  const locale = await getLocale();
   const format = await getFormatter();
   // Event types belong to the services: one without a label shows its own name.
   const label = (type: string): string => {
@@ -53,7 +54,7 @@ export async function ActivityPanel({
         ) : (
           <ol className="flex flex-col gap-2 text-sm" data-testid="tenant-activity">
             {records.items.map((record) => {
-              const detail = activityDetail(record);
+              const detail = activityDetail(record, locale);
               return (
                 <li className="flex flex-col" key={record.id} data-event-type={record.type}>
                   <span className="font-medium">{label(record.type)}</span>

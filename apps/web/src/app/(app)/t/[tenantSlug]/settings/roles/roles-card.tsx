@@ -1,8 +1,9 @@
 'use client';
 
 import { Alert, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@workspace/ui';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { useId, type ReactNode } from 'react';
+import { byName, roleName } from '../../../../../../lib/role-name.ts';
 import { RoleBadge } from '../../role-badge.tsx';
 import { RoleItem } from './role-item.tsx';
 import { useRoles } from './use-roles.ts';
@@ -10,6 +11,7 @@ import { useRoles } from './use-roles.ts';
 /** The roles there are: those every workspace has, and this one's own. Every member may read them. */
 export function RolesCard({ tenantSlug }: { readonly tenantSlug: string }): ReactNode {
   const t = useTranslations('tenant.roles');
+  const locale = useLocale();
   const id = useId();
   const roles = useRoles(tenantSlug);
   return (
@@ -34,7 +36,7 @@ export function RolesCard({ tenantSlug }: { readonly tenantSlug: string }): Reac
               <ul className="flex flex-wrap gap-2">
                 {roles.data.systemRoles.map((role) => (
                   <li key={role.key}>
-                    <RoleBadge kind="system">{role.key}</RoleBadge>
+                    <RoleBadge kind="system">{roleName(role, locale)}</RoleBadge>
                   </li>
                 ))}
               </ul>
@@ -47,12 +49,12 @@ export function RolesCard({ tenantSlug }: { readonly tenantSlug: string }): Reac
                 <p className="text-sm text-muted-foreground">{t('none')}</p>
               ) : (
                 <ul className="flex flex-col gap-4" data-testid="tenant-roles">
-                  {roles.data.items.map((role) => (
+                  {byName(roles.data.items, locale).map((role) => (
                     <RoleItem
                       key={role.id}
                       tenantSlug={tenantSlug}
                       role={role}
-                      permissions={roles.data.permissions}
+                      roles={roles.data}
                     />
                   ))}
                 </ul>

@@ -81,7 +81,19 @@ describe('the detail of an activity', () => {
     [record('tenancy.member.added.v1', { subject: 'user-a', version: 1 }, 'user-a'), 'user-a'],
     [record('example.thing.happened.v1', {}, 'user-b'), 'user-b'],
   ])('of %j is %s', (given, detail) => {
-    expect(activityDetail(given)).toBe(detail);
+    expect(activityDetail(given, 'en')).toBe(detail);
+  });
+
+  it('names a role in the language, or in the default one', () => {
+    const names = { en: 'Readers', de: 'Leser' };
+    const change = record('access.role.changed.v2', {
+      roleId: ROLE,
+      change: 'updated',
+      before: READERS,
+      after: { ...READERS, names },
+    });
+    expect(activityDetail(change, 'de')).toBe('readers → Leser');
+    expect(activityDetail(change, 'tr')).toBe('readers → Readers');
   });
 
   it.each([
@@ -93,6 +105,6 @@ describe('the detail of an activity', () => {
     record('entitlement.operator.acted.v1', { action: 7 }, 'operator-service'),
     record('example.thing.happened.v1', {}),
   ])('is left out when the payload does not hold it: %j', (given) => {
-    expect(activityDetail(given)).toBeUndefined();
+    expect(activityDetail(given, 'en')).toBeUndefined();
   });
 });

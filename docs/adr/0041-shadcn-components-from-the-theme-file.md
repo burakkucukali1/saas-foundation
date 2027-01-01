@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-29
 - Amends: docs/adr/0016 (the frontend foundation), docs/adr/0025 (the page frame)
-- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript), docs/adr/0046 (the `dark` variant also follows a dark system under a root without `.light`), docs/adr/0049 (Sonner, whose own `<style>` element is allowed by its hash; the colours `success` and `warning`), docs/adr/0051 (the frame is shadcn's `Sidebar` after all, adapted), docs/adr/0052 (shadcn/ui's `Dialog`), docs/adr/0054 (parts of shadcn/ui's `Field`)
+- Amended by: docs/adr/0043 (dark and light mode), docs/adr/0044 (the language switcher is a menu; its NativeSelect form stays for browsers without JavaScript), docs/adr/0046 (the `dark` variant also follows a dark system under a root without `.light`), docs/adr/0049 (Sonner, whose own `<style>` element is allowed by its hash; the colours `success` and `warning`), docs/adr/0051 (the frame is shadcn's `Sidebar` after all, adapted), docs/adr/0052 (shadcn/ui's `Dialog`), docs/adr/0054 (parts of shadcn/ui's `Field`), [0060](0060-role-names-and-permission-labels-in-every-language.md) (shadcn's `Tabs`, and two more style attributes in the policy)
 
 ## Context
 
@@ -64,7 +64,7 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
 ## Consequences
 
 - Products add components with `pnpm dlx shadcn@4.24.1 add <name>` in `packages/ui`. They then fix the `cn` import, replace any arbitrary values or shadows with tokens, and turn its `cssVars` into keys of `tokens.json`. Lint, `packages/ui`'s unit tests and `pnpm ui:test` refuse what was missed.
-- A Radix update that changes the hidden input's style fails `apps/web/test/csp-checkbox.test.tsx`, which renders the checkbox in a form and hashes its style attribute. The e2e tests that collect CSP violations name the new hash too. Put it in `apps/web/src/server/csp.ts`.
+- A Radix update that changes the hidden input's style fails `apps/web/test/csp-styles.test.tsx`, which renders the checkbox in a form and hashes its style attribute. The e2e tests that collect CSP violations name the new hash too. Put it in `apps/web/src/server/csp.ts`.
 - Browsers without `style-src-attr` (CSP Level 3) fall back to `style-src` and refuse the attribute, so the hidden input shows next to each checkbox. This affects display only, not security (not checked here in other browsers than Chromium: unverified).
 - An injected element could carry that exact style (invisible, click-through). That needs an HTML injection first, which the policy otherwise contains.
 - Colour tokens have new names. A product that already renamed classes in its own code follows the rename (`bg-surface` → `bg-card`, `text-danger` → `text-destructive`).
@@ -75,5 +75,5 @@ The docs name React 19 and Tailwind v4, not Next.js 16 itself. That the CLI's ou
   - `packages/design-tokens/test/tokens.test.ts`: the `:root` variables, the `@theme inline` mapping, and the Keycloak stylesheet being up to date;
   - `tooling/eslint-config/test/theme-rule.test.js`: the variants shadcn's components use are allowed; arbitrary utilities and value-carrying variants are refused;
   - `apps/web/test/request-checks.test.ts`: the hash is the SHA-256 of that style, style elements still need the nonce, and `next dev` has no `style-src-attr`;
-  - `apps/web/test/csp-checkbox.test.tsx`: the checkbox in a form renders exactly that one style attribute;
+  - `apps/web/test/csp-styles.test.tsx`: the checkbox in a form renders exactly that one style attribute;
   - `pnpm web:e2e`: no CSP violations, axe on every page.

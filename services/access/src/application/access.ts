@@ -10,14 +10,19 @@ import {
   decide,
   editRole,
   mayHandOver,
+  readsLikeSystemRole,
   sameRole,
   tenantPermissions,
   unknownPermissions,
+  withNames,
   type Assignment,
   type Catalog,
   type DecisionQuery,
   type Grant,
+  type OneNameRoleInput,
   type Role,
+  type RoleInput,
+  type RoleNames,
   type RoleRef,
   type Scope,
 } from '../domain/access.ts';
@@ -35,7 +40,7 @@ export interface AccessStore {
   listRoles(tenantId: string): Promise<Role[]>;
   findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
   /**
-   * Throws AccessConflictError when the tenant already has a role of that name. A new role changes
+   * Throws AccessConflictError when the tenant already has a role of that name in some language. A new role changes
    * no decision (nobody holds it yet); its event is for the audit trail only.
    */
   addRole(tenantId: string, role: Role, event: OutgoingEvent): Promise<void>;
@@ -50,9 +55,9 @@ export interface AccessStore {
     events: readonly OutgoingEvent[],
   ): Promise<RemoveRoleResult>;
   /**
-   * Replaces the role's name and permissions with `next`, only while it is still `previous` (the
+   * Replaces the role's names and permissions with `next`, only while it is still `previous` (the
    * caller's checks were made against it): 'stale' when it changed meanwhile, 'missing' when it is
-   * gone. Throws AccessConflictError when another role of the tenant has the new name.
+   * gone. Throws AccessConflictError when another role of the tenant has one of the new names.
    */
   updateRole(
     tenantId: string,
@@ -170,7 +175,7 @@ export interface AccessUseCases {
   createRole(
     caller: string,
     tenantId: string,
-    input: { readonly name: string; readonly permissions: readonly string[] },
+    input: RoleInput | OneNameRoleInput,
     correlationId: string,
   ): Promise<RoleView>;
   deleteRole(
@@ -183,7 +188,7 @@ export interface AccessUseCases {
     caller: string,
     tenantId: string,
     roleId: string,
-    input: { readonly name: string; readonly permissions: readonly string[] },
+    input: RoleInput | OneNameRoleInput,
     correlationId: string,
   ): Promise<RoleView>;
   listAssignments(
@@ -236,10 +241,10 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     return grants;
   }
 
-  /** A system role's key is taken: a tenant role called "owner" would pass for the owner. */
-  function refuseSystemRoleName(name: string): void {
-    if (catalog.systemRolePermissions(name) === undefined) return;
-    throw new AccessConflictError(`${name} is the name of a system role.`, 'name-taken');
+  /** A system role's names are taken: a tenant role called "owner" would pass for the owner. */
+  function refuseSystemRoleNames(names: RoleNames): void {
+    if (!readsLikeSystemRole(names, catalog)) return;
+    throw new AccessConflictError('A system role has one of these names.', 'name-taken');
   }
 
   async function rolePermissionsOf(tenantId: string, role: RoleRef): Promise<readonly string[]> {
@@ -298,8 +303,12 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
         ACCESS_PERMISSIONS.rolesManage,
       );
       const now = dependencies.clock();
-      const role = createRole({ id: dependencies.newId(), ...input }, catalog, now);
-      refuseSystemRoleName(role.name);
+      const role = createRole(
+        { id: dependencies.newId(), ...withNames(input, catalog) },
+        catalog,
+        now,
+      );
+      refuseSystemRoleNames(role.names);
       // A role with more than the caller holds would be a way to escalate once assigned.
       if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
         throw new AccessDeniedError();
@@ -342,9 +351,9 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       );
       const existing = await store.findRole(tenantId, roleId);
       if (existing === undefined) throw new NotFoundError(`Role ${roleId}`);
-      const edited = editRole(existing, input, catalog);
+      const edited = editRole(existing, withNames(input, catalog, existing), catalog);
       // Also when only the permissions change: a role named so before the rule gets another name now.
-      refuseSystemRoleName(edited.name);
+      refuseSystemRoleNames(edited.names);
       // The caller must hold what the role grants today (or a manager could strip a stronger role)
       // and what it will grant (or the edit would escalate whoever holds it).
       const touched = [...new Set([...existing.permissions, ...edited.permissions])];

@@ -17,6 +17,7 @@ import {
   type Members,
   type Roles,
 } from '../src/lib/tenant-schemas.ts';
+import { OWNER, roleOf } from './support/roles.ts';
 
 // The members panel's first render, from members and roles already in the query cache (as the
 // server's prefetch leaves them), with the real English messages. Its requests go through the BFF
@@ -41,8 +42,8 @@ const READERS = '0c000000-0000-4000-8000-000000000001';
 const CAROL = 'ca201000-0000-4000-8000-000000000003';
 
 const roles: Roles = {
-  systemRoles: [{ key: 'owner', permissions: ['demo.items.read'] }],
-  items: [{ id: READERS, name: 'readers', permissions: ['demo.items.read'] }],
+  systemRoles: [OWNER],
+  items: [{ ...roleOf(READERS, 'readers'), names: { en: 'Readers', de: 'Leser', tr: 'Okurlar' } }],
   permissions: ['demo.items.read'],
 };
 
@@ -179,6 +180,8 @@ describe('the members panel', () => {
     expect(html).toMatch(/data-testid="member-count"[^>]*>3 Mitglieder</);
     expect(rowOf(html, ALICE)).toContain('Beigetreten am 1. Dez. 2026');
     expect(rowOf(html, ALICE)).toContain('(Sie)');
+    expect(rowOf(html, ALICE)).toContain('>Inhaber<');
+    expect(rowOf(html, BOB)).toContain('>Leser<');
     expect(rowOf(html, BOB)).toContain('aria-label="Rolle ändern für bob@example.test"');
     expect(rowOf(html, BOB)).toContain('aria-label="Entfernen: Mitglied bob@example.test"');
     expect(html).toContain('Gültig bis 3. Jan. 2027');
@@ -190,6 +193,8 @@ describe('the members panel', () => {
     expect(html).toMatch(/data-testid="member-count"[^>]*>3 üye</);
     expect(rowOf(html, ALICE)).toContain('Katılma tarihi: 1 Ara 2026');
     expect(rowOf(html, ALICE)).toContain('(siz)');
+    expect(rowOf(html, ALICE)).toContain('>Sahip<');
+    expect(rowOf(html, BOB)).toContain('>Okurlar<');
     expect(rowOf(html, BOB)).toContain('aria-label="Rolü değiştir: bob@example.test"');
     expect(rowOf(html, BOB)).toContain('aria-label="Çıkar: bob@example.test"');
     expect(html).toContain('Son geçerlilik: 3 Oca 2027');
@@ -210,16 +215,16 @@ describe('the members panel', () => {
       ],
     };
     const row = rowOf(render(invitations, both), BOB);
-    expect(row).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
-    expect(row).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>readers</);
+    expect(row).toMatch(/data-slot="badge" data-variant="default"[^>]*>Owner</);
+    expect(row).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>Readers</);
     // One of them is the owner's: nothing to change or to remove.
     expect(row).not.toContain('<button');
   });
 
   it('lists every member with the role it holds, and marks the viewer', () => {
     const html = render();
-    expect(rowOf(html, BOB)).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>readers</);
-    expect(rowOf(html, ALICE)).toMatch(/data-slot="badge" data-variant="default"[^>]*>owner</);
+    expect(rowOf(html, BOB)).toMatch(/data-slot="badge" data-variant="secondary"[^>]*>Readers</);
+    expect(rowOf(html, ALICE)).toMatch(/data-slot="badge" data-variant="default"[^>]*>Owner</);
     expect(html.match(/data-testid="tenant-member"/g)).toHaveLength(3);
     expect(html.match(/\(you\)/g)).toHaveLength(1);
     expect(rowOf(html, ALICE)).toContain('(you)');
@@ -293,7 +298,7 @@ describe('the members panel', () => {
     expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(2);
     // The role each one offers, or that it offers none.
     expect(html).toMatch(
-      /dave@example\.test.*?data-slot="badge" data-variant="secondary"[^>]*>readers<.*?erin@example\.test/s,
+      /dave@example\.test.*?data-slot="badge" data-variant="secondary"[^>]*>Readers<.*?erin@example\.test/s,
     );
     expect(html).toMatch(
       /erin@example\.test.*?data-slot="badge" data-variant="outline"[^>]*>no role</s,

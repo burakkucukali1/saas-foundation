@@ -14,18 +14,26 @@ import {
   newInvitationSchema,
 } from '../src/lib/tenant-schemas.ts';
 
+import { OWNER, roleOf } from './support/roles.ts';
+
 // The rules of the members panel and the invitation page: roles as select values, the roles
 // offered, what the browser may send, and how a refusal is explained.
 
 const EDITORS = '0c000000-0000-4000-8000-000000000001';
 const roles = {
   systemRoles: [
-    { key: 'owner', permissions: [] },
-    { key: 'fictional', permissions: [] },
+    OWNER,
+    { ...OWNER, key: 'fictional', names: { en: 'Fictional', de: 'Erfunden', tr: 'Kurgusal' } },
   ],
   items: [
-    { id: EDITORS, name: 'editors', permissions: ['demo.items.write'] },
-    { id: '0c000000-0000-4000-8000-000000000002', name: 'auditors', permissions: [] },
+    {
+      ...roleOf(EDITORS, 'editors'),
+      names: { en: 'Editors', de: 'Redaktion', tr: 'Çizerler' },
+    },
+    {
+      ...roleOf('0c000000-0000-4000-8000-000000000002', 'auditors'),
+      names: { en: 'Auditors', de: 'Prüfung', tr: 'Denetçiler' },
+    },
   ],
 };
 
@@ -58,21 +66,22 @@ describe('the members panel', () => {
     expect(isOwnerRole({ kind: 'tenant', roleId: 'owner' })).toBe(false);
   });
 
-  it('offers the system roles except the owner’s, then the tenant’s by name', () => {
-    expect(roleChoices(roles).map((choice) => choice.label)).toEqual([
-      'fictional',
-      'auditors',
-      'editors',
-    ]);
+  it('offers the system roles except the owner’s, then the tenant’s by name, in the language', () => {
+    const labels = (locale: string) => roleChoices(roles, locale).map((choice) => choice.label);
+    expect(labels('en')).toEqual(['Fictional', 'Auditors', 'Editors']);
+    expect(labels('de')).toEqual(['Erfunden', 'Prüfung', 'Redaktion']);
+    // As the Turkish alphabet has them: Ç before D.
+    expect(labels('tr')).toEqual(['Kurgusal', 'Çizerler', 'Denetçiler']);
   });
 
-  it('names a role by its key or name, and an unknown tenant role by its id', () => {
-    expect(roleLabel({ kind: 'system', key: 'owner' }, roles)).toBe('owner');
-    expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, roles)).toBe('editors');
+  it('names a role in the language, and an unknown one by its key or id', () => {
+    expect(roleLabel({ kind: 'system', key: 'owner' }, roles, 'tr')).toBe('Sahip');
+    expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, roles, 'de')).toBe('Redaktion');
+    expect(roleLabel({ kind: 'system', key: 'owner' }, undefined, 'de')).toBe('owner');
     const gone = '0c000000-0000-4000-8000-0000000000ff';
-    expect(roleLabel({ kind: 'tenant', roleId: gone }, roles)).toBe(gone);
+    expect(roleLabel({ kind: 'tenant', roleId: gone }, roles, 'en')).toBe(gone);
     // The roles could not be read.
-    expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, undefined)).toBe(EDITORS);
+    expect(roleLabel({ kind: 'tenant', roleId: EDITORS }, undefined, 'en')).toBe(EDITORS);
   });
 
   it('invites with an address, a language of the app and maybe a role, and nothing else', () => {

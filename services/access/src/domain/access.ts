@@ -14,9 +14,14 @@ export type RoleRef =
   | { readonly kind: 'system'; readonly key: string }
   | { readonly kind: 'tenant'; readonly roleId: string };
 
+/** What people call a role, by language (docs/adr/0060): `{ en: 'Reader', de: 'Leser', … }`. */
+export type RoleNames = Readonly<Record<string, string>>;
+
 export interface Role {
   readonly id: string;
-  readonly name: string;
+  /** Names the role for programs and for the audit trail: made once, and never changed. */
+  readonly key: string;
+  readonly names: RoleNames;
   readonly permissions: readonly string[];
   readonly createdAt: Date;
 }
@@ -42,6 +47,10 @@ export interface Catalog {
   permissions(): readonly string[];
   /** What every member of a tenant may do tenant-wide without a role (docs/adr/0057). */
   memberPermissions(): readonly string[];
+  /** The languages a role has a name in; the first is the default. */
+  locales(): readonly [string, ...string[]];
+  /** What people call the system roles: names a tenant's role must not take. */
+  systemRoleNames(): readonly RoleNames[];
   /** Permissions of a system role; undefined for a key that is none. */
   systemRolePermissions(key: string): readonly string[] | undefined;
 }
@@ -52,7 +61,10 @@ export interface DecisionQuery {
   readonly resource?: { readonly type: string; readonly id: string } | undefined;
 }
 
-export const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+export const ROLE_KEY = /^[a-z][a-z0-9-]{0,62}$/;
+export const MAX_ROLE_NAME = 63;
+/** Not in a name: control, format and other characters nobody sees, and separators of lines. */
+const REFUSED_IN_ROLE_NAMES = /[\p{C}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u;
 
 /** The form of a permission key, as PERMISSION_KEY in @workspace/contracts; a test keeps them equal. */
 export const PERMISSION_KEY_FORM =
@@ -78,7 +90,8 @@ export function isTenantOwner(assignment: Pick<Assignment, 'role' | 'scope'>): b
   return isOwnerRole(assignment.role) && assignment.scope.kind === 'tenant';
 }
 
-export const MAX_ROLE_PERMISSIONS = 200;
+/** So many that a change of two such roles, with the longest keys and names, still fits into one event. */
+export const MAX_ROLE_PERMISSIONS = 190;
 
 export class AccessRuleError extends Error {
   constructor(message: string) {
@@ -117,15 +130,93 @@ export function unknownPermissions(
   return permissions.filter((permission) => !catalog.isPermission(permission));
 }
 
-/** A new tenant role, checked: a valid name and at least one permission, all of the catalog. */
-export function createRole(
-  input: { readonly id: string; readonly name: string; readonly permissions: readonly string[] },
+/** The names of a role, checked: one for every language of the catalog and for no other. */
+function checkedNames(names: RoleNames, locales: readonly string[]): RoleNames {
+  const unknown = Object.keys(names).filter((locale) => !locales.includes(locale));
+  if (unknown.length > 0) throw new AccessRuleError(`Not a language: ${unknown.join(', ')}`);
+  return Object.fromEntries(
+    locales.map((locale) => {
+      const name = (names[locale] ?? '').normalize('NFC').trim();
+      if (name === '' || name.length > MAX_ROLE_NAME || REFUSED_IN_ROLE_NAMES.test(name)) {
+        throw new AccessRuleError(
+          `A role has a name of 1 to ${String(MAX_ROLE_NAME)} characters in every language: ${locale}.`,
+        );
+      }
+      return [locale, name];
+    }),
+  );
+}
+
+/**
+ * The key of a new role: its name in the default language as lowercase ASCII, for people who read the
+ * audit trail, and the start of its id, which makes it unique.
+ */
+export function roleKey(name: string, id: string): string {
+  const words = name
+    .normalize('NFKD')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^[^a-z]+/, '')
+    .slice(0, 48)
+    .replace(/-+$/, '');
+  return `${words === '' ? 'role' : words}-${id.slice(0, 8)}`;
+}
+
+/**
+ * Does a name read like that of a system role in any language, whatever the case and the form of its
+ * letters (such as the wide ones)? Letters of another script that look alike are not noticed.
+ */
+export function readsLikeSystemRole(names: RoleNames, catalog: Catalog): boolean {
+  const folded = (name: string): string[] =>
+    catalog.locales().map((locale) => name.normalize('NFKC').toLocaleLowerCase(locale));
+  const taken = new Set(
+    catalog
+      .systemRoleNames()
+      .flatMap(Object.values<string>)
+      .flatMap(folded),
+  );
+  return Object.values(names)
+    .flatMap(folded)
+    .some((name) => taken.has(name) || catalog.systemRolePermissions(name) !== undefined);
+}
+
+/** What a role is made of, and what an edit replaces. */
+export interface RoleInput {
+  readonly names: RoleNames;
+  readonly permissions: readonly string[];
+}
+
+/** What a caller from before docs/adr/0060 sends: one name. */
+export interface OneNameRoleInput {
+  readonly name: string;
+  readonly permissions: readonly string[];
+}
+
+/**
+ * The names an input stands for. One name is the name in every language; but when it is the one an
+ * older caller reads of the role it edits, the role keeps all its names.
+ */
+export function withNames(
+  input: RoleInput | OneNameRoleInput,
   catalog: Catalog,
-  createdAt: Date,
-): Role {
-  if (!ROLE_NAME.test(input.name)) {
-    throw new AccessRuleError('A role name is 1 to 63 lowercase letters, digits and hyphens.');
+  current?: Role,
+): RoleInput {
+  if ('names' in input) return input;
+  const { name, permissions } = input;
+  const locales = catalog.locales();
+  if (current?.names[locales[0]] === name.normalize('NFC').trim()) {
+    return { names: current.names, permissions };
   }
+  return { names: Object.fromEntries(locales.map((locale) => [locale, name])), permissions };
+}
+
+/** A tenant role, checked: a name in every language and a permission at least, all of the catalog. */
+function checkedRole(
+  identity: Pick<Role, 'id' | 'createdAt'> & { readonly key?: string },
+  input: RoleInput,
+  catalog: Catalog,
+): Role {
+  const names = checkedNames(input.names, catalog.locales());
   const permissions = [...new Set(input.permissions)].sort();
   if (permissions.length === 0 || permissions.length > MAX_ROLE_PERMISSIONS) {
     throw new AccessRuleError(`A role holds 1 to ${String(MAX_ROLE_PERMISSIONS)} permissions.`);
@@ -134,27 +225,35 @@ export function createRole(
   if (unknown.length > 0) {
     throw new AccessRuleError(`Not in the permission catalog: ${unknown.join(', ')}`);
   }
-  return { id: input.id, name: input.name, permissions, createdAt };
+  const { id, createdAt } = identity;
+  const key = identity.key ?? roleKey(names[catalog.locales()[0]] ?? '', id);
+  return { id, key, names, permissions, createdAt };
+}
+
+/** A new tenant role, with a key of its own. */
+export function createRole(
+  { id, ...input }: RoleInput & { readonly id: string },
+  catalog: Catalog,
+  createdAt: Date,
+): Role {
+  return checkedRole({ id, createdAt }, input, catalog);
 }
 
 /**
- * A tenant role with a new name and permissions, checked as a new one is. It keeps its id and its
- * creation time.
+ * A tenant role with new names and permissions, checked as a new one is. It keeps its id, its key and
+ * its creation time.
  */
-export function editRole(
-  existing: Role,
-  input: { readonly name: string; readonly permissions: readonly string[] },
-  catalog: Catalog,
-): Role {
-  return createRole({ id: existing.id, ...input }, catalog, existing.createdAt);
+export function editRole(existing: Role, input: RoleInput, catalog: Catalog): Role {
+  return checkedRole(existing, input, catalog);
 }
 
 /** Does the edit change anything? Permissions compare as sets. */
 export function sameRole(a: Role, b: Role): boolean {
   const left = [...new Set(a.permissions)].sort();
   const right = [...new Set(b.permissions)].sort();
+  const locales = [...new Set([...Object.keys(a.names), ...Object.keys(b.names)])];
   return (
-    a.name === b.name &&
+    locales.every((locale) => a.names[locale] === b.names[locale]) &&
     left.length === right.length &&
     left.every((permission, index) => right[index] === permission)
   );

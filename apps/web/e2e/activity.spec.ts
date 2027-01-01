@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { NORTH, signInAsAlice, SOUTH, unique } from './support.ts';
+import { named, NORTH, signInAsAlice, SOUTH, unique } from './support.ts';
 
 const activityOf = (slug: string): string => `/t/${slug}/settings/activity`;
 
@@ -18,7 +18,7 @@ test("creating and deleting a role show up in the tenant's activity, recorded by
   const name = unique('audited');
   const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
     headers: { ...headers, 'content-type': 'application/json' },
-    data: JSON.stringify({ name, permissions: ['access.roles.read'] }),
+    data: JSON.stringify({ names: named(name), permissions: ['access.roles.read'] }),
   });
   expect(created.status()).toBe(201);
   const { id: roleId } = (await created.json()) as { id: string };

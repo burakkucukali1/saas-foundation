@@ -35,10 +35,22 @@ function sameRole(a: RoleRef, b: RoleRef): boolean {
   return false;
 }
 
-/** The compare of the store's compare-and-set: the same name and the same permissions, in order. */
+/** Has one of the other roles one of the names, in the same language and whatever the case? */
+function nameTaken(roles: Iterable<Role>, role: Role): boolean {
+  return [...roles].some(
+    (other) =>
+      other.id !== role.id &&
+      Object.entries(role.names).some(
+        ([locale, name]) =>
+          other.names[locale]?.toLocaleLowerCase(locale) === name.toLocaleLowerCase(locale),
+      ),
+  );
+}
+
+/** The compare of the store's compare-and-set: the same names and the same permissions, in order. */
 function sameState(current: Role, previous: Role): boolean {
   return (
-    current.name === previous.name &&
+    JSON.stringify(current.names) === JSON.stringify(previous.names) &&
     current.permissions.join('\n') === previous.permissions.join('\n')
   );
 }
@@ -89,7 +101,9 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     },
     listRoles(tenantId) {
       return Promise.resolve(
-        [...data(tenantId).roles.values()].sort((a, b) => a.name.localeCompare(b.name)),
+        [...data(tenantId).roles.values()].sort(
+          (a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id),
+        ),
       );
     },
     findRole(tenantId, roleId) {
@@ -97,8 +111,8 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     },
     addRole(tenantId, role, event) {
       const { roles } = data(tenantId);
-      if ([...roles.values()].some((other) => other.name === role.name)) {
-        return Promise.reject(new AccessConflictError(`duplicate role ${role.name}`, 'name-taken'));
+      if (nameTaken(roles.values(), role)) {
+        return Promise.reject(new AccessConflictError(`duplicate role ${role.key}`, 'name-taken'));
       }
       roles.set(role.id, role);
       events.push({ ...event, tenantId });
@@ -123,8 +137,8 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
       const current = roles.get(previous.id);
       if (current === undefined) return Promise.resolve('missing');
       if (!sameState(current, previous)) return Promise.resolve('stale');
-      if ([...roles.values()].some((other) => other.id !== next.id && other.name === next.name)) {
-        return Promise.reject(new AccessConflictError(`duplicate role ${next.name}`, 'name-taken'));
+      if (nameTaken(roles.values(), next)) {
+        return Promise.reject(new AccessConflictError(`duplicate role ${next.key}`, 'name-taken'));
       }
       roles.set(next.id, next);
       for (const event of updated) events.push({ ...event, tenantId });

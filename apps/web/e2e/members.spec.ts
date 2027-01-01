@@ -9,7 +9,17 @@ import {
 } from '@playwright/test';
 import { listMailpit } from '@workspace/testing';
 import { z } from 'zod';
-import { NORTH, sidebar, signInAs, toast, unique, WEST } from './support.ts';
+import {
+  createRole,
+  named,
+  NORTH,
+  permissionBox,
+  sidebar,
+  signInAs,
+  toast,
+  unique,
+  WEST,
+} from './support.ts';
 
 // Members who are not the owner (docs/adr/0024, 0035, 0052): alice, North's owner, invites bob by email.
 // The link reaches Mailpit through the tenancy and notification services; bob signs in on the way
@@ -42,20 +52,16 @@ async function signedIn(browser: Browser, user: 'alice' | 'bob', path: string): 
   return page;
 }
 
-async function createRole(page: Page, name: string, permissions: readonly string[]): Promise<void> {
+async function makeRole(page: Page, name: string, permissions: readonly string[]): Promise<void> {
   await page.goto(ROLES);
-  const form = page.getByRole('form', { name: 'New role' });
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  for (const permission of permissions) await form.getByLabel(permission).check();
-  await form.getByRole('button', { name: 'Create role' }).click();
-  await expect(page.getByTestId('tenant-roles')).toContainText(name);
+  await createRole(page, name, permissions);
 }
 
 async function roleIdOf(page: Page, name: string): Promise<string> {
   const listed = (await (await page.request.get(`/api/tenants/${NORTH.slug}/roles`)).json()) as {
-    items: { id: string; name: string }[];
+    items: { id: string; names: { en: string } }[];
   };
-  return listed.items.find((each) => each.name === name)?.id ?? '';
+  return listed.items.find((each) => each.names.en === name)?.id ?? '';
 }
 
 async function memberSubjects(page: Page): Promise<string[]> {
@@ -97,9 +103,9 @@ async function cleanUp(
     );
   }
   const listed = (await (await alice.request.get(`/api/tenants/${NORTH.slug}/roles`)).json()) as {
-    items: { id: string; name: string }[];
+    items: { id: string; names: { en: string } }[];
   };
-  for (const role of listed.items.filter((each) => roleNames.includes(each.name))) {
+  for (const role of listed.items.filter((each) => roleNames.includes(each.names.en))) {
     await alice.request.delete(`/api/tenants/${NORTH.slug}/roles/${role.id}`, {
       headers: { origin },
     });
@@ -338,8 +344,8 @@ test('bob, invited to North and given a role of its own, can do what the role al
   let bobId = '';
   try {
     await withdrawAll(alice, origin);
-    await createRole(alice, readers, ['sample.notes.read']);
-    await createRole(alice, notes, ['sample.notes.read']);
+    await makeRole(alice, readers, ['Read notes']);
+    await makeRole(alice, notes, ['Read notes']);
     // The gauge may count tenants made before the entitlement service ran: compare, do not assume.
     const usedBefore = await membersUsed(alice);
 
@@ -445,7 +451,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     // The reader's view of the roles: what each one allows, and nothing to change.
     await expect(
       bob.getByRole('list', { name: `What the role ${readers} allows` }).getByRole('listitem'),
-    ).toHaveText(['sample.notes.read']);
+    ).toHaveText(['Read notes – Read the notes of the workspace.']);
     await expect(bob.getByRole('form', { name: 'New role' })).toHaveCount(0);
     await expect(main.getByRole('button')).toHaveCount(0);
     await bob.goto(`${OVERVIEW}/settings/activity`);
@@ -454,7 +460,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     const json = { origin, 'content-type': 'application/json' };
     const created = await bob.request.post(`/api/tenants/${NORTH.slug}/roles`, {
       headers: json,
-      data: { name: unique('bobs'), permissions: ['access.roles.read'] },
+      data: { names: named(unique('bobs')), permissions: ['access.roles.read'] },
     });
     expect(created.status()).toBe(403);
     const north = `/api/tenants/${NORTH.slug}`;
@@ -470,7 +476,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
       }),
       await bob.request.put(`${north}/roles/${roleId}`, {
         headers: json,
-        data: { name: readers, permissions: ['audit.records.read'] },
+        data: { names: named(readers), permissions: ['audit.records.read'] },
       }),
       await bob.request.delete(`${north}/roles/${roleId}`, { headers: { origin } }),
       await bob.request.put(`${north}/members/${bobId}`, {
@@ -490,7 +496,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await alice.goto(ROLES);
     await alice.getByRole('button', { name: `Edit role ${readers}` }).click();
     const edit = alice.getByRole('form', { name: `Edit role ${readers}` });
-    await edit.getByLabel('entitlement.entitlements.read').check();
+    await permissionBox(edit, 'See plan and usage').check();
     await edit.getByRole('button', { name: 'Save' }).click();
     await expect(alice.getByText('Role saved.')).toBeVisible();
     await expect(async () => {
@@ -512,7 +518,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     // The owner stays: her row offers nothing, and the server refuses it too.
     const me = alice.getByTestId('tenant-member').filter({ hasText: '(you)' });
-    await expect(me).toContainText('owner');
+    await expect(me).toContainText('Owner');
     await expect(me.getByRole('button')).toHaveCount(0);
     const aliceId = (await me.getAttribute('data-subject')) ?? '';
     const last = await alice.request.delete(`${north}/members/${aliceId}`, { headers: { origin } });
@@ -546,15 +552,15 @@ test('bob, invited with a role, may manage members but not give or take more tha
   let bobId = '';
   try {
     await withdrawAll(alice, origin);
-    await createRole(alice, managers, [
-      'access.roles.read',
-      'access.assignments.read',
-      'access.assignments.manage',
-      'tenancy.members.read',
-      'tenancy.members.manage',
-      'entitlement.entitlements.read',
+    await makeRole(alice, managers, [
+      'See roles',
+      'See who has which role',
+      'Give roles to members',
+      'See members',
+      'Invite and remove members',
+      'See plan and usage',
     ]);
-    await createRole(alice, auditors, ['audit.records.read']);
+    await makeRole(alice, auditors, ['See activity']);
     const roleId = await roleIdOf(alice, managers);
     const accepted = await bobAccepts(browser, await inviteBob(alice, managers));
     const { bob } = accepted;
@@ -698,7 +704,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await withdrawAll(alice, String(baseURL));
     const helpers = unique('helpers');
     try {
-      await createRole(alice, helpers, ['sample.notes.read']);
+      await makeRole(alice, helpers, ['Read notes']);
       await alice.goto(MEMBERS);
       const violations = async (): Promise<string[]> =>
         (await new AxeBuilder({ page: alice }).analyze()).violations.map(

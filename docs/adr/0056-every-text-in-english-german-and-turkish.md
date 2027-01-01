@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Amends: [0016](0016-frontend-foundation.md) (the web app's languages), [0021](0021-notifications.md) and [0048](0048-email-provider-port-and-resend.md) (the emails' languages), [0026](0026-keycloak-login-theme.md) (the login page's languages), [0051](0051-app-frame-with-the-shadcn-sidebar.md) (Turkish has a flag too)
+- Amended by: [0060](0060-role-names-and-permission-labels-in-every-language.md) (the contracts have `LOCALES` too, for the names of roles)
 
 ## Context
 

@@ -1,10 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
+  createRole,
   deleteRole,
+  fillRoleName,
+  named,
   NORTH,
   openRoles,
+  permissionBox,
+  pickLanguage,
+  roleNameField,
   signInAsAlice,
   SOUTH,
   toast,
@@ -26,16 +32,12 @@ function watchPolicy(page: Page): string[] {
   return violations;
 }
 
-async function createRole(
+async function makeRole(
   page: Page,
   name: string,
-  permissions: readonly string[] = ['access.roles.read'],
+  permissions: readonly string[] = ['See roles'],
 ): Promise<void> {
-  const form = page.getByRole('form', { name: 'New role' });
-  await form.getByLabel('Name', { exact: true }).fill(name);
-  for (const permission of permissions) await form.getByLabel(permission).check();
-  await form.getByRole('button', { name: 'Create role' }).click();
-  await expect(page.getByTestId('tenant-roles')).toContainText(name);
+  await createRole(page, name, permissions);
   await expect(toast(page, 'success').filter({ hasText: 'Role created.' }).first()).toBeVisible();
 }
 
@@ -59,7 +61,7 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   const northRole = unique('north');
   const southRole = unique('south');
   try {
-    await createRole(page, northRole);
+    await makeRole(page, northRole);
 
     // Switching shows South's data, and nothing of North's.
     await switcher.selectOption(SOUTH.slug);
@@ -69,7 +71,7 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
     await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}/settings/roles`);
     await expect(page.getByRole('heading', { name: 'Roles of this workspace' })).toBeVisible();
     await expect(page.getByText(northRole)).toHaveCount(0);
-    await createRole(page, southRole);
+    await makeRole(page, southRole);
 
     // And back: North still has its own role, and not South's.
     await page.getByLabel('Switch workspace').selectOption(NORTH.slug);
@@ -100,6 +102,93 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   expect(violations).toEqual([]);
 });
 
+/** A role without a name in every language, or without a permission, is not sent. */
+async function refuseHalfARole(page: Page, form: Locator): Promise<void> {
+  const sent: string[] = [];
+  const watch = (request: { method: () => string; url: () => string }): void => {
+    if (request.method() === 'POST') sent.push(request.url());
+  };
+  page.on('request', watch);
+  // Nothing to copy yet.
+  await roleNameField(form, 'Deutsch');
+  await expect(form.getByRole('button', { name: 'Use the same as English' })).toBeDisabled();
+  await (await roleNameField(form, 'English')).fill('Half a role');
+  await expect(form.getByRole('button', { name: 'Use the same as English' })).toHaveCount(0);
+  const submit = form.getByRole('button', { name: 'Create role' });
+  await submit.click();
+  // The first tab whose name is not right opens, and says what is missing.
+  await expect(form.getByRole('tab', { name: 'Deutsch' })).toHaveAttribute('aria-selected', 'true');
+  await expect(form.getByLabel('Name (Deutsch)')).toHaveAttribute('aria-invalid', 'true');
+  await expect(form.getByRole('alert')).toHaveText([
+    'Enter a name.',
+    'Choose at least one permission.',
+  ]);
+  const checked = await new AxeBuilder({ page }).analyze();
+  expect(checked.violations.map((violation) => violation.id)).toEqual([]);
+  await expect(form.getByRole('tab', { name: 'English needs a name' })).toHaveCount(0);
+  await expect(form.getByRole('tab', { name: 'Türkçe needs a name' })).toBeVisible();
+  await form.getByRole('button', { name: 'Use the same as English' }).click();
+  await expect(form.getByLabel('Name (Deutsch)')).toHaveValue('Half a role');
+  await submit.click();
+  await expect(form.getByLabel('Name (Türkçe)')).toHaveAttribute('aria-invalid', 'true');
+  await form.getByLabel('Name (Türkçe)').fill('Yarım rol');
+  await expect(form.getByRole('tab', { name: 'needs a name' })).toHaveCount(0);
+  await submit.click();
+  await expect(form.getByRole('alert')).toHaveText(['Choose at least one permission.']);
+  page.off('request', watch);
+  expect(sent).toEqual([]);
+  await page.reload();
+}
+
+test('a role is read in the language of the reader, and so is what it allows', async ({
+  page,
+  baseURL,
+}) => {
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  await openRoles(page);
+  const names = {
+    en: unique('Shift Lead'),
+    de: unique('Schichtführung'),
+    tr: unique('Vardiya Şefi'),
+  };
+  try {
+    const form = page.getByRole('form', { name: 'New role' });
+    for (const [language, name] of [
+      ['English', names.en],
+      ['Deutsch', names.de],
+      ['Türkçe', names.tr],
+    ] as const) {
+      await (await roleNameField(form, language)).fill(name);
+    }
+    await permissionBox(form, 'Read notes').check();
+    await form.getByRole('button', { name: 'Create role' }).click();
+    const roles = page.getByTestId('tenant-roles');
+    await expect(roles).toContainText(names.en);
+
+    await pickLanguage(page, 'Language', 'Türkçe');
+    await expect(page.getByRole('heading', { level: 1, name: 'Roller' })).toBeVisible();
+    await expect(roles).toContainText(names.tr);
+    await expect(roles).not.toContainText(names.en);
+    const turkish = page.getByRole('form', { name: 'Yeni rol' });
+    await expect(turkish.getByRole('checkbox', { name: 'Notları okuma' })).toBeVisible();
+    await expect(turkish).toContainText('Çalışma alanının notlarını okur.');
+
+    await pickLanguage(page, 'Dil', 'Deutsch');
+    await expect(roles).toContainText(names.de);
+    await expect(
+      page
+        .getByRole('form', { name: 'Neue Rolle' })
+        .getByRole('checkbox', { name: 'Notizen lesen' }),
+    ).toBeVisible();
+    // The page shows no code.
+    await expect(page.getByRole('main')).not.toContainText(
+      /[a-z]+\.[a-z-]+\.(?:read|write|manage)/,
+    );
+  } finally {
+    await removeRoles(page, baseURL, NORTH.slug, [names.en]);
+  }
+});
+
 /** Deletes, through the API, the roles of a tenant with these names that a test left behind. */
 async function removeRoles(
   page: Page,
@@ -108,9 +197,9 @@ async function removeRoles(
   names: readonly string[],
 ): Promise<void> {
   const listed = (await (await page.request.get(`/api/tenants/${slug}/roles`)).json()) as {
-    items: { id: string; name: string }[];
+    items: { id: string; names: { en: string } }[];
   };
-  for (const role of listed.items.filter((each) => names.includes(each.name))) {
+  for (const role of listed.items.filter((each) => names.includes(each.names.en))) {
     await page.request.delete(`/api/tenants/${slug}/roles/${role.id}`, {
       headers: { origin: String(baseURL) },
     });
@@ -127,20 +216,23 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
   const name = unique('editors');
   const renamed = unique('reviewers');
   const other = unique('other');
+  const raced = unique('raced');
   try {
     const create = page.getByRole('form', { name: 'New role' });
     // Every permission of the catalog can be chosen, not only those of the system roles.
-    for (const permission of ['access.roles.read', 'sample.notes.write', 'audit.records.read']) {
-      await expect(create.getByLabel(permission)).toBeVisible();
+    for (const permission of ['See roles', 'Write notes', 'See activity']) {
+      await expect(permissionBox(create, permission)).toBeVisible();
     }
-    // Without a permission, the role cannot be created.
-    await create.getByLabel('Name', { exact: true }).fill(unique('empty'));
-    await expect(create.getByRole('button', { name: 'Create role' })).toBeDisabled();
+    // Each in the group of its area.
+    const members = create.getByRole('group', { name: 'Members' });
+    await expect(permissionBox(members, 'See members')).toBeVisible();
+    await expect(permissionBox(members, 'See activity')).toHaveCount(0);
+    await refuseHalfARole(page, create);
     // System roles are shown, but cannot be edited or deleted.
-    await expect(page.getByRole('button', { name: 'Edit role owner' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Delete role owner' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Edit role Owner' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Delete role Owner' })).toHaveCount(0);
 
-    await createRole(page, name, ['sample.notes.read', 'sample.notes.write']);
+    await makeRole(page, name, ['Read notes', 'Write notes']);
     const roles = page.getByTestId('tenant-roles');
     await expect(roles.getByRole('listitem').filter({ hasText: name })).toContainText(
       '2 permissions',
@@ -149,13 +241,13 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     // Editing starts from the role as it is, and replaces its name and permissions.
     await page.getByRole('button', { name: `Edit role ${name}` }).click();
     const edit = page.getByRole('form', { name: `Edit role ${name}` });
-    await expect(edit.getByLabel('sample.notes.read')).toBeChecked();
-    await expect(edit.getByLabel('sample.notes.write')).toBeChecked();
-    await expect(edit.getByLabel('audit.records.read')).not.toBeChecked();
-    await edit.getByLabel('Name', { exact: true }).fill(renamed);
-    await edit.getByLabel('sample.notes.write').uncheck();
-    await edit.getByLabel('audit.records.read').check();
-    await edit.getByLabel('access.roles.read').check();
+    await expect(permissionBox(edit, 'Read notes')).toBeChecked();
+    await expect(permissionBox(edit, 'Write notes')).toBeChecked();
+    await expect(permissionBox(edit, 'See activity')).not.toBeChecked();
+    await fillRoleName(edit, renamed);
+    await permissionBox(edit, 'Write notes').uncheck();
+    await permissionBox(edit, 'See activity').check();
+    await permissionBox(edit, 'See roles').check();
     await edit.getByRole('button', { name: 'Save' }).click();
     await expect(page.getByText('Role saved.')).toBeVisible();
     await expect(edit).toHaveCount(0);
@@ -168,28 +260,38 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     await page.reload();
     await page.getByRole('button', { name: `Edit role ${renamed}` }).click();
     const again = page.getByRole('form', { name: `Edit role ${renamed}` });
-    await expect(again.getByLabel('sample.notes.write')).not.toBeChecked();
-    await expect(again.getByLabel('audit.records.read')).toBeChecked();
+    await expect(permissionBox(again, 'Write notes')).not.toBeChecked();
+    await expect(permissionBox(again, 'See activity')).toBeChecked();
     // A name another role has is refused, and nothing changes.
     await again.getByRole('button', { name: 'Cancel' }).click();
-    await createRole(page, other);
+    await makeRole(page, other);
     await page.getByRole('button', { name: `Edit role ${renamed}` }).click();
     const clash = page.getByRole('form', { name: `Edit role ${renamed}` });
-    await clash.getByLabel('Name', { exact: true }).fill(other);
+    // One language is enough, whatever the case. Said at the name, on its tab, and in no toast.
+    await (await roleNameField(clash, 'Deutsch')).fill(other.toUpperCase());
+    await clash.getByRole('tab', { name: 'English' }).click();
     await clash.getByRole('button', { name: 'Save' }).click();
-    // Said at the name, as when a role is created, and in no toast.
-    await expect(clash.getByRole('alert')).toHaveText('A role with this name exists already.');
-    await expect(clash.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
-    const taken = page.getByRole('form', { name: 'New role' });
-    await taken.getByLabel('Name', { exact: true }).fill(other);
-    await taken.getByLabel('access.roles.read').check();
-    await taken.getByRole('button', { name: 'Create role' }).click();
-    await expect(taken.getByRole('alert')).toHaveText('A role with this name exists already.');
-    await expect(taken.getByLabel('Name', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+    const german = clash.getByLabel('Name (Deutsch)');
+    await expect(clash.getByRole('alert')).toHaveText('There is already a role with this name.');
+    await expect(german).toHaveAttribute('aria-invalid', 'true');
+    await expect(clash.getByRole('tab', { name: 'Deutsch the name cannot be used' })).toBeVisible();
     await expect(toast(page, 'error')).toHaveCount(0);
     // Another name takes the message away.
-    await taken.getByLabel('Name', { exact: true }).fill(unique('free'));
-    await expect(taken.getByRole('alert')).toHaveCount(0);
+    await german.fill(unique('free'));
+    await expect(clash.getByRole('alert')).toHaveCount(0);
+    // Taken by someone else since the page was loaded: the service refuses it, and the form says so.
+    const made = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
+      headers: { origin: String(baseURL), 'content-type': 'application/json' },
+      data: JSON.stringify({ names: named(raced), permissions: ['access.roles.read'] }),
+    });
+    expect(made.status()).toBe(201);
+    await german.fill(raced);
+    await expect(clash.getByRole('alert')).toHaveCount(0);
+    const refused = page.waitForResponse((response) => response.request().method() === 'PUT');
+    await clash.getByRole('button', { name: 'Save' }).click();
+    expect((await refused).status()).toBe(409);
+    await expect(toast(page, 'error')).toBeVisible();
+    await expect(clash.getByRole('alert')).toHaveText('There is already a role with this name.');
     await clash.getByRole('button', { name: 'Cancel' }).click();
     await expect(roles).toContainText(renamed);
 
@@ -219,7 +321,7 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
       await expect(roles.getByText(role)).toHaveCount(0);
     }
   } finally {
-    await removeRoles(page, baseURL, NORTH.slug, [name, renamed, other]);
+    await removeRoles(page, baseURL, NORTH.slug, [name, renamed, other, raced]);
   }
 });
 
@@ -260,7 +362,10 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
   const write = (slug: string) =>
     page.request.post(`/api/tenants/${slug}/roles`, {
       headers: { origin: String(baseURL), 'content-type': 'application/json' },
-      data: JSON.stringify({ name: unique('intruder'), permissions: ['access.roles.read'] }),
+      data: JSON.stringify({
+        names: named(unique('intruder')),
+        permissions: ['access.roles.read'],
+      }),
     });
   const intrusion = await write(WEST.slug);
   const nowhere = await write('no-such-tenant');
@@ -281,7 +386,10 @@ test("bob's tenant does not exist for alice, in pages and in the API", async ({
   const edit = (slug: string) =>
     page.request.put(`/api/tenants/${slug}/roles/${randomUUID()}`, {
       headers: { origin: String(baseURL), 'content-type': 'application/json' },
-      data: JSON.stringify({ name: unique('intruder'), permissions: ['access.roles.read'] }),
+      data: JSON.stringify({
+        names: named(unique('intruder')),
+        permissions: ['access.roles.read'],
+      }),
     });
   const foreignEdit = await edit(WEST.slug);
   const nowhereEdit = await edit('no-such-tenant');
@@ -298,7 +406,7 @@ test("a role of one of alice's tenants cannot be deleted through her other tenan
   const headers = { origin: String(baseURL) };
   const created = await page.request.post(`/api/tenants/${NORTH.slug}/roles`, {
     headers: { ...headers, 'content-type': 'application/json' },
-    data: JSON.stringify({ name: unique('crossing'), permissions: ['access.roles.read'] }),
+    data: JSON.stringify({ names: named(unique('crossing')), permissions: ['access.roles.read'] }),
   });
   expect(created.status()).toBe(201);
   const { id: roleId } = (await created.json()) as { id: string };
@@ -315,12 +423,16 @@ test("a role of one of alice's tenants cannot be deleted through her other tenan
     const edit = (slug: string, id: string) =>
       page.request.put(`/api/tenants/${slug}/roles/${id}`, {
         headers: json,
-        data: JSON.stringify({ name: unique('crossed'), permissions: ['access.roles.read'] }),
+        data: JSON.stringify({
+          names: named(unique('crossed')),
+          permissions: ['access.roles.read'],
+        }),
       });
     expect((await edit(SOUTH.slug, roleId)).status()).toBe(404);
     const unchanged = await page.request.get(`/api/tenants/${NORTH.slug}/roles`);
-    const items = ((await unchanged.json()) as { items: { id: string; name: string }[] }).items;
-    expect(items.find((each) => each.id === roleId)?.name).toMatch(/^crossing-/);
+    const items = ((await unchanged.json()) as { items: { id: string; names: { en: string } }[] })
+      .items;
+    expect(items.find((each) => each.id === roleId)?.names.en).toMatch(/^crossing-/);
     // A system role is not one of the tenant's roles: it cannot be edited.
     expect((await edit(NORTH.slug, 'owner')).status()).toBe(404);
     expect((await edit(NORTH.slug, 'not-a-uuid')).status()).toBe(404);
@@ -345,7 +457,10 @@ test('a role cannot be created, edited or deleted by a request from another site
   await signInAsAlice(page, `/t/${NORTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
   const url = `/api/tenants/${NORTH.slug}/roles`;
-  const body = JSON.stringify({ name: unique('forged'), permissions: ['access.roles.read'] });
+  const body = JSON.stringify({
+    names: named(unique('forged')),
+    permissions: ['access.roles.read'],
+  });
   const foreign = await page.request.post(url, {
     headers: { origin: 'http://evil.example.test', 'content-type': 'application/json' },
     data: body,
@@ -359,7 +474,7 @@ test('a role cannot be created, edited or deleted by a request from another site
   // A body that is not a role is refused before any service is called.
   const invalid = await page.request.post(url, {
     headers: { origin: String(baseURL), 'content-type': 'application/json' },
-    data: JSON.stringify({ name: 'Not A Role Name', permissions: [] }),
+    data: JSON.stringify({ names: { en: 'English only' }, permissions: ['access.roles.read'] }),
   });
   expect(invalid.status()).toBe(422);
   // Without a session, nothing is answered or created either, even for a well-formed request.
@@ -391,7 +506,7 @@ test('a role cannot be created, edited or deleted by a request from another site
   expect(formEdit.status()).toBe(403);
   const invalidEdit = await page.request.put(roleUrl, {
     headers: { origin: String(baseURL), 'content-type': 'application/json' },
-    data: JSON.stringify({ name: 'forged', permissions: [] }),
+    data: JSON.stringify({ names: named('forged'), permissions: [] }),
   });
   expect(invalidEdit.status()).toBe(422);
   const anonymousEdit = await request.put(roleUrl, {
@@ -402,7 +517,7 @@ test('a role cannot be created, edited or deleted by a request from another site
   // A body over the size limit is refused before it is read.
   const oversizedEdit = await page.request.put(roleUrl, {
     headers: { origin: String(baseURL), 'content-type': 'application/json' },
-    data: JSON.stringify({ name: 'forged', permissions: ['x'.repeat(64 * 1024)] }),
+    data: JSON.stringify({ names: named('forged'), permissions: ['x'.repeat(64 * 1024)] }),
   });
   expect(oversizedEdit.status()).toBe(413);
 });

@@ -1,7 +1,7 @@
 'use client';
 
 import { Avatar, AvatarFallback } from '@workspace/ui';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
 import { initialsOf } from '../../../../../../lib/initials.ts';
 import {
@@ -72,6 +72,7 @@ export function MemberRow({
   readonly isYou: boolean;
 }): ReactNode {
   const t = useTranslations('tenant.members');
+  const locale = useLocale();
   const isOwner = member.roles.some(isOwnerRole);
 
   return (
@@ -86,7 +87,7 @@ export function MemberRow({
           {member.roles.length === 0 && <RoleBadge kind="none">{t('noRole')}</RoleBadge>}
           {member.roles.map((role) => (
             <RoleBadge key={roleValue(role)} kind={role.kind}>
-              {roleLabel(role, roles)}
+              {roleLabel(role, roles, locale)}
             </RoleBadge>
           ))}
         </span>

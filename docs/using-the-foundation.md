@@ -50,11 +50,11 @@ pnpm service:new orders             # services/orders
 pnpm service:new demo --example     # examples/demo
 ```
 
-The command copies `tooling/service-template`, adds the service's permissions to the catalog and prints the next steps. In order:
+The command copies `tooling/service-template`, adds the service's permissions to the catalog and their labels to the web app's messages, and prints the next steps. In order:
 
 1. `pnpm install`.
 2. Replace the notes slice (domain, application, infrastructure, presentation, migrations) with the service's own. Then `pnpm --filter @workspace/<name>-service openapi`.
-3. Keep its permissions in `packages/contracts/src/permissions.ts`, between `// <name>:begin` and `// <name>:end`.
+3. Keep its permissions in `packages/contracts/src/permissions.ts`, between `// <name>:begin` and `// <name>:end`, and their labels in every file of `apps/web/messages`.
 4. **Access:** set `OIDC_ISSUER` and `ACCESS_URL` (the access service) for the service. It requires a token and asks the access service for every operation.
 5. **Database:** add the name to `SERVICES` in `infra/postgres/init/10-service-databases.sh`, and `<NAME>_MIGRATOR_PASSWORD` and `<NAME>_APP_PASSWORD` to `infra/compose.yaml` and `.env.example`, unless it is already provisioned.
 6. **Broker:** add the name to `SERVICES` in `infra/rabbitmq/provision.sh`, and `RABBITMQ_<NAME>_PASSWORD` to the `rabbitmq` service in `infra/compose.yaml` and to `.env.example`, unless it is already provisioned. The service's `RABBITMQ_URL` uses the user `<name>`.
@@ -67,9 +67,10 @@ The generated service's `README.md` explains its access, tenant data, placement,
 ## Add a permission
 
 1. Add the key and its description to `PERMISSIONS` in `packages/contracts/src/permissions.ts`, inside your service's block. The key is `<service>.<resource>.<action>`; the service that checks it comes first.
-2. Name it in the operation that needs it, in `src/presentation/http/operations.ts` (`permission`, and optionally `resource`). The service refuses to start with a permission that is not in the catalog.
-3. Owners hold it at once (`owner` holds every permission). Other roles get it when someone adds it to them.
-4. Never reuse a removed key for a new meaning: roles that still name it would grant it again.
+2. Say what people read for it: a label and a description in every file of `apps/web/messages`, under `permissions.codes`, and a name for a new service under `permissions.areas` ([ADR 0060](adr/0060-role-names-and-permission-labels-in-every-language.md)). A test fails until every language has them.
+3. Name it in the operation that needs it, in `src/presentation/http/operations.ts` (`permission`, and optionally `resource`). The service refuses to start with a permission that is not in the catalog.
+4. Owners hold it at once (`owner` holds every permission). Other roles get it when someone adds it to them.
+5. Never reuse a removed key for a new meaning: roles that still name it would grant it again.
 
 Details: [ADR 0013](adr/0013-access-and-authorization.md).
 
@@ -154,7 +155,8 @@ To check Stripe against its test mode: `STRIPE_TEST_SECRET_KEY` (an `sk_test_…
 2. Add the code to `LOCALES` in `services/notification/src/domain/notification.ts`; the type checker then names every email template that lacks it. Widen the `locale` checks of its tables in a migration, as the four `17675…_turkish-….sql` files there do. Add the code to `INVITATION_LOCALES` in `services/tenancy/src/domain/invitation.ts` and to `EMAIL_LOCALES` in `apps/web/src/lib/tenant-schemas.ts`. Run `openapi` in both services. Tests require all lists to match.
 3. Add `apps/web/messages/<code>.json` with the same keys as `en.json`, its import to `MESSAGES` in `apps/web/src/i18n/request.ts`, and the new language's own name under `locales` in every file.
 4. Add the code to `supportedLocales` in `infra/keycloak/realms/saas-foundation-realm.json` and to `locales=` in the `theme.properties` of `infra/keycloak/themes/app/login` and `email`, and add `messages/messages_<code>.properties` to both with the same keys as the English files ([ADR 0026](adr/0026-keycloak-login-theme.md)). `pnpm infra:up` applies the realm's languages to an existing realm.
-5. `pnpm verify`: tests fail when the locales' keys differ, when an email template lacks a locale, or when the realm, the Keycloak themes or their messages miss one.
+5. Names of roles ([ADR 0060](adr/0060-role-names-and-permission-labels-in-every-language.md)): add the code to `LOCALES` and a name to `SYSTEM_ROLES` in `packages/contracts`, to `NAMES` in `services/access/src/infrastructure/postgres-access-store.ts`, to `draftOf` in `apps/web/src/lib/role-form.ts` and to `NOTES` in `tooling/scripts/src/service/permission-messages.ts`. Write an access migration that gives every role a name in the new language, widens the check `roles_names_valid` and adds a unique index `roles_name_<code>_unique`. Run `openapi` in access.
+6. `pnpm verify` and `pnpm test:integration`: tests fail when the locales' keys differ, when role names have no unique index in a language, when an email template lacks a locale, or when the realm, the Keycloak themes or their messages miss one.
 
 The locale comes from the language switcher's cookie, else the browser's `Accept-Language`; URLs carry no locale ([ADR 0025](adr/0025-app-layout-and-viewer-preferences.md)). Picking a language applies it ([ADR 0040](adr/0040-language-switch-applies-on-pick-and-one-local-origin.md)). The switcher is a menu in the header of both layouts, with the current language's flag and code; each language is named in itself ([ADR 0044](adr/0044-language-menu.md)). The switch returns to the same page with its query string, so an invitation link keeps its token; only a same-origin relative path is accepted as the way back, for the switch and for login ([ADR 0045](adr/0045-return-path-keeps-the-query.md)). A new locale appears in it by itself, from `LOCALES` and its `locales.<code>` message. The login page gets it as `ui_locales`.
 

@@ -99,7 +99,7 @@ function InvitationRow({
       </div>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         <RoleBadge kind={invitation.role?.kind ?? 'none'}>
-          {invitation.role === undefined ? t('noRole') : roleLabel(invitation.role, roles)}
+          {invitation.role === undefined ? t('noRole') : roleLabel(invitation.role, roles, locale)}
         </RoleBadge>
         {mayResend && (
           <Button

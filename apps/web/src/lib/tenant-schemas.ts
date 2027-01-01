@@ -1,14 +1,17 @@
 import { z } from 'zod';
+import { LOCALES } from '../i18n/locales.ts';
 
-// The patterns follow services/tenancy (TENANT_SLUG) and services/access (ROLE_NAME); the services
+// The patterns follow services/tenancy (TENANT_SLUG) and services/access (ROLE_KEY); the services
 // check them again, so a drift refuses input early but never lets anything through.
 // Shapes of the tenant data, shared by the backend-for-frontend (which reads the services) and the
 // browser (which reads the backend-for-frontend). Tolerant readers: only the fields the pages use.
 
 /** A slug as the tenancy service makes them; anything else is never sent. */
 export const TENANT_SLUG = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
-/** A role name as the access service accepts it. */
-export const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+/** A system role's key as the access service accepts it. */
+const ROLE_KEY = /^[a-z][a-z0-9-]{0,62}$/;
+/** The longest name of a role. */
+export const MAX_ROLE_NAME = 63;
 
 export const tenantSchema = z.object({
   id: z.uuid(),
@@ -17,14 +20,20 @@ export const tenantSchema = z.object({
   name: z.string(),
 });
 
+/** What people call a role, by language (docs/adr/0060); one can be missing when a language is new. */
+const roleNamesSchema = z.record(z.string(), z.string());
+
 export const roleSchema = z.object({
   id: z.uuid(),
-  name: z.string(),
+  key: z.string(),
+  names: roleNamesSchema,
   permissions: z.array(z.string()),
 });
 
 export const rolesSchema = z.object({
-  systemRoles: z.array(z.object({ key: z.string(), permissions: z.array(z.string()) })),
+  systemRoles: z.array(
+    z.object({ key: z.string(), names: roleNamesSchema, permissions: z.array(z.string()) }),
+  ),
   items: z.array(roleSchema),
   /** Every permission of the catalog (packages/contracts), the choice for a tenant's roles. */
   permissions: z.array(z.string()),
@@ -96,11 +105,12 @@ export const emailSubscriptionRequestSchema = z.strictObject({ locale: z.enum(EM
 
 /**
  * What the browser may send to create or edit a role (a role is edited as a whole); the access
- * service checks it again. At most 200 permissions, as services/access allows.
+ * service checks it again. At most 190 permissions, as services/access allows.
  */
 export const newRoleSchema = z.strictObject({
-  name: z.string().regex(ROLE_NAME),
-  permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
+  // Every language of the app, and no other.
+  names: z.record(z.enum(LOCALES), z.string().trim().min(1).max(MAX_ROLE_NAME)),
+  permissions: z.array(z.string().min(1).max(200)).min(1).max(190),
 });
 
 /** A user's id as the identity provider issues it (Keycloak's `sub`), as the services accept it. */
@@ -108,7 +118,7 @@ export const SUBJECT = /^[\x21-\x7e]{1,255}$/;
 
 /** A system role by key, or one of the tenant's roles by id, as the access service names them. */
 export const roleRefSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_NAME) }),
+  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_KEY) }),
   z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
 ]);
 

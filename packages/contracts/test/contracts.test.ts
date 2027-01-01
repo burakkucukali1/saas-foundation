@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  DEFAULT_LOCALE,
+  LOCALES,
   ACCESS_EVENTS,
   ACCESS_EVENTS_V2,
   BILLING_EVENTS,
@@ -101,6 +103,12 @@ describe('the role event v2 (docs/adr/0036)', () => {
       { roleId, change: 'created', after: readers },
       { roleId, change: 'updated', before: readers, after: managers },
       { roleId, change: 'deleted', before: managers },
+      {
+        roleId,
+        change: 'updated',
+        before: readers,
+        after: { ...readers, names: { en: 'Readers', de: 'Leser', tr: 'Okurlar' } },
+      },
     ]) {
       expect(roleChangedV2Payload.parse(payload)).toEqual(payload);
     }
@@ -158,6 +166,8 @@ describe('permission catalog', () => {
   });
 
   it('gives the owner every permission of the catalog', () => {
+    expect(Object.keys(SYSTEM_ROLES.owner.names)).toEqual([...LOCALES]);
+    expect(LOCALES[0]).toBe(DEFAULT_LOCALE);
     expect([...SYSTEM_ROLES.owner.permissions].sort()).toEqual([...PERMISSION_KEYS].sort());
   });
 });

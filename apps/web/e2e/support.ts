@@ -122,6 +122,49 @@ export function assignPlan(slug: string, plan: string): void {
   expect(result.status, result.stderr).toBe(0);
 }
 
+/** A role's names, the same in every language, as the API takes them (docs/adr/0060). */
+export const named = (name: string): Record<'en' | 'de' | 'tr', string> => ({
+  en: name,
+  de: name,
+  tr: name,
+});
+
+/** The role form's name fields, by the language's own name; each is on a tab of its own. */
+export async function roleNameField(form: Locator, language: string): Promise<Locator> {
+  // React has attached its handlers.
+  await expect(form.page().getByTestId('header-user')).toHaveAttribute('data-ready', 'true');
+  await form.getByRole('tab', { name: language }).click();
+  return form.getByLabel(`Name (${language})`);
+}
+
+/** Fills the role form with one name for every language, as its buttons do it. */
+export async function fillRoleName(form: Locator, name: string): Promise<void> {
+  await (await roleNameField(form, 'English')).fill(name);
+  for (const language of ['Deutsch', 'Türkçe']) {
+    const field = await roleNameField(form, language);
+    await form.getByRole('button', { name: 'Use the same as English' }).click();
+    await expect(field).toHaveValue(name);
+  }
+}
+
+/** Makes a role on the roles page, allowing these permissions, by their English names. */
+export async function createRole(
+  page: Page,
+  name: string,
+  permissions: readonly string[],
+): Promise<void> {
+  const form = page.getByRole('form', { name: 'New role' });
+  await fillRoleName(form, name);
+  for (const permission of permissions) await permissionBox(form, permission).check();
+  await form.getByRole('button', { name: 'Create role' }).click();
+  await expect(page.getByTestId('tenant-roles')).toContainText(name);
+}
+
+/** A permission's checkbox in the role form, by its English name. */
+export function permissionBox(form: Locator, label: string): Locator {
+  return form.getByRole('checkbox', { name: label, exact: true });
+}
+
 /** Deletes a workspace's role as a user does: the button, then the question. */
 export async function deleteRole(page: Page, name: string): Promise<void> {
   await page.getByRole('button', { name: `Delete role ${name}` }).click();

@@ -11,12 +11,13 @@
 import {
   decisionRequest,
   decisionResponse,
+  LOCALES,
   resourceRef,
   subjectSchema,
 } from '@workspace/contracts';
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
-import { ROLE_NAME } from '../../domain/access.ts';
+import { MAX_ROLE_NAME, ROLE_KEY } from '../../domain/access.ts';
 
 export const API_INFO: ApiInfo = {
   title: 'access service',
@@ -27,9 +28,14 @@ export const API_INFO: ApiInfo = {
 
 const permissionKey = z.string().min(1).max(200);
 
+/** What people call a role, by language. */
+const roleNames = z.record(z.string(), z.string());
+
 export const roleSchema = z.strictObject({
   id: z.uuid(),
-  name: z.string(),
+  key: z.string().describe('Made once, and never changed'),
+  names: roleNames.describe('The name in every language'),
+  name: z.string().describe('The name in the default language').meta({ deprecated: true }),
   permissions: z.array(permissionKey),
   /** Permissions the catalog no longer has: they grant nothing; edit or delete the role. */
   unknownPermissions: z.array(permissionKey),
@@ -38,21 +44,36 @@ export const roleSchema = z.strictObject({
 
 export const systemRoleSchema = z.strictObject({
   key: z.string(),
+  names: roleNames,
   description: z.string(),
   permissions: z.array(permissionKey),
 });
 
-export const createRoleBody = z.strictObject({
-  name: z.string().regex(ROLE_NAME),
-  permissions: z.array(z.string().min(1).max(200)).min(1).max(200),
-});
+const rolePermissions = z.array(z.string().min(1).max(200)).min(1).max(200);
 
-/** A role's new name and permissions: the whole role, replaced. */
+/**
+ * A name for every language. A caller from before docs/adr/0060 sends one `name`, which is then the
+ * role's name in all of them; an edit that sends the `name` it was given keeps them all.
+ */
+export const createRoleBody = z.union([
+  z.strictObject({
+    names: z.record(z.enum(LOCALES), z.string().min(1).max(MAX_ROLE_NAME)),
+    permissions: rolePermissions,
+  }),
+  z
+    .strictObject({
+      name: z.string().min(1).max(MAX_ROLE_NAME),
+      permissions: rolePermissions,
+    })
+    .meta({ deprecated: true }),
+]);
+
+/** A role's new names and permissions: the whole role, replaced. */
 export const updateRoleBody = createRoleBody;
 
 /** A system role by key, or a role of the tenant by id. */
 export const roleRefSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_NAME) }),
+  z.strictObject({ kind: z.literal('system'), key: z.string().regex(ROLE_KEY) }),
   z.strictObject({ kind: z.literal('tenant'), roleId: z.uuid() }),
 ]);
 
@@ -156,7 +177,7 @@ export const accessOperations = [
     method: 'put',
     path: '/v1/tenants/:tenantId/roles/:roleId',
     summary:
-      'Rename a role of the tenant and replace its permissions (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed. The audit trail keeps role names for good: they must not name a person',
+      'Replace the names and permissions of a role of the tenant; its key stays (needs access.roles.manage and every permission the role holds before and after); system roles cannot be changed. The audit trail keeps role names for good: they must not name a person',
     params: roleParams,
     body: updateRoleBody,
     responses: { 200: { description: 'The changed role', schema: roleSchema } },

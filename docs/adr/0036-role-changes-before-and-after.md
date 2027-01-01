@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0052 (a strict version 1 may get an optional field when all its consumers are deployed first)
+- Amended by: docs/adr/0052 (a strict version 1 may get an optional field when all its consumers are deployed first), [0060](0060-role-names-and-permission-labels-in-every-language.md) (the event carries the role's key and its names)
 
 ## Context
 

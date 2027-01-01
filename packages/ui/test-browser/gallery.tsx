@@ -34,6 +34,10 @@ import {
   NativeSelectOptGroup,
   NativeSelectOption,
   SkipLink,
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
 } from '../src/index.ts';
 
 // Every component of the package (shadcn/ui, docs/adr/0041), with the computed styles each one must
@@ -82,6 +86,17 @@ export interface Specimen {
 /** A number of the theme's spacing steps. */
 export const times = (length: string, factor: number): string =>
   `${String(Number.parseFloat(length) * factor)}rem`;
+
+const tabs = (
+  <Tabs defaultValue="one">
+    <TabsList aria-label="Parts">
+      <TabsTrigger value="one">One</TabsTrigger>
+      <TabsTrigger value="two">Two</TabsTrigger>
+    </TabsList>
+    <TabsContent value="one">The first part</TabsContent>
+    <TabsContent value="two">The second part</TabsContent>
+  </Tabs>
+);
 
 export const SPECIMENS: readonly Specimen[] = [
   {
@@ -486,6 +501,51 @@ export const SPECIMENS: readonly Specimen[] = [
     expect: [
       { property: 'color', value: (t) => t.color['muted-foreground'] },
       { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
+  },
+  {
+    components: ['Tabs', 'TabsContent'],
+    id: 'tabs',
+    element: tabs,
+    expect: [{ property: 'row-gap', value: (t) => times(t.spacing, 2) }],
+  },
+  {
+    components: ['TabsList'],
+    id: 'tabs-list',
+    element: tabs,
+    target: '[data-slot="tabs-list"]',
+    expect: [
+      { property: 'background-color', value: (t) => t.color.muted },
+      { property: 'border-top-left-radius', value: (t) => t.radius.lg },
+      { property: 'height', value: (t) => times(t.spacing, 9) },
+    ],
+  },
+  {
+    components: ['TabsTrigger'],
+    id: 'tabs-trigger-selected',
+    element: tabs,
+    target: '[data-slot="tabs-trigger"][data-state="active"]',
+    expect: [
+      {
+        property: 'background-color',
+        value: (t) => t.color.background,
+        dark: (t) => faded(t.color.input, 30),
+      },
+      { property: 'color', value: (t) => t.color.foreground },
+      { property: 'font-size', value: (t) => t.text.sm.size },
+    ],
+  },
+  {
+    components: ['TabsTrigger'],
+    id: 'tabs-trigger',
+    element: tabs,
+    target: '[data-slot="tabs-trigger"][data-state="inactive"]',
+    expect: [
+      {
+        property: 'color',
+        value: (t) => faded(t.color.foreground, 80),
+        dark: (t) => t.color['muted-foreground'],
+      },
     ],
   },
   {

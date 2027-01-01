@@ -7,7 +7,8 @@ Contracts that several services share. The decisions and their reasons are in [A
 - Every permission any service checks: `<service>.<resource>.<action>`, with what it lets its holder do. A permission outside the catalog grants nothing.
 - `pnpm service:new <name>` inserts a block for the new service between `// <name>:begin` and `// <name>:end`, before `// generated-services:end`. Keep the markers. `pnpm project:remove-sample` removes the sample's block.
 - Removing a permission is safe: roles that still name it grant nothing for it and are listed as flagged by the access service.
-- `SYSTEM_ROLES`: roles every tenant has, defined in code. `owner` holds every permission.
+- `LOCALES`: the languages a role has a name in (docs/adr/0060), the same as the web app's.
+- `SYSTEM_ROLES`: roles every tenant has, defined in code, with their names in every language. `owner` holds every permission.
 
 ## Access service, version 1 (`src/access-v1.ts`)
 
@@ -17,7 +18,7 @@ Contracts that several services share. The decisions and their reasons are in [A
 
 ## Access service, version 2 (`src/access-v2.ts`)
 
-- `ACCESS_EVENTS_V2`: `access.role.changed.v2` `{ roleId, change, before?, after? }`, a role's name and permissions before and after it was created, changed or deleted, for the audit trail (docs/adr/0036). A catalog of its own: the decision caches bind every type of `ACCESS_EVENTS`.
+- `ACCESS_EVENTS_V2`: `access.role.changed.v2` `{ roleId, change, before?, after? }`, a role's key (`name`), names and permissions before and after it was created, changed or deleted, for the audit trail (docs/adr/0036). A catalog of its own: the decision caches bind every type of `ACCESS_EVENTS`.
 
 ## Tenancy service, version 1 (`src/tenancy-v1.ts`)
 

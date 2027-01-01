@@ -10,6 +10,7 @@ import {
 import { TooltipProvider } from '@workspace/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuditRecords, Members, Roles } from '../src/lib/tenant-schemas.ts';
+import { OWNER, roleOf } from './support/roles.ts';
 
 // The members, roles and activity pages inside the settings of a tenant (docs/adr/0058), as the
 // server sends them: what the layout learns about the viewer decides what each page offers.
@@ -51,14 +52,8 @@ const members: Members = {
   ],
 };
 const roles: Roles = {
-  systemRoles: [{ key: 'owner', permissions: ['demo.items.read'] }],
-  items: [
-    {
-      id: '0c000000-0000-4000-8000-000000000001',
-      name: 'editors',
-      permissions: ['demo.items.read'],
-    },
-  ],
+  systemRoles: [OWNER],
+  items: [roleOf('0c000000-0000-4000-8000-000000000001', 'editors')],
   permissions: ['demo.items.read'],
 };
 

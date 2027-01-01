@@ -5,8 +5,8 @@
 import { z } from 'zod';
 import { PERMISSION_KEY } from './permissions.ts';
 
-/** A tenant role's name: lowercase letters, digits and inner hyphens, 1 to 63 characters. */
-const ROLE_NAME = /^[a-z][a-z0-9-]{0,62}$/;
+/** A tenant role's key: lowercase letters, digits and inner hyphens, 1 to 63 characters. */
+const ROLE_KEY = /^[a-z][a-z0-9-]{0,62}$/;
 
 /** The most permissions one tenant role holds. */
 const MAX_ROLE_PERMISSIONS = 200;
@@ -18,14 +18,20 @@ const MAX_ROLE_PERMISSIONS = 200;
 export const ACCESS_EVENTS_V2 = {
   /**
    * A tenant role was created, changed or deleted: what it was before and what it is after. It
-   * carries the role's name and permission keys only, never who holds it.
+   * carries the role's key, names and permission keys only, never who holds it.
    */
   roleChanged: 'access.role.changed.v2',
 } as const;
 
-/** A role as it was or is: its name and its permission keys, sorted by the publisher. */
+/**
+ * A role as it was or is: its key, its names by language and its permission keys, sorted by the
+ * publisher. The key is called `name` because it was the role's only name until docs/adr/0060; an
+ * event from before that has no `names`. Consumers were replaced before the publisher, since this
+ * object is strict.
+ */
 const roleState = z.strictObject({
-  name: z.string().regex(ROLE_NAME),
+  name: z.string().regex(ROLE_KEY),
+  names: z.record(z.string().regex(/^[a-z]{2}$/), z.string().min(1).max(63)).optional(),
   permissions: z.array(z.string().regex(PERMISSION_KEY)).min(1).max(MAX_ROLE_PERMISSIONS),
 });
 
