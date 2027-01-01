@@ -63,10 +63,15 @@ describe('the system email templates', () => {
   });
 
   it.each([
-    ['two-factor-enabled', 'Two-factor authentication is on', 'ist aktiv'],
-    ['two-factor-disabled', 'Two-factor authentication is off', 'ist ausgeschaltet'],
-    ['recovery-codes-regenerated', 'You have new recovery codes', 'neue Wiederherstellungscodes'],
-  ] as const)('%s says what changed and what to do otherwise', (kind, english, german) => {
+    ['two-factor-enabled', 'Two-factor authentication is on', 'ist aktiv', 'açıldı'],
+    ['two-factor-disabled', 'Two-factor authentication is off', 'ist ausgeschaltet', 'kapatıldı'],
+    [
+      'recovery-codes-regenerated',
+      'You have new recovery codes',
+      'neue Wiederherstellungscodes',
+      'Yeni kurtarma kodlarınız var',
+    ],
+  ] as const)('%s says what changed and what to do otherwise', (kind, english, german, turkish) => {
     const email: SystemEmail = { kind, params: {} };
     const en = renderSystemEmail(email, 'en');
     expect(en.subject).toBe(english);
@@ -75,8 +80,20 @@ describe('the system email templates', () => {
     const de = renderSystemEmail(email, 'de');
     expect(de.subject).toContain(german);
     expect(textOf(de)).toContain('Wenn Sie das nicht waren');
+    const tr = renderSystemEmail(email, 'tr');
+    expect(tr.subject).toContain(turkish);
+    expect(textOf(tr)).toContain('Bunu siz yapmadıysanız');
     // A security notice holds no link: a reader learns not to follow one.
-    expect(`${textOf(en)}${textOf(de)}`).not.toMatch(/https?:/);
+    expect(`${textOf(en)}${textOf(de)}${textOf(tr)}`).not.toMatch(/https?:/);
+  });
+
+  it.each([
+    ['en', 'Your password alone is now enough'],
+    ['de', 'genügt jetzt Ihr Passwort'],
+    ['tr', 'yalnızca şifreniz yeterli'],
+  ] as const)('says in %s that the password alone is enough again', (locale, words) => {
+    const email: SystemEmail = { kind: 'two-factor-disabled', params: {} };
+    expect(textOf(renderSystemEmail(email, locale))).toContain(words);
   });
 });
 

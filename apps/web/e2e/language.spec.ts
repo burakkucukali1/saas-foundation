@@ -52,7 +52,7 @@ test('picking a language changes the text of a public page, the login page and t
   await (await languageButton(page, 'Sprache')).click();
   await expect(
     page.getByRole('menu', { name: 'Sprache: Deutsch' }).getByRole('menuitemradio'),
-  ).toHaveText([/^English/, /^Deutsch/]);
+  ).toHaveText([/^English/, /^Deutsch/, /^Türkçe/]);
   await page.keyboard.press('Escape');
 
   // Keycloak's login page follows, and signing in keeps the language.
@@ -78,6 +78,42 @@ test('picking a language changes the text of a public page, the login page and t
   await expect(sidebar(page).getByRole('button', { name: 'Sign out' })).toBeVisible();
 });
 
+test('Turkish reaches the public page, the login page, the app area and its dates', async ({
+  page,
+  baseURL,
+}) => {
+  await page.goto('/');
+  await pickLanguage(page, 'Language', 'Türkçe');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  const button = await languageButton(page, 'Dil');
+  await expect(button).toHaveAccessibleName('Dil: Türkçe tr');
+  // Turkish writes the euro before the amount, German after it.
+  await expect(page.getByTestId('landing-pricing')).toContainText('€29');
+  // The capital letters are made by the stylesheet.
+  await expect(button).toContainText('TR', { useInnerText: true });
+  await expect(button.locator('img')).toHaveAttribute('src', '/flags/tr.svg');
+
+  await page.getByRole('banner').getByRole('link', { name: 'Oturum aç' }).click();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await expect(page.locator('#kc-page-title')).toHaveText('Oturum aç');
+  // Keycloak's own texts are Turkish too, a wrong password's included.
+  await expect(page.locator('label[for="password"]')).toHaveText('Şifre');
+  await page.locator('#username').fill('alice');
+  await page.locator('#password').fill('fictional-wrong-password');
+  await page.locator('#kc-login').click();
+  await expect(page.getByText('Geçersiz kullanıcı adı veya şifre.')).toBeVisible();
+  await page.locator('#password').fill(password);
+  await page.locator('#kc-login').click();
+  await expect(page).toHaveURL(`${String(baseURL)}/app`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Hoş geldiniz' })).toBeVisible();
+
+  await page.goto(`/t/${NORTH.slug}`);
+  await expect(sidebar(page).getByRole('button', { name: 'Oturumu kapat' })).toBeVisible();
+  await expect(page.getByLabel('Çalışma alanını değiştir')).toBeVisible();
+  const months = /\d{1,2} (Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara) \d{4}/;
+  await expect(page.getByText(/^Katılma tarihi: /).first()).toHaveText(months);
+});
+
 test('the menu tells screen readers the languages, each in itself, and which one is on; the flags are pictures only', async ({
   page,
 }) => {
@@ -90,7 +126,7 @@ test('the menu tells screen readers the languages, each in itself, and which one
   await expect(menu).toBeVisible();
   await expect(button).toHaveAttribute('aria-expanded', 'true');
   const items = menu.getByRole('menuitemradio');
-  for (const [index, name] of ['English', 'Deutsch'].entries()) {
+  for (const [index, name] of ['English', 'Deutsch', 'Türkçe'].entries()) {
     await expect(items.nth(index)).toHaveAccessibleName(name);
   }
   await expect(menu.getByRole('menuitemradio', { name: 'English' })).toHaveAttribute(
@@ -108,8 +144,9 @@ test('the menu tells screen readers the languages, each in itself, and which one
   // a text of its own is nothing to screen readers: the names say the language (docs/adr/0051).
   await expect(button).toContainText('EN', { useInnerText: true });
   await expect(button.locator('img')).toHaveAttribute('src', '/flags/gb.svg');
-  await expect(items.locator('img')).toHaveCount(2);
+  await expect(items.locator('img')).toHaveCount(3);
   await expect(items.nth(1).locator('img')).toHaveAttribute('src', '/flags/de.svg');
+  await expect(items.nth(2).locator('img')).toHaveAttribute('src', '/flags/tr.svg');
   for (const flag of await page.locator('img[src^="/flags/"]').all()) {
     await expect(flag).toHaveAttribute('alt', '');
     // Loaded, and allowed by the Content-Security-Policy.

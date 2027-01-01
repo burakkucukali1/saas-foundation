@@ -349,18 +349,19 @@ for (const mode of ['light', 'dark'] as const) {
   test.describe(`in ${mode} mode`, () => {
     test.use({ colorScheme: mode });
 
-    test('the frame and its pages pass axe and fit a phone, in both languages', async ({
+    test('the frame and its pages pass axe and fit a phone, in every language', async ({
       page,
     }) => {
-      // Sixteen page loads, each with axe.
-      test.setTimeout(120_000);
+      // Twenty-four views, each with axe.
+      test.setTimeout(180_000);
       await signInAsAlice(page, '/app');
       await expect(page.getByTestId('tenant-list')).toBeVisible();
       const desktop = page.viewportSize() ?? PHONE;
       const paths = ['/app', `/t/${NORTH.slug}`, `/t/${NORTH.slug}/projects`];
-      for (const [word, language, next] of [
-        ['Language', 'en', 'Deutsch'],
-        ['Sprache', 'de', undefined],
+      for (const [word, language, next, nextCode] of [
+        ['Language', 'en', 'Türkçe', 'tr'],
+        ['Dil', 'tr', 'Deutsch', 'de'],
+        ['Sprache', 'de', undefined, undefined],
       ] as const) {
         for (const path of [...paths, `/t/${NORTH.slug}/billing`]) {
           await page.setViewportSize(desktop);
@@ -377,10 +378,10 @@ for (const mode of ['light', 'dark'] as const) {
         }
         if (next !== undefined) {
           await pickLanguage(page, word, next);
-          await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+          await expect(page.locator('html')).toHaveAttribute('lang', nextCode);
         }
       }
-      // The sheet, in the longer language.
+      // The sheet, in the longest language.
       await languageButton(page, 'Sprache');
       await page.getByRole('button', { name: 'Menü' }).click();
       const sheet = page.getByRole('dialog', { name: 'Seitenleiste' });

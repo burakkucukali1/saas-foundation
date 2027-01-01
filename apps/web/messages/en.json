@@ -56,7 +56,8 @@
   },
   "locales": {
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "tr": "Türkçe"
   },
   "home": {
     "tenants": "Your workspaces",
@@ -135,12 +136,12 @@
       "title": "Pricing",
       "lead": "Placeholder plans and prices: a product sets its own.",
       "choose": "Get started",
+      "onRequest": "Ask us",
       "note": "Example tiers and prices, not the product’s plans: a product replaces them with its own.",
       "tiers": {
         "starter": {
           "name": "Starter",
           "description": "For one person trying it out.",
-          "price": "€0",
           "period": "per month",
           "points": {
             "one": "One member",
@@ -151,7 +152,6 @@
         "team": {
           "name": "Team",
           "description": "For a team that works together.",
-          "price": "€29",
           "period": "per month",
           "points": {
             "one": "Up to 25 members",
@@ -162,7 +162,6 @@
         "business": {
           "name": "Business",
           "description": "For larger organisations.",
-          "price": "Ask us",
           "period": "per year",
           "points": {
             "one": "Any number of members",

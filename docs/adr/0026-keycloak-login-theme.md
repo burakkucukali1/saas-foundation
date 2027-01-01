@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0046 (the login page takes the dark colours on a dark system), docs/adr/0048 (an email theme, and the mail server of the realm), docs/adr/0053 (three templates and a script of its own)
+- Amended by: docs/adr/0046 (the login page takes the dark colours on a dark system), docs/adr/0048 (an email theme, and the mail server of the realm), docs/adr/0053 (three templates and a script of its own), docs/adr/0056 (Turkish)
 
 ## Context
 
@@ -36,8 +36,8 @@ css/app.css` keeps the parent's stylesheet and adds ours after it (Keycloak's th
 - **The logo area:** `resources/img/logo.svg`, a placeholder shape that the stylesheet uses as a
   mask painted in the primary colour, above the realm's display name. A product replaces the SVG.
 - **Languages:** the realm turns internationalization on with `en` and `de` (the web app's
-  locales), default `en`; the theme declares `locales=en,de`. Its own texts are in
-  `messages/messages_<locale>.properties` (both files with the same keys). The BFF passes the app's
+  locales; since ADR 0056 also `tr`), default `en`; the theme declares them in `locales=`. Its own texts are in
+  `messages/messages_<locale>.properties` (all files with the same keys). The BFF passes the app's
   language as OpenID Connect `ui_locales` when it starts a login, chosen as for every page (the
   language cookie, then `Accept-Language`, ADR 0025). The login page then speaks the language the
   viewer was reading. A language the realm does not offer falls back to English (tested).

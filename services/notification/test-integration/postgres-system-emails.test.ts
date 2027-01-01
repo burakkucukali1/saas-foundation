@@ -18,7 +18,7 @@ import {
   type SystemEmailRequest,
 } from '../src/application/system-emails.ts';
 import { SERVICE_NAME } from '../src/config.ts';
-import { FIRST_RETRY_DELAY_MS } from '../src/domain/notification.ts';
+import { FIRST_RETRY_DELAY_MS, LOCALES } from '../src/domain/notification.ts';
 import { admitReset } from '../src/domain/password-reset.ts';
 import {
   postgresDirectEmailLog,
@@ -144,6 +144,25 @@ describe('the queue of system emails on PostgreSQL', () => {
       expect(sender.sent[0]?.subject).toContain(german);
       expect((await rowOf(id))?.tenant_id).toBeNull();
     }
+  });
+
+  it('stores an email in every language (docs/adr/0056)', async () => {
+    const subjects = { en: 'is on', de: 'ist aktiv', tr: 'açıldı' };
+    for (const locale of LOCALES) {
+      const id = await queued({
+        to: 'a@example.test',
+        locale,
+        email: { kind: 'two-factor-enabled', params: {} },
+      });
+      const sender = recordingSender();
+      await dispatchSystemEmails({ queue: only(id), sender, clock: () => START });
+      expect(sender.sent, locale).toHaveLength(1);
+      expect(sender.sent[0]?.subject).toContain(subjects[locale]);
+    }
+  });
+
+  it('refuses a language there is no text for', async () => {
+    await expect(queued({ ...welcome, locale: 'fr' as 'en' })).rejects.toThrow(/check constraint/);
   });
 
   it('keeps a failed attempt due later, and a refused email as given up with its address', async () => {

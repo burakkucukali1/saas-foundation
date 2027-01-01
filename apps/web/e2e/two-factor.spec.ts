@@ -88,7 +88,7 @@ async function signInElsewhere(browser: Browser, baseURL: string): Promise<Page>
 }
 
 /** Chooses the language of Keycloak's page, by its code: the names differ per language. */
-async function pageLanguage(page: Page, locale: 'en' | 'de'): Promise<void> {
+async function pageLanguage(page: Page, locale: 'en' | 'de' | 'tr'): Promise<void> {
   const option = page.locator(`#login-select-toggle option[value*="kc_locale=${locale}"]`);
   const value = await option.getAttribute('value');
   await page.locator('#login-select-toggle').selectOption(value);
@@ -151,6 +151,11 @@ test('a user sets up two-factor authentication, signs in with it, and turns it o
       'Zwei-Faktor-Authentifizierung einrichten',
     );
     await expectAccessible(page, 'setup in German');
+    await pageLanguage(page, 'tr');
+    await expect(page.locator('#kc-page-title')).toHaveText(
+      'İki faktörlü kimlik doğrulamayı kurun',
+    );
+    await expectAccessible(page, 'setup in Turkish');
     await pageLanguage(page, 'en');
     await expect(page.locator('#kc-page-title')).toHaveText('Set up two-factor authentication');
 

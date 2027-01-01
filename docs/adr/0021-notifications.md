@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails), docs/adr/0050 (the email switch is in the tenant's settings)
+- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails), docs/adr/0050 (the email switch is in the tenant's settings), docs/adr/0056 (Turkish)
 
 ## Context
 
@@ -29,7 +29,7 @@ Open questions take the recommended option, recorded here. The local stack alrea
 ### Kinds and templates are code
 
 - `src/domain/notification.ts` defines the kinds and the facts each one keeps, only those the text needs (for example plan and previous plan).
-- `src/domain/templates.ts` holds the email text of every kind in every language of the web app (en, de). Its type requires all of them, so a kind cannot ship without its texts.
+- `src/domain/templates.ts` holds the email text of every kind in every language of the web app (en, de and, since ADR 0056, tr). Its type requires all of them, so a kind cannot ship without its texts.
 - Emails are plain text only, so no value becomes markup. Line breaks never reach the subject, so no value can start a mail header. Invisible format characters (`\p{Cf}`: bidirectional controls and marks, zero-width spaces) are dropped, so a subject cannot be made to read as something else.
 - The languages are the web app's. Two unit tests keep them equal: the service's `LOCALES` against `apps/web/messages`, and the web app's `EMAIL_LOCALES` against its locales. Adding a language also means adding it to the `locale` CHECKs of the migrations.
 - Rejected: templates in the database or a template engine. Nobody edits them at run time yet, and code is reviewed and tested.

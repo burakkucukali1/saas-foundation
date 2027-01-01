@@ -23,14 +23,14 @@ const SETTINGS = `/t/${NORTH.slug}/settings`;
 
 /** The settings pages of a tenant and of the account, with their headings. */
 const PAGES = [
-  [`${SETTINGS}/general`, 'General', 'Allgemein'],
-  [`${SETTINGS}/profile`, 'Profile', 'Profil'],
-  [`${SETTINGS}/security`, 'Security', 'Sicherheit'],
-  [`${SETTINGS}/danger-zone`, 'Danger zone', 'Gefahrenzone'],
-  ['/account/general', 'General', 'Allgemein'],
-  ['/account', 'Profile', 'Profil'],
-  ['/account/security', 'Security', 'Sicherheit'],
-  ['/account/danger-zone', 'Danger zone', 'Gefahrenzone'],
+  [`${SETTINGS}/general`, 'General', 'Allgemein', 'Genel'],
+  [`${SETTINGS}/profile`, 'Profile', 'Profil', 'Profil'],
+  [`${SETTINGS}/security`, 'Security', 'Sicherheit', 'Güvenlik'],
+  [`${SETTINGS}/danger-zone`, 'Danger zone', 'Gefahrenzone', 'Tehlikeli bölge'],
+  ['/account/general', 'General', 'Allgemein', 'Genel'],
+  ['/account', 'Profile', 'Profil', 'Profil'],
+  ['/account/security', 'Security', 'Sicherheit', 'Güvenlik'],
+  ['/account/danger-zone', 'Danger zone', 'Gefahrenzone', 'Tehlikeli bölge'],
 ] as const;
 
 function settingsNav(page: Page): Locator {
@@ -259,7 +259,9 @@ for (const mode of ['light', 'dark'] as const) {
   test.describe(`in ${mode} mode`, () => {
     test.use({ colorScheme: mode });
 
-    test('every settings page passes axe, and fits a phone in both languages', async ({ page }) => {
+    test('every settings page passes axe, and fits a phone in every language', async ({ page }) => {
+      // Thirty-two page loads, most of them with axe.
+      test.setTimeout(120_000);
       await signInAsAlice(page, `${SETTINGS}/general`);
       await expect(page.getByTestId('settings-tenant-name')).toBeVisible();
       await expect(page.locator('body')).toHaveCSS('background-color', background(mode));
@@ -274,13 +276,19 @@ for (const mode of ['light', 'dark'] as const) {
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await overflows(page), path).toBe(false);
       }
-      await pickLanguage(page, 'Language', 'Deutsch');
-      await expect(page.locator('html')).toHaveAttribute('lang', 'de');
-      for (const [path, , heading] of PAGES) {
-        await page.goto(path);
-        await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
-        expect(await overflows(page), path).toBe(false);
-        expect(await axeViolations(page), path).toEqual([]);
+      for (const [word, language, lang, column] of [
+        ['Language', 'Deutsch', 'de', 2],
+        ['Sprache', 'Türkçe', 'tr', 3],
+      ] as const) {
+        await pickLanguage(page, word, language);
+        await expect(page.locator('html')).toHaveAttribute('lang', lang);
+        for (const entry of PAGES) {
+          const [path] = entry;
+          await page.goto(path);
+          await expect(page.getByRole('heading', { level: 1, name: entry[column] })).toBeVisible();
+          expect(await overflows(page), `${path} ${lang}`).toBe(false);
+          expect(await axeViolations(page), `${path} ${lang}`).toEqual([]);
+        }
       }
     });
   });

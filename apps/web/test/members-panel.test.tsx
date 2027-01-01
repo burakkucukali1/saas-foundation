@@ -170,6 +170,15 @@ describe('the members panel', () => {
     expect(render({ items: [] }, undefined, 'de')).toContain('Keine Einladungen gesendet');
   });
 
+  it('speaks Turkish, with its dates and its plural', () => {
+    const html = render(invitations, undefined, 'tr');
+    expect(html).toMatch(/data-testid="member-count"[^>]*>3 üye</);
+    expect(rowOf(html, ALICE)).toContain('Katılma tarihi: 1 Ara 2026');
+    expect(rowOf(html, ALICE)).toContain('(siz)');
+    expect(html).toContain('Son geçerlilik: 3 Oca 2027');
+    expect(render({ items: [] }, undefined, 'tr')).toContain('Gönderilmiş davet yok');
+  });
+
   it('shows every role of a member who holds several', () => {
     const both: Members = {
       items: [

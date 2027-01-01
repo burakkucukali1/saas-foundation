@@ -15,17 +15,19 @@ describe('the language', () => {
   it('is the one the viewer chose, over what the browser asks for', () => {
     expect(chooseLocale('de', 'en-US,en;q=0.9')).toBe('de');
     expect(chooseLocale('en', 'de-DE')).toBe('en');
+    expect(chooseLocale('tr', 'de-DE')).toBe('tr');
   });
 
   it("is the browser's when the viewer chose none or one the app does not have", () => {
     expect(chooseLocale(undefined, 'de-DE,de;q=0.9')).toBe('de');
+    expect(chooseLocale(undefined, 'tr-TR,tr;q=0.9,en;q=0.8')).toBe('tr');
     expect(chooseLocale('fr', 'de')).toBe('de');
     expect(chooseLocale('DE', null)).toBe('en');
     expect(chooseLocale(undefined, undefined)).toBe('en');
   });
 
   it('accepts only the configured locales', () => {
-    expect(['en', 'de'].every(isLocale)).toBe(true);
+    expect(['en', 'de', 'tr'].every(isLocale)).toBe(true);
     for (const value of ['fr', '', 'en-US', undefined, 1]) expect(isLocale(value)).toBe(false);
   });
 });

@@ -134,6 +134,25 @@ test('a failed sign-in is said on the landing page, and only then', async ({ pag
   await expect(alert).toHaveCount(0);
 });
 
+test('the landing page is in Turkish for a Turkish browser, and fits a phone there', async ({
+  browser,
+}) => {
+  const context = await browser.newContext({ locale: 'tr-TR' });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto('/');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'tr');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(
+    'Ekibinizin işini tek yerden yürütün',
+  );
+  for (const path of ['/', '/no-such-page']) {
+    await page.goto(path);
+    expect(await overflows(page), path).toBe(false);
+    expect(await axeViolations(page), path).toEqual([]);
+  }
+  await context.close();
+});
+
 test('the landing page is in German for a German browser, and fits a phone there', async ({
   browser,
 }) => {

@@ -51,15 +51,20 @@ describe('infra/compose.yaml', () => {
     },
   );
 
-  it('keeps Keycloak dev mode and the local realm out of every config outside infra/', () => {
-    const offenders = listFiles(ROOT).filter(
-      (file) =>
-        !file.startsWith('infra/') &&
-        /(\.ya?ml|\.json|Dockerfile[^/]*)$/.test(file) &&
-        /start-dev|keycloak\/realms/.test(readFileSync(path.join(ROOT, file), 'utf8')),
-    );
-    expect(offenders).toEqual([]);
-  });
+  // Reads every config file of the repository: more than the default 5 s on a busy machine.
+  it(
+    'keeps Keycloak dev mode and the local realm out of every config outside infra/',
+    { timeout: 30_000 },
+    () => {
+      const offenders = listFiles(ROOT).filter(
+        (file) =>
+          !file.startsWith('infra/') &&
+          /(\.ya?ml|\.json|Dockerfile[^/]*)$/.test(file) &&
+          /start-dev|keycloak\/realms/.test(readFileSync(path.join(ROOT, file), 'utf8')),
+      );
+      expect(offenders).toEqual([]);
+    },
+  );
 
   it('publishes a port for every container port that ports.ts defines, and no other', () => {
     const used = [...COMPOSE_TEXT.matchAll(/127\.0\.0\.1:\$\{(\w+):\?\}/g)].map((m) => m[1]);

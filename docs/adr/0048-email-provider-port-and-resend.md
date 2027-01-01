@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-30
-- Amended by: docs/adr/0050 (the notification service asks Keycloak for the password email, within limits), docs/adr/0053 (the security emails are sent for the changes Keycloak records)
+- Amended by: docs/adr/0050 (the notification service asks Keycloak for the password email, within limits), docs/adr/0053 (the security emails are sent for the changes Keycloak records), docs/adr/0056 (Turkish)
 - Amends: [0021](0021-notifications.md) (HTML emails, permanent errors), [0026](0026-keycloak-login-theme.md) (an email theme beside the login theme), [0035](0035-invite-members-by-email.md) (the state of an invitation email is recorded, and it is tried up to three times), [0039](0039-self-service-tenants.md) (the welcome email is queued)
 
 ## Context

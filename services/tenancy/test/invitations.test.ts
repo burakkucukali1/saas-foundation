@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   InvitationBudgetError,
@@ -18,6 +20,7 @@ import { TenantAccessDeniedError } from '../src/application/tenants.ts';
 import {
   INVITATION_BUDGET_WINDOW_MS,
   INVITATION_LIFETIME_MS,
+  INVITATION_LOCALES,
   INVITATIONS_PER_DAY,
 } from '../src/domain/invitation.ts';
 import {
@@ -340,5 +343,14 @@ describe('accepting an invitation', () => {
     checks.asked.length = 0;
     await invitations.accept({ subject: BOB, email: BOBS_ADDRESS }, tokenOf(), 'r');
     expect(checks.asked).toEqual([]);
+  });
+});
+
+describe('the languages of an invitation', () => {
+  it("are the web app's (docs/adr/0056)", () => {
+    // The web app's messages, one file per language. A copy that moves the web app changes this.
+    const messages = path.join(import.meta.dirname, '..', '..', '..', 'apps', 'web', 'messages');
+    const web = readdirSync(messages).map((name) => name.replace(/\.json$/, ''));
+    expect([...INVITATION_LOCALES].sort()).toEqual(web.sort());
   });
 });

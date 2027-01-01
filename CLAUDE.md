@@ -44,6 +44,7 @@ The handbook explains setup, the stack, the architecture and how to extend the f
 - Never create, read or touch real secrets. Placeholders and fictional data only. `.env*` files are blocked by hooks.
 - Ask before critical operations (deleting data, changing CI permissions, anything outward-facing).
 - New architecture decision → new ADR in `docs/adr/` (copy `0000-template.md`).
+- **Languages:** the app supports English, German and Turkish (docs/adr/0056). Every new text a user reads (web app, email, Keycloak page, error message) exists in all three in the same change; a test fails when a key is missing in any locale.
 - No abstraction without a second implementation or a likely change; say which.
 
 ## Details

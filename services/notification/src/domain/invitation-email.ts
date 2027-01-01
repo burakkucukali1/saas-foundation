@@ -44,6 +44,21 @@ const TEMPLATES: Readonly<Record<Locale, Template>> = {
     closing: ['Wenn Sie diese Einladung nicht erwartet haben, ignorieren Sie diese E-Mail.'],
     footer: `Sie erhalten diese E-Mail, weil ein Mitglied von ${tenant} diese Adresse eingeladen hat.`,
   }),
+  tr: ({ acceptUrl }, tenant, expires) => ({
+    subject: `Davet: ${tenant}`,
+    heading: `Davet: ${tenant}`,
+    paragraphs: [
+      `${tenant} çalışma alanına katılmaya davet edildiniz.`,
+      `Oturum açın ve daveti kabul edin. Bağlantı bir kez kullanılabilir; son geçerlilik: ${expires} (UTC).`,
+    ],
+    action: {
+      label: 'Daveti kabul et',
+      url: acceptUrl,
+      hint: 'Düğme çalışmazsa şu bağlantıyı açın:',
+    },
+    closing: ['Bu daveti beklemiyorsanız bu e-postayı dikkate almayın.'],
+    footer: `Bu e-postayı, ${tenant} çalışma alanının bir üyesi bu adresi davet ettiği için aldınız.`,
+  }),
 };
 
 /** The moment in a form every language reads alike: `2026-12-31 18:00`. */

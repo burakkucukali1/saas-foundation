@@ -56,7 +56,8 @@
   },
   "locales": {
     "en": "English",
-    "de": "Deutsch"
+    "de": "Deutsch",
+    "tr": "Türkçe"
   },
   "home": {
     "tenants": "Ihre Arbeitsbereiche",
@@ -135,12 +136,12 @@
       "title": "Preise",
       "lead": "Platzhalter für Tarife und Preise: Ein Produkt legt seine eigenen fest.",
       "choose": "Jetzt starten",
+      "onRequest": "Auf Anfrage",
       "note": "Beispielhafte Stufen und Preise, nicht die Tarife des Produkts: Ein Produkt ersetzt sie durch seine eigenen.",
       "tiers": {
         "starter": {
           "name": "Starter",
           "description": "Für eine Person zum Ausprobieren.",
-          "price": "0 €",
           "period": "pro Monat",
           "points": {
             "one": "Ein Mitglied",
@@ -151,7 +152,6 @@
         "team": {
           "name": "Team",
           "description": "Für ein Team, das zusammenarbeitet.",
-          "price": "29 €",
           "period": "pro Monat",
           "points": {
             "one": "Bis zu 25 Mitglieder",
@@ -162,7 +162,6 @@
         "business": {
           "name": "Business",
           "description": "Für größere Organisationen.",
-          "price": "Auf Anfrage",
           "period": "pro Jahr",
           "points": {
             "one": "Beliebig viele Mitglieder",

@@ -6,6 +6,7 @@ import { NextIntlClientProvider, type AbstractIntlMessages } from 'next-intl';
 import type { ComponentType } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
+import { LOCALES } from '../src/i18n/locales.ts';
 
 // The error boundaries of the app (docs/adr/0042, 0047): the root one, and one in each frame, the
 // public pages', the app area's and the settings'. Next.js puts a segment's error.tsx inside that segment's
@@ -33,7 +34,6 @@ vi.mock('@workspace/web-core/error-fallback', async (importOriginal) => {
 });
 
 const APP = path.join(import.meta.dirname, '..', 'src', 'app');
-const LOCALES = ['en', 'de'] as const;
 
 function isMessages(value: unknown): value is AbstractIntlMessages {
   return typeof value === 'object' && value !== null && !Array.isArray(value);

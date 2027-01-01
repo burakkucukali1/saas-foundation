@@ -2,7 +2,7 @@
 // values and functions; no I/O.
 
 /** The languages notifications are written in; the web app's locales. */
-export const LOCALES = ['en', 'de'] as const;
+export const LOCALES = ['en', 'de', 'tr'] as const;
 export type Locale = (typeof LOCALES)[number];
 
 /**
