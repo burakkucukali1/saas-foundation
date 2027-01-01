@@ -1,7 +1,7 @@
 // Reading assignments, shared by the store (its own transactions) and the membership writer (the
 // consumer's transaction). SQL with parameters only, in the tenant's transaction (docs/adr/0010).
 import type pg from 'pg';
-import type { StoredGrant } from '../application/grants.ts';
+import type { SubjectGrants } from '../application/grants.ts';
 import type { RoleRef, Scope } from '../domain/access.ts';
 
 interface GrantRow {
@@ -31,12 +31,22 @@ export function toScope(row: {
     : { kind: 'tenant' };
 }
 
-/** Every assignment of the subject in the tenant, with its tenant role's permissions. */
+/**
+ * Every assignment of the subject in the tenant, with its tenant role's permissions, and whether it
+ * is a member. A newer `version` than the membership's, without a reserved removal, was written by a
+ * service of before docs/adr/0057, maybe for a removal: then it is no member until tenancy says so.
+ */
 export async function selectGrants(
   client: pg.PoolClient,
   tenantId: string,
   subject: string,
-): Promise<StoredGrant[]> {
+): Promise<SubjectGrants> {
+  const { rowCount: member } = await client.query(
+    `SELECT 1 FROM membership_versions
+      WHERE tenant_id = $1 AND subject = $2 AND member
+        AND (version <= member_version OR removing)`,
+    [tenantId, subject],
+  );
   const { rows } = await client.query<GrantRow>(
     `SELECT a.system_role, a.role_id, r.permissions, a.scope_type, a.scope_id
        FROM assignments a
@@ -44,9 +54,12 @@ export async function selectGrants(
       WHERE a.tenant_id = $1 AND a.subject = $2`,
     [tenantId, subject],
   );
-  return rows.map((row) => ({
-    role: toRoleRef(row),
-    permissions: row.permissions ?? undefined,
-    scope: toScope(row),
-  }));
+  return {
+    member: member === 1,
+    assignments: rows.map((row) => ({
+      role: toRoleRef(row),
+      permissions: row.permissions ?? undefined,
+      scope: toScope(row),
+    })),
+  };
 }

@@ -30,6 +30,12 @@ export const rolesSchema = z.object({
   permissions: z.array(z.string()),
 });
 
+/**
+ * Everything the user may do in a tenant, as the access service answers (docs/adr/0057): what the
+ * pages show follows it, and each service still checks every request itself.
+ */
+export const permissionsSchema = z.object({ permissions: z.array(z.string()) });
+
 /** A tenant's plan and usage, as the entitlement service reports them (docs/adr/0019). */
 export const entitlementsSchema = z.object({
   plan: z.object({ key: z.string(), name: z.string() }),

@@ -31,6 +31,7 @@ export type CreateResult =
   | { readonly status: 'limit' }
   | { readonly status: 'budget' }
   | { readonly status: 'invited' }
+  | { readonly status: 'gone' }
   | { readonly status: 'inactive' };
 
 /** The user who accepts: their subject, and their address when Keycloak verified it. */
@@ -54,12 +55,17 @@ export interface InvitationStore {
    * invitations fill the plan's `limit` ('limit'; null is no limit), the tenant made
    * INVITATIONS_PER_DAY invitations in the last day ('budget'), the address has an open one
    * ('invited'), or the tenant is not active. Under the tenant row's lock, as additions were.
+   *
+   * With `replaces`, the open invitation of that id is withdrawn in the same transaction and gives
+   * its seat and address to the new one ('gone' when there is none); on any other result than
+   * 'created' it stays as it was.
    */
   create(
     tenantId: string,
     invitation: NewInvitation,
     limit: number | null,
     correlationId: string,
+    replaces?: string,
   ): Promise<CreateResult>;
   /**
    * Withdraws an open, unexpired invitation and writes `invitation.revoked`; false when there is
@@ -171,6 +177,19 @@ export interface InvitationUseCases {
     request: InvitationRequest,
     correlationId: string,
   ): Promise<PendingInvitation>;
+  /**
+   * Sends an open invitation again (docs/adr/0057): a new one to the same address with the same
+   * role, under the rules of `invite`, takes its place. The old link stops working, also when the
+   * email then cannot be sent: the address is invited anew.
+   */
+  resend(
+    token: string,
+    tenantId: string,
+    id: string,
+    inviter: string,
+    locale: InvitationLocale,
+    correlationId: string,
+  ): Promise<PendingInvitation>;
   revoke(tenantId: string, id: string, by: string, correlationId: string): Promise<void>;
   /** The tenant the caller now belongs to. */
   accept(acceptor: Acceptor, token: string, correlationId: string): Promise<Tenant>;
@@ -186,63 +205,83 @@ export interface InvitationDependencies {
   readonly clock: () => Date;
 }
 
-// The caller's permission (tenancy.members.read for the list, .manage for the changes) is checked
-// before list, invite and revoke run (authorizeOperations). Accepting needs none: the link is the
+// The caller's permission (tenancy.members.manage, for the list too: it shows addresses of people
+// who are no members) is checked before list, invite, resend and revoke run (authorizeOperations). Accepting needs none: the link is the
 // right, for the user with its address.
 export function invitationUseCases(dependencies: InvitationDependencies): InvitationUseCases {
   const { store, checks, secrets, mailer, acceptUrl, clock } = dependencies;
+
+  /** Stores the invitation, in the place of an open one if `replaces` names it, and emails its link. */
+  async function send(
+    token: string,
+    tenantId: string,
+    inviter: string,
+    request: InvitationRequest,
+    correlationId: string,
+    replaces?: string,
+  ): Promise<PendingInvitation> {
+    const { role } = request;
+    // The seat is taken now: the limit is not asked again when the invitation is accepted.
+    const [limit] = await Promise.all([
+      checks.memberLimit(token, tenantId),
+      role === undefined ? undefined : checks.mayGiveRole(token, tenantId, role),
+    ]);
+    const secret = secrets.create();
+    const createdAt = clock();
+    const invitation: NewInvitation = {
+      email: normalizeEmail(request.email),
+      tokenHash: secrets.hash(secret),
+      invitedBy: inviter,
+      createdAt,
+      expiresAt: new Date(createdAt.getTime() + INVITATION_LIFETIME_MS),
+      ...(role === undefined ? {} : { role }),
+    };
+    const result = await store.create(tenantId, invitation, limit, correlationId, replaces);
+    if (result.status === 'gone') throw new InvitationNotFoundError();
+    if (result.status === 'limit') throw new MemberLimitError();
+    if (result.status === 'budget') throw new InvitationBudgetError();
+    if (result.status === 'invited') throw new InvitedAlreadyError();
+    if (result.status === 'inactive') throw new TenantAccessDeniedError();
+    try {
+      await mailer.send(tenantId, {
+        to: invitation.email,
+        locale: request.locale,
+        tenantName: emailTenantName(result.tenantName),
+        acceptUrl: acceptUrl(formatInvitationToken({ tenantId, secret })),
+        expiresAt: invitation.expiresAt,
+      });
+    } catch (error) {
+      // Nobody could accept it: it holds no seat. If even the withdrawal fails, the invitation
+      // holds its seat until it expires (docs/adr/0035); the email's failure is the one reported.
+      await store
+        .revoke(tenantId, result.id, inviter, 'not-sent', correlationId, clock())
+        .catch(() => false);
+      if (error instanceof MembersUnavailableError) throw error;
+      throw new MembersUnavailableError('the invitation email', error);
+    }
+    return {
+      id: result.id,
+      email: invitation.email,
+      invitedBy: inviter,
+      createdAt,
+      expiresAt: invitation.expiresAt,
+      ...(role === undefined ? {} : { role }),
+    };
+  }
+
   return {
     list(tenantId) {
       return store.list(tenantId, clock());
     },
 
-    async invite(token, tenantId, inviter, request, correlationId) {
-      const { role } = request;
-      // The seat is taken now: the limit is not asked again when the invitation is accepted.
-      const [limit] = await Promise.all([
-        checks.memberLimit(token, tenantId),
-        role === undefined ? undefined : checks.mayGiveRole(token, tenantId, role),
-      ]);
-      const secret = secrets.create();
-      const createdAt = clock();
-      const invitation: NewInvitation = {
-        email: normalizeEmail(request.email),
-        tokenHash: secrets.hash(secret),
-        invitedBy: inviter,
-        createdAt,
-        expiresAt: new Date(createdAt.getTime() + INVITATION_LIFETIME_MS),
-        ...(role === undefined ? {} : { role }),
-      };
-      const result = await store.create(tenantId, invitation, limit, correlationId);
-      if (result.status === 'limit') throw new MemberLimitError();
-      if (result.status === 'budget') throw new InvitationBudgetError();
-      if (result.status === 'invited') throw new InvitedAlreadyError();
-      if (result.status === 'inactive') throw new TenantAccessDeniedError();
-      try {
-        await mailer.send(tenantId, {
-          to: invitation.email,
-          locale: request.locale,
-          tenantName: emailTenantName(result.tenantName),
-          acceptUrl: acceptUrl(formatInvitationToken({ tenantId, secret })),
-          expiresAt: invitation.expiresAt,
-        });
-      } catch (error) {
-        // Nobody could accept it: it holds no seat. If even the withdrawal fails, the invitation
-        // holds its seat until it expires (docs/adr/0035); the email's failure is the one reported.
-        await store
-          .revoke(tenantId, result.id, inviter, 'not-sent', correlationId, clock())
-          .catch(() => false);
-        if (error instanceof MembersUnavailableError) throw error;
-        throw new MembersUnavailableError('the invitation email', error);
-      }
-      return {
-        id: result.id,
-        email: invitation.email,
-        invitedBy: inviter,
-        createdAt,
-        expiresAt: invitation.expiresAt,
-        ...(role === undefined ? {} : { role }),
-      };
+    invite: (token, tenantId, inviter, request, correlationId) =>
+      send(token, tenantId, inviter, request, correlationId),
+
+    async resend(token, tenantId, id, inviter, locale, correlationId) {
+      const open = (await store.list(tenantId, clock())).find((each) => each.id === id);
+      if (open === undefined) throw new InvitationNotFoundError();
+      const { email, role } = open;
+      return send(token, tenantId, inviter, { email, role, locale }, correlationId, id);
     },
 
     async revoke(tenantId, id, by, correlationId) {

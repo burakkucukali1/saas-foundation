@@ -5,6 +5,13 @@ Foundation changes that products copied from this repository may want to port (d
 ## Unreleased
 
 - **Turkish** (ADR 0056): the web app, the emails and Keycloak's login pages and emails speak it, next to English and German. A rule in `CLAUDE.md` asks for every new text in all three, and tests fail when one is missing. Upgrading, in this order: migrate; replace every instance of the notification service, then tenancy; then add `tr` to the realm's supported languages with its theme (locally `pnpm infra:up` does it) and deploy the web app. An older notification service loses emails in Turkish: the ADR says how to go back.
+- **One owner, and what every member may read** (ADR 0057). Upgrading, in this order: migrate access and replace every instance of it; then migrate and replace tenancy; then the web app. In another order the members of before are not made known to access. Tenancy answers nothing while it migrates; the ADR says what to do with very many members.
+  - Nobody can make another person owner any more: not by a role, nor by an invitation (403). Workspaces that have several owners keep them.
+  - Every member of a workspace may see its members, with their names and addresses, and its roles, without a role.
+  - **Listing invitations needs `tenancy.members.manage`** (was `tenancy.members.read`).
+  - A workspace's role cannot be named like a system role.
+  - New: `GET /v1/tenants/{id}/permissions` in access, `POST /tenants/{id}/invitations/{id}/resend` in tenancy, and the event `tenancy.member.confirmed.v1`.
+  - Changing the role of the only owner, or removing them, is refused before anything changes.
 
 ## 1.0.0
 

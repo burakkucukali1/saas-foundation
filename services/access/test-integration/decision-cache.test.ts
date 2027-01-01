@@ -9,7 +9,7 @@ import {
   type AccessClient,
   type DecisionCacheInvalidation,
 } from '@workspace/authz';
-import { createPool, runMigrations } from '@workspace/db';
+import { createPool, runMigrations, withTenantTransaction } from '@workspace/db';
 import { createLogger } from '@workspace/logger';
 import { startOutboxRelay, type OutboxRelay } from '@workspace/messaging';
 import {
@@ -22,9 +22,11 @@ import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { accessUseCases } from '../src/application/access.ts';
 import { assignmentsChanged } from '../src/application/events.ts';
+import { membershipUseCases } from '../src/application/memberships.ts';
 import { contractsCatalog } from '../src/catalog.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
+import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
 import { createServiceApp } from '../src/presentation/http/app.ts';
 import { bearer, fakeVerifier } from '../test/support/fake-verifier.ts';
 
@@ -160,9 +162,14 @@ describe('cached decisions of another service', () => {
     // Cached: denied, and asked again only after an event.
     expect(await client.isAllowed(check)).toBe(false);
 
+    const role = await asOwner('POST', `/v1/tenants/${TENANT}/roles`, {
+      name: 'viewers',
+      permissions: ['access.roles.read'],
+    });
+    const { id: roleId } = (await role.json()) as { id: string };
     const given = await asOwner('POST', `/v1/tenants/${TENANT}/assignments`, {
       subject: MEMBER,
-      role: { kind: 'system', key: 'owner' },
+      role: { kind: 'tenant', roleId },
     });
     expect(given.status).toBe(201);
     expect(await decisionBecomes(check, true)).toBeLessThan(N_SECONDS);
@@ -170,6 +177,30 @@ describe('cached decisions of another service', () => {
     const { id } = (await given.json()) as { id: string };
     const taken = await asOwner('DELETE', `/v1/tenants/${TENANT}/assignments/${id}`);
     expect(taken.status).toBe(204);
+    expect(await decisionBecomes(check, false)).toBeLessThan(N_SECONDS);
+  });
+
+  it(`follow a member without a role who joins and leaves within ${String(N_SECONDS)} seconds`, async () => {
+    const check = mayRead('user-plain');
+    expect(await client.isAllowed(check)).toBe(false);
+    const memberships = membershipUseCases({
+      catalog: contractsCatalog,
+      clock: () => new Date(),
+      newId: () => crypto.randomUUID(),
+    });
+    const apply = (change: 'memberAdded' | 'memberRemoved', version: number): Promise<void> => {
+      if (pool === undefined) throw new Error('no database');
+      return withTenantTransaction(pool, TENANT, (connection) =>
+        memberships[change](
+          postgresMembershipWriter(connection, TENANT),
+          { subject: 'user-plain', version },
+          { id: crypto.randomUUID(), correlationId: 'req-1' },
+        ),
+      );
+    };
+    await apply('memberAdded', 1);
+    expect(await decisionBecomes(check, true)).toBeLessThan(N_SECONDS);
+    await apply('memberRemoved', 2);
     expect(await decisionBecomes(check, false)).toBeLessThan(N_SECONDS);
   });
 

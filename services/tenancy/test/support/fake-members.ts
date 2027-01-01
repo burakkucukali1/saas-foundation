@@ -187,12 +187,17 @@ export function inMemoryInvitationStore(
           })),
       );
     },
-    create(tenantId, invitation, limit): Promise<CreateResult> {
+    create(tenantId, invitation, limit, _correlationId, replaces): Promise<CreateResult> {
       const tenant = active(tenantId);
       if (tenant === undefined) return Promise.resolve({ status: 'inactive' });
-      const pending = invitations.filter(
+      const openNow = invitations.filter(
         (each) => each.tenantId === tenantId && open(each, invitation.createdAt),
       );
+      const replaced = openNow.find((each) => each.id === replaces);
+      if (replaces !== undefined && replaced === undefined) {
+        return Promise.resolve({ status: 'gone' });
+      }
+      const pending = openNow.filter((each) => each !== replaced);
       if (pending.some((each) => each.email === invitation.email)) {
         return Promise.resolve({ status: 'invited' });
       }
@@ -204,6 +209,16 @@ export function inMemoryInvitationStore(
         (each) => each.tenantId === tenantId && each.createdAt.getTime() > since,
       );
       if (made.length >= INVITATIONS_PER_DAY) return Promise.resolve({ status: 'budget' });
+      if (replaced !== undefined) {
+        replaced.revoked = true;
+        events.push({
+          type: 'invitation.revoked',
+          tenantId,
+          invitationId: replaced.id,
+          by: invitation.invitedBy,
+          reason: 'withdrawn',
+        });
+      }
       next += 1;
       const id = `0e0e0e0e-0000-4000-8000-${String(next).padStart(12, '0')}`;
       invitations.push({

@@ -384,6 +384,29 @@ describe('postgresInvitationStore', () => {
     expect(payloadOf(events, 'tenancy.invitation.accepted.v1')).toMatchObject({ invitationId: id });
   });
 
+  it('puts a new invitation in the place of an open one, or leaves that one as it was', async () => {
+    const id = await invitedId(BOB_EMAIL);
+    const again = (limit: number | null, replaces: string, tenant = ATLAS) =>
+      store().create(tenant.id, invitation(BOB_EMAIL, 'another secret'), limit, 'r', replaces);
+    const openIds = async () => (await store().list(ATLAS.id, NOW)).map((each) => each.id);
+    // No seat for it: alice alone fills the plan. The withdrawal is rolled back, its event too.
+    const before = (await outbox()).length;
+    await expect(again(1, id)).resolves.toEqual({ status: 'limit' });
+    await expect(again(null, id, BOREAS)).resolves.toEqual({ status: 'gone' });
+    expect(await openIds()).toEqual([id]);
+    expect((await outbox()).length).toBe(before);
+    // With two seats, alice's and the one it takes over, it goes.
+    const made = await again(2, id);
+    expect(made.status).toBe('created');
+    expect(await openIds()).toEqual([made.status === 'created' ? made.id : '']);
+    expect(types(await outbox())).toEqual([
+      'tenancy.invitation.created.v1',
+      'tenancy.invitation.created.v1',
+      'tenancy.invitation.revoked.v1',
+    ]);
+    await expect(again(null, id)).resolves.toEqual({ status: 'gone' });
+  });
+
   it('makes no more than a day’s invitations of a tenant, the withdrawn ones counted', async () => {
     for (let each = 0; each < INVITATIONS_PER_DAY; each += 1) {
       const id = await invitedId(`guest-${String(each)}@example.test`);

@@ -12,6 +12,7 @@ import {
   invitationsSchema,
   membersSchema,
   notificationsSchema,
+  permissionsSchema,
   roleSchema,
   rolesSchema,
   TENANT_SLUG,
@@ -72,6 +73,20 @@ export const tenantBySlug = cache(async (slug: string): Promise<Tenant | undefin
     }
     throw error;
   }
+});
+
+/**
+ * Everything the signed-in user may do in the tenant (docs/adr/0057). The one place the web app
+ * learns it from: pages show or hide by this list and never work it out from role names. Asked once
+ * per server render. It decides nothing: each service checks every request itself.
+ */
+export const permissionsOf = cache(async (tenant: Tenant): Promise<ReadonlySet<string>> => {
+  const access = await client('access');
+  const { permissions } = await access.get(
+    apiPath`/v1/tenants/${tenant.id}/permissions`,
+    permissionsSchema,
+  );
+  return new Set(permissions);
 });
 
 /** The system roles and the tenant's own roles (needs access.roles.read in the tenant). */
@@ -303,11 +318,6 @@ async function assignmentsOf(tenant: Tenant, subject?: string): Promise<Assignme
   return items;
 }
 
-/**
- * The tenant's members (tenancy service), each with the roles it holds tenant-wide (access
- * service). `'hidden'` when the user may not see them: only roles with tenancy.members.read and
- * access.assignments.read may, and that is not a failure.
- */
 const membershipSchema = membersSchema.shape.items.element.omit({ roles: true });
 
 async function membershipsOf(tenant: Tenant): Promise<z.infer<typeof membershipSchema>[]> {
@@ -319,6 +329,11 @@ async function membershipsOf(tenant: Tenant): Promise<z.infer<typeof membershipS
   return items;
 }
 
+/**
+ * The tenant's members (tenancy service), each with the roles it holds tenant-wide (access
+ * service). Every member may see them (docs/adr/0057). `'hidden'` when a service says no, as it does
+ * for a moment after someone joins: that is not a failure.
+ */
 export async function membersOf(tenant: Tenant): Promise<Members | 'hidden'> {
   try {
     const [memberships, assignments] = await Promise.all([
@@ -359,8 +374,8 @@ async function takeAssignment(tenant: Tenant, assignmentId: string): Promise<voi
 }
 
 /**
- * The tenant's open invitations (tenancy service; needs tenancy.members.read). Each holds a seat of
- * the plan's member limit until it is accepted, withdrawn or expires (docs/adr/0035).
+ * The tenant's open invitations (tenancy service; needs tenancy.members.manage). Each holds a seat
+ * of the plan's member limit until it is accepted, withdrawn or expires (docs/adr/0035).
  */
 export async function invitationsOf(tenant: Tenant): Promise<Invitations> {
   const tenancy = await client('tenancy');
@@ -423,10 +438,41 @@ export async function acceptInvitation(token: string): Promise<Tenant> {
   return tenant;
 }
 
+function isOwner(assignment: Assignment): boolean {
+  return (
+    assignment.resource === undefined &&
+    assignment.role.kind === 'system' &&
+    assignment.role.key === 'owner'
+  );
+}
+
+/**
+ * Refuses a change that takes the owner role from the tenant's only owner (409), before any step of
+ * it is done: the access service refuses that step, but the ones before it would stay. It stays the
+ * one to decide, also when there are more assignments than one page shows.
+ */
+async function keepOnlyOwner(tenant: Tenant, held: readonly Assignment[]): Promise<void> {
+  const own = held.find(isOwner);
+  if (own === undefined) return;
+  const all = await assignmentsOf(tenant);
+  if (all.length >= ASSIGNMENT_PAGE) return;
+  if (all.some((each) => isOwner(each) && each.subject !== own.subject)) return;
+  throw new ApiError(409, { title: 'Conflict', status: 409, code: 'last-owner' });
+}
+
+/**
+ * Refuses a change of several steps (403) before its first one: the services refuse each step too,
+ * but the ones before it would stay.
+ */
+async function need(tenant: Tenant, ...permissions: readonly string[]): Promise<void> {
+  const held = await permissionsOf(tenant);
+  if (!permissions.every((permission) => held.has(permission))) throw new ApiError(403);
+}
+
 /**
  * Gives a member another tenant-wide role: the new one first, then the others are taken away, so
  * the member is never left without one. The access service's rules apply to each step: no
- * escalation, and the last owner stays (409). A subject that is not a member is "not found": this
+ * escalation, nobody becomes an owner (403), and the last owner stays (409). A subject that is not a member is "not found": this
  * route gives roles to members only.
  */
 export async function changeMemberRole(
@@ -434,10 +480,12 @@ export async function changeMemberRole(
   subject: string,
   role: RoleRef,
 ): Promise<void> {
+  await need(tenant, 'access.assignments.manage');
   if (!(await membershipsOf(tenant)).some((member) => member.subject === subject)) {
     throw new ApiError(404);
   }
   const held = (await assignmentsOf(tenant, subject)).filter((each) => each.resource === undefined);
+  if (!sameRole(role, { kind: 'system', key: 'owner' })) await keepOnlyOwner(tenant, held);
   if (!held.some((each) => sameRole(each.role, role))) await giveRole(tenant, subject, role);
   for (const each of held.filter((assignment) => !sameRole(assignment.role, role))) {
     await takeAssignment(tenant, each.id);
@@ -447,12 +495,12 @@ export async function changeMemberRole(
 /**
  * Removes a member: first every role it holds in the tenant (access service, under its rules: the
  * last owner stays), then the membership (tenancy service, which refuses while roles are left).
- * The owner role goes last, so a last owner who is refused (409) keeps their other roles too.
+ * The owner role goes last: an owner who leaves needs it to take the others away.
  */
 export async function removeMember(tenant: Tenant, subject: string): Promise<void> {
+  await need(tenant, 'access.assignments.manage', 'tenancy.members.manage');
   const held = await assignmentsOf(tenant, subject);
-  const isOwner = (each: Assignment): boolean =>
-    each.role.kind === 'system' && each.role.key === 'owner';
+  await keepOnlyOwner(tenant, held);
   for (const each of [...held.filter((one) => !isOwner(one)), ...held.filter(isOwner)]) {
     await takeAssignment(tenant, each.id);
   }

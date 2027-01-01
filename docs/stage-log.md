@@ -3052,3 +3052,40 @@ Stage A of the user's task "members, roles and activity" (seven stages, A to G; 
 **Deferred**
 
 - A native speaker should read the Turkish and German texts before a product is public.
+
+## Stage 57: permissions of members, and one owner (2027-01-01)
+
+Stage B of the user's task "members, roles and activity": an audit of the server first, before the pages change.
+
+**Already there**
+
+- Every endpoint for roles and members checked a permission, without escalation, and the last owner stayed.
+
+**What changed**
+
+- Gaps closed on the server: listing invitations needs `tenancy.members.manage`; nobody can make another owner; a role cannot be named like a system role; every member reads the members and the roles without a role.
+- Access keeps who is a member, from tenancy's events. A migration of tenancy announces the existing members once (`tenancy.member.confirmed.v1`).
+- New endpoints: the caller's own permissions (access), and sending an invitation again (tenancy). The web app reads the permissions in one place, `permissionsOf`.
+- The web app refuses to change or remove the only owner before any step is done. Before, the first steps stayed.
+- The tenant page shows the invitations and the invite button only to who may manage members, and offers the owner role to nobody.
+
+**Decisions**
+
+- ADR 0057, with the table of every endpoint and its permission. No new permission.
+- Ownership is the system role. A role that holds every permission is allowed, and its holder is not an owner.
+
+**Checks**
+
+- `pnpm verify`, `test:integration` of access (59) and tenancy (79), and `pnpm web:e2e` (91).
+- The first browser run failed in two member tests: they opened the page before the event of the new member had arrived. The steps now try again.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers: no critical finding. One high, fixed: a test of the audit service still expected every event of tenancy to be recorded.
+- Fixed: a removed person could read names again after an outage or a rollback of access (the list now asks tenancy's own memberships, and an older service's change ends the right); the confirmation filled the audit trail and locked one table more than needed; a removal it overtook left the member blocked from roles; a role change in the web app stopped half-way without the permission; the upgrade order and the limits of the migration were not written down; five missing tests.
+- Not changed: access itself still gives a role to someone who is not a member (the web app refuses it); names that only resemble "owner" are allowed.
+
+**Deferred**
+
+- The button for sending an invitation again, and the other controls a person may not use, come with Stage 58.
+- Passing ownership to another member.

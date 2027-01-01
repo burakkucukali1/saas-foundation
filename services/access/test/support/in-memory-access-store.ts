@@ -17,6 +17,8 @@ import {
 export interface InMemoryAccessStore extends AccessStore {
   /** Events "written to the outbox", with their tenant, in order. */
   readonly events: (OutgoingEvent & { readonly tenantId: string })[];
+  /** Makes the subject a member, as the tenancy service's event does. */
+  join(tenantId: string, subject: string): void;
 }
 
 interface TenantData {
@@ -24,6 +26,7 @@ interface TenantData {
   readonly assignments: Map<string, Assignment>;
   /** Per subject: the membership version and whether a removal is reserved. */
   readonly memberships: Map<string, { version: number; removing: boolean }>;
+  readonly members: Set<string>;
 }
 
 function sameRole(a: RoleRef, b: RoleRef): boolean {
@@ -52,7 +55,12 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
   function data(tenantId: string): TenantData {
     let found = tenants.get(tenantId);
     if (found === undefined) {
-      found = { roles: new Map(), assignments: new Map(), memberships: new Map() };
+      found = {
+        roles: new Map(),
+        assignments: new Map(),
+        memberships: new Map(),
+        members: new Set(),
+      };
       tenants.set(tenantId, found);
     }
     return found;
@@ -60,10 +68,14 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
 
   return {
     events,
+    join(tenantId, subject) {
+      data(tenantId).members.add(subject);
+    },
     grantsOf(tenantId, subject) {
-      const { roles, assignments } = data(tenantId);
-      return Promise.resolve(
-        [...assignments.values()]
+      const { roles, assignments, members } = data(tenantId);
+      return Promise.resolve({
+        member: members.has(subject),
+        assignments: [...assignments.values()]
           .filter((assignment) => assignment.subject === subject)
           .map((assignment): StoredGrant => ({
             role: assignment.role,
@@ -73,7 +85,7 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
                 : undefined,
             scope: assignment.scope,
           })),
-      );
+      });
     },
     listRoles(tenantId) {
       return Promise.resolve(

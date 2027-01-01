@@ -10,6 +10,22 @@ export function postgresMembershipWriter(
   tenantId: string,
 ): MembershipWriter {
   return {
+    async recordMembership(subject, version, member) {
+      // A member as of a later version than a reserved removal's: that removal did not happen and can
+      // no longer happen, as tenancy removes only what is older than the reservation.
+      const { rowCount } = await client.query(
+        `INSERT INTO membership_versions (tenant_id, subject, version, member, member_version)
+         VALUES ($1, $2, 0, $3, $4)
+         ON CONFLICT (tenant_id, subject)
+         DO UPDATE SET member = EXCLUDED.member, member_version = EXCLUDED.member_version,
+           removing = membership_versions.removing
+             AND NOT (EXCLUDED.member AND EXCLUDED.member_version > membership_versions.version)
+         WHERE membership_versions.member_version < EXCLUDED.member_version`,
+        [tenantId, subject, member, version],
+      );
+      return rowCount === 1;
+    },
+
     async advanceMembership(subject, version, change) {
       // The row lock serializes concurrent events of one subject; the WHERE keeps the highest version.
       // A removal also applies at the version its reservation recorded (docs/adr/0031).

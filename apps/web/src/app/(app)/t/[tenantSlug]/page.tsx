@@ -10,6 +10,7 @@ import {
   entitlementsOf,
   membersOf,
   notificationsOf,
+  permissionsOf,
   recentActivityOf,
   reportFailure,
   rolesOf,
@@ -35,7 +36,7 @@ export default async function TenantPage({
   // A query client of this request only; the browser picks the data up through HydrationBoundary.
   // A failed prefetch is not an error page: the panel shows it, and the browser tries again.
   const queryClient = makeQueryClient();
-  const [t, , entitlements, activity, notifications, members] = await Promise.all([
+  const [t, , entitlements, activity, notifications, members, permissions] = await Promise.all([
     getTranslations('tenant'),
     queryClient
       .query({ queryKey: rolesQueryKey(tenant.slug), queryFn: () => rolesOf(tenant) })
@@ -53,11 +54,16 @@ export default async function TenantPage({
       await reportFailure('notifications failed', error);
       return 'failed' as const;
     }),
-    // Only users who may see the members get the panel (tenancy.members.read and
-    // access.assignments.read); a failed prefetch shows in the panel, which tries again.
+    // Every member may see them (docs/adr/0057); a failed prefetch shows in the panel, which tries
+    // again.
     membersOf(tenant).catch(async (error: unknown) => {
       await reportFailure('members failed', error);
       return 'failed' as const;
+    }),
+    // Without an answer the page shows nothing that needs a permission.
+    permissionsOf(tenant).catch(async (error: unknown): Promise<ReadonlySet<string>> => {
+      await reportFailure('permissions failed', error);
+      return new Set();
     }),
   ]);
   if (members !== 'hidden' && members !== 'failed') {
@@ -82,7 +88,11 @@ export default async function TenantPage({
             </CardHeader>
           </Card>
         ) : (
-          <MembersPanel tenantSlug={tenant.slug} you={user.subject} />
+          <MembersPanel
+            tenantSlug={tenant.slug}
+            you={user.subject}
+            mayManage={permissions.has('tenancy.members.manage')}
+          />
         )}
       </HydrationBoundary>
       {notified.show && (

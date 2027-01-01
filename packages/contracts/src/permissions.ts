@@ -62,6 +62,16 @@ export const SYSTEM_ROLES = {
   Record<string, { readonly description: string; readonly permissions: readonly Permission[] }>
 >;
 
+/**
+ * What every member of a tenant may do without any role (docs/adr/0057): see who is in it and which
+ * roles there are. Reading only; invitations are not part of it.
+ */
+export const MEMBER_PERMISSIONS = [
+  'access.roles.read',
+  'access.assignments.read',
+  'tenancy.members.read',
+] as const satisfies readonly Permission[];
+
 export type SystemRole = keyof typeof SYSTEM_ROLES;
 
 export const SYSTEM_ROLE_KEYS: readonly SystemRole[] = Object.keys(SYSTEM_ROLES).filter(

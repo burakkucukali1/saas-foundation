@@ -11,6 +11,7 @@ import {
   editRole,
   mayHandOver,
   sameRole,
+  tenantPermissions,
   unknownPermissions,
   type Assignment,
   type Catalog,
@@ -21,7 +22,7 @@ import {
   type Scope,
 } from '../domain/access.ts';
 import { assignmentsChanged, roleChanged, roleChangedV2, type OutgoingEvent } from './events.ts';
-import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type StoredGrant } from './grants.ts';
+import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type SubjectGrants } from './grants.ts';
 
 /**
  * Port for the roles and assignments of tenants. Two implementations: PostgreSQL (infrastructure)
@@ -30,7 +31,7 @@ import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type StoredGrant } from '
  * transaction (docs/adr/0012).
  */
 export interface AccessStore {
-  grantsOf(tenantId: string, subject: string): Promise<StoredGrant[]>;
+  grantsOf(tenantId: string, subject: string): Promise<SubjectGrants>;
   listRoles(tenantId: string): Promise<Role[]>;
   findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
   /**
@@ -159,6 +160,11 @@ export interface NewAssignment {
 export interface AccessUseCases {
   /** May the caller do this? Any authenticated caller may ask, and only about itself. */
   decide(caller: string, tenantId: string, query: DecisionQuery): Promise<boolean>;
+  /**
+   * Everything the caller may do tenant-wide, for an app that shows only what it allows. Any
+   * authenticated caller may ask, and only about itself; a stranger to the tenant gets none.
+   */
+  permissionsOf(caller: string, tenantId: string): Promise<readonly string[]>;
   /** The tenant's roles, and every permission of the catalog (what a role may name). */
   listRoles(caller: string, tenantId: string): Promise<RoleList>;
   createRole(
@@ -230,7 +236,13 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     return grants;
   }
 
-  async function permissionsOf(tenantId: string, role: RoleRef): Promise<readonly string[]> {
+  /** A system role's key is taken: a tenant role called "owner" would pass for the owner. */
+  function refuseSystemRoleName(name: string): void {
+    if (catalog.systemRolePermissions(name) === undefined) return;
+    throw new AccessConflictError(`${name} is the name of a system role.`, 'name-taken');
+  }
+
+  async function rolePermissionsOf(tenantId: string, role: RoleRef): Promise<readonly string[]> {
     if (role.kind === 'system') {
       const permissions = catalog.systemRolePermissions(role.key);
       if (permissions === undefined) throw new NotFoundError(`System role ${role.key}`);
@@ -254,8 +266,8 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       tenantId,
       ACCESS_PERMISSIONS.assignmentsManage,
     );
-    const permissions = await permissionsOf(tenantId, role);
-    if (!mayAssign(grants, permissions, scope, catalog)) throw new AccessDeniedError();
+    const permissions = await rolePermissionsOf(tenantId, role);
+    if (!mayAssign(grants, role, permissions, scope, catalog)) throw new AccessDeniedError();
   }
 
   function view(role: Role): RoleView {
@@ -265,6 +277,10 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
   return {
     async decide(caller, tenantId, query) {
       return decide(await grantsOf(tenantId, caller), query, catalog);
+    },
+
+    async permissionsOf(caller, tenantId) {
+      return tenantPermissions(await grantsOf(tenantId, caller), catalog);
     },
 
     async listRoles(caller, tenantId) {
@@ -283,6 +299,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       );
       const now = dependencies.clock();
       const role = createRole({ id: dependencies.newId(), ...input }, catalog, now);
+      refuseSystemRoleName(role.name);
       // A role with more than the caller holds would be a way to escalate once assigned.
       if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
         throw new AccessDeniedError();
@@ -326,6 +343,8 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const existing = await store.findRole(tenantId, roleId);
       if (existing === undefined) throw new NotFoundError(`Role ${roleId}`);
       const edited = editRole(existing, input, catalog);
+      // Also when only the permissions change: a role named so before the rule gets another name now.
+      refuseSystemRoleName(edited.name);
       // The caller must hold what the role grants today (or a manager could strip a stronger role)
       // and what it will grant (or the edit would escalate whoever holds it).
       const touched = [...new Set([...existing.permissions, ...edited.permissions])];
@@ -380,11 +399,13 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const assignment = await store.findAssignment(tenantId, assignmentId);
       if (assignment === undefined) throw new NotFoundError(`Assignment ${assignmentId}`);
       // Taking a role away needs the same as giving it: otherwise a manager could strip an owner.
-      const permissions = await permissionsOf(tenantId, assignment.role).catch((error: unknown) => {
-        // A system role the catalog dropped grants nothing; it may go.
-        if (error instanceof NotFoundError) return [];
-        throw error;
-      });
+      const permissions = await rolePermissionsOf(tenantId, assignment.role).catch(
+        (error: unknown) => {
+          // A system role the catalog dropped grants nothing; it may go.
+          if (error instanceof NotFoundError) return [];
+          throw error;
+        },
+      );
       if (!mayHandOver(grants, permissions, assignment.scope, catalog)) {
         throw new AccessDeniedError();
       }

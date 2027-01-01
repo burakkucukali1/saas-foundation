@@ -35,10 +35,13 @@ import { MemberRow } from './member-row.tsx';
 export function MembersPanel({
   tenantSlug,
   you,
+  mayManage,
 }: {
   readonly tenantSlug: string;
   /** The signed-in user's id, to mark their own row. */
   readonly you: string;
+  /** Whether the user may manage members (tenancy.members.manage): only then, the invitations. */
+  readonly mayManage: boolean;
 }): ReactNode {
   const t = useTranslations('tenant.members');
   const members = useQuery({
@@ -66,7 +69,9 @@ export function MembersPanel({
           </CardTitle>
           <CardDescription>{t('description')}</CardDescription>
           <CardAction>
-            <InviteDialog tenantSlug={tenantSlug} choices={choices} roles={roles.status} />
+            {mayManage && (
+              <InviteDialog tenantSlug={tenantSlug} choices={choices} roles={roles.status} />
+            )}
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -92,7 +97,7 @@ export function MembersPanel({
           )}
         </CardContent>
       </Card>
-      <InvitationsCard tenantSlug={tenantSlug} roles={roles.data} />
+      {mayManage && <InvitationsCard tenantSlug={tenantSlug} roles={roles.data} />}
     </>
   );
 }

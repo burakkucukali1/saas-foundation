@@ -1,12 +1,19 @@
 // Use cases driven by the tenancy service's membership events (docs/adr/0015). They run inside the
 // consumer's tenant transaction, which also records the event in the inbox, so each event is applied
-// once. Memberships themselves live in the tenancy service; here they only give and take away roles.
+// once. Memberships themselves live in the tenancy service; here they give and take away roles, and
+// what every member may do (docs/adr/0057).
 import type { Assignment, Catalog, RoleRef } from '../domain/access.ts';
 import { assignmentsChanged, membershipApplied, type OutgoingEvent } from './events.ts';
-import { mayAssign, resolveGrants, type StoredGrant } from './grants.ts';
+import { mayAssign, resolveGrants, type SubjectGrants } from './grants.ts';
 
 /** Port: writes of one consumer transaction. The PostgreSQL adapter binds it to that transaction. */
 export interface MembershipWriter {
+  /**
+   * Keeps whether the subject is a member, as of `version`; false when something newer is known.
+   * Apart from advanceMembership: a removal that is only reserved has not happened yet, and a
+   * confirmation takes no part in the order of the changes (docs/adr/0057).
+   */
+  recordMembership(subject: string, version: number, member: boolean): Promise<boolean>;
   /**
    * Records `version` as the subject's latest membership change in the tenant and ends a reserved
    * removal (docs/adr/0031); false when a change with this or a higher version was applied already
@@ -18,8 +25,8 @@ export interface MembershipWriter {
     version: number,
     change: 'added' | 'removed',
   ): Promise<boolean>;
-  /** The assignments the subject holds in the tenant. */
-  grantsOf(subject: string): Promise<StoredGrant[]>;
+  /** Whether the subject is a member, and the assignments it holds in the tenant. */
+  grantsOf(subject: string): Promise<SubjectGrants>;
   /**
    * The permissions of a role of the tenant, which stays until the transaction ends; undefined when
    * the tenant has no such role (any more).
@@ -65,6 +72,16 @@ export interface MembershipUseCases {
     event: MembershipEvent,
   ): Promise<void>;
   /**
+   * A member since before this service kept memberships: from now on it may do what every member
+   * may. It changes no role, is not answered and not announced: a service that cached a "no" for
+   * this member asks again when its cache forgets (seconds), and the audit trail would otherwise
+   * hold a change for everyone that nobody made.
+   */
+  memberConfirmed(
+    writer: MembershipWriter,
+    member: { readonly subject: string; readonly version: number },
+  ): Promise<void>;
+  /**
    * Takes away everything the subject was given in the tenant. A member removed through the API
    * holds nothing by then: its removal was reserved first (docs/adr/0031), refused while it held
    * roles, and no role was given to it since. Without a reservation (a provisioning that failed and
@@ -97,13 +114,22 @@ export function membershipUseCases(dependencies: {
         : await writer.rolePermissions(grant.role.roleId);
     if (permissions === undefined) return undefined;
     const grants = resolveGrants(await writer.grantsOf(grant.grantedBy), catalog);
-    return mayAssign(grants, permissions, { kind: 'tenant' }, catalog) ? grant.role : undefined;
+    return mayAssign(grants, grant.role, permissions, { kind: 'tenant' }, catalog)
+      ? grant.role
+      : undefined;
   }
 
   return {
     async memberAdded(writer, member, event) {
-      if (!(await writer.advanceMembership(member.subject, member.version, 'added'))) return;
       const now = clock();
+      // What the subject may do changes with its membership, also without a role.
+      let changed = await writer.recordMembership(member.subject, member.version, true);
+      if (!(await writer.advanceMembership(member.subject, member.version, 'added'))) {
+        if (changed) {
+          await writer.publish(assignmentsChanged(member.subject, event.correlationId, now));
+        }
+        return;
+      }
       const invited =
         member.grant === undefined ? undefined : await grantedRole(writer, member.grant);
       const roles: RoleRef[] = [
@@ -112,7 +138,6 @@ export function membershipUseCases(dependencies: {
           : [{ kind: 'system', key: member.systemRole } as const]),
         ...(invited === undefined ? [] : [invited]),
       ];
-      let changed = false;
       for (const role of roles) {
         const added = await writer.addAssignmentIfMissing({
           id: newId(),
@@ -129,10 +154,15 @@ export function membershipUseCases(dependencies: {
       await writer.publish(membershipApplied(member.subject, event.id, event.correlationId, now));
     },
 
+    async memberConfirmed(writer, member) {
+      await writer.recordMembership(member.subject, member.version, true);
+    },
+
     async memberRemoved(writer, member, event) {
-      if (!(await writer.advanceMembership(member.subject, member.version, 'removed'))) return;
-      const removed = await writer.removeSubject(member.subject);
-      if (removed > 0) {
+      const left = await writer.recordMembership(member.subject, member.version, false);
+      const applied = await writer.advanceMembership(member.subject, member.version, 'removed');
+      const removed = applied ? await writer.removeSubject(member.subject) : 0;
+      if (left || removed > 0) {
         await writer.publish(assignmentsChanged(member.subject, event.correlationId, clock()));
       }
     },

@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Amends: docs/adr/0024 (removing a member; the accepted race)
-- Amended by: docs/adr/0034 (only tenancy's own identity may reserve; access no longer checks `access.assignments.manage` for it)
+- Amended by: docs/adr/0034 (only tenancy's own identity may reserve; access no longer checks `access.assignments.manage` for it), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`)
 
 ## Context
 

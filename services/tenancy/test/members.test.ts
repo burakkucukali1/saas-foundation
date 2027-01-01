@@ -31,7 +31,7 @@ describe('listing the members', () => {
   it('names those the directory knows, and still lists the others', async () => {
     const { store, members } = setUp();
     store.join(ATLAS.id, { subject: BOB, since: NOW }, 'r');
-    await expect(members.list(ATLAS.id)).resolves.toEqual([
+    await expect(members.list(ATLAS.id, ALICE)).resolves.toEqual([
       { subject: ALICE, since: NOW },
       { subject: BOB, since: NOW, name: 'Bob Example', email: 'bob@example.test' },
     ]);
@@ -44,7 +44,7 @@ describe('removing a member', () => {
     store.join(ATLAS.id, { subject: BOB, since: NOW }, 'r');
     store.events.length = 0;
     await members.remove(ATLAS.id, BOB, 'req-2');
-    expect((await members.list(ATLAS.id)).map((member) => member.subject)).toEqual([ALICE]);
+    expect((await members.list(ATLAS.id, ALICE)).map((member) => member.subject)).toEqual([ALICE]);
     expect(store.events).toEqual([
       { type: 'removed', tenantId: ATLAS.id, subject: BOB, correlationId: 'req-2', version: 1 },
     ]);
@@ -55,7 +55,7 @@ describe('removing a member', () => {
   it('refuses a member who still holds roles: they go first, under the access service’s rules', async () => {
     const { store, members } = setUp({ holdsRoles: true });
     await expect(members.remove(ATLAS.id, ALICE, 'r')).rejects.toThrow(MemberHoldsRolesError);
-    expect(await members.list(ATLAS.id)).toHaveLength(1);
+    expect(await members.list(ATLAS.id, ALICE)).toHaveLength(1);
     expect(store.events).toEqual([]);
   });
 

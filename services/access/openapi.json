@@ -148,10 +148,87 @@
         }
       }
     },
+    "/v1/tenants/{tenantId}/permissions": {
+      "get": {
+        "operationId": "listMyPermissions",
+        "summary": "Everything the caller may do tenant-wide. Answers for the token’s subject only; an app uses it to show what is allowed, and every operation still checks for itself",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "tenantId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The permissions, in the catalog’s order; none for a stranger to the tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "permissions": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 200
+                      }
+                    }
+                  },
+                  "required": ["permissions"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Internal Server Error",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/tenants/{tenantId}/roles": {
       "get": {
         "operationId": "listRoles",
-        "summary": "The system roles and the tenant’s roles (needs access.roles.read)",
+        "summary": "The system roles and the tenant’s roles (needs access.roles.read, which every member has)",
         "security": [
           {
             "bearer": []
@@ -753,7 +830,7 @@
     "/v1/tenants/{tenantId}/assignments": {
       "get": {
         "operationId": "listAssignments",
-        "summary": "The tenant’s assignments, oldest first (needs access.assignments.read)",
+        "summary": "The tenant’s assignments, oldest first (needs access.assignments.read, which every member has)",
         "security": [
           {
             "bearer": []
@@ -930,7 +1007,7 @@
       },
       "post": {
         "operationId": "createAssignment",
-        "summary": "Give a subject a role, tenant-wide or for one resource (needs access.assignments.manage and every permission of the role for that scope)",
+        "summary": "Give a subject a role, tenant-wide or for one resource (needs access.assignments.manage and every permission of the role for that scope). Nobody can give the system role owner",
         "security": [
           {
             "bearer": []

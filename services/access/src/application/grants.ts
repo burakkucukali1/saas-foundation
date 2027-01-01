@@ -3,6 +3,7 @@
 // same rule.
 import {
   decide,
+  isOwnerRole,
   mayHandOver,
   type Catalog,
   type Grant,
@@ -26,28 +27,43 @@ export interface StoredGrant {
   readonly scope: Scope;
 }
 
-/** The stored assignments with the permissions their roles hold today. */
-export function resolveGrants(stored: readonly StoredGrant[], catalog: Catalog): Grant[] {
-  return stored.map((grant) => ({
+/** What a subject has in a tenant, as stored. */
+export interface SubjectGrants {
+  /** Whether the tenancy service's events say it is a member (docs/adr/0057). */
+  readonly member: boolean;
+  readonly assignments: readonly StoredGrant[];
+}
+
+/**
+ * The stored assignments with the permissions their roles hold today, and for a member what every
+ * member may do.
+ */
+export function resolveGrants(stored: SubjectGrants, catalog: Catalog): Grant[] {
+  const assigned = stored.assignments.map((grant): Grant => ({
     permissions:
       grant.role.kind === 'system'
         ? (catalog.systemRolePermissions(grant.role.key) ?? [])
         : (grant.permissions ?? []),
     scope: grant.scope,
   }));
+  if (!stored.member) return assigned;
+  return [{ permissions: catalog.memberPermissions(), scope: { kind: 'tenant' } }, ...assigned];
 }
 
 /**
- * May the holder of these grants give a role with these permissions for this scope? It manages the
- * tenant's assignments and holds everything the role grants itself (no escalation).
+ * May the holder of these grants give this role, with these permissions, for this scope? It manages
+ * the tenant's assignments and holds everything the role grants itself (no escalation). The owner
+ * role is given by nobody, its holder included (docs/adr/0057).
  */
 export function mayAssign(
   grants: readonly Grant[],
+  role: RoleRef,
   permissions: readonly string[],
   scope: Scope,
   catalog: Catalog,
 ): boolean {
   return (
+    !isOwnerRole(role) &&
     decide(grants, { permission: ACCESS_PERMISSIONS.assignmentsManage }, catalog) &&
     mayHandOver(grants, permissions, scope, catalog)
   );

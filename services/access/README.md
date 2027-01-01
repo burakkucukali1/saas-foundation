@@ -5,29 +5,32 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 - **Permissions** are code: the catalog in `packages/contracts/src/permissions.ts`. So are the **system roles** every tenant has (`owner`: every permission).
 - **Roles** are data: a tenant's own roles, each naming permissions of the catalog. A role that names a permission the catalog dropped is listed with `unknownPermissions`; that permission grants nothing.
 - **Assignments** give a user (Keycloak's `sub`) one role in one tenant, for the whole tenant or for one resource (`{ type, id }`).
-- **Decisions:** allowed only when an assignment of the caller in that tenant names a catalog permission with a scope that covers the request. Everything else is denied.
+- **Decisions:** allowed only when the caller holds a catalog permission in that tenant, through an assignment with a scope that covers the request or as a member (below). Everything else is denied.
+- **Members:** a member of the tenant may read its roles, assignments and members without any role (`MEMBER_PERMISSIONS`, docs/adr/0057). Who is a member comes from the tenancy service's events.
+- **One owner:** nobody gives the system role `owner`, its holder included (403); only provisioning sets it. A tenant's role cannot take a system role's name (409).
 - **No escalation:** giving or taking away a role, and creating, editing or deleting one, needs every permission of that role, in a scope that covers the assignment's. Editing needs the permissions before and after the edit (docs/adr/0023).
 - **The last owner stays:** removing the tenant's last tenant-wide `owner` assignment answers 409, also when two owners remove each other at once (the owner rows are locked first).
 - Every operation requires a Bearer access token (docs/adr/0009). The caller is always the token's subject. The service checks its own operations with its own decisions: a caller without the permission gets **403**, whether or not the tenant exists.
 
-| Operation                                                | Needs                       | Answers                                                                                         |
-| -------------------------------------------------------- | --------------------------- | ----------------------------------------------------------------------------------------------- |
-| `POST /v1/tenants/{tenantId}/decisions`                  | a token                     | `{ allowed }` for the caller                                                                    |
-| `GET /v1/tenants/{tenantId}/roles`                       | `access.roles.read`         | system roles, the tenant's roles, and every catalog permission                                  |
-| `POST /v1/tenants/{tenantId}/roles`                      | `access.roles.manage`       | 201, 409 for a taken name, 422 for a rule                                                       |
-| `PUT /v1/tenants/{tenantId}/roles/{id}`                  | `access.roles.manage`       | 200, 404, 409 for a taken name or a role changed meanwhile, 422 for a rule                      |
-| `DELETE /v1/tenants/{tenantId}/roles/{id}`               | `access.roles.manage`       | 204, with the role's assignments                                                                |
-| `GET /v1/tenants/{tenantId}/assignments?subject=&limit=` | `access.assignments.read`   | oldest first; `hasMore` when cut short                                                          |
-| `POST /v1/tenants/{tenantId}/assignments`                | `access.assignments.manage` | 201, 404 for an unknown role, 409 twice or while the subject's removal is reserved              |
-| `DELETE /v1/tenants/{tenantId}/assignments/{id}`         | `access.assignments.manage` | 204; 409 for the tenant's last owner                                                            |
-| `POST /v1/tenants/{tenantId}/assignment-checks`          | `access.assignments.manage` | 204 the caller may give the role `{ role }` across the tenant; 403 not; 404 for an unknown role |
-| `POST /v1/tenants/{tenantId}/removals`                   | tenancy's service token     | 204 a member's removal reserved (docs/adr/0031); 409 while it holds a role                      |
+| Operation                                                | Needs                                    | Answers                                                                                         |
+| -------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `POST /v1/tenants/{tenantId}/decisions`                  | a token                                  | `{ allowed }` for the caller                                                                    |
+| `GET /v1/tenants/{tenantId}/permissions`                 | a token                                  | `{ permissions }`, everything the caller may do tenant-wide; none for a stranger                |
+| `GET /v1/tenants/{tenantId}/roles`                       | `access.roles.read` (every member)       | system roles, the tenant's roles, and every catalog permission                                  |
+| `POST /v1/tenants/{tenantId}/roles`                      | `access.roles.manage`                    | 201, 409 for a taken name, 422 for a rule                                                       |
+| `PUT /v1/tenants/{tenantId}/roles/{id}`                  | `access.roles.manage`                    | 200, 404, 409 for a taken name or a role changed meanwhile, 422 for a rule                      |
+| `DELETE /v1/tenants/{tenantId}/roles/{id}`               | `access.roles.manage`                    | 204, with the role's assignments                                                                |
+| `GET /v1/tenants/{tenantId}/assignments?subject=&limit=` | `access.assignments.read` (every member) | oldest first; `hasMore` when cut short                                                          |
+| `POST /v1/tenants/{tenantId}/assignments`                | `access.assignments.manage`              | 201, 404 for an unknown role, 409 twice or while the subject's removal is reserved              |
+| `DELETE /v1/tenants/{tenantId}/assignments/{id}`         | `access.assignments.manage`              | 204; 409 for the tenant's last owner                                                            |
+| `POST /v1/tenants/{tenantId}/assignment-checks`          | `access.assignments.manage`              | 204 the caller may give the role `{ role }` across the tenant; 403 not; 404 for an unknown role |
+| `POST /v1/tenants/{tenantId}/removals`                   | tenancy's service token                  | 204 a member's removal reserved (docs/adr/0031); 409 while it holds a role                      |
 
 ## Events
 
 Every change writes an event to the outbox in its transaction (docs/adr/0012). Other services forget cached decisions on the version 1 events (`@workspace/authz`):
 
-- `access.assignments.changed.v1` `{ subject }`: an assignment of that subject was given or taken away;
+- `access.assignments.changed.v1` `{ subject }`: an assignment of that subject was given or taken away, or it joined or left the tenant;
 - `access.role.changed.v1` `{ roleId }`: a role was edited (name or permissions), or deleted with its assignments. An edit that changes nothing reports nothing. Creating a role changes no decision and reports nothing in version 1.
 - `access.role.changed.v2`, next to version 1, for the audit trail (docs/adr/0036): `{ roleId, change, before?, after? }`, where `change` is `created`, `updated` or `deleted`, and `before` and `after` are the role's `{ name, permissions }`, the permissions sorted. Also published for a new role, with `after` only. It names no member. The audit trail keeps role names for good, so a role name must not name a person.
 
@@ -35,9 +38,10 @@ An edit and a deletion are compare-and-set: they apply only while the role is th
 
 It consumes the tenancy service's membership events (consumer `tenancy-members`, docs/adr/0015):
 
-- Both carry a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
+- Each carries a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
 - `tenancy.member.added.v1` `{ subject, version, systemRole?, grant? }`: gives the named system role across the tenant, once. `grant` `{ role, grantedBy }` is the role of an accepted invitation: it is given only if the role exists and `grantedBy` may still give it, checked in the same transaction; else the member joins without a role (docs/adr/0052). It answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
 - `tenancy.member.removed.v1` `{ subject, version }`: removes all of the subject's assignments in the tenant, the last owner's too, and ends a removal reserved at that version (`POST /removals`, docs/adr/0031). While a removal is reserved, `POST /assignments` refuses the subject (409), so the event takes nothing given meanwhile.
+- `tenancy.member.confirmed.v1` `{ subject, version }`: a member from before this service kept memberships. It changes no role and has no answer (docs/adr/0057).
 
 ## Tenant data
 

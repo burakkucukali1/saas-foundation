@@ -58,7 +58,9 @@ let store: InMemoryAccessStore;
 let access: AccessUseCases;
 const seedEvent = roleChanged(ADMINS.id, 'seed', NOW);
 const OWNER_ROLE_REF: RoleRef = { kind: 'system', key: 'owner' };
+const LEGACY_REF: RoleRef = { kind: 'tenant', roleId: LEGACY.id };
 const OWNER_ASSIGNMENT = 'a0000000-0000-4000-8000-000000000001';
+const PLAIN_ROLE = '0c0c0c0c-0000-4000-8000-000000000040';
 const ADMIN_ASSIGNMENT = 'a0000000-0000-4000-8000-000000000002';
 const OTHER_OWNER_ASSIGNMENT = 'a0000000-0000-4000-8000-000000000003';
 
@@ -632,10 +634,11 @@ describe('assignments', () => {
   it('says whether a role could be given, by the same rules, and changes nothing', async () => {
     const check = (caller: string, role: RoleRef) => access.checkAssignment(caller, TENANT, role);
     const admins: RoleRef = { kind: 'tenant', roleId: ADMINS.id };
-    await expect(check(OWNER, OWNER_ROLE_REF)).resolves.toBeUndefined();
     await expect(check(ADMIN, admins)).resolves.toBeUndefined();
     // More than the caller holds, or no right to give anything.
     await expect(check(ADMIN, OWNER_ROLE_REF)).rejects.toThrow(AccessDeniedError);
+    // The owner role is given by nobody, its holder included (docs/adr/0057).
+    await expect(check(OWNER, OWNER_ROLE_REF)).rejects.toThrow(AccessDeniedError);
     await expect(check(STRANGER, admins)).rejects.toThrow(AccessDeniedError);
     await expect(check(OWNER, { kind: 'system', key: 'superuser' })).rejects.toThrow(NotFoundError);
     const elsewhere: RoleRef = { kind: 'tenant', roleId: OTHER_TENANT_ROLE.id };
@@ -646,16 +649,16 @@ describe('assignments', () => {
   });
 
   it('refuses an unknown system role and a duplicate assignment', async () => {
-    const give = (key: string) =>
+    const give = (role: RoleRef) =>
       access.createAssignment(
         OWNER,
         TENANT,
-        { subject: MEMBER, role: { kind: 'system', key }, scope: { kind: 'tenant' } },
+        { subject: MEMBER, role, scope: { kind: 'tenant' } },
         'req-8',
       );
-    await expect(give('superuser')).rejects.toThrow(NotFoundError);
-    await give('owner');
-    await expect(give('owner')).rejects.toThrow(AccessConflictError);
+    await expect(give({ kind: 'system', key: 'superuser' })).rejects.toThrow(NotFoundError);
+    await give(LEGACY_REF);
+    await expect(give(LEGACY_REF)).rejects.toThrow(AccessConflictError);
   });
 
   it('refuses to manage assignments without access.assignments.manage', async () => {
@@ -721,15 +724,12 @@ describe('assignments', () => {
       AccessConflictError,
     );
     expect(await access.decide(OWNER, TENANT, { permission: WRITE })).toBe(true);
-    const second = await access.createAssignment(
-      OWNER,
-      TENANT,
-      { subject: MEMBER, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
-      'r',
-    );
+    // Two owners: only a tenant of before docs/adr/0057 has them.
+    const second = 'a0000000-0000-4000-8000-000000000004';
+    await assign(TENANT, second, MEMBER, OWNER_ROLE_REF);
     await access.deleteAssignment(OWNER, TENANT, OWNER_ASSIGNMENT, 'r');
     expect(await access.decide(OWNER, TENANT, { permission: WRITE })).toBe(false);
-    await expect(access.deleteAssignment(MEMBER, TENANT, second.id, 'r')).rejects.toThrow(
+    await expect(access.deleteAssignment(MEMBER, TENANT, second, 'r')).rejects.toThrow(
       AccessConflictError,
     );
   });
@@ -744,6 +744,113 @@ describe('assignments', () => {
   });
 });
 
+describe('the one owner (docs/adr/0057)', () => {
+  it.each([
+    ['tenant-wide', { kind: 'tenant' }],
+    ['for one resource', { kind: 'resource', type: 'item', id: '7' }],
+  ] as const)(
+    'gives the owner role to nobody, %s, not even as the owner',
+    async (_where, scope) => {
+      for (const subject of [MEMBER, ADMIN, OWNER]) {
+        await expect(
+          access.createAssignment(OWNER, TENANT, { subject, role: OWNER_ROLE_REF, scope }, 'r'),
+        ).rejects.toThrow(AccessDeniedError);
+      }
+      expect(store.events).toEqual([]);
+    },
+  );
+
+  it('refuses a tenant role that takes the name of a system role, new or renamed', async () => {
+    const input = { name: 'owner', permissions: [READ] };
+    await expect(access.createRole(OWNER, TENANT, input, 'r')).rejects.toMatchObject({
+      name: 'AccessConflictError',
+      reason: 'name-taken',
+    });
+    await expect(access.updateRole(OWNER, TENANT, ADMINS.id, input, 'r')).rejects.toMatchObject({
+      reason: 'name-taken',
+    });
+    // One named so before the rule gets another name with its next edit.
+    await store.addRole(TENANT, { ...LEGACY, id: PLAIN_ROLE, name: 'owner' }, seedEvent);
+    await expect(access.updateRole(OWNER, TENANT, PLAIN_ROLE, input, 'r')).rejects.toMatchObject({
+      reason: 'name-taken',
+    });
+    await expect(
+      access.updateRole(OWNER, TENANT, PLAIN_ROLE, { ...input, name: 'keepers' }, 'r'),
+    ).resolves.toMatchObject({ name: 'keepers' });
+  });
+});
+
+describe('a member without a role (docs/adr/0057)', () => {
+  beforeEach(() => {
+    store.join(TENANT, MEMBER);
+  });
+
+  it('reads the roles and who holds them, in its tenant only', async () => {
+    await expect(access.listRoles(MEMBER, TENANT)).resolves.toBeDefined();
+    await expect(access.listAssignments(MEMBER, TENANT, {})).resolves.toBeDefined();
+    await expect(access.listRoles(MEMBER, OTHER_TENANT)).rejects.toThrow(AccessDeniedError);
+    await expect(access.listAssignments(MEMBER, OTHER_TENANT, {})).rejects.toThrow(
+      AccessDeniedError,
+    );
+  });
+
+  it('may change nothing', async () => {
+    const role = { name: 'helpers', permissions: [ROLES_READ] };
+    const attempts = [
+      access.createRole(MEMBER, TENANT, role, 'r'),
+      access.updateRole(MEMBER, TENANT, LEGACY.id, role, 'r'),
+      access.deleteRole(MEMBER, TENANT, LEGACY.id, 'r'),
+      access.createAssignment(
+        MEMBER,
+        TENANT,
+        { subject: MEMBER, role: LEGACY_REF, scope: { kind: 'tenant' } },
+        'r',
+      ),
+      access.deleteAssignment(MEMBER, TENANT, ADMIN_ASSIGNMENT, 'r'),
+      access.checkAssignment(MEMBER, TENANT, LEGACY_REF),
+    ];
+    for (const attempt of attempts) await expect(attempt).rejects.toThrow(AccessDeniedError);
+    expect(store.events).toEqual([]);
+  });
+
+  it('may not delete or take away a role either that holds only what every member may do', async () => {
+    // No escalation would allow it: only the missing permission refuses.
+    const role: Role = { ...LEGACY, id: PLAIN_ROLE, name: 'plain', permissions: [ROLES_READ] };
+    await store.addRole(TENANT, role, seedEvent);
+    const assignment = 'a0000000-0000-4000-8000-000000000040';
+    await assign(TENANT, assignment, ADMIN, { kind: 'tenant', roleId: PLAIN_ROLE });
+    await expect(access.deleteRole(MEMBER, TENANT, PLAIN_ROLE, 'r')).rejects.toThrow(
+      AccessDeniedError,
+    );
+    await expect(access.deleteAssignment(MEMBER, TENANT, assignment, 'r')).rejects.toThrow(
+      AccessDeniedError,
+    );
+    expect(await store.findRole(TENANT, PLAIN_ROLE)).toEqual(role);
+    const held = (await access.listAssignments(ADMIN, TENANT, { subject: ADMIN })).items;
+    expect(held.map((each) => each.id)).toContain(assignment);
+  });
+});
+
+describe('permissionsOf', () => {
+  it('answers everything the caller may do tenant-wide, and nothing for a stranger', async () => {
+    expect(await access.permissionsOf(OWNER, TENANT)).toEqual(CATALOG_PERMISSIONS);
+    expect(new Set(await access.permissionsOf(ADMIN, TENANT))).toEqual(new Set(ADMINS.permissions));
+    store.join(TENANT, MEMBER);
+    expect(await access.permissionsOf(MEMBER, TENANT)).toEqual([ROLES_READ, ASSIGNMENTS_READ]);
+    expect(await access.permissionsOf(STRANGER, TENANT)).toEqual([]);
+    expect(await access.permissionsOf(ADMIN, OTHER_TENANT)).toEqual([]);
+  });
+
+  it('leaves out what is held for one resource only', async () => {
+    await assign(TENANT, 'a0000000-0000-4000-8000-000000000030', MEMBER, LEGACY_REF, {
+      kind: 'resource',
+      type: 'item',
+      id: '7',
+    });
+    expect(await access.permissionsOf(MEMBER, TENANT)).toEqual([]);
+  });
+});
+
 describe('beginMemberRemoval', () => {
   it('reserves the removal of a member without roles, after which no role is given to it', async () => {
     await access.beginMemberRemoval(TENANT, MEMBER, 5);
@@ -751,7 +858,7 @@ describe('beginMemberRemoval', () => {
       access.createAssignment(
         OWNER,
         TENANT,
-        { subject: MEMBER, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+        { subject: MEMBER, role: LEGACY_REF, scope: { kind: 'tenant' } },
         'r',
       ),
     ).rejects.toThrow(AccessConflictError);
@@ -765,7 +872,7 @@ describe('beginMemberRemoval', () => {
     await access.createAssignment(
       OWNER,
       TENANT,
-      { subject: ADMIN, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+      { subject: ADMIN, role: LEGACY_REF, scope: { kind: 'tenant' } },
       'r',
     );
   });
@@ -780,7 +887,7 @@ describe('beginMemberRemoval', () => {
     await access.createAssignment(
       OWNER,
       TENANT,
-      { subject: MEMBER, role: OWNER_ROLE_REF, scope: { kind: 'tenant' } },
+      { subject: MEMBER, role: LEGACY_REF, scope: { kind: 'tenant' } },
       'r',
     );
   });

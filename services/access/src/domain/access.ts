@@ -1,7 +1,8 @@
 // Domain of the access service (docs/adr/0013): who may do what in a tenant. Pure rules, no I/O.
 // Permissions are defined in code (the catalog, passed in), roles are data, and an assignment gives a
 // subject one role in one tenant, for the whole tenant or for one resource. Deny by default: only a
-// permission of the catalog, held through an assignment whose scope covers the request, allows.
+// permission of the catalog allows, held through an assignment whose scope covers the request, or as
+// a member of the tenant (docs/adr/0057).
 
 /** What a decision may cover: the whole tenant, or one resource of it. */
 export type Scope =
@@ -39,6 +40,8 @@ export interface Catalog {
   isPermission(key: string): boolean;
   /** Every permission of the catalog: what a tenant role may name. */
   permissions(): readonly string[];
+  /** What every member of a tenant may do tenant-wide without a role (docs/adr/0057). */
+  memberPermissions(): readonly string[];
   /** Permissions of a system role; undefined for a key that is none. */
   systemRolePermissions(key: string): readonly string[] | undefined;
 }
@@ -62,14 +65,19 @@ export const PERMISSION_KEY_FORM =
  */
 export const OWNER_ROLE = 'owner';
 
+/**
+ * Is this the owner role? A tenant has one owner, the one it was provisioned with: nobody gives the
+ * role to anyone, for any scope (docs/adr/0057).
+ */
+export function isOwnerRole(role: RoleRef): boolean {
+  return role.kind === 'system' && role.key === OWNER_ROLE;
+}
+
 /** Is this a tenant-wide assignment of the owner role? */
 export function isTenantOwner(assignment: Pick<Assignment, 'role' | 'scope'>): boolean {
-  return (
-    assignment.role.kind === 'system' &&
-    assignment.role.key === OWNER_ROLE &&
-    assignment.scope.kind === 'tenant'
-  );
+  return isOwnerRole(assignment.role) && assignment.scope.kind === 'tenant';
 }
+
 export const MAX_ROLE_PERMISSIONS = 200;
 
 export class AccessRuleError extends Error {
@@ -94,6 +102,11 @@ export function decide(grants: readonly Grant[], query: DecisionQuery, catalog: 
   return grants.some(
     (grant) => grant.permissions.includes(query.permission) && covers(grant.scope, query.resource),
   );
+}
+
+/** The permissions the grants allow for the whole tenant, in the catalog's order. */
+export function tenantPermissions(grants: readonly Grant[], catalog: Catalog): readonly string[] {
+  return catalog.permissions().filter((permission) => decide(grants, { permission }, catalog));
 }
 
 /** Permissions a role still names that the catalog no longer has: they grant nothing (flagged). */

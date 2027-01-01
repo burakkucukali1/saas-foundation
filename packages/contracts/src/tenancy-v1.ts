@@ -12,6 +12,11 @@ export type Placement = (typeof PLACEMENTS)[number];
 export const TENANCY_EVENTS = {
   /** A subject became a member of the tenant, with a system role to give, if any. */
   memberAdded: 'tenancy.member.added.v1',
+  /**
+   * A subject is a member of the tenant, as it was before: no change, but news to a service that
+   * did not keep memberships until now (docs/adr/0057). A migration sends it once per membership.
+   */
+  memberConfirmed: 'tenancy.member.confirmed.v1',
   /** A subject is no longer a member of the tenant: everything it was given there goes. */
   memberRemoved: 'tenancy.member.removed.v1',
   /** The tenant is provisioned and active; services learn where its data lives. */
@@ -55,6 +60,11 @@ export const memberAddedPayload = z.strictObject({
    * tenant-wide only if `grantedBy` may still give it when the event is applied.
    */
   grant: z.strictObject({ role: invitedRole, grantedBy: subjectSchema }).optional(),
+});
+
+export const memberConfirmedPayload = z.strictObject({
+  subject: subjectSchema,
+  version: membershipVersion,
 });
 
 export const memberRemovedPayload = z.strictObject({

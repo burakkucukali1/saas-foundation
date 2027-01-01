@@ -145,6 +145,14 @@ describe('the access contract', () => {
     expect(contractsCatalog.permissions()).toEqual(PERMISSION_KEYS);
   });
 
+  it('lets every member read the roles, who holds them and the members, and nothing else', () => {
+    expect(contractsCatalog.memberPermissions()).toEqual([
+      'access.roles.read',
+      'access.assignments.read',
+      'tenancy.members.read',
+    ]);
+  });
+
   it('gives the system owner every permission of the catalog, and knows no other system role', () => {
     expect(contractsCatalog.systemRolePermissions('owner')).toEqual(PERMISSION_KEYS);
     expect(contractsCatalog.systemRolePermissions('superuser')).toBeUndefined();

@@ -24,6 +24,9 @@ export interface LocalService {
 }
 
 export const LOCAL_SERVICES: readonly LocalService[] = [
+  // First: it hears from the tenancy service's events who is a member, and an event sent before its
+  // queue knows the event's type is lost (docs/adr/0057).
+  { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
   // Inviting a member asks the entitlement service for the plan's member limit (docs/adr/0024) and
   // has the notification service send the email, with tenancy's own identity, as removing a member
   // is reserved in the access service (docs/adr/0034, 0035). The link goes to the web app's page. It
@@ -44,7 +47,6 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
       DIRECTORY_CLIENT_SECRET: dotenv['DIRECTORY_CLIENT_SECRET'] ?? '',
     }),
   },
-  { name: 'access', dir: 'services/access', port: 'ACCESS_PORT' },
   // Counts members from the tenancy service's events, so it starts before the e2e tenants are made.
   { name: 'entitlement', dir: 'services/entitlement', port: 'ENTITLEMENT_PORT' },
   // Records every service's events, so it too starts before the e2e tenants are made.
