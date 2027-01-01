@@ -3089,3 +3089,38 @@ Stage B of the user's task "members, roles and activity": an audit of the server
 
 - The button for sending an invitation again, and the other controls a person may not use, come with Stage 58.
 - Passing ownership to another member.
+
+## Stage 58: pages for members, roles and activity (2027-01-01)
+
+Stage C of the user's task "members, roles and activity".
+
+**Already there**
+
+- The three panels, on the overview, and the settings with their own navigation.
+
+**What changed**
+
+- Members, Roles and Activity are pages of a workspace's settings, each with a link that stands out when its page is shown. The sidebar's Members and Roles lead there.
+- One gate for the eye: the settings layout reads the user's permissions once, and `<Can>` and `useMay()` leave out what they do not allow: inviting, changing a role, removing, and everything that changes a role or an invitation.
+- Roles are a list and a card for a new one. Who may not manage roles sees what each role allows, and no card.
+- An open invitation can be sent again.
+
+**Decisions**
+
+- ADR 0058. The gate hides only; the services check every request, as before.
+- Offering a role in an invitation needs the right to give roles. Who may only manage members invites without one.
+
+**Checks**
+
+- `pnpm verify` and `pnpm web:e2e` (92 tests).
+- The first browser run found a real fault: the spoken name of "Send again" did not contain the words on the button. It also found a test that looked for the members on the overview.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers: no critical or high finding.
+- Fixed: a manager of members was offered roles the server always refused; the handbook did not say that the gate works only below its provider; a failed "Send again" did not say that the old link may be gone; missing tests (refusals and German for "Send again", no session, another's workspace, too large a body, roles that could not be loaded); tests that cleaned up only on success.
+- Not changed: above 500 role assignments in a workspace the members page can miss a role (known, ADR 0024).
+
+**Deferred**
+
+- Icon buttons in the members table (Stage 59), readable names for permissions (Stage 60), readable sentences on the activity page (Stage 61).

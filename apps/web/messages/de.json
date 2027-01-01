@@ -178,7 +178,7 @@
   },
   "tenant": {
     "roles": {
-      "title": "Rollen",
+      "title": "Vorhandene Rollen",
       "description": "Die Rollen, die jeder Arbeitsbereich hat, und die Rollen dieses Arbeitsbereichs.",
       "system": "Systemrollen",
       "own": "Rollen dieses Arbeitsbereichs",
@@ -196,7 +196,8 @@
         "failed": "Die Rolle konnte nicht angelegt werden.",
         "permissions": "Berechtigungen",
         "permissionsHint": "Mindestens eine auswählen.",
-        "denied": "Sie können nur Berechtigungen vergeben, die Sie selbst haben."
+        "denied": "Sie können nur Berechtigungen vergeben, die Sie selbst haben.",
+        "description": "Eine Rolle dieses Arbeitsbereichs, mit einem Namen und dem, was sie erlaubt."
       },
       "delete": {
         "submit": "Löschen",
@@ -222,7 +223,8 @@
         "saved": "Rolle gespeichert.",
         "failed": "Die Rolle konnte nicht gespeichert werden.",
         "denied": "Sie können nur Rollen ändern, deren Berechtigungen Sie haben, und nur Berechtigungen vergeben, die Sie selbst haben."
-      }
+      },
+      "permissionsOf": "Was die Rolle {name} erlaubt"
     },
     "plan": {
       "title": "Tarif",
@@ -288,7 +290,7 @@
       "toSettings": "Per E-Mail erhalten"
     },
     "activity": {
-      "title": "Aktivität",
+      "title": "Letzte Ereignisse",
       "description": "Die zuletzt aufgezeichneten Ereignisse dieses Arbeitsbereichs, neueste zuerst.",
       "empty": "Noch nichts aufgezeichnet.",
       "loadFailed": "Die Aktivität konnte nicht geladen werden.",
@@ -307,7 +309,8 @@
         "billing-subscription-changed": "Abonnement geändert",
         "tenancy-operator-acted": "Operator-Aktion",
         "entitlement-operator-acted": "Operator-Aktion"
-      }
+      },
+      "hidden": "Mit Ihrer Rolle können Sie die Aktivität dieses Arbeitsbereichs nicht sehen."
     },
     "members": {
       "title": "Teammitglieder",
@@ -375,11 +378,18 @@
           "denied": "Sie dürfen keine Einladungen zurückziehen.",
           "failed": "Die Einladung konnte nicht zurückgezogen werden.",
           "done": "Einladung zurückgezogen."
+        },
+        "resend": {
+          "submit": "Erneut senden",
+          "submitting": "Wird gesendet …",
+          "label": "Erneut senden: Einladung an {email}",
+          "denied": "Sie dürfen keine Einladungen senden.",
+          "failed": "Die Einladung konnte nicht erneut gesendet werden. Steht sie nicht mehr in der Liste, gilt auch ihr Link nicht mehr: Laden Sie die Person neu ein.",
+          "done": "Einladung erneut gesendet. Der Link in der früheren E-Mail gilt nicht mehr."
         }
-      },
-      "hidden": "Sie können die Mitglieder dieses Arbeitsbereichs nicht sehen: Ihre Rolle erlaubt es nicht."
+      }
     },
-    "description": "Der Tarif, das Team und was zuletzt geschehen ist."
+    "description": "Der Tarif, und was die Mitglieder erfahren."
   },
   "errors": {
     "title": "Etwas ist schiefgegangen.",
@@ -424,12 +434,18 @@
     "back": "Zurück",
     "sections": {
       "general": "Allgemein",
+      "members": "Mitglieder",
+      "roles": "Rollen",
+      "activity": "Aktivität",
       "profile": "Profil",
       "security": "Sicherheit",
       "danger-zone": "Gefahrenzone"
     },
     "descriptions": {
       "general": "Das Grundlegende, und wie die App für Sie aussieht.",
+      "members": "Wer zu diesem Arbeitsbereich gehört und wer eingeladen ist.",
+      "roles": "Was die Mitglieder dürfen.",
+      "activity": "Was in diesem Arbeitsbereich zuletzt geschehen ist.",
       "profile": "Wer Sie in dieser App sind.",
       "security": "Wie Sie sich anmelden.",
       "danger-zone": "Aktionen, die etwas beenden. Jede fragt vorher nach."

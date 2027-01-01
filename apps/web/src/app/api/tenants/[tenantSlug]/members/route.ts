@@ -14,8 +14,7 @@ export async function GET(_request: Request, context: Context): Promise<NextResp
   try {
     const tenant = await tenantBySlug((await context.params).tenantSlug);
     if (tenant === undefined) return problem(404, 'No such tenant');
-    const members = await membersOf(tenant);
-    return members === 'hidden' ? problem(403, 'Not allowed') : json(members);
+    return json(await membersOf(tenant));
   } catch (error) {
     return failure(error);
   }

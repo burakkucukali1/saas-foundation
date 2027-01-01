@@ -1,7 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type Page } from '@playwright/test';
-import { deleteRole, NORTH, signInAsAlice, SOUTH, toast, unique, WEST } from './support.ts';
+import {
+  deleteRole,
+  NORTH,
+  openRoles,
+  signInAsAlice,
+  SOUTH,
+  toast,
+  unique,
+  WEST,
+} from './support.ts';
 
 // Tenant isolation through the whole stack: the web app, Keycloak, and the tenancy and access
 // services as local processes.
@@ -46,38 +55,47 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
   await expect(switcher.locator('option', { hasText: SOUTH.name })).toHaveCount(1);
   await expect(switcher.locator('option', { hasText: WEST.name })).toHaveCount(0);
 
+  await openRoles(page);
   const northRole = unique('north');
-  await createRole(page, northRole);
-
-  // Switching shows South's data, and nothing of North's.
-  await switcher.selectOption(SOUTH.slug);
-  await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
-  await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-  await expect(page.getByRole('heading', { name: 'Roles of this workspace' })).toBeVisible();
-  await expect(page.getByText(northRole)).toHaveCount(0);
   const southRole = unique('south');
-  await createRole(page, southRole);
+  try {
+    await createRole(page, northRole);
 
-  // And back: North still has its own role, and not South's.
-  await page.getByLabel('Switch workspace').selectOption(NORTH.slug);
-  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
-  await expect(page.getByText(southRole)).toHaveCount(0);
+    // Switching shows South's data, and nothing of North's.
+    await switcher.selectOption(SOUTH.slug);
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
+    await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+    await openRoles(page);
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}/settings/roles`);
+    await expect(page.getByRole('heading', { name: 'Roles of this workspace' })).toBeVisible();
+    await expect(page.getByText(northRole)).toHaveCount(0);
+    await createRole(page, southRole);
 
-  // A fresh page load shows the same, from the server's prefetch.
-  await page.reload();
-  await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
-  await expect(page.getByText(southRole)).toHaveCount(0);
+    // And back: North still has its own role, and not South's.
+    await page.getByLabel('Switch workspace').selectOption(NORTH.slug);
+    await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+    await openRoles(page);
+    await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
+    await expect(page.getByText(southRole)).toHaveCount(0);
 
-  // Deleting removes each role from its own tenant (and leaves no test roles behind). The roles
-  // card only: the tenant's activity names its own roles' changes (docs/adr/0036).
-  const roles = page.locator('#roles');
-  await deleteRole(page, northRole);
-  await expect(roles.getByText(northRole)).toHaveCount(0);
-  await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
-  await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-  await deleteRole(page, southRole);
-  await expect(roles.getByText(southRole)).toHaveCount(0);
+    // A fresh page load shows the same, from the server's prefetch.
+    await page.reload();
+    await expect(page.getByTestId('tenant-roles')).toContainText(northRole);
+    await expect(page.getByText(southRole)).toHaveCount(0);
+
+    // Deleting removes each role from its own tenant (and leaves no test roles behind).
+    const roles = page.locator('#roles');
+    await deleteRole(page, northRole);
+    await expect(roles.getByText(northRole)).toHaveCount(0);
+    await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
+    await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+    await openRoles(page);
+    await deleteRole(page, southRole);
+    await expect(roles.getByText(southRole)).toHaveCount(0);
+  } finally {
+    await removeRoles(page, baseURL, NORTH.slug, [northRole]);
+    await removeRoles(page, baseURL, SOUTH.slug, [southRole]);
+  }
 
   expect(violations).toEqual([]);
 });
@@ -105,6 +123,7 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
 }) => {
   await signInAsAlice(page, `/t/${NORTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
+  await openRoles(page);
   const name = unique('editors');
   const renamed = unique('reviewers');
   const other = unique('other');
@@ -197,7 +216,6 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
       await expect(
         toast(page, 'success').filter({ hasText: `Role ${role} deleted.` }),
       ).toBeVisible();
-      // In the roles list: the activity names the tenant's own role changes (docs/adr/0036).
       await expect(roles.getByText(role)).toHaveCount(0);
     }
   } finally {

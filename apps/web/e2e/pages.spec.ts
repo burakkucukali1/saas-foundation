@@ -65,7 +65,7 @@ test('every page has one title, and its cards, fields and buttons look like the 
     tenant,
     `${tenant}/projects`,
     `${tenant}/billing`,
-    ...['general', 'profile', 'security', 'danger-zone'].map(
+    ...['general', 'members', 'roles', 'activity', 'profile', 'security', 'danger-zone'].map(
       (section) => `${tenant}/settings/${section}`,
     ),
     '/account',
@@ -137,7 +137,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     const { id } = (await created.json()) as { id: string };
     try {
       await alice.setViewportSize({ width: 360, height: 740 });
-      await alice.reload();
+      await alice.goto(`/t/${NORTH.slug}/settings/roles`);
       await expectMode(alice, colorScheme);
       // React has attached its handlers.
       await expect(alice.getByTestId('header-user')).toHaveAttribute('data-ready', 'true');

@@ -17,18 +17,21 @@ import {
 } from '@workspace/ui';
 import { apiPath } from '@workspace/web-core';
 import { MailIcon } from 'lucide-react';
-import { useFormatter, useTranslations } from 'next-intl';
+import { useFormatter, useLocale, useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { roleLabel } from '../../../../lib/member-form.ts';
+import { roleLabel } from '../../../../../../lib/member-form.ts';
+import { emailLocaleOf } from '../../../../../../lib/notification.ts';
 import {
   invitationsQueryKey,
   invitationsSchema,
   type Invitation,
   type Roles,
-} from '../../../../lib/tenant-schemas.ts';
-import { useToasts } from '../../../_shell/use-toasts.ts';
-import { bff } from './bff.ts';
-import { RoleBadge } from './role-badge.tsx';
+} from '../../../../../../lib/tenant-schemas.ts';
+import { useMay } from '../../../../../_shell/permissions.tsx';
+import { useToasts } from '../../../../../_shell/use-toasts.ts';
+import { bff } from '../../bff.ts';
+import { INVITE_TIMEOUT_MS } from './invite-timeout.ts';
+import { RoleBadge } from '../../role-badge.tsx';
 
 function InvitationRow({
   tenantSlug,
@@ -43,6 +46,26 @@ function InvitationRow({
   const toasts = useToasts();
   const format = useFormatter();
   const queryClient = useQueryClient();
+  // The email is in the sender's language: the one they use the app in.
+  const locale = emailLocaleOf(useLocale());
+  // Also after a refusal: an invitation used or withdrawn meanwhile leaves the list.
+  const refresh = (): Promise<void> =>
+    queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
+  const resend = useMutation({
+    mutationFn: () =>
+      bff(INVITE_TIMEOUT_MS).request(
+        'POST',
+        apiPath`/api/tenants/${tenantSlug}/invitations/${invitation.id}/resend`,
+        { body: { locale } },
+      ),
+    onSuccess: () => {
+      toasts.success(t('resend.done'));
+    },
+    onError: (error) => {
+      toasts.failure(error, t('resend.failed'), { denied: t('resend.denied') });
+    },
+    onSettled: refresh,
+  });
   const withdraw = useMutation({
     mutationFn: () =>
       bff().request('DELETE', apiPath`/api/tenants/${tenantSlug}/invitations/${invitation.id}`),
@@ -52,11 +75,11 @@ function InvitationRow({
     onError: (error) => {
       toasts.failure(error, t('withdraw.failed'), { denied: t('withdraw.denied') });
     },
-    // Also after a refusal: an invitation used or withdrawn meanwhile leaves the list.
-    onSettled: async () => {
-      await queryClient.invalidateQueries({ queryKey: invitationsQueryKey(tenantSlug) });
-    },
+    onSettled: refresh,
   });
+  // Sending it again gives its role anew: as with a new invitation, only who may give one can.
+  const mayResend = useMay()('access.assignments.manage') || invitation.role === undefined;
+  const busy = resend.isPending || withdraw.isPending;
   return (
     <li
       className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0 md:flex-row md:items-center md:justify-between"
@@ -78,10 +101,23 @@ function InvitationRow({
         <RoleBadge kind={invitation.role?.kind ?? 'none'}>
           {invitation.role === undefined ? t('noRole') : roleLabel(invitation.role, roles)}
         </RoleBadge>
+        {mayResend && (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            aria-label={t('resend.label', { email: invitation.email })}
+            onClick={() => {
+              resend.mutate();
+            }}
+          >
+            {resend.isPending ? t('resend.submitting') : t('resend.submit')}
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
-          disabled={withdraw.isPending}
+          disabled={busy}
           aria-label={t('withdraw.label', { email: invitation.email })}
           onClick={() => {
             withdraw.mutate();

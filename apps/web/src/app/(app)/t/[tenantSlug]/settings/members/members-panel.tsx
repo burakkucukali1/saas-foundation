@@ -14,17 +14,14 @@ import {
 import { apiPath } from '@workspace/web-core';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
-import { roleChoices } from '../../../../lib/member-form.ts';
-import {
-  membersQueryKey,
-  membersSchema,
-  rolesQueryKey,
-  rolesSchema,
-} from '../../../../lib/tenant-schemas.ts';
-import { bff } from './bff.ts';
+import { roleChoices } from '../../../../../../lib/member-form.ts';
+import { membersQueryKey, membersSchema } from '../../../../../../lib/tenant-schemas.ts';
+import { Can } from '../../../../../_shell/permissions.tsx';
+import { bff } from '../../bff.ts';
 import { InvitationsCard } from './invitations-card.tsx';
 import { InviteDialog } from './invite-dialog.tsx';
 import { MemberRow } from './member-row.tsx';
+import { useRoles } from '../roles/use-roles.ts';
 
 // The members of one tenant and its open invitations, read, invited, given another role and removed
 // through the backend-for-frontend (/api/tenants/...), which adds the user's token on the server.
@@ -35,24 +32,18 @@ import { MemberRow } from './member-row.tsx';
 export function MembersPanel({
   tenantSlug,
   you,
-  mayManage,
 }: {
   readonly tenantSlug: string;
   /** The signed-in user's id, to mark their own row. */
   readonly you: string;
-  /** Whether the user may manage members (tenancy.members.manage): only then, the invitations. */
-  readonly mayManage: boolean;
 }): ReactNode {
   const t = useTranslations('tenant.members');
   const members = useQuery({
     queryKey: membersQueryKey(tenantSlug),
     queryFn: () => bff().get(apiPath`/api/tenants/${tenantSlug}/members`, membersSchema),
   });
-  // The same query as the roles panel's: the role names and the roles that can be given.
-  const roles = useQuery({
-    queryKey: rolesQueryKey(tenantSlug),
-    queryFn: () => bff().get(apiPath`/api/tenants/${tenantSlug}/roles`, rolesSchema),
-  });
+  // The same query as the roles page's: the role names and the roles that can be given.
+  const roles = useRoles(tenantSlug);
   const choices = roles.data === undefined ? [] : roleChoices(roles.data);
 
   return (
@@ -69,9 +60,9 @@ export function MembersPanel({
           </CardTitle>
           <CardDescription>{t('description')}</CardDescription>
           <CardAction>
-            {mayManage && (
+            <Can all={['tenancy.members.manage']}>
               <InviteDialog tenantSlug={tenantSlug} choices={choices} roles={roles.status} />
-            )}
+            </Can>
           </CardAction>
         </CardHeader>
         <CardContent>
@@ -97,7 +88,9 @@ export function MembersPanel({
           )}
         </CardContent>
       </Card>
-      {mayManage && <InvitationsCard tenantSlug={tenantSlug} roles={roles.data} />}
+      <Can all={['tenancy.members.manage']}>
+        <InvitationsCard tenantSlug={tenantSlug} roles={roles.data} />
+      </Can>
     </>
   );
 }

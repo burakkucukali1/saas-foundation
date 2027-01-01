@@ -13,8 +13,8 @@ import {
 import { HistoryIcon } from 'lucide-react';
 import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
-import { activityDetail, activityKey } from '../../../../lib/activity.ts';
-import type { AuditRecords } from '../../../../lib/tenant-schemas.ts';
+import { activityDetail, activityKey } from '../../../../../../lib/activity.ts';
+import type { AuditRecords } from '../../../../../../lib/tenant-schemas.ts';
 
 // The tenant's latest audit records, rendered on the server from the audit service's answer
 // (docs/adr/0020). Read only: audit records are never changed or removed.

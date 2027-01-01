@@ -138,7 +138,7 @@ The billing service sells plans through a payment provider behind a port: a fake
 
 ## Audit records
 
-The audit service records every event of the foundation's services, per tenant, in a table nothing in the app can change: the app role may only insert and read, and triggers refuse updates, deletes and truncation for every role. Each event is checked against its contract and recorded once. Members with `audit.records.read` read them newest first with `GET /tenants/{id}/audit-records` (cursor paging); the tenant page shows the latest ones. Events do not name who caused them yet; the correlation id links a record to the request's logs and trace. Details: [ADR 0020](docs/adr/0020-audit-records.md) and [services/audit](services/audit/README.md).
+The audit service records every event of the foundation's services, per tenant, in a table nothing in the app can change: the app role may only insert and read, and triggers refuse updates, deletes and truncation for every role. Each event is checked against its contract and recorded once. Members with `audit.records.read` read them newest first with `GET /tenants/{id}/audit-records` (cursor paging); the activity page in a workspace's settings shows the latest ones. Events do not name who caused them yet; the correlation id links a record to the request's logs and trace. Details: [ADR 0020](docs/adr/0020-audit-records.md) and [services/audit](services/audit/README.md).
 
 ## Notifications
 

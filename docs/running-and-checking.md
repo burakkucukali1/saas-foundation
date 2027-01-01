@@ -151,7 +151,7 @@ Ports: tenancy 15400, access 15401, sample 15402, entitlement 15403, audit 15404
 
 ## Following one request
 
-Pick a request in the browser, for example deleting a role on a tenant page. A deletion changes decisions, so the access service publishes an event, and the trace reaches a consumer. Then:
+Pick a request in the browser, for example deleting a role on a workspace's roles page. A deletion changes decisions, so the access service publishes an event, and the trace reaches a consumer. Then:
 
 ```mermaid
 sequenceDiagram

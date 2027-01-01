@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-30
 - Amends: [0009](0009-authentication.md) and [0016](0016-frontend-foundation.md) (a third server module for pages), [0021](0021-notifications.md) (the email switch moves), [0025](0025-app-layout-and-viewer-preferences.md) (Settings in the sidebar, Back in the header), [0034](0034-service-identities-with-client-credentials.md) (a third service client, `notification-service`), [0037](0037-billing-and-the-payment-provider-port.md) (cancelling moves), [0048](0048-email-provider-port-and-resend.md) (who asks for the password email)
-- Amended by: docs/adr/0052 (a second client of Keycloak's Admin API, `directory-service`, which may only view users), docs/adr/0053 (two-factor authentication on the security page)
+- Amended by: docs/adr/0052 (a second client of Keycloak's Admin API, `directory-service`, which may only view users), docs/adr/0053 (two-factor authentication on the security page), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (three more sections, of a tenant only)
 
 ## Context
 

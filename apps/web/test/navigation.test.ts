@@ -70,7 +70,7 @@ describe('the navigation', () => {
     ).toEqual([
       ['general', ['/app']],
       ['workspace', ['/t/south', '/t/south/projects']],
-      ['team', ['/t/south#members', '/t/south#roles']],
+      ['team', ['/t/south/settings/members', '/t/south/settings/roles']],
       ['manage', ['/t/south/billing', '/t/south/settings/general']],
     ]);
   });
@@ -84,6 +84,10 @@ describe('the navigation', () => {
     ['/t/south/billing', 'billing'],
     ['/t/south/settings', 'settings'],
     ['/t/south/settings/danger-zone', 'settings'],
+    ['/t/south/settings/activity', 'settings'],
+    // Pages of the settings with links of their own in the sidebar (docs/adr/0058).
+    ['/t/south/settings/members', 'members'],
+    ['/t/south/settings/roles', 'roles'],
     ['/account', 'settings'],
     ['/account/security', 'settings'],
   ])('marks one item on %s: %s', (pathname, key) => {
@@ -114,9 +118,7 @@ describe('the navigation', () => {
 
   it('leads only to pages the header has a title for', () => {
     for (const item of items(navigationOf('/t/north', tenants, true))) {
-      // An anchor is a place on the overview.
-      const [path = '', anchor] = item.href.split('#');
-      expect(pageOf(path), item.key).toBe(anchor === undefined ? item.key : 'overview');
+      expect(pageOf(item.href), item.key).toBe(item.key);
     }
   });
 

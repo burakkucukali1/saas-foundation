@@ -117,10 +117,11 @@ Details: [ADR 0016](adr/0016-frontend-foundation.md).
 
 ### Add a setting
 
-1. Pick the section: General (basics and preferences), Profile, Security, or Danger zone (what ends or deletes something). The pages are in `apps/web/src/app/(app)/t/[tenantSlug]/settings/` and `apps/web/src/app/(app)/account/`; what both share is in `(app)/_settings/` ([ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md)).
+1. Pick the section: General (basics and preferences), Profile, Security, or Danger zone (what ends or deletes something). Members, Roles and Activity are sections of a workspace only ([ADR 0058](adr/0058-pages-for-members-roles-and-activity-and-one-gate.md)). The pages are in `apps/web/src/app/(app)/t/[tenantSlug]/settings/` and `apps/web/src/app/(app)/account/`; what both share is in `(app)/_settings/` ([ADR 0050](adr/0050-settings-area-and-the-account-in-keycloak.md)).
 2. Put it in a `Card` with a title and one line that explains it, and show what it does when its data is missing, hidden from the role, or could not be loaded.
 3. An action that ends or deletes something asks first with `AlertDialog`; see `settings/danger-zone/cancel-subscription.tsx`.
-4. A new section is a key in `SETTINGS_SECTIONS` (`apps/web/src/lib/settings.ts`), an icon in `settings-nav.tsx`, its words in every locale, and a page at both addresses.
+4. A new section is a key in `SETTINGS_SECTIONS` (`apps/web/src/lib/settings.ts`), an icon in `settings-nav.tsx`, its words in every locale, and a page at both addresses. A section of a workspace only goes into `TENANT_SECTIONS` and has one page.
+5. A control that needs a permission goes inside `<Can all={['<permission>']}>` (`_shell/permissions.tsx`), which leaves it out for everyone else. The service still checks the request itself. It works below `PermissionsProvider`, which the layout of a workspace's settings has; without one the control is hidden from everyone. For a page elsewhere, move the provider up, as that layout does it.
 
 ### Show the result of an action
 

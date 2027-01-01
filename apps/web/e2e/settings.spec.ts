@@ -24,6 +24,9 @@ const SETTINGS = `/t/${NORTH.slug}/settings`;
 /** The settings pages of a tenant and of the account, with their headings. */
 const PAGES = [
   [`${SETTINGS}/general`, 'General', 'Allgemein', 'Genel'],
+  [`${SETTINGS}/members`, 'Members', 'Mitglieder', 'Üyeler'],
+  [`${SETTINGS}/roles`, 'Roles', 'Rollen', 'Roller'],
+  [`${SETTINGS}/activity`, 'Activity', 'Aktivität', 'Etkinlik'],
   [`${SETTINGS}/profile`, 'Profile', 'Profil', 'Profil'],
   [`${SETTINGS}/security`, 'Security', 'Sicherheit', 'Güvenlik'],
   [`${SETTINGS}/danger-zone`, 'Danger zone', 'Gefahrenzone', 'Tehlikeli bölge'],
@@ -71,7 +74,15 @@ test('the settings have their own navigation, a way back, and mark the page show
   await expect(page.getByTestId('settings-tenant-name')).toHaveText(NORTH.name);
 
   const nav = settingsNav(page);
-  for (const name of ['Profile', 'Security', 'Danger zone', 'General']) {
+  for (const name of [
+    'Members',
+    'Roles',
+    'Activity',
+    'Profile',
+    'Security',
+    'Danger zone',
+    'General',
+  ]) {
     const link = nav.getByRole('link', { name });
     // From the keyboard; the focus stays on the link, as the navigation stays on the page.
     await link.focus();
@@ -260,8 +271,8 @@ for (const mode of ['light', 'dark'] as const) {
     test.use({ colorScheme: mode });
 
     test('every settings page passes axe, and fits a phone in every language', async ({ page }) => {
-      // Thirty-two page loads, most of them with axe.
-      test.setTimeout(120_000);
+      // Forty-four page loads, most of them with axe.
+      test.setTimeout(180_000);
       await signInAsAlice(page, `${SETTINGS}/general`);
       await expect(page.getByTestId('settings-tenant-name')).toBeVisible();
       await expect(page.locator('body')).toHaveCSS('background-color', background(mode));
@@ -269,6 +280,14 @@ for (const mode of ['light', 'dark'] as const) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await axeViolations(page), path).toEqual([]);
+        // The link of the page shown stands out by its background, and no other does.
+        const nav = settingsNav(page);
+        const clear = 'rgba(0, 0, 0, 0)';
+        await page.mouse.move(0, 0);
+        await expect(nav.locator('[aria-current="page"]')).not.toHaveCSS('background-color', clear);
+        for (const link of await nav.locator('a:not([aria-current])').all()) {
+          await expect(link).toHaveCSS('background-color', clear);
+        }
       }
       await page.setViewportSize({ width: 360, height: 740 });
       for (const [path, heading] of PAGES) {
