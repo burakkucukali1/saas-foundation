@@ -321,14 +321,18 @@
       "loadFailed": "Üyeler yüklenemedi.",
       "you": "(siz)",
       "noRole": "rol yok",
-      "roleOf": "{member} için rol",
       "chooseRole": "Rol seçin",
       "change": {
         "submit": "Rolü değiştir",
         "label": "Rolü değiştir: {member}",
         "denied": "Yalnızca izinleri sizde de olan rolleri verebilir ve geri alabilirsiniz.",
         "failed": "Rol değiştirilemedi.",
-        "done": "Rol değiştirildi."
+        "done": "Rol değiştirildi.",
+        "description": "Üye, yeni rolün izin verdiklerini hemen yapabilir ve şu anki rolünü kaybeder.",
+        "role": "Rol",
+        "save": "Kaydet",
+        "saving": "Kaydediliyor…",
+        "cancel": "Vazgeç"
       },
       "remove": {
         "submit": "Çıkar",

@@ -7,6 +7,7 @@ import {
   NextIntlClientProvider,
   type AbstractIntlMessages,
 } from 'next-intl';
+import { TooltipProvider } from '@workspace/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuditRecords, Members, Roles } from '../src/lib/tenant-schemas.ts';
 
@@ -111,7 +112,7 @@ async function html(page: Promise<React.ReactNode>): Promise<string> {
   const stream = await renderToReadableStream(
     <NextIntlClientProvider locale="en" timeZone="UTC" messages={messages}>
       <QueryClientProvider client={new QueryClient()}>
-        {await Layout({ ...north, children: await page })}
+        <TooltipProvider>{await Layout({ ...north, children: await page })}</TooltipProvider>
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );

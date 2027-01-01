@@ -3124,3 +3124,35 @@ Stage C of the user's task "members, roles and activity".
 **Deferred**
 
 - Icon buttons in the members table (Stage 59), readable names for permissions (Stage 60), readable sentences on the activity page (Stage 61).
+
+## Stage 59: icon buttons in the members table (2027-01-01)
+
+Stage D of the user's task "members, roles and activity".
+
+**Already there**
+
+- A row with a select and two text buttons, and the question before a removal.
+
+**What changed**
+
+- A member's row has a pencil and a bin, each with a tooltip for the pointer and the keyboard and a name that says whom it concerns. The pencil opens a small dialog for the role.
+- The owner's row has neither icon, for anyone.
+- `packages/ui` exports shadcn's tooltip; until now only the sidebar used it.
+
+**Decisions**
+
+- ADR 0059: `IconButton` for actions on a row, and the dialog instead of a select in every row.
+
+**Checks**
+
+- `pnpm verify`, `pnpm ui:test` and `pnpm web:e2e` (92 tests).
+
+**Reviews**
+
+- Architecture, security, database and test reviewers: no critical or high finding.
+- Fixed: the dialog did not say when the roles could not be loaded; the owner's row was tested only as seen by the owner; ADR 0059 promised more than the code does; removing is a component of its own; tests for the German and Turkish names, for a refused change and for a choice that was not saved.
+- Accepted: a workspace with several owners from before ADR 0057 changes them through the access service's API only. Above 500 role assignments the page can miss a role, the owner's too (known, ADR 0024); the services still keep the last owner.
+
+**Deferred**
+
+- Readable names for permissions and roles in every language (Stage 60), readable sentences on the activity page (Stage 61).

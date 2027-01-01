@@ -69,7 +69,7 @@ export const SIDEBAR_PARTS: readonly LivePart[] = [
 
 /** Shown only while the sidebar is collapsed and an item has the pointer or the focus. */
 export const TOOLTIP_PART: LivePart = {
-  components: [],
+  components: ['Tooltip', 'TooltipContent', 'TooltipProvider', 'TooltipTrigger'],
   selector: '[data-slot="tooltip-content"]',
   expect: [
     { property: 'background-color', value: (t) => t.color.foreground },

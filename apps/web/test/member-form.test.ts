@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isOwnerRole,
   memberLabel,
   roleChoices,
   roleFromValue,
@@ -49,6 +50,12 @@ describe('the members panel', () => {
     for (const value of ['', 'system:', 'tenant', 'other:x']) {
       expect(roleFromValue(value)).toBeUndefined();
     }
+  });
+
+  it('knows the owner’s role from a role that only has its name', () => {
+    expect(isOwnerRole({ kind: 'system', key: 'owner' })).toBe(true);
+    expect(isOwnerRole({ kind: 'system', key: 'fictional' })).toBe(false);
+    expect(isOwnerRole({ kind: 'tenant', roleId: 'owner' })).toBe(false);
   });
 
   it('offers the system roles except the owner’s, then the tenant’s by name', () => {
