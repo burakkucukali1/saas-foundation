@@ -34,8 +34,8 @@ const BOB_EMAIL = 'bob@example.test';
 const BOB = 'Bob Example';
 /** North's pages (docs/adr/0058). */
 const OVERVIEW = `/t/${NORTH.slug}`;
-const MEMBERS = `${OVERVIEW}/settings/members`;
-const ROLES = `${OVERVIEW}/settings/roles`;
+const MEMBERS = `${OVERVIEW}/members`;
+const ROLES = `${OVERVIEW}/roles`;
 const INVITATION_SUBJECT = `You are invited to ${NORTH.name}`;
 
 const contexts: BrowserContext[] = [];
@@ -436,7 +436,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
 
     // The activity says who gave it to whom (docs/adr/0061).
     await expect(async () => {
-      await alice.goto(`${OVERVIEW}/settings/activity`);
+      await alice.goto(`${OVERVIEW}/activity`);
       await expect(alice.getByTestId('tenant-activity')).toContainText(
         `Alice Example gave ${BOB} the role ${readers}.`,
         { timeout: 1_000 },
@@ -453,20 +453,29 @@ test('bob, invited to North and given a role of its own, can do what the role al
     await expect(bob.getByRole('heading', { name: 'Plan' })).toHaveCount(0);
     await bob.goto(MEMBERS);
     const main = bob.getByRole('main');
-    const settings = bob.getByRole('navigation', { name: 'Settings' });
+    const navigation = bob.getByRole('navigation', { name: 'Main navigation' });
     await expect(bob.getByTestId('tenant-members')).toContainText(BOB);
     await expect(bob.locator('#invitations')).toHaveCount(0);
     await expect(main.getByRole('button')).toHaveCount(0);
     await expect(main.getByRole('combobox')).toHaveCount(0);
-    await expect(settings.getByRole('link', { name: 'Activity' })).toHaveCount(0);
-    await settings.getByRole('link', { name: 'Roles' }).click();
+    // The sidebar learns that he may not read the activity, and has no link to it: not at first, and
+    // not once the answer is there and another page is shown.
+    const answer = await bob.request.get(`/api/tenants/${NORTH.slug}/permissions`);
+    expect(answer.status()).toBe(200);
+    expect(await answer.text()).not.toContain('audit.records.read');
+    await bob.waitForLoadState('networkidle');
+    const links = ['Home', 'Overview', 'Projects', 'Members', 'Roles', 'Billing', 'Settings'];
+    await expect(navigation.getByRole('link')).toHaveText(links);
+    await navigation.getByRole('link', { name: 'Roles' }).click();
+    await expect(bob.getByRole('heading', { level: 1, name: 'Roles' })).toBeVisible();
+    await expect(navigation.getByRole('link')).toHaveText(links);
     // The reader's view of the roles: what each one allows, and nothing to change.
     await expect(
       bob.getByRole('list', { name: `What the role ${readers} allows` }).getByRole('listitem'),
     ).toHaveText(['Read notes – Read the notes of the workspace.']);
     await expect(bob.getByRole('form', { name: 'New role' })).toHaveCount(0);
     await expect(main.getByRole('button')).toHaveCount(0);
-    await bob.goto(`${OVERVIEW}/settings/activity`);
+    await bob.goto(`${OVERVIEW}/activity`);
     await expect(bob.getByText('Your role does not allow you to see the activity')).toBeVisible();
     await expect(bob.getByTestId('tenant-activity')).toHaveCount(0);
     const json = { origin, 'content-type': 'application/json' };
@@ -546,7 +555,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
     }).toPass({ timeout: 10_000 });
     // He is no member any more, so the directory has no name for him.
     await expect(async () => {
-      await alice.goto(`${OVERVIEW}/settings/activity`);
+      await alice.goto(`${OVERVIEW}/activity`);
       await expect(alice.getByTestId('tenant-activity')).toContainText(
         'Alice Example removed a member from the workspace.',
         { timeout: 1_000 },

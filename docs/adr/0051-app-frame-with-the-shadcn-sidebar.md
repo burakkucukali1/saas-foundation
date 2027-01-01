@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-30
 - Amends: [0016](0016-frontend-foundation.md) (the browser asks one more route), [0025](0025-app-layout-and-viewer-preferences.md) and [0042](0042-public-pages-and-the-app-area.md) (the app area's frame), [0037](0037-billing-and-the-payment-provider-port.md) (billing has a page, and the provider returns to it), [0041](0041-shadcn-components-from-the-theme-file.md) (the frame is shadcn/ui's `Sidebar` now), [0044](0044-language-menu.md) (the menu shows flags), [0046](0046-the-system-colour-scheme-without-javascript.md) (what collapsed means; the user menu needs a script)
-- Amended by: [0054](0054-one-look-and-the-word-workspace.md) (the pages inside the frame share their parts; the app says "workspace"), docs/adr/0056 (Turkish), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (where the sidebar leads for Members and Roles)
+- Amended by: [0054](0054-one-look-and-the-word-workspace.md) (the pages inside the frame share their parts; the app says "workspace"), docs/adr/0056 (Turkish), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (where the sidebar leads for Members and Roles), [0062](0062-members-roles-and-activity-in-the-sidebar.md) (Members, Roles and Activity in the workspace group, and the permissions asked from the browser)
 
 ## Context
 

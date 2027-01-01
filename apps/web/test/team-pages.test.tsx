@@ -12,8 +12,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AuditRecords, Members, Roles } from '../src/lib/tenant-schemas.ts';
 import { OWNER, roleOf } from './support/roles.ts';
 
-// The members, roles and activity pages inside the settings of a tenant (docs/adr/0058), as the
-// server sends them: what the layout learns about the viewer decides what each page offers.
+// The members, roles and activity pages of a tenant (docs/adr/0058, 0062), as the server sends them: what the layout learns about the viewer decides what each page offers.
 
 function isMessages(value: unknown): value is AbstractIntlMessages {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -65,7 +64,7 @@ vi.mock('next-intl/server', () => ({
   getFormatter: () => Promise.resolve(createFormatter({ locale: 'en', timeZone: 'UTC' })),
 }));
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/t/north/settings/members',
+  usePathname: () => '/t/north/members',
   redirect: (to: string) => {
     throw new Error(`redirect ${to}`);
   },
@@ -93,13 +92,13 @@ vi.mock('../src/server/tenant-data.ts', () => ({
   },
 }));
 
-const { default: Layout } = await import('../src/app/(app)/t/[tenantSlug]/settings/layout.tsx');
+const { default: Layout } = await import('../src/app/(app)/t/[tenantSlug]/(team)/layout.tsx');
 const { default: MembersPage } =
-  await import('../src/app/(app)/t/[tenantSlug]/settings/members/page.tsx');
+  await import('../src/app/(app)/t/[tenantSlug]/(team)/members/page.tsx');
 const { default: RolesPage } =
-  await import('../src/app/(app)/t/[tenantSlug]/settings/roles/page.tsx');
+  await import('../src/app/(app)/t/[tenantSlug]/(team)/roles/page.tsx');
 const { default: ActivityPage } =
-  await import('../src/app/(app)/t/[tenantSlug]/settings/activity/page.tsx');
+  await import('../src/app/(app)/t/[tenantSlug]/(team)/activity/page.tsx');
 
 const north = { params: Promise.resolve({ tenantSlug: 'north' }) };
 
@@ -194,10 +193,9 @@ describe('the activity page', () => {
     ],
   };
 
-  it('says so to who may not read it, and no link leads there', async () => {
+  it('says so to who may not read it', async () => {
     const page = await html(ActivityPage(north));
     expect(page).toContain('Your role does not allow you to see the activity of this workspace.');
-    expect(page).not.toContain('href="/t/north/settings/activity"');
   });
 
   it('shows the records to who may read them', async () => {
@@ -205,7 +203,6 @@ describe('the activity page', () => {
     state.activity = joined;
     const page = await html(ActivityPage(north));
     expect(page).toContain('Alice Example joined the workspace.');
-    expect(page).toContain('href="/t/north/settings/activity"');
   });
 
   it('says that nothing has happened yet', async () => {
@@ -254,7 +251,7 @@ describe.each([
   it('leads a signed-out viewer to the login and back', async () => {
     viewer.signedIn = false;
     await expect(page(north)).rejects.toThrow(
-      `redirect /auth/login?returnTo=${encodeURIComponent(`/t/north/settings/${section}`)}`,
+      `redirect /auth/login?returnTo=${encodeURIComponent(`/t/north/${section}`)}`,
     );
   });
 

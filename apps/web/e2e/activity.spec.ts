@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { named, NORTH, signInAsAlice, SOUTH, unique } from './support.ts';
 
 const ALICE = 'Alice Example';
-const activityOf = (slug: string): string => `/t/${slug}/settings/activity`;
+const activityOf = (slug: string): string => `/t/${slug}/activity`;
 
 // The audit trail through the whole stack (docs/adr/0020): a role created and deleted through the
 // web app makes the access service publish access.role.changed.v2 (docs/adr/0036); the audit service

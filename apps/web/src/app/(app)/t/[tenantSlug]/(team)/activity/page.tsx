@@ -1,13 +1,14 @@
 import { getTranslations } from 'next-intl/server';
 import { Suspense, type ReactNode } from 'react';
+import { activityHref } from '../../../../../../lib/navigation.ts';
 import type { Tenant } from '../../../../../../lib/tenant-schemas.ts';
 import {
   memberNamesOf,
   recentActivityOf,
   reportFailure,
 } from '../../../../../../server/tenant-data.ts';
-import { SettingsPage } from '../../../../_settings/settings-frame.tsx';
-import { settingsTenant } from '../../../../_settings/viewer.ts';
+import { tenantViewer } from '../../viewer.ts';
+import { TeamPage } from '../team-page.tsx';
 import { ActivityCard, ActivityPanel } from './activity-panel.tsx';
 
 /** The latest activities, or why there are none to see. */
@@ -27,16 +28,17 @@ async function LatestActivity({ tenant }: { readonly tenant: Tenant }): Promise<
   return <ActivityPanel records={records} names={names} now={new Date()} />;
 }
 
-/** /t/{slug}/settings/activity: what happened lately, for who may read the audit records. */
+/** /t/{slug}/activity: what happened lately, for who may read the audit records. */
 export default async function TenantActivityPage({
   params,
 }: {
   readonly params: Promise<{ tenantSlug: string }>;
 }): Promise<ReactNode> {
-  const { tenant } = await settingsTenant((await params).tenantSlug, 'activity');
+  const { tenantSlug } = await params;
+  const { tenant } = await tenantViewer(tenantSlug, activityHref(tenantSlug));
   const t = await getTranslations('tenant.activity');
   return (
-    <SettingsPage section="activity">
+    <TeamPage page="activity">
       <ActivityCard>
         <Suspense
           fallback={
@@ -48,6 +50,6 @@ export default async function TenantActivityPage({
           <LatestActivity tenant={tenant} />
         </Suspense>
       </ActivityCard>
-    </SettingsPage>
+    </TeamPage>
   );
 }

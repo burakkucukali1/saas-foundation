@@ -65,6 +65,7 @@ export {
   NativeSelectOptGroup,
   NativeSelectOption,
 } from './components/native-select.tsx';
+export { Separator } from './components/separator.tsx';
 // The app's sidebar (docs/adr/0051); its sheet stays inside it until a page needs it.
 export {
   Sidebar,

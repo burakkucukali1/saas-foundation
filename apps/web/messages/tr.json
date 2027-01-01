@@ -43,7 +43,6 @@
     "groups": {
       "general": "Genel",
       "workspace": "Çalışma alanı",
-      "team": "Ekip",
       "manage": "Yönetim"
     },
     "upgrade": {
@@ -52,7 +51,8 @@
     },
     "pages": {
       "invitation": "Davet"
-    }
+    },
+    "activity": "Etkinlik"
   },
   "locales": {
     "en": "English",
@@ -425,7 +425,12 @@
         }
       }
     },
-    "description": "Plan ve üyelere bildirilenler."
+    "description": "Plan ve üyelere bildirilenler.",
+    "descriptions": {
+      "members": "Bu çalışma alanında kimler var ve kimler davetli.",
+      "roles": "Üyelerin neler yapabileceği.",
+      "activity": "Bu çalışma alanında son olanlar."
+    }
   },
   "errors": {
     "title": "Bir sorun oluştu.",
@@ -470,18 +475,12 @@
     "back": "Geri",
     "sections": {
       "general": "Genel",
-      "members": "Üyeler",
-      "roles": "Roller",
-      "activity": "Etkinlik",
       "profile": "Profil",
       "security": "Güvenlik",
       "danger-zone": "Tehlikeli bölge"
     },
     "descriptions": {
       "general": "Temel bilgiler ve uygulamanın sizin için görünümü.",
-      "members": "Bu çalışma alanında kimler var ve kimler davetli.",
-      "roles": "Üyelerin neler yapabileceği.",
-      "activity": "Bu çalışma alanında son olanlar.",
       "profile": "Bu uygulamada kim olduğunuz.",
       "security": "Nasıl oturum açtığınız.",
       "danger-zone": "Bir şeyi sonlandıran işlemler. Her biri önce onayınızı ister."

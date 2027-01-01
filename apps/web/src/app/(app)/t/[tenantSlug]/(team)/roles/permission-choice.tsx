@@ -1,8 +1,8 @@
 'use client';
 
-import { Checkbox, FieldDescription, FieldError, Label } from '@workspace/ui';
+import { Checkbox, FieldDescription, FieldError, Label, Separator } from '@workspace/ui';
 import { useTranslations } from 'next-intl';
-import { useId, type ReactNode } from 'react';
+import { Fragment, useId, type ReactNode } from 'react';
 import { byArea, toggled } from '../../../../../../lib/role-form.ts';
 import { usePermissionWords } from './use-permission-words.ts';
 
@@ -42,7 +42,7 @@ function PermissionCheckbox({
   );
 }
 
-/** What a role allows, as checkboxes grouped by area. */
+/** What a role allows, as checkboxes grouped by area, with a line between the groups. */
 export function PermissionChoice({
   permissions,
   chosen,
@@ -65,24 +65,29 @@ export function PermissionChoice({
     >
       <legend className="text-sm font-medium">{t('create.permissions')}</legend>
       <FieldDescription id={`${id}-hint`}>{t('create.permissionsHint')}</FieldDescription>
-      {byArea(permissions).map(([area, keys]) => (
-        <fieldset key={area} className="flex min-w-0 flex-col gap-2">
-          <legend className="text-sm font-medium text-muted-foreground">{words.area(area)}</legend>
-          <ul className="grid gap-3 sm:grid-cols-2">
-            {keys.map((key) => (
-              <li key={key}>
-                <PermissionCheckbox
-                  permission={key}
-                  checked={chosen.includes(key)}
-                  onChecked={(checked) => {
-                    onChosen(toggled(chosen, key, checked));
-                  }}
-                />
-              </li>
-            ))}
-          </ul>
-        </fieldset>
-      ))}
+      <div className="flex flex-col gap-6 py-2">
+        {byArea(permissions).map(([area, keys], index) => (
+          <Fragment key={area}>
+            {index > 0 && <Separator />}
+            <fieldset className="min-w-0">
+              <legend className="mb-3 text-sm font-semibold">{words.area(area)}</legend>
+              <ul className="grid gap-3 sm:grid-cols-2">
+                {keys.map((key) => (
+                  <li key={key}>
+                    <PermissionCheckbox
+                      permission={key}
+                      checked={chosen.includes(key)}
+                      onChecked={(checked) => {
+                        onChosen(toggled(chosen, key, checked));
+                      }}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </fieldset>
+          </Fragment>
+        ))}
+      </div>
       {missing && <FieldError id={`${id}-problem`}>{t('form.permissionsMissing')}</FieldError>}
     </fieldset>
   );

@@ -8,9 +8,8 @@ import { NotificationsPanel } from './notifications-panel.tsx';
 import { PlanPanel } from './plan-panel.tsx';
 import { tenantViewer } from './viewer.ts';
 
-// A tenant's overview: /t/{tenantSlug}. Its projects, billing and settings are pages below it
-// (docs/adr/0050, 0051), and its members, roles and activity are pages of the settings
-// (docs/adr/0058).
+// A tenant's overview: /t/{tenantSlug}. Its projects, members, roles, activity, billing and
+// settings are pages below it (docs/adr/0050, 0051, 0062).
 export default async function TenantPage({
   params,
 }: {

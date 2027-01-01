@@ -17,6 +17,7 @@ import {
   Boxes,
   CreditCard,
   FolderKanban,
+  History,
   House,
   KeyRound,
   LayoutDashboard,
@@ -34,9 +35,12 @@ import {
   APP_HOME,
   navigationOf,
   tenantHref,
+  type NavItem,
   type NavItemKey,
   type NavTenant,
 } from '../../lib/navigation.ts';
+import { Can } from './permissions.tsx';
+import { TenantPermissions } from './tenant-permissions.tsx';
 import { UpgradeLink } from './upgrade-link.tsx';
 
 const ICONS: Readonly<Record<NavItemKey, LucideIcon>> = {
@@ -45,9 +49,26 @@ const ICONS: Readonly<Record<NavItemKey, LucideIcon>> = {
   projects: FolderKanban,
   members: Users,
   roles: KeyRound,
+  activity: History,
   billing: CreditCard,
   settings: Settings,
 };
+
+/** A link to a page, marked when it is the one shown. */
+function NavLink({ item }: { readonly item: NavItem }): ReactNode {
+  const t = useTranslations('layout');
+  const Icon = ICONS[item.key];
+  return (
+    <SidebarMenuItem>
+      <SidebarMenuButton asChild isActive={item.current} tooltip={t(item.key)}>
+        <Link href={item.href} aria-current={item.current ? 'page' : undefined}>
+          <Icon aria-hidden="true" />
+          <span>{t(item.key)}</span>
+        </Link>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
+  );
+}
 
 /**
  * The sidebar's content (docs/adr/0051), for the column and the phone's sheet alike: the logo, the
@@ -65,6 +86,24 @@ export function AppSidebar({
   const app = useTranslations('app');
   const id = useId();
   const { tenant, groups } = navigationOf(usePathname(), tenants, signedIn);
+  const links = (
+    <SidebarContent aria-label={t('navigation')}>
+      {groups.map((group) => (
+        <SidebarGroup key={group.key} aria-labelledby={`${id}-${group.key}`}>
+          <SidebarGroupLabel id={`${id}-${group.key}`}>
+            {t(`groups.${group.key}`)}
+          </SidebarGroupLabel>
+          <SidebarMenu>
+            {group.items.map((item) => (
+              <Can key={item.key} all={item.needs === undefined ? [] : [item.needs]}>
+                <NavLink item={item} />
+              </Can>
+            ))}
+          </SidebarMenu>
+        </SidebarGroup>
+      ))}
+    </SidebarContent>
+  );
   return (
     <>
       <SidebarHeader>
@@ -104,30 +143,11 @@ export function AppSidebar({
           </div>
         )}
       </SidebarHeader>
-      <SidebarContent aria-label={t('navigation')}>
-        {groups.map((group) => (
-          <SidebarGroup key={group.key} aria-labelledby={`${id}-${group.key}`}>
-            <SidebarGroupLabel id={`${id}-${group.key}`}>
-              {t(`groups.${group.key}`)}
-            </SidebarGroupLabel>
-            <SidebarMenu>
-              {group.items.map((item) => {
-                const Icon = ICONS[item.key];
-                return (
-                  <SidebarMenuItem key={item.key}>
-                    <SidebarMenuButton asChild isActive={item.current} tooltip={t(item.key)}>
-                      <Link href={item.href} aria-current={item.current ? 'page' : undefined}>
-                        <Icon aria-hidden="true" />
-                        <span>{t(item.key)}</span>
-                      </Link>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroup>
-        ))}
-      </SidebarContent>
+      {tenant === undefined ? (
+        links
+      ) : (
+        <TenantPermissions tenantSlug={tenant.slug}>{links}</TenantPermissions>
+      )}
       {signedIn && (
         <SidebarFooter>
           {tenant !== undefined && <UpgradeLink tenantSlug={tenant.slug} />}

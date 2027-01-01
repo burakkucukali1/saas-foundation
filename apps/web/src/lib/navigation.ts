@@ -1,7 +1,8 @@
 // The sidebar's links (docs/adr/0025, 0051), as plain data so that they can be tested without a
-// browser. They link to pages that exist: the app's home, a tenant's pages, and the settings
-// (docs/adr/0050), two of whose pages, the members and the roles, have links of their own.
+// browser. They link to pages that exist: the app's home, a tenant's pages with its members, roles and
+// activity (docs/adr/0062), and the settings (docs/adr/0050).
 
+import type { Permission } from '@workspace/contracts';
 import { settingsHref, settingsSectionOf } from './settings.ts';
 
 /**
@@ -33,20 +34,34 @@ export function billingHref(slug: string): string {
   return `${tenantHref(slug)}/billing`;
 }
 
+export function membersHref(slug: string): string {
+  return `${tenantHref(slug)}/members`;
+}
+
+export function rolesHref(slug: string): string {
+  return `${tenantHref(slug)}/roles`;
+}
+
+export function activityHref(slug: string): string {
+  return `${tenantHref(slug)}/activity`;
+}
+
 export interface NavTenant {
   readonly slug: string;
   readonly name: string;
 }
 
-export type NavGroupKey = 'general' | 'workspace' | 'team' | 'manage';
+export type NavGroupKey = 'general' | 'workspace' | 'manage';
 export type NavItemKey =
-  'home' | 'overview' | 'projects' | 'members' | 'roles' | 'billing' | 'settings';
+  'home' | 'overview' | 'projects' | 'members' | 'roles' | 'activity' | 'billing' | 'settings';
 
 export interface NavItem {
   readonly key: NavItemKey;
   readonly href: string;
   /** The page shown now. */
   readonly current: boolean;
+  /** Without it there is nothing to see on the page, so the link is not shown. */
+  readonly needs?: Permission;
 }
 
 export interface NavGroup {
@@ -72,6 +87,9 @@ export type Page = NavItemKey | 'invitation';
 const TENANT_PAGES: ReadonlyMap<string, Page> = new Map([
   ['', 'overview'],
   ['projects', 'projects'],
+  ['members', 'members'],
+  ['roles', 'roles'],
+  ['activity', 'activity'],
   ['billing', 'billing'],
   ['settings', 'settings'],
 ]);
@@ -79,9 +97,7 @@ const TENANT_PAGES: ReadonlyMap<string, Page> = new Map([
 export function pageOf(pathname: string): Page | undefined {
   if (pathname === APP_HOME) return 'home';
   if (pathname === '/invitations/accept') return 'invitation';
-  const section = settingsSectionOf(pathname);
-  if (section === 'members' || section === 'roles') return section;
-  if (section !== undefined) return 'settings';
+  if (settingsSectionOf(pathname) !== undefined) return 'settings';
   const below = TENANT_PATH.exec(pathname);
   return below === null ? undefined : TENANT_PAGES.get(below[2] ?? '');
 }
@@ -114,13 +130,12 @@ export function navigationOf(
       { key: 'general', items: [home] },
       {
         key: 'workspace',
-        items: [link('overview', tenantHref(slug)), link('projects', projectsHref(slug))],
-      },
-      {
-        key: 'team',
         items: [
-          link('members', settingsHref({ tenantSlug: slug }, 'members')),
-          link('roles', settingsHref({ tenantSlug: slug }, 'roles')),
+          link('overview', tenantHref(slug)),
+          link('projects', projectsHref(slug)),
+          link('members', membersHref(slug)),
+          link('roles', rolesHref(slug)),
+          { ...link('activity', activityHref(slug)), needs: 'audit.records.read' },
         ],
       },
       {

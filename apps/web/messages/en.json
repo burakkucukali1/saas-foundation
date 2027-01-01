@@ -43,7 +43,6 @@
     "groups": {
       "general": "General",
       "workspace": "Workspace",
-      "team": "Team",
       "manage": "Manage"
     },
     "upgrade": {
@@ -52,7 +51,8 @@
     },
     "pages": {
       "invitation": "Invitation"
-    }
+    },
+    "activity": "Activity"
   },
   "locales": {
     "en": "English",
@@ -425,7 +425,12 @@
         }
       }
     },
-    "description": "The plan, and what the members are told."
+    "description": "The plan, and what the members are told.",
+    "descriptions": {
+      "members": "Who belongs to this workspace, and who is invited.",
+      "roles": "What the members may do.",
+      "activity": "What happened in this workspace lately."
+    }
   },
   "errors": {
     "title": "Something went wrong.",
@@ -470,18 +475,12 @@
     "back": "Back",
     "sections": {
       "general": "General",
-      "members": "Members",
-      "roles": "Roles",
-      "activity": "Activity",
       "profile": "Profile",
       "security": "Security",
       "danger-zone": "Danger zone"
     },
     "descriptions": {
       "general": "The basics, and how the app looks for you.",
-      "members": "Who belongs to this workspace, and who is invited.",
-      "roles": "What the members may do.",
-      "activity": "What happened in this workspace lately.",
       "profile": "Who you are in this app.",
       "security": "How you sign in.",
       "danger-zone": "Actions that end something. Each asks you to confirm."

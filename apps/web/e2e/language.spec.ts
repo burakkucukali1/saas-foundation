@@ -110,7 +110,7 @@ test('Turkish reaches the public page, the login page, the app area and its date
   await page.goto(`/t/${NORTH.slug}`);
   await expect(sidebar(page).getByRole('button', { name: 'Oturumu kapat' })).toBeVisible();
   await expect(page.getByLabel('Çalışma alanını değiştir')).toBeVisible();
-  await page.goto(`/t/${NORTH.slug}/settings/members`);
+  await page.goto(`/t/${NORTH.slug}/members`);
   const months = /\d{1,2} (Oca|Şub|Mar|Nis|May|Haz|Tem|Ağu|Eyl|Eki|Kas|Ara) \d{4}/;
   await expect(page.getByText(/^Katılma tarihi: /).first()).toHaveText(months);
 });

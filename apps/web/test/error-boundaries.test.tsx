@@ -77,7 +77,14 @@ async function boundaryOf(frame: string): Promise<ComponentType<BoundaryProps>> 
   return module.default;
 }
 
-const FRAMES = ['', '(app)', '(app)/account', '(app)/t/[tenantSlug]/settings', '(public)'];
+const FRAMES = [
+  '',
+  '(app)',
+  '(app)/account',
+  '(app)/t/[tenantSlug]/(team)',
+  '(app)/t/[tenantSlug]/settings',
+  '(public)',
+];
 
 // Imported once before the tests: a cold import on a busy machine takes longer than a test may.
 // One after the other, the root first. This file asks for the root's error.tsx by its full path and

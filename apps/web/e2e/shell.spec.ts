@@ -86,23 +86,25 @@ test('the sidebar names the workspace, groups its pages and marks the one shown,
   await expect(column.getByTestId('workspace-name')).toHaveText(NORTH.name);
   await expect(column.locator('[data-slot="avatar"]')).toHaveText('N');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  await expect(nav.getByRole('heading')).toHaveText(['General', 'Workspace', 'Team', 'Manage']);
+  await expect(nav.getByRole('heading')).toHaveText(['General', 'Workspace', 'Manage']);
   await expect(nav.getByRole('link')).toHaveText([
     'Home',
     'Overview',
     'Projects',
     'Members',
     'Roles',
+    'Activity',
     'Billing',
     'Settings',
   ]);
-  await expect(nav.getByRole('link').locator('svg')).toHaveCount(7);
+  await expect(nav.getByRole('link').locator('svg')).toHaveCount(8);
 
   const title = page.getByRole('banner').getByTestId('page-title');
   const pages = [
     ['Projects', '/projects'],
-    ['Members', '/settings/members'],
-    ['Roles', '/settings/roles'],
+    ['Members', '/members'],
+    ['Roles', '/roles'],
+    ['Activity', '/activity'],
     ['Billing', '/billing'],
     ['Settings', '/settings/general'],
     ['Overview', ''],
@@ -209,7 +211,7 @@ test('on a phone the sidebar is a sheet: it traps the focus, and closes by key, 
   await expect(sheet).toBeHidden();
   await expect(menu).toBeFocused();
 
-  // Pages, one of them in the settings, and another workspace.
+  // Pages, and another workspace. The page shown is marked here too.
   await menu.click();
   await sheet.getByRole('link', { name: 'Projects' }).click();
   await expect(page.getByTestId('projects-empty')).toBeVisible();
@@ -222,7 +224,22 @@ test('on a phone the sidebar is a sheet: it traps the focus, and closes by key, 
   await sheet.getByRole('link', { name: 'Members' }).click();
   await expect(sheet).toBeHidden();
   await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
+  for (const [from, to] of [
+    ['Members', 'Roles'],
+    ['Roles', 'Activity'],
+  ] as const) {
+    await menu.click();
+    await expect(sheet.locator('[aria-current="page"]')).toHaveText([from]);
+    await sheet.getByRole('link', { name: to }).click();
+    await expect(sheet).toBeHidden();
+    await expect(page.getByRole('heading', { level: 1, name: to })).toBeVisible();
+  }
   await menu.click();
+  await expect(sheet.locator('[aria-current="page"]')).toHaveText(['Activity']);
+  await expect(sheet.locator('[aria-current="page"]')).not.toHaveCSS(
+    'background-color',
+    'rgba(0, 0, 0, 0)',
+  );
   await sheet.getByRole('combobox', { name: 'Switch workspace' }).selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(sheet).toBeHidden();
@@ -330,21 +347,32 @@ test('the skip link leads past the sidebar and the header', async ({ page }) => 
   await expect(page.locator('#content')).toBeFocused();
 });
 
-test("another tenant's projects and billing are not found, and visitors sign in first", async ({
+test("another tenant's pages and permissions are not found, and visitors sign in first", async ({
   page,
+  request,
   baseURL,
 }) => {
-  for (const path of ['projects', 'billing']) {
+  const pages = ['projects', 'members', 'roles', 'activity', 'billing'];
+  for (const path of pages) {
     const answer = await page.request.get(`/t/${WEST.slug}/${path}`, { maxRedirects: 0 });
     expect(answer.status(), path).toBe(303);
   }
   await signInAs(page, 'alice', `/t/${NORTH.slug}/projects`);
   await expect(page).toHaveURL(`${String(baseURL)}/t/${NORTH.slug}/projects`);
   await expect(page.getByTestId('projects-empty')).toContainText('No projects yet');
-  for (const path of ['projects', 'billing']) {
+  for (const path of pages) {
     expect((await page.goto(`/t/${WEST.slug}/${path}`))?.status(), path).toBe(404);
     await expect(page.locator('body')).not.toContainText(WEST.name);
   }
+  const permissions = (slug: string): string => `/api/tenants/${slug}/permissions`;
+  expect((await page.request.get(permissions(NORTH.slug))).status()).toBe(200);
+  const foreign = await page.request.get(permissions(WEST.slug));
+  expect(foreign.status()).toBe(404);
+  // As for a tenant that does not exist.
+  expect(await foreign.text()).toBe(
+    await (await page.request.get(permissions('no-such-tenant'))).text(),
+  );
+  expect((await request.get(permissions(NORTH.slug))).status()).toBe(401);
 });
 
 for (const mode of ['light', 'dark'] as const) {
@@ -354,12 +382,14 @@ for (const mode of ['light', 'dark'] as const) {
     test('the frame and its pages pass axe and fit a phone, in every language', async ({
       page,
     }) => {
-      // Twenty-four views, each with axe.
-      test.setTimeout(180_000);
+      // Forty-two views, each with axe.
+      test.setTimeout(240_000);
       await signInAsAlice(page, '/app');
       await expect(page.getByTestId('tenant-list')).toBeVisible();
       const desktop = page.viewportSize() ?? PHONE;
-      const paths = ['/app', `/t/${NORTH.slug}`, `/t/${NORTH.slug}/projects`];
+      const tenant = `/t/${NORTH.slug}`;
+      const team = ['members', 'roles', 'activity'].map((name) => `${tenant}/${name}`);
+      const paths = ['/app', tenant, `${tenant}/projects`, ...team];
       for (const [word, language, next, nextCode] of [
         ['Language', 'en', 'Türkçe', 'tr'],
         ['Dil', 'tr', 'Deutsch', 'de'],
@@ -373,6 +403,24 @@ for (const mode of ['light', 'dark'] as const) {
           // North can buy a plan: the button comes with an answer of its own.
           if (path !== '/app') {
             await expect(sidebar(page).getByTestId('upgrade')).toBeVisible();
+            await expect(sidebar(page).locator(`a[href="${tenant}/activity"]`)).toBeVisible();
+          }
+          if (team.includes(path)) {
+            // The link of the page shown stands out by its background, and no other does.
+            const links = sidebar(page).locator('[data-slot="sidebar-content"] a');
+            const clear = 'rgba(0, 0, 0, 0)';
+            await page.mouse.move(page.viewportSize()?.width ?? 0, 0);
+            await expect(links.and(page.locator('[aria-current="page"]'))).toHaveAttribute(
+              'href',
+              path,
+            );
+            await expect(links.and(page.locator('[aria-current="page"]'))).not.toHaveCSS(
+              'background-color',
+              clear,
+            );
+            for (const link of await links.and(page.locator(':not([aria-current])')).all()) {
+              await expect(link).toHaveCSS('background-color', clear);
+            }
           }
           await expectAccessible(page, `${path} ${language}`);
           await page.setViewportSize(PHONE);
