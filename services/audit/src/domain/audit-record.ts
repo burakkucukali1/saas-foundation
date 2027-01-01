@@ -9,9 +9,9 @@ export interface AuditRecord {
   /** The subject (user) the event is about, when it names one. */
   readonly subject: string | undefined;
   readonly correlationId: string;
-  /** When the publisher says it happened. */
+  /** When the publisher says it happened; the order of a tenant's records. */
   readonly occurredAt: Date;
-  /** When the audit service recorded it; the order of a tenant's records. */
+  /** When the audit service recorded it. */
   readonly recordedAt: Date;
   /** The event's payload, as its contract version parsed it. */
   readonly payload: Readonly<Record<string, unknown>>;
@@ -19,7 +19,7 @@ export interface AuditRecord {
 
 /** Where a page of records starts: after (older than) this record. */
 export interface RecordPosition {
-  readonly recordedAt: Date;
+  readonly occurredAt: Date;
   readonly id: string;
 }
 
@@ -35,14 +35,15 @@ export function sourceOf(type: string): string {
 }
 
 /**
- * Newest first: by recording time, then by id. This is the order the PostgreSQL adapter reads in
- * (its index, with uuids compared as lowercase hex, as stored); other adapters must keep it.
+ * Newest first: by the time the event happened, then by its id, so the order never depends on which
+ * event was handled first (docs/adr/0063). This is the order the PostgreSQL adapter reads in (its
+ * index, with uuids compared as lowercase hex, as stored); other adapters must keep it.
  */
 export function isOlder(record: RecordPosition, than: RecordPosition): boolean {
-  const difference = record.recordedAt.getTime() - than.recordedAt.getTime();
+  const difference = record.occurredAt.getTime() - than.occurredAt.getTime();
   return difference < 0 || (difference === 0 && record.id < than.id);
 }
 
 export function positionOf(record: AuditRecord): RecordPosition {
-  return { recordedAt: record.recordedAt, id: record.id };
+  return { occurredAt: record.occurredAt, id: record.id };
 }

@@ -80,6 +80,7 @@ Read in this order if you are new to the repository:
 | [0060](adr/0060-role-names-and-permission-labels-in-every-language.md)      | A role's key and names per language; labels for permissions                           |
 | [0061](adr/0061-an-activity-page-that-says-who-did-what.md)                 | Who did what, in sentences, on the activity page                                      |
 | [0062](adr/0062-members-roles-and-activity-in-the-sidebar.md)               | Members, Roles and Activity in the sidebar, not in the settings                       |
+| [0063](adr/0063-audit-records-in-the-order-of-the-events.md)                | Audit records are read by when the events happened                                    |
 
 ## History
 

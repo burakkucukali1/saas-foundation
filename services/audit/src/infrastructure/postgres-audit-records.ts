@@ -53,24 +53,24 @@ export function postgresAuditAppender(client: pg.ClientBase, tenantId: string): 
   };
 }
 
+const SELECT_RECORDS = `SELECT event_id, event_type, subject, correlation_id, occurred_at,
+       recorded_at, payload FROM audit_records`;
+const NEWEST_FIRST = 'ORDER BY occurred_at DESC, event_id DESC';
+/** The newest records of a tenant ($1). Exported so that a test can check the plan of this text. */
+export const FIRST_PAGE_SQL = `${SELECT_RECORDS}
+  WHERE tenant_id = $1 ${NEWEST_FIRST} LIMIT $2`;
+/** The records after a cursor ($2, $3), which must stay a row comparison to use the index. */
+export const NEXT_PAGE_SQL = `${SELECT_RECORDS}
+  WHERE tenant_id = $1 AND (occurred_at, event_id) < ($2, $3) ${NEWEST_FIRST} LIMIT $4`;
+
 /** Reads through the app role. */
 export function postgresAuditReader(pool: pg.Pool): AuditReader {
   return {
     async read(tenantId, { limit, before }) {
       const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
         before === undefined
-          ? client.query<RecordRow>(
-              `SELECT event_id, event_type, subject, correlation_id, occurred_at, recorded_at, payload
-                 FROM audit_records WHERE tenant_id = $1
-                ORDER BY recorded_at DESC, event_id DESC LIMIT $2`,
-              [tenantId, limit],
-            )
-          : client.query<RecordRow>(
-              `SELECT event_id, event_type, subject, correlation_id, occurred_at, recorded_at, payload
-                 FROM audit_records WHERE tenant_id = $1 AND (recorded_at, event_id) < ($2, $3)
-                ORDER BY recorded_at DESC, event_id DESC LIMIT $4`,
-              [tenantId, before.recordedAt, before.id, limit],
-            ),
+          ? client.query<RecordRow>(FIRST_PAGE_SQL, [tenantId, limit])
+          : client.query<RecordRow>(NEXT_PAGE_SQL, [tenantId, before.occurredAt, before.id, limit]),
       );
       return rows.map(toRecord);
     },

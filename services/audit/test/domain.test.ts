@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { isOlder, sourceOf } from '../src/domain/audit-record.ts';
 
-const at = (iso: string, id: string) => ({ recordedAt: new Date(iso), id });
+const at = (iso: string, id: string) => ({ occurredAt: new Date(iso), id });
 const A = '00000000-0000-4000-8000-00000000000a';
 const B = '00000000-0000-4000-8000-00000000000b';
 
@@ -16,7 +16,7 @@ describe('the source of an event', () => {
 });
 
 describe('the order of records, newest first', () => {
-  it('puts an earlier recording after a later one', () => {
+  it('puts an earlier event after a later one', () => {
     expect(isOlder(at('2026-12-15T10:00:00.000Z', B), at('2026-12-15T10:00:00.001Z', A))).toBe(
       true,
     );
@@ -25,7 +25,7 @@ describe('the order of records, newest first', () => {
     );
   });
 
-  it('breaks a tie of recording times by id, as the database index does', () => {
+  it('breaks a tie by id, as the database index does', () => {
     expect(isOlder(at('2026-12-15T10:00:00.000Z', A), at('2026-12-15T10:00:00.000Z', B))).toBe(
       true,
     );

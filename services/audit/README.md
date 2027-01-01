@@ -36,9 +36,9 @@ The integration tests check each safeguard, and the check. Retention is not deci
 | ------------------------------------------------------ | -------------------- |
 | `GET /tenants/{tenantId}/audit-records?limit=&cursor=` | `audit.records.read` |
 
-- Records come newest first, by the time they were recorded, then by event id.
+- Records come newest first, by the time their event happened (`occurredAt`), then by event id, whichever was recorded first (docs/adr/0063).
 - `limit` is 1–100 (default 50).
-- `nextCursor` is opaque; pass it as `cursor` for the next, older page. The last page has none, and a cursor this service did not make is a 400.
+- `nextCursor` is opaque; pass it as `cursor` for the next, older page. The last page has none, and a cursor this service did not make, or made by an older order, is a 400.
 - There is no operation that writes, changes or removes a record.
 - Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on `audit.records.read` in the tenant of the path. Decisions are cached briefly and forgotten through the access service's events (`@workspace/authz`).
 

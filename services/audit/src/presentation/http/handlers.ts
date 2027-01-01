@@ -6,12 +6,12 @@ import { PageSizeError, type AuditUseCases } from '../../application/audit.ts';
 import { sourceOf, type AuditRecord, type RecordPosition } from '../../domain/audit-record.ts';
 import type { auditOperations, auditRecordSchema } from './operations.ts';
 
-// Milliseconds exactly, as encodeCursor writes them and the database stores recording times.
-const cursorSchema = z.strictObject({ recordedAt: z.iso.datetime({ precision: 3 }), id: z.uuid() });
+// Milliseconds exactly, as encodeCursor writes them and the database stores the events' times.
+const cursorSchema = z.strictObject({ occurredAt: z.iso.datetime({ precision: 3 }), id: z.uuid() });
 
 /** The cursor of a position: base64url of JSON, opaque to clients (they only hand it back). */
 export function encodeCursor(position: RecordPosition): string {
-  const json = JSON.stringify({ recordedAt: position.recordedAt.toISOString(), id: position.id });
+  const json = JSON.stringify({ occurredAt: position.occurredAt.toISOString(), id: position.id });
   return Buffer.from(json, 'utf8').toString('base64url');
 }
 
@@ -25,7 +25,7 @@ export function decodeCursor(cursor: string): RecordPosition {
   }
   const parsed = cursorSchema.safeParse(json);
   if (!parsed.success) throw new HttpProblem(400, { detail: 'The cursor is not valid.' });
-  return { recordedAt: new Date(parsed.data.recordedAt), id: parsed.data.id };
+  return { occurredAt: new Date(parsed.data.occurredAt), id: parsed.data.id };
 }
 
 function toJson(record: AuditRecord): z.input<typeof auditRecordSchema> {
