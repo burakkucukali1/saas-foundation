@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0036 (role changes are recorded by version 2, version 1 acknowledged only), docs/adr/0038 (every operator action is recorded: `tenancy.operator.acted.v1`, `entitlement.operator.acted.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (the latest records have a page of their own), [0062](0062-members-roles-and-activity-in-the-sidebar.md) (in the sidebar, not in the settings), [0061](0061-an-activity-page-that-says-who-did-what.md) (events about roles and members name who acted; the activity page has sentences)
+- Amended by: docs/adr/0036 (role changes are recorded by version 2, version 1 acknowledged only), docs/adr/0038 (every operator action is recorded: `tenancy.operator.acted.v1`, `entitlement.operator.acted.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (the latest records have a page of their own), [0062](0062-members-roles-and-activity-in-the-sidebar.md) (in the sidebar, not in the settings), [0061](0061-an-activity-page-that-says-who-did-what.md) (events about roles and members name who acted; the activity page has sentences), [0063](0063-audit-records-in-the-order-of-the-events.md) (the order is by when the event happened, no longer by recording time; the cursor and the index follow)
 
 ## Context
 
@@ -62,10 +62,10 @@ The owner asked for an audit service built from the service template and fed by 
 
 ### Read API with a cursor
 
-- `GET /tenants/{tenantId}/audit-records?limit=&cursor=` needs `audit.records.read`. It returns newest first, by `recorded_at` then `event_id`, with an index of the same order.
+- `GET /tenants/{tenantId}/audit-records?limit=&cursor=` needs `audit.records.read`. It returns newest first, by `recorded_at` then `event_id`, with an index of the same order (since docs/adr/0063: by `occurred_at` then `event_id`).
 - `recorded_at` is the statement's time truncated to milliseconds, the precision of JavaScript dates, set by the database on every insert. A cursor made from a record therefore matches the database value exactly. A cursor with more digits is refused.
 - The keyset query is an index condition on the read index; an integration test checks the plan.
-- The cursor is base64url JSON of `(recordedAt, id)`, opaque to clients and checked with Zod: a cursor this service did not make is a 400. Recommended over a global sequence number, which would leak the activity of other tenants through its gaps.
+- The cursor is base64url JSON of `(recordedAt, id)` (since docs/adr/0063: `(occurredAt, id)`), opaque to clients and checked with Zod: a cursor this service did not make is a 400. Recommended over a global sequence number, which would leak the activity of other tenants through its gaps.
 - `limit` is 1 to 100 (default 50). The service reads one more record than asked, to tell whether there is a next page without counting.
 - There is no operation that writes, changes or removes a record.
 
@@ -74,7 +74,7 @@ The owner asked for an audit service built from the service template and fed by 
 - The tenant page shows the ten latest records in an Activity panel, rendered on the server, through the new required `AUDIT_URL`.
 - Labels come from messages per type (`tenant.activity.events.<service>-<entity>-<fact>`); a type without a label shows its own name. The most telling payload field is shown next to the label, read defensively.
 - A 403 hides the panel, and any other failure says the activity could not be loaded (`panelState`, shared with the plan panel).
-- The panel shows when each event happened (`occurredAt`), in the order the records were recorded. With consumer lag the times shown can be slightly out of order.
+- The panel shows when each event happened (`occurredAt`), in the order the records were recorded. With consumer lag the times shown can be slightly out of order (since docs/adr/0063: in the order the events happened).
 - Times are shown in UTC and labelled so: the server does not know the browser's time zone, so next-intl's `timeZone` is now `UTC` for the whole app. This extends the i18n setup of ADR 0016.
 
 ## Consequences
@@ -87,7 +87,7 @@ Known limitations, recorded and deferred:
 - **No actor.** Events say what happened, not who did it. The correlation id links a record to the request's logs and trace (ADR 0017), which name the user only as long as logs are kept. An `actor` needs a new envelope field set from the request context, and every service's outbox and consumer to carry it. The strict envelope makes that a coordinated contract change.
 - **Facts are as coarse as the events.** The events were designed for cache invalidation and sagas. Creating a role publishes nothing, and `access.assignments.changed.v1` names the subject but not the role. Richer audit facts are new event versions of their owning services.
 - **No retention or erasure.** Records are kept forever. Subjects are Keycloak ids (pseudonymous), but erasure requests will need a design, such as redacting subjects by a reviewed migration. Retention or purge will be a migration that says so, together with a decision on partitioning by time.
-- **Order is by recording time.** Events handled at the same time (the consumer takes several) can commit out of their `recorded_at` order. A record that commits after a reader has paged past its position shows up only on a fresh first page. That is acceptable for a human-read trail; an export would read by time window instead.
+- **Order is by recording time** (since docs/adr/0063: by the event's own time, with the limits named there). Events handled at the same time (the consumer takes several) can commit out of their `recorded_at` order. A record that commits after a reader has paged past its position shows up only on a fresh first page. That is acceptable for a human-read trail; an export would read by time window instead.
 - **A dead-lettered event is a lasting gap.** An event whose payload does not match its contract goes to `audit.events.dlq`. ADR 0012 makes replays from a dead-letter queue untrusted on purpose (their publisher is empty), so there is no sanctioned way to record it later. The "Dead letters waiting" alert is the signal. A reviewed path that adds such a record afterwards, run by an operator, is deferred.
 - **A compromised service can take another event's id.** Every service may read the `events` exchange. One that is compromised could publish its own, valid event with the id of another service's event in the same tenant. If it arrives first, the inbox (keyed by consumer and message id, ADR 0012) skips the genuine event as a duplicate. The fix belongs in `@workspace/messaging`, for every consumer: key the inbox on the event type too, or refuse a duplicate whose type differs. It is deferred to a messaging change of its own.
 - **The owner can still change history.** See above: the checks make a lifted safeguard visible, but a migration that changes records and restores the safeguards afterwards would go unnoticed. A hash chain per tenant, or digests kept outside the service, is deferred.

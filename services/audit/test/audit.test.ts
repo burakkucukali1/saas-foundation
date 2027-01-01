@@ -6,9 +6,12 @@ const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
 
 let now = 0;
-// Each recording a millisecond after the one before; set `now` back to record a tie.
+// Each recording a millisecond after the one before.
 const store = inMemoryAuditRecords(() => new Date(Date.UTC(2026, 11, 15, 10) + now++));
 const audit = auditUseCases({ reader: store.reader });
+
+/** When fact n happened: a millisecond after the one before. */
+const at = (n: number): Date => new Date(Date.UTC(2026, 11, 15, 9) + n);
 
 function fact(n: number, overrides: Partial<ReceivedFact> = {}): ReceivedFact {
   return {
@@ -16,7 +19,7 @@ function fact(n: number, overrides: Partial<ReceivedFact> = {}): ReceivedFact {
     type: 'access.role.changed.v1',
     subject: undefined,
     correlationId: `req-${String(n)}`,
-    occurredAt: new Date('2026-12-15T09:00:00.000Z'),
+    occurredAt: at(n),
     payload: { roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
     ...overrides,
   };
@@ -69,6 +72,20 @@ describe('listing records', () => {
     expect(last.next).toBeUndefined();
   });
 
+  // The ids are against the order of the times, so that only the times can put these in order.
+  it.each([
+    ['the earlier one recorded first', [2, 1]],
+    ['the later one recorded first', [1, 2]],
+  ])('lists two events a millisecond apart by when they happened, %s', async (_case, order) => {
+    const facts = [fact(1, { occurredAt: at(1) }), fact(2, { occurredAt: at(0) })];
+    for (const n of order) {
+      const next = facts[n - 1];
+      if (next !== undefined) await audit.record(store.appender(TENANT), next);
+    }
+    const { records } = await audit.listRecords(TENANT, {});
+    expect(records.map((record) => record.correlationId)).toEqual(['req-1', 'req-2']);
+  });
+
   it('has no next page when the records fill the page exactly', async () => {
     await recordAll(2);
     const page = await audit.listRecords(TENANT, { limit: 2 });
@@ -76,10 +93,9 @@ describe('listing records', () => {
     expect(page.next).toBeUndefined();
   });
 
-  it('pages through records recorded in the same millisecond without losing one', async () => {
-    for (let n = 1; n <= 3; n += 1) {
-      now = 0;
-      await audit.record(store.appender(TENANT), fact(n));
+  it('pages through events of the same millisecond without losing one', async () => {
+    for (const n of [2, 3, 1]) {
+      await audit.record(store.appender(TENANT), fact(n, { occurredAt: at(0) }));
     }
     const first = await audit.listRecords(TENANT, { limit: 2 });
     const rest = await audit.listRecords(TENANT, {

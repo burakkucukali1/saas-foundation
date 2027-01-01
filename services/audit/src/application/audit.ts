@@ -24,7 +24,7 @@ export interface RecordPage {
   readonly next: RecordPosition | undefined;
 }
 
-/** Port: reads a tenant's audit records, newest first. */
+/** Port: reads a tenant's audit records, newest first by when they happened (`isOlder`). */
 export interface AuditReader {
   /** Up to `limit` records older than `before` (all records when undefined), newest first. */
   read(

@@ -129,16 +129,43 @@ describe('audit records over HTTP', () => {
     expect(seen).toEqual(['req-5', 'req-4', 'req-3', 'req-2', 'req-1']);
   });
 
+  it('pages by when the events happened, to the millisecond, not by recording or id', async () => {
+    // Recorded in the order 2, 3, 1; the ids run against the times.
+    for (const n of [2, 3, 1]) {
+      await store.appender(TENANT).append({
+        id: `00000000-0000-4000-8000-00000000000${String(9 - n)}`,
+        type: 'tenancy.member.added.v1',
+        subject: 'user-a',
+        correlationId: `req-${String(n)}`,
+        occurredAt: new Date(`2026-12-15T09:00:00.00${String(n)}Z`),
+        payload: {},
+      });
+    }
+    const seen: string[] = [];
+    let query = '?limit=1';
+    for (let pages = 0; pages < 5; pages += 1) {
+      const page = (await (await list(query)).json()) as Page;
+      seen.push(...page.items.map((item) => item.correlationId));
+      if (page.nextCursor === undefined) break;
+      query = `?limit=1&cursor=${page.nextCursor}`;
+    }
+    expect(seen).toEqual(['req-3', 'req-2', 'req-1']);
+  });
+
   it.each([
     ['not base64url', '?cursor=***'],
     ['not JSON', `?cursor=${Buffer.from('plain').toString('base64url')}`],
     [
       'not a position',
-      `?cursor=${Buffer.from(JSON.stringify({ recordedAt: 'yesterday', id: 'x' })).toString('base64url')}`,
+      `?cursor=${Buffer.from(JSON.stringify({ occurredAt: 'yesterday', id: 'x' })).toString('base64url')}`,
     ],
     [
       'a time more precise than a cursor of this service',
-      `?cursor=${Buffer.from(JSON.stringify({ recordedAt: '2026-12-15T10:00:00.000001Z', id: '00000000-0000-4000-8000-000000000001' })).toString('base64url')}`,
+      `?cursor=${Buffer.from(JSON.stringify({ occurredAt: '2026-12-15T09:00:00.000001Z', id: '00000000-0000-4000-8000-000000000001' })).toString('base64url')}`,
+    ],
+    [
+      'a cursor by recording time, as made before docs/adr/0063',
+      `?cursor=${Buffer.from(JSON.stringify({ recordedAt: '2026-12-15T10:00:00.001Z', id: '00000000-0000-4000-8000-000000000001' })).toString('base64url')}`,
     ],
     ['too small a page', '?limit=0'],
     ['too large a page', '?limit=101'],
@@ -159,7 +186,7 @@ describe('audit records over HTTP', () => {
   it('accepts a cursor it made, also of a record that is not there', async () => {
     await record(3);
     const cursor = encodeCursor({
-      recordedAt: new Date('2026-12-15T10:00:00.002Z'),
+      occurredAt: new Date('2026-12-15T09:00:00.000Z'),
       id: '00000000-0000-4000-8000-000000000003',
     });
     const page = (await (await list(`?cursor=${cursor}`)).json()) as Page;

@@ -195,6 +195,23 @@ describe('the audited events', () => {
     expect(store.records.get(TENANT)?.[0]?.id).toBe('0e0e0e0e-0000-4000-8000-00000000000e');
   });
 
+  it('records the time of an event to the millisecond, as the database demands', async () => {
+    await handlers[ACCESS_EVENTS.assignmentsChanged]?.process(
+      {
+        id: '0e0e0e0e-0000-4000-8000-00000000000f',
+        type: ACCESS_EVENTS.assignmentsChanged,
+        tenantId: TENANT,
+        correlationId: 'req-audit-4',
+        occurredAt: '2026-12-15T09:59:59.123456Z',
+        payload: { subject: 'user-b' },
+      },
+      context,
+    );
+    expect(store.records.get(TENANT)?.[0]?.occurredAt).toEqual(
+      new Date('2026-12-15T09:59:59.123Z'),
+    );
+  });
+
   it('records a redelivered event once', async () => {
     const handler = handlers[ACCESS_EVENTS.assignmentsChanged];
     const event = {

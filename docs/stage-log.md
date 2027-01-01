@@ -3340,3 +3340,37 @@ Small corrections after Stages 56 to 62: the three points of the user's task, no
 
 - Without JavaScript the sidebar has no link to Activity; its address works.
 - The browser's query cache is kept per workspace, not per user. If someone else signs in in another tab, a tab left open can show the first user's links for up to five minutes, or until it loads again. The pages and services check the new user, so only the link is wrong. The same held for the upgrade button before.
+
+## Stage 64: the activity in the order things happened (2027-01-02)
+
+The CI run on `main` after Stage 63 was red: in one browser test "created the role" stood above "deleted the role".
+
+**Cause**
+
+- The audit service listed records by the time it recorded them. It handles several events at once, so two that come shortly after each other could be recorded in either order. This was so before Stage 63.
+
+**What changed**
+
+- Records are listed by the event's own time, newest first, then by event id: in the query, the cursor of the pages, the domain and the index.
+- A migration adds the index for the new order, drops the old one, and has the database refuse event times finer than a millisecond. The service does not start without that check.
+- The read API is the only place that lists the records. The activity page shows its order unchanged, and no command line reads them.
+
+**Decisions** ([ADR 0063](adr/0063-audit-records-in-the-order-of-the-events.md))
+
+- Events have no sequence number, and their ids are random. Two events of the same millisecond therefore always come in the same order, but not in a meaningful one.
+- A page cursor made before the change is refused (400).
+
+**Checks**
+
+- `activity.spec.ts`, unchanged, 25 times in a row: 25 passed.
+- Two events a millisecond apart and in the same one, recorded in both orders, against a real PostgreSQL. With the old order put back, these tests fail.
+- `pnpm verify`, `pnpm test:integration`, `pnpm web:e2e` (94 tests) and `pnpm copy:drill`: green.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: the start-up check did not cover the new database check; the migration kept readers out longer than needed, and its note for large tables was wrong; the index test checked a copy of the query; the HTTP and consumer tests did not check milliseconds; ADR 0020 still described the old order.
+
+**Deferred**
+
+- An event dated into the future stays on top until then, and one beyond the year 9999 makes the activity page fail. Only a compromised service, or one with a very wrong clock, could send one. A limit needs a decision, because refusing an event loses an audit fact.

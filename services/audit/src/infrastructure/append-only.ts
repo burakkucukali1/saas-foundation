@@ -38,10 +38,15 @@ const REQUIRED_TRIGGERS = {
   },
 } as const;
 
-/** The CHECK that keeps recording times to the millisecond, also without the stamp trigger. */
-const REQUIRED_CHECK = {
-  name: 'audit_records_recorded_ms',
-  definition: "CHECK ((recorded_at = date_trunc('milliseconds'::text, recorded_at)))",
+/**
+ * The CHECKs that keep times to the millisecond: the recording time also without the stamp trigger,
+ * and the event's time because the cursor of the pages carries no more (docs/adr/0063).
+ */
+const REQUIRED_CHECKS = {
+  audit_records_recorded_ms:
+    "CHECK ((recorded_at = date_trunc('milliseconds'::text, recorded_at)))",
+  audit_records_occurred_ms:
+    "CHECK ((occurred_at = date_trunc('milliseconds'::text, occurred_at)))",
 } as const;
 
 /** What breaks append-only for the current role; empty when it holds. */
@@ -90,14 +95,20 @@ export async function appendOnlyProblems(pool: Pick<pg.Pool, 'query'>): Promise<
   );
   if (replication[0]?.held === true) problems.push('the role may set session_replication_role');
 
-  const { rows: checks } = await pool.query<{ definition: string; validated: boolean }>(
-    `SELECT pg_get_constraintdef(oid) AS definition, convalidated AS validated
-       FROM pg_constraint WHERE conrelid = $1::regclass AND conname = $2`,
-    [TABLE, REQUIRED_CHECK.name],
+  const { rows: checks } = await pool.query<{
+    name: string;
+    definition: string;
+    validated: boolean;
+  }>(
+    `SELECT conname AS name, pg_get_constraintdef(oid) AS definition, convalidated AS validated
+       FROM pg_constraint WHERE conrelid = $1::regclass AND conname = ANY($2::text[])`,
+    [TABLE, Object.keys(REQUIRED_CHECKS)],
   );
-  const [check] = checks;
-  if (check?.definition !== REQUIRED_CHECK.definition || !check.validated) {
-    problems.push(`constraint ${REQUIRED_CHECK.name} is missing or changed`);
+  for (const [name, definition] of Object.entries(REQUIRED_CHECKS)) {
+    const found = checks.find((check) => check.name === name);
+    if (found?.definition !== definition || !found.validated) {
+      problems.push(`constraint ${name} is missing or changed`);
+    }
   }
   return problems;
 }

@@ -14,6 +14,8 @@ import { auditUseCases, type ReceivedFact } from '../src/application/audit.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { appendOnlyProblems, appendOnlyReadiness } from '../src/infrastructure/append-only.ts';
 import {
+  FIRST_PAGE_SQL,
+  NEXT_PAGE_SQL,
   postgresAuditAppender,
   postgresAuditReader,
 } from '../src/infrastructure/postgres-audit-records.ts';
@@ -210,7 +212,7 @@ describe('recording and reading', () => {
       client.query(
         `INSERT INTO audit_records
            (tenant_id, event_id, event_type, correlation_id, occurred_at, payload, recorded_at)
-         VALUES ($1, $2, 'access.role.changed.v1', 'req-dated', now(), '{}', $3)`,
+         VALUES ($1, $2, 'access.role.changed.v1', 'req-dated', '2026-12-15T09:00:00Z', '{}', $3)`,
         [tenant, randomUUID(), given],
       ),
     );
@@ -238,7 +240,7 @@ describe('recording and reading', () => {
         tenant,
         `INSERT INTO audit_records
            (tenant_id, event_id, event_type, correlation_id, occurred_at, payload, recorded_at)
-         VALUES ($1, $2, 'access.role.changed.v1', 'req-fine', now(), '{}',
+         VALUES ($1, $2, 'access.role.changed.v1', 'req-fine', '2026-12-15T09:00:00Z', '{}',
                  '2026-12-15T10:00:00.000001Z')`,
         [tenant, randomUUID()],
       );
@@ -248,42 +250,84 @@ describe('recording and reading', () => {
     }
   });
 
+  it('refuses an event time finer than milliseconds, which a cursor could not carry', async () => {
+    const error = await failure(
+      app(),
+      randomUUID(),
+      `INSERT INTO audit_records
+         (tenant_id, event_id, event_type, correlation_id, occurred_at, payload)
+       VALUES (current_setting('app.tenant_id')::uuid, $1, 'access.role.changed.v1', 'req-fine',
+               '2026-12-15T09:00:00.000001Z', '{}')`,
+      [randomUUID()],
+    );
+    expect(error).toMatchObject({ code: '23514', constraint: 'audit_records_occurred_ms' });
+  });
+
+  // The broker hands the service several events at once, so either of two may be recorded first.
+  describe.each([
+    ['the earlier one first', false],
+    ['the later one first', true],
+  ])('two events recorded with %s', (_case, laterFirst) => {
+    const LOW = '00000000-0000-4000-8000-00000000000a';
+    const HIGH = '00000000-0000-4000-8000-00000000000b';
+    const TIME = '2026-12-15T09:00:00.000Z';
+
+    it.each([
+      // The id is against the time, so that only the time can put them in order.
+      ['a millisecond apart', { id: HIGH, at: TIME }, { id: LOW, at: '2026-12-15T09:00:00.001Z' }],
+      ['in the same millisecond', { id: LOW, at: TIME }, { id: HIGH, at: TIME }],
+    ])('come back in the order they happened in, %s', async (_apart, earlier, later) => {
+      const tenant = randomUUID();
+      for (const { id, at } of laterFirst ? [later, earlier] : [earlier, later]) {
+        await record(tenant, fact({ id, occurredAt: new Date(at) }));
+      }
+      const all = await audit().listRecords(tenant, {});
+      expect(all.records.map((each) => each.id)).toEqual([later.id, earlier.id]);
+      // The same across a page boundary between the two.
+      const first = await audit().listRecords(tenant, { limit: 1 });
+      const second = await audit().listRecords(tenant, {
+        limit: 1,
+        ...(first.next && { before: first.next }),
+      });
+      expect([...first.records, ...second.records].map((each) => each.id)).toEqual([
+        later.id,
+        earlier.id,
+      ]);
+      expect(second.next).toBeUndefined();
+    });
+  });
+
   it('pages newest first, also across a page boundary inside records of one millisecond', async () => {
     const tenant = randomUUID();
-    // One statement: its five records share a recording time (the stamp trigger), so only the event
-    // id orders them; one more record comes from a later statement.
+    // The five events share a time, so only the event id orders them; one more happened later, and
+    // one before, though it is recorded last.
     const tied = Array.from({ length: 5 }, () => randomUUID());
     await withTenantTransaction(app(), tenant, (client) =>
       client.query(
         `INSERT INTO audit_records (tenant_id, event_id, event_type, correlation_id, occurred_at, payload)
-         SELECT $1, id, 'access.role.changed.v1', 'req-tied', now(), '{}' FROM unnest($2::uuid[]) AS id`,
+         SELECT $1, id, 'access.role.changed.v1', 'req-tied', '2026-12-15T08:00:00Z', '{}' FROM unnest($2::uuid[]) AS id`,
         [tenant, tied],
       ),
     );
-    await record(tenant, fact({ correlationId: 'req-later' }));
-    const reference = await withTenantTransaction(app(), tenant, async (client) => {
-      const { rows: times } = await client.query<{ times: number }>(
-        'SELECT count(DISTINCT recorded_at)::int AS times FROM audit_records WHERE event_id = ANY($1)',
-        [tied],
-      );
-      expect(times).toEqual([{ times: 1 }]);
-      const { rows } = await client.query<{ event_id: string }>(
-        'SELECT event_id FROM audit_records ORDER BY recorded_at DESC, event_id DESC',
-      );
-      return rows.map((row) => row.event_id);
-    });
+    const [later, before] = [fact(), fact({ occurredAt: new Date('2026-12-15T07:00:00.000Z') })];
+    await record(tenant, later);
+    await record(tenant, before);
+    const reference = [later.id, ...tied.sort().reverse(), before.id];
 
     // Pages of two cut the five tied records apart at least twice.
     const seen: string[] = [];
-    let before;
+    let position;
     for (let pages = 0; pages < 10; pages += 1) {
-      const page = await audit().listRecords(tenant, { limit: 2, ...(before && { before }) });
+      const page = await audit().listRecords(tenant, {
+        limit: 2,
+        ...(position && { before: position }),
+      });
       seen.push(...page.records.map((r) => r.id));
       if (page.next === undefined) break;
-      before = page.next;
+      position = page.next;
     }
     expect(seen).toEqual(reference);
-    expect(seen).toHaveLength(6);
+    expect(seen).toHaveLength(7);
   });
 
   it('reads pages through the index, with the cursor as an index condition', async () => {
@@ -300,24 +344,15 @@ describe('recording and reading', () => {
           .query<{ 'QUERY PLAN': unknown }>(`EXPLAIN (FORMAT JSON) ${sql}`, values)
           .then(({ rows }) => JSON.stringify(rows[0]?.['QUERY PLAN']));
       return Promise.all([
-        explain(
-          `SELECT event_id FROM audit_records WHERE tenant_id = $1
-            ORDER BY recorded_at DESC, event_id DESC LIMIT 2`,
-          [tenant],
-        ),
-        explain(
-          `SELECT event_id FROM audit_records
-            WHERE tenant_id = $1 AND (recorded_at, event_id) < ($2, $3)
-            ORDER BY recorded_at DESC, event_id DESC LIMIT 2`,
-          [tenant, new Date(), randomUUID()],
-        ),
+        explain(FIRST_PAGE_SQL, [tenant, 2]),
+        explain(NEXT_PAGE_SQL, [tenant, new Date(), randomUUID(), 2]),
       ]);
     });
     for (const plan of plans) {
-      expect(plan).toContain('"Index Name":"audit_records_recorded_idx"');
-      expect(plan).not.toContain('"Node Type":"Sort"');
+      expect(plan).toContain('"Index Name":"audit_records_occurred_idx"');
+      expect(plan).not.toMatch(/"Node Type":"(Incremental )?Sort"/);
     }
-    expect(plans[1]).toMatch(/"Index Cond":"[^"]*ROW\(recorded_at, event_id\) < ROW\(/);
+    expect(plans[1]).toMatch(/"Index Cond":"[^"]*ROW\(occurred_at, event_id\) < ROW\(/);
   });
 });
 
@@ -402,12 +437,15 @@ describe('the append-only check', () => {
     );
   });
 
-  it('finds the millisecond check dropped', async () => {
+  it.each([
+    ['recorded_at', 'audit_records_recorded_ms'],
+    ['occurred_at', 'audit_records_occurred_ms'],
+  ])('finds the millisecond check of %s dropped', async (column, name) => {
     await reports(
-      'ALTER TABLE audit_records DROP CONSTRAINT audit_records_recorded_ms',
-      `ALTER TABLE audit_records ADD CONSTRAINT audit_records_recorded_ms
-         CHECK (recorded_at = date_trunc('milliseconds', recorded_at))`,
-      ['constraint audit_records_recorded_ms is missing or changed'],
+      `ALTER TABLE audit_records DROP CONSTRAINT ${name}`,
+      `ALTER TABLE audit_records ADD CONSTRAINT ${name}
+         CHECK (${column} = date_trunc('milliseconds', ${column}))`,
+      [`constraint ${name} is missing or changed`],
     );
   });
 });
