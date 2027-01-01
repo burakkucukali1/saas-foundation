@@ -40,7 +40,7 @@ import {
   type NavTenant,
 } from '../../lib/navigation.ts';
 import { Can } from './permissions.tsx';
-import { TenantPermissions } from './tenant-permissions.tsx';
+import { TenantPermissions, type HeldPermissions } from './tenant-permissions.tsx';
 import { UpgradeLink } from './upgrade-link.tsx';
 
 const ICONS: Readonly<Record<NavItemKey, LucideIcon>> = {
@@ -78,9 +78,12 @@ function NavLink({ item }: { readonly item: NavItem }): ReactNode {
 export function AppSidebar({
   tenants,
   signedIn,
+  permissions,
 }: {
   readonly tenants: readonly NavTenant[];
   readonly signedIn: boolean;
+  /** What the viewer may do in the workspace of the page that was loaded; missing without an answer. */
+  readonly permissions?: HeldPermissions;
 }): ReactNode {
   const t = useTranslations('layout');
   const app = useTranslations('app');
@@ -146,7 +149,12 @@ export function AppSidebar({
       {tenant === undefined ? (
         links
       ) : (
-        <TenantPermissions tenantSlug={tenant.slug}>{links}</TenantPermissions>
+        <TenantPermissions
+          tenantSlug={tenant.slug}
+          {...(permissions === undefined ? {} : { initial: permissions })}
+        >
+          {links}
+        </TenantPermissions>
       )}
       {signedIn && (
         <SidebarFooter>

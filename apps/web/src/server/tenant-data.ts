@@ -1,5 +1,6 @@
 import 'server-only';
 import { ApiError, apiPath } from '@workspace/web-core';
+import { setTimeout as wait } from 'node:timers/promises';
 import { cache } from 'react';
 import { z } from 'zod';
 import {
@@ -81,14 +82,37 @@ export const tenantBySlug = cache(async (slug: string): Promise<Tenant | undefin
  * learns it from: pages show or hide by this list and never work it out from role names. Asked once
  * per server render. It decides nothing: each service checks every request itself.
  */
-export const permissionsOf = cache(async (tenant: Tenant): Promise<ReadonlySet<string>> => {
+export async function permissionsOf(tenant: Tenant): Promise<ReadonlySet<string>> {
+  return permissionsIn(tenant.id);
+}
+
+/** By the id, as the layout and the page have the tenant from different answers. */
+const permissionsIn = cache(async (tenantId: string): Promise<ReadonlySet<string>> => {
   const access = await client('access');
   const { permissions } = await access.get(
-    apiPath`/v1/tenants/${tenant.id}/permissions`,
+    apiPath`/v1/tenants/${tenantId}/permissions`,
     permissionsSchema,
   );
   return new Set(permissions);
 });
+
+/** A page does not wait longer than this for the links of its sidebar. */
+const SIDEBAR_WAIT_MS = 2_000;
+
+/**
+ * The permissions for the sidebar's links (docs/adr/0064), or undefined when the access service fails
+ * or takes too long: the page is not held up, and the browser asks again.
+ */
+export async function sidebarPermissions(
+  tenant: Tenant,
+  waitMs = SIDEBAR_WAIT_MS,
+): Promise<ReadonlySet<string> | undefined> {
+  const held = permissionsOf(tenant).catch(async (error: unknown) => {
+    await reportFailure('sidebar permissions failed', error);
+    return undefined;
+  });
+  return Promise.race([held, wait(waitMs, undefined, { ref: false })]);
+}
 
 /** The system roles and the tenant's own roles (needs access.roles.read in the tenant). */
 export async function rolesOf(tenant: Tenant): Promise<Roles> {

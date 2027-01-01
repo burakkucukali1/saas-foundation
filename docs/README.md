@@ -81,6 +81,7 @@ Read in this order if you are new to the repository:
 | [0061](adr/0061-an-activity-page-that-says-who-did-what.md)                 | Who did what, in sentences, on the activity page                                      |
 | [0062](adr/0062-members-roles-and-activity-in-the-sidebar.md)               | Members, Roles and Activity in the sidebar, not in the settings                       |
 | [0063](adr/0063-audit-records-in-the-order-of-the-events.md)                | Audit records are read by when the events happened                                    |
+| [0064](adr/0064-the-viewer-in-the-sidebar-and-in-other-tabs.md)             | The sidebar's permissions come with the page; another user's sign-in reloads the tabs |
 
 ## History
 

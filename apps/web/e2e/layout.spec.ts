@@ -278,6 +278,14 @@ test.describe('without JavaScript', () => {
       'Without JavaScript you can read these pages, move between them, change the language and sign out. The forms on the pages need JavaScript.',
     );
 
+    // The link to the activity needs a permission, which comes with the page (docs/adr/0064).
+    // After a slow answer of the access service it is missing: ask again.
+    const activity = nav.getByRole('link', { name: 'Activity' });
+    await expect(async () => {
+      await page.reload();
+      await expect(activity).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+
     // The tenant switcher's select needs a script; its tenants are links instead.
     const select = page.getByRole('combobox', { name: 'Switch workspace', includeHidden: true });
     await expect(select).toHaveCount(1);
@@ -290,6 +298,13 @@ test.describe('without JavaScript', () => {
     await tenants.getByRole('link', { name: SOUTH.name }).click();
     await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
     await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
+    await expect(async () => {
+      await page.reload();
+      await expect(activity).toBeVisible({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
+    await activity.click();
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}/activity`);
+    await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
 
     // The same on a phone, and in the device's dark mode: the frame's colours follow it.
     await page.setViewportSize({ width: 375, height: 800 });

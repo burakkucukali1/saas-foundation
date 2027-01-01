@@ -17,11 +17,25 @@ const parsed: unknown = JSON.parse(
 if (!isMessages(parsed)) throw new Error('messages/en.json is not an object');
 const messages = parsed;
 
-const state = vi.hoisted((): { tenants: unknown; profile: unknown; reported: string[] } => ({
-  tenants: [],
-  profile: undefined,
-  reported: [],
-}));
+const state = vi.hoisted(
+  (): {
+    tenants: unknown;
+    profile: unknown;
+    /** The path the proxy names, and the page's for the browser's side. */
+    path: string | undefined;
+    /** What the access service says, by the workspace's slug. */
+    held: Record<string, string[]>;
+    signedIn: boolean;
+    reported: string[];
+  } => ({
+    signedIn: true,
+    tenants: [],
+    profile: undefined,
+    path: '/t/north',
+    held: {},
+    reported: [],
+  }),
+);
 
 vi.mock('server-only', () => ({}));
 vi.mock('next-intl/server', () => ({
@@ -37,14 +51,21 @@ vi.mock('next-intl', async (importOriginal) => {
       actual.createTranslator({ locale: 'en', messages, namespace, timeZone: 'UTC' }),
   };
 });
+vi.mock('next/headers', () => ({
+  headers: () =>
+    Promise.resolve(new Headers(state.path === undefined ? {} : { 'x-pathname': state.path })),
+}));
 vi.mock('next/navigation', () => ({
-  usePathname: () => '/t/north',
+  usePathname: () => state.path ?? '/t/north',
   useSearchParams: () => new URLSearchParams(),
   useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
 }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: undefined }) }));
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: ({ initialData }: { initialData?: unknown }) => ({ data: initialData }),
+}));
 vi.mock('../src/server/session.ts', () => ({
-  currentUser: () => Promise.resolve({ subject: 'fictional-id', username: 'alice' }),
+  currentUser: () =>
+    Promise.resolve(state.signedIn ? { subject: 'fictional-id', username: 'alice' } : undefined),
   sidebarPreference: () => Promise.resolve({ cookieName: '__Host-x-sidebar', collapsed: false }),
 }));
 vi.mock('../src/server/account-data.ts', () => ({
@@ -53,6 +74,10 @@ vi.mock('../src/server/account-data.ts', () => ({
 vi.mock('../src/server/tenant-data.ts', () => ({
   myTenants: () =>
     state.tenants instanceof Error ? Promise.reject(state.tenants) : Promise.resolve(state.tenants),
+  sidebarPermissions: ({ slug }: { slug: string }) => {
+    const held = state.held[slug];
+    return Promise.resolve(held && new Set(held));
+  },
   reportFailure: (what: string) => {
     state.reported.push(what);
     return Promise.resolve();
@@ -68,7 +93,13 @@ async function html(): Promise<string> {
 }
 
 afterEach(() => {
-  Object.assign(state, { tenants: [], profile: undefined });
+  Object.assign(state, {
+    tenants: [],
+    profile: undefined,
+    path: '/t/north',
+    held: {},
+    signedIn: true,
+  });
   state.reported.length = 0;
 });
 
@@ -81,6 +112,42 @@ describe("the app area's frame", () => {
     expect(page).toContain('Alice Example');
     expect(page).toContain('href="/t/north/billing"');
     expect(state.reported).toEqual([]);
+  });
+
+  it('has the link to the activity in its first HTML, for whoever may read it', async () => {
+    state.tenants = [
+      { slug: 'north', name: 'North', status: 'active' },
+      { slug: 'south', name: 'South', status: 'active' },
+    ];
+    state.held = { north: ['access.roles.read'], south: ['audit.records.read'] };
+    state.path = '/t/south/projects';
+    expect(await html()).toContain('href="/t/south/activity"');
+    // Not by what they may do in another workspace; a page of none shows the first.
+    state.path = '/t/north';
+    expect(await html()).not.toContain('/activity"');
+    state.path = '/app';
+    expect(await html()).not.toContain('/activity"');
+    state.held = { north: ['audit.records.read'] };
+    expect(await html()).toContain('href="/t/north/activity"');
+  });
+
+  it('leaves the link out without an answer, or for a path of no workspace of theirs', async () => {
+    state.tenants = [{ slug: 'north', name: 'North', status: 'active' }];
+    const silent = await html();
+    expect(silent).toContain('href="/t/north/members"');
+    expect(silent).not.toContain('/activity"');
+    state.held = { north: ['audit.records.read'], west: ['audit.records.read'] };
+    state.path = '/t/west';
+    expect(await html()).not.toContain('/activity"');
+  });
+
+  it('offers a visitor signing in, and no workspace', async () => {
+    state.signedIn = false;
+    state.path = '/invitations/accept';
+    state.tenants = [{ slug: 'north', name: 'North', status: 'active' }];
+    const page = await html();
+    expect(page).toContain('href="/auth/login?returnTo=/app"');
+    expect(page).not.toContain('href="/t/');
   });
 
   it('keeps the page, the way home and signing out when neither service answers', async () => {

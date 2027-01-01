@@ -3374,3 +3374,31 @@ The CI run on `main` after Stage 63 was red: in one browser test "created the ro
 **Deferred**
 
 - An event dated into the future stays on top until then, and one beyond the year 9999 makes the activity page fail. Only a compromised service, or one with a very wrong clock, could send one. A limit needs a decision, because refusing an event loses an audit fact.
+
+## Stage 65: the sidebar follows the viewer (2027-01-02)
+
+The two points deferred in Stage 63.
+
+**What changed**
+
+- The link to Activity is in the sidebar without JavaScript too, for whoever may read the activity. The server asks for the viewer's permissions in the workspace shown and sends them with the page. With JavaScript the link no longer appears a moment late.
+- When someone else signs in in another tab, the tabs left open load again. Nothing of the first user's stays: neither links and cached answers, the upgrade button included, nor the name in the header.
+
+**Decisions** ([ADR 0064](adr/0064-the-viewer-in-the-sidebar-and-in-other-tabs.md))
+
+- The proxy names the page's path in a request header, since a layout cannot learn it. It only picks one of the viewer's own workspaces.
+- Loading again, rather than the user in the keys of the cache: the layout that knows the user stays in an open tab, so its keys would stay the first user's.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration`, `pnpm web:e2e` (95 tests) and `pnpm copy:drill`: green.
+- In the first run of the browser tests the two-factor test failed: it measured the contrast of a dialog while it was fading in. It now waits for that, as `shell.spec.ts` did already.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: permissions that came with the page counted as new again after hours in another workspace; a tab whose own refresh brought another user, or which the browser kept for its back button, did not load again; the waits for Keycloak and the access service added up; the browser test could miss a wrong reload for the same user; older ADRs still described the old way.
+
+**Deferred**
+
+- Nothing new. Signing out alone does not change the other open tabs; their next request is refused.

@@ -27,6 +27,7 @@ Upgrading over all of the entries below at once, in this order, each service wit
   - An event of your own that audit records needs a sentence in `apps/web/src/lib/activity.ts` and `apps/web/messages`; until then it reads "Something else happened."
 
 - **The activity is in the order things happened** (ADR 0063), no longer in the order the audit service recorded them. Migrate audit, then replace every instance of it; with a very large table, stop its instances first. A page cursor made before the upgrade is a 400: start from the first page.
+- **The sidebar follows the viewer** (ADR 0064): the link to Activity is there without JavaScript too, and when someone else signs in in another tab, the open ones load again.
 - **Wider settings, beside the sidebar** (ADR 0062). A product's own theme file needs `container.xl` (64rem in the foundation's).
 - **`Separator`** in `packages/ui`, between the groups of permissions in the role form.
 

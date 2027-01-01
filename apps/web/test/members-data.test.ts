@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 // order, and what happens when a step is refused. The runtime and the token are stubbed and each
 // HTTP answer is given here; the services are tested in services/.
 
+const warned = vi.hoisted((): unknown[][] => []);
 vi.mock('server-only', () => ({}));
 vi.mock('../src/server/access-token.ts', () => ({
   NotSignedInError: class NotSignedInError extends Error {},
@@ -19,7 +20,11 @@ vi.mock('../src/server/runtime.ts', () => ({
         auditUrl: new URL('http://audit.example.test'),
         notificationUrl: new URL('http://notification.example.test'),
       },
-      logger: { error: () => undefined, warn: () => undefined, info: () => undefined },
+      logger: {
+        error: () => undefined,
+        warn: (...args: unknown[]) => warned.push(args),
+        info: () => undefined,
+      },
     }),
 }));
 
@@ -31,6 +36,7 @@ const {
   invite,
   membersOf,
   permissionsOf,
+  sidebarPermissions,
   removeMember,
   resendInvitation,
   withdrawInvitation,
@@ -167,6 +173,17 @@ describe('permissionsOf (docs/adr/0057)', () => {
   it('passes a failure on instead of answering with permissions', async () => {
     serve(() => ({ status: 503, body: { status: 503 } }));
     await expect(permissionsOf(tenant)).rejects.toMatchObject({ status: 503 });
+  });
+
+  it('leaves the sidebar without them, rather than the page, after a failure or a long wait', async () => {
+    serve(() => ({ status: 200, body: { permissions: ['audit.records.read'] } }));
+    expect(await sidebarPermissions(tenant)).toEqual(new Set(['audit.records.read']));
+    serve(() => ({ status: 503, body: { status: 503 } }));
+    warned.length = 0;
+    expect(await sidebarPermissions(tenant)).toBeUndefined();
+    expect(warned).toEqual([[{ error: 'ApiError', status: 503 }, 'sidebar permissions failed']]);
+    vi.stubGlobal('fetch', () => new Promise(() => undefined));
+    expect(await sidebarPermissions(tenant, 5)).toBeUndefined();
   });
 });
 
