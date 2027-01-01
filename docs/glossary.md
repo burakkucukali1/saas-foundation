@@ -6,7 +6,7 @@ Terms a newcomer meets in this repository, in alphabetical order. Links go to wh
 
 **Append-only.** A table whose rows can be added but never changed or deleted. The audit service's records are append-only, and its readiness check proves it (`appendOnly`).
 
-**Assignment.** A grant of one role to one user in one tenant, for the whole tenant or for one resource. Holding any assignment in a tenant is also what makes a user a member there for access purposes.
+**Assignment.** A grant of one role to one user in one tenant, for the whole tenant or for one resource. A member without one may only read the roles and the members ([ADR 0057](adr/0057-one-owner-and-what-every-member-may-read.md)); who is a member, the access service hears from tenancy.
 
 **Audience (`aud`).** The claim in a token that names who it is for. Services accept only tokens for the audience `api`.
 

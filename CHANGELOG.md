@@ -4,6 +4,8 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
+Upgrading over all of the entries below at once, in this order, each service with its migrations first and every instance of it replaced: audit, entitlement, notification and every service of your own that consumes tenancy's events; then access; then tenancy; then the realm's languages with the theme; then the web app. Each entry says what goes wrong in another order.
+
 - **Turkish** (ADR 0056): the web app, the emails and Keycloak's login pages and emails speak it, next to English and German. A rule in `CLAUDE.md` asks for every new text in all three, and tests fail when one is missing. Upgrading, in this order: migrate; replace every instance of the notification service, then tenancy; then add `tr` to the realm's supported languages with its theme (locally `pnpm infra:up` does it) and deploy the web app. An older notification service loses emails in Turkish: the ADR says how to go back.
 - **One owner, and what every member may read** (ADR 0057). Upgrading, in this order: migrate access and replace every instance of it; then migrate and replace tenancy; then the web app. In another order the members of before are not made known to access. Tenancy answers nothing while it migrates; the ADR says what to do with very many members.
   - Nobody can make another person owner any more: not by a role, nor by an invitation (403). Workspaces that have several owners keep them.
@@ -17,6 +19,7 @@ Foundation changes that products copied from this repository may want to port (d
 - **Role names and permission labels in every language** (ADR 0060). Upgrading, in this order: replace every instance of the audit service; then migrate access and replace every instance of it; then the web app. In another order, role changes are refused by the audit service and end in its dead-letter queue.
   - A role has a key that never changes and a name in English, German and Turkish. Existing roles keep their name as the key and as the name in every language; someone should edit them once.
   - The API's `name` of a role is deprecated: use `names` and `key`.
+  - A role holds at most 190 permissions (was 200).
   - The app shows what a permission is called, never its code. A product's own permissions need a label and a description in `apps/web/messages` (a test says which are missing).
   - New in `@workspace/ui`: `Tabs`.
 - **An activity page that says who did what** (ADR 0061), in the reader's language. Upgrading, in this order: audit, entitlement, notification and every service of your own that consumes `tenancy.member.removed.v1`, rebuilt with the new `@workspace/contracts`; then access; then tenancy; then the web app. In another order, removals and role changes end in the dead letters, and a person removed keeps their roles at access; who gave which role is lost if access comes before audit. The page no longer shows roles given or taken before the upgrade, because their records name neither the role nor who did it.
