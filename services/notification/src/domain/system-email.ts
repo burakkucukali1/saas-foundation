@@ -39,12 +39,14 @@ type Templates = {
 const SECURITY_FOOTER: Readonly<Record<Locale, string>> = {
   en: 'You get this email because the security settings of your account changed.',
   de: 'Sie erhalten diese E-Mail, weil die Sicherheitseinstellungen Ihres Kontos geändert wurden.',
+  tr: 'Bu e-postayı, hesabınızın güvenlik ayarları değiştiği için aldınız.',
 };
 
 /** What to do when it was not the reader: said in every security notice. */
 const NOT_YOU: Readonly<Record<Locale, string>> = {
   en: 'If this was not you, sign in, reset your password on the security page, and check your two-factor settings.',
   de: 'Wenn Sie das nicht waren, melden Sie sich an, setzen Sie auf der Sicherheitsseite Ihr Passwort zurück und prüfen Sie Ihre Zwei-Faktor-Einstellungen.',
+  tr: 'Bunu siz yapmadıysanız oturum açın, güvenlik sayfasından şifrenizi sıfırlayın ve iki faktörlü kimlik doğrulama ayarlarınızı kontrol edin.',
 };
 
 export const SYSTEM_TEMPLATES: Templates = {
@@ -72,6 +74,16 @@ export const SYSTEM_TEMPLATES: Templates = {
       ],
       footer: `Sie erhalten diese E-Mail, weil Sie ${tenantName} angelegt haben.`,
     }),
+    tr: ({ tenantName }) => ({
+      subject: `Hoş geldiniz: ${tenantName}`,
+      heading: `Hoş geldiniz: ${tenantName}`,
+      paragraphs: [
+        `${tenantName} hazır ve sahibi sizsiniz.`,
+        'Ekibinizi davet etmek ve bir plan seçmek için oturum açın.',
+      ],
+      closing: ['Bu çalışma alanını siz oluşturmadıysanız bu e-postayı dikkate almayın.'],
+      footer: `Bu e-postayı, ${tenantName} çalışma alanını oluşturduğunuz için aldınız.`,
+    }),
   },
   'two-factor-enabled': {
     en: () => ({
@@ -94,6 +106,16 @@ export const SYSTEM_TEMPLATES: Templates = {
       closing: [NOT_YOU.de],
       footer: SECURITY_FOOTER.de,
     }),
+    tr: () => ({
+      subject: 'İki faktörlü kimlik doğrulama açıldı',
+      heading: 'İki faktörlü kimlik doğrulama açıldı',
+      paragraphs: [
+        'Hesabınızda oturum açmak için artık kimlik doğrulama uygulamanızın gösterdiği kod da gerekiyor.',
+        'Kurtarma kodlarınızı güvenli bir yerde saklayın: uygulama olmadan oturum açmanızı sağlarlar.',
+      ],
+      closing: [NOT_YOU.tr],
+      footer: SECURITY_FOOTER.tr,
+    }),
   },
   'two-factor-disabled': {
     en: () => ({
@@ -109,6 +131,13 @@ export const SYSTEM_TEMPLATES: Templates = {
       paragraphs: ['Für die Anmeldung an Ihrem Konto genügt jetzt Ihr Passwort.'],
       closing: [NOT_YOU.de],
       footer: SECURITY_FOOTER.de,
+    }),
+    tr: () => ({
+      subject: 'İki faktörlü kimlik doğrulama kapatıldı',
+      heading: 'İki faktörlü kimlik doğrulama kapatıldı',
+      paragraphs: ['Hesabınızda oturum açmak için artık yalnızca şifreniz yeterli.'],
+      closing: [NOT_YOU.tr],
+      footer: SECURITY_FOOTER.tr,
     }),
   },
   'recovery-codes-regenerated': {
@@ -129,6 +158,15 @@ export const SYSTEM_TEMPLATES: Templates = {
       ],
       closing: [NOT_YOU.de],
       footer: SECURITY_FOOTER.de,
+    }),
+    tr: () => ({
+      subject: 'Yeni kurtarma kodlarınız var',
+      heading: 'Yeni kurtarma kodlarınız var',
+      paragraphs: [
+        'Hesabınız için yeni kurtarma kodları oluşturuldu. Öncekiler artık geçerli değil.',
+      ],
+      closing: [NOT_YOU.tr],
+      footer: SECURITY_FOOTER.tr,
     }),
   },
 };

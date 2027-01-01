@@ -12,6 +12,7 @@ import type { Locale } from './locales.ts';
 const MESSAGES: Record<Locale, () => Promise<{ default: Record<string, unknown> }>> = {
   en: () => import('../../messages/en.json'),
   de: () => import('../../messages/de.json'),
+  tr: () => import('../../messages/tr.json'),
 };
 
 export default getRequestConfig(async () => {

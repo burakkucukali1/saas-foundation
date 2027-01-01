@@ -351,7 +351,7 @@ describe('Keycloak', () => {
     expect(withoutPkce.headers.get('location')).toContain('error=invalid_request');
   });
 
-  it('shows the login page with the mounted app theme, in the language asked for (docs/adr/0026)', async () => {
+  it('shows the login page with the mounted app theme, in a language asked for (docs/adr/0026), here Turkish', async () => {
     const page = await fetch(
       `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}/realms/${context.config.name}/protocol/openid-connect/auth?${String(
         new URLSearchParams({
@@ -362,7 +362,7 @@ describe('Keycloak', () => {
           state: 'fictional-state',
           code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
           code_challenge_method: 'S256',
-          ui_locales: 'de',
+          ui_locales: 'tr',
         }),
       )}`,
     );
@@ -370,7 +370,8 @@ describe('Keycloak', () => {
     const html = await page.text();
     // Selected by the realm file on a fresh database, by infra:up on an older one (next test).
     expect(html).toMatch(/href="[^"]*\/login\/app\/css\/app\.css"/);
-    expect(html).toMatch(/<html[^>]* lang="de"/);
+    expect(html).toMatch(/<html[^>]* lang="tr"/);
+    expect(html).toMatch(/id="kc-page-title">(<!--[^>]*-->)?\s*Oturum aç\s*</);
     const css = /href="([^"]*\/login\/app\/css\/app\.css)"/.exec(html)?.[1] ?? '';
     const sheet = await fetch(new URL(css, `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`));
     expect(sheet.status).toBe(200);
@@ -854,107 +855,114 @@ describe('Keycloak', () => {
     }
   });
 
-  it('sends its password email through the mail server of .env, in the app theme and the language of the reader (docs/adr/0048)', async () => {
-    const realmName = context.config.name;
-    const username = `mail-${randomUUID()}`;
-    const address = `${username}@example.test`;
-    const kcadm = '/opt/keycloak/bin/kcadm.sh';
-    let id: string | undefined;
-    try {
-      // The realm as another provider left it, with a login; then Mailpit, whatever .env chooses.
-      const drift = {
-        smtpServer: {
-          host: 'mail.example.test',
-          port: '465',
-          auth: 'true',
-          user: 'old',
-          from: 'old@example.test',
-        },
-      };
-      const drifted = runKcadm(
-        context,
-        kcadmScript(`${kcadm} update "realms/$1" --config "$cfg" -f -`),
-        realmName,
-        { input: JSON.stringify(drift) },
-      );
-      expect(drifted.status).toBe(0);
-      expect(applyRealmEmail(context, {})).toBe(0);
-      const realm = runKcadm(
-        context,
-        kcadmScript(`${kcadm} get "realms/$1" --config "$cfg"`),
-        realmName,
-        { capture: true },
-      );
-      const { smtpServer } = z
-        .object({ smtpServer: z.record(z.string(), z.string()) })
-        .parse(JSON.parse(realm.stdout));
-      expect(smtpServer).toMatchObject({ host: 'mailpit', auth: 'false' });
-      expect(smtpServer).not.toHaveProperty('user');
-      const created = runKcadm(
-        context,
-        kcadmScript(`${kcadm} create users -r "$1" --config "$cfg" -i -f -`),
-        realmName,
-        {
-          capture: true,
-          input: JSON.stringify({
-            username,
-            email: address,
-            emailVerified: true,
-            enabled: true,
-            firstName: 'Mail',
-            lastName: 'Example',
-            attributes: { locale: ['de'] },
-          }),
-        },
-      );
-      expect(created.status, created.stderr).toBe(0);
-      id = z.uuid().parse(created.stdout.trim());
-      const sent = runKcadm(
-        context,
-        kcadmScript(
-          `${kcadm} update "users/$2/execute-actions-email" -r "$1" --config "$cfg" -n -f -`,
-        ),
-        realmName,
-        { capture: true, args: [id], input: JSON.stringify(['UPDATE_PASSWORD']) },
-      );
-      expect(sent.status, sent.stderr).toBe(0);
-      const mailpit = `http://127.0.0.1:${context.ports.MAILPIT_UI_PORT}/api/v1`;
-      const list = z.object({ messages: z.array(z.object({ ID: z.string() })) });
-      const found = await vi.waitFor(
-        async () => {
-          const query = new URLSearchParams({ query: `to:${address}` });
-          const response = await fetch(`${mailpit}/search?${String(query)}`);
-          const [message] = list.parse(await response.json()).messages;
-          if (message === undefined) throw new Error('no email yet');
-          return message.ID;
-        },
-        { timeout: 15_000, interval: 250 },
-      );
-      const message = z
-        .object({ Subject: z.string(), HTML: z.string(), Text: z.string() })
-        .parse(await (await fetch(`${mailpit}/message/${found}`)).json());
-      expect(message.Subject).toBe('Passwort zurücksetzen');
-      for (const body of [message.HTML, message.Text]) {
-        expect(body).toContain('Neues Passwort festlegen');
-        expect(body).toContain('/login-actions/action-token?key=');
-        // No message key or marker is left untranslated.
-        expect(body).not.toMatch(/passwordReset|MARK|\$\{/);
-      }
-      expect(message.HTML).toContain('lang="de"');
-    } finally {
-      const restored = applyRealmEmail(context, env);
-      if (id !== undefined) {
-        const removed = runKcadm(
+  it.each([
+    ['de', 'Passwort zurücksetzen', 'Neues Passwort festlegen', '12 Stunden'],
+    ['tr', 'Şifrenizi sıfırlayın', 'Yeni şifre seç', '12 saat'],
+  ])(
+    'sends its password email through the mail server of .env, in the app theme and the language of the reader, %s (docs/adr/0048)',
+    async (locale, subject, action, expiry) => {
+      const realmName = context.config.name;
+      const username = `mail-${randomUUID()}`;
+      const address = `${username}@example.test`;
+      const kcadm = '/opt/keycloak/bin/kcadm.sh';
+      let id: string | undefined;
+      try {
+        // The realm as another provider left it, with a login; then Mailpit, whatever .env chooses.
+        const drift = {
+          smtpServer: {
+            host: 'mail.example.test',
+            port: '465',
+            auth: 'true',
+            user: 'old',
+            from: 'old@example.test',
+          },
+        };
+        const drifted = runKcadm(
           context,
-          kcadmScript(`${kcadm} delete "users/$2" -r "$1" --config "$cfg"`),
+          kcadmScript(`${kcadm} update "realms/$1" --config "$cfg" -f -`),
           realmName,
-          { args: [id] },
+          { input: JSON.stringify(drift) },
         );
-        expect(removed.status).toBe(0);
+        expect(drifted.status).toBe(0);
+        expect(applyRealmEmail(context, {})).toBe(0);
+        const realm = runKcadm(
+          context,
+          kcadmScript(`${kcadm} get "realms/$1" --config "$cfg"`),
+          realmName,
+          { capture: true },
+        );
+        const { smtpServer } = z
+          .object({ smtpServer: z.record(z.string(), z.string()) })
+          .parse(JSON.parse(realm.stdout));
+        expect(smtpServer).toMatchObject({ host: 'mailpit', auth: 'false' });
+        expect(smtpServer).not.toHaveProperty('user');
+        const created = runKcadm(
+          context,
+          kcadmScript(`${kcadm} create users -r "$1" --config "$cfg" -i -f -`),
+          realmName,
+          {
+            capture: true,
+            input: JSON.stringify({
+              username,
+              email: address,
+              emailVerified: true,
+              enabled: true,
+              firstName: 'Mail',
+              lastName: 'Example',
+              attributes: { locale: [locale] },
+            }),
+          },
+        );
+        expect(created.status, created.stderr).toBe(0);
+        id = z.uuid().parse(created.stdout.trim());
+        const sent = runKcadm(
+          context,
+          kcadmScript(
+            `${kcadm} update "users/$2/execute-actions-email" -r "$1" --config "$cfg" -n -f -`,
+          ),
+          realmName,
+          { capture: true, args: [id], input: JSON.stringify(['UPDATE_PASSWORD']) },
+        );
+        expect(sent.status, sent.stderr).toBe(0);
+        const mailpit = `http://127.0.0.1:${context.ports.MAILPIT_UI_PORT}/api/v1`;
+        const list = z.object({ messages: z.array(z.object({ ID: z.string() })) });
+        const found = await vi.waitFor(
+          async () => {
+            const query = new URLSearchParams({ query: `to:${address}` });
+            const response = await fetch(`${mailpit}/search?${String(query)}`);
+            const [message] = list.parse(await response.json()).messages;
+            if (message === undefined) throw new Error('no email yet');
+            return message.ID;
+          },
+          { timeout: 15_000, interval: 250 },
+        );
+        const message = z
+          .object({ Subject: z.string(), HTML: z.string(), Text: z.string() })
+          .parse(await (await fetch(`${mailpit}/message/${found}`)).json());
+        expect(message.Subject).toBe(subject);
+        for (const body of [message.HTML, message.Text]) {
+          expect(body).toContain(action);
+          expect(body).toContain('/login-actions/action-token?key=');
+          // No message key or marker is left untranslated.
+          expect(body).not.toMatch(/passwordReset|MARK|\$\{/);
+        }
+        expect(message.HTML).toContain(`lang="${locale}"`);
+        expect(message.Text).toContain(expiry);
+      } finally {
+        const restored = applyRealmEmail(context, env);
+        if (id !== undefined) {
+          const removed = runKcadm(
+            context,
+            kcadmScript(`${kcadm} delete "users/$2" -r "$1" --config "$cfg"`),
+            realmName,
+            { args: [id] },
+          );
+          expect(removed.status).toBe(0);
+        }
+        expect(restored).toBe(0);
       }
-      expect(restored).toBe(0);
-    }
-  });
+    },
+  );
 
   it('rejects a wrong password', async () => {
     const response = await token('bob', 'definitely-not-the-password');

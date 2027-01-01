@@ -10,6 +10,9 @@ import { readConfig } from '../src/project/names.ts';
 const ROOT = path.join(import.meta.dirname, '..', '..', '..');
 const THEMES = path.join(ROOT, 'infra', 'keycloak', 'themes');
 
+/** The places a text leaves for values, such as `{0}`. */
+const placesOf = (text = ''): string[] => [...new Set(text.match(/\{\d+/g))].sort();
+
 /** A Java properties file's keys and values (no line continuations: the theme uses none). */
 function properties(file: string): Map<string, string> {
   const entries = readFileSync(file, 'utf8')
@@ -80,14 +83,25 @@ describe('the login theme', () => {
     }
     expect(found).toBeGreaterThan(5);
   });
+});
 
-  it('has every text in every language, none of them empty', () => {
-    const keys = webLocales.map((locale) => {
-      const messages = properties(path.join(theme, 'messages', `messages_${locale}.properties`));
-      for (const [key, value] of messages) expect(value, `${locale}: ${key}`).not.toBe('');
-      return [...messages.keys()].sort();
-    });
-    expect(keys[0]?.length).toBeGreaterThan(0);
-    for (const other of keys.slice(1)) expect(other).toEqual(keys[0]);
+describe.each(['login', 'email'])('the texts of the %s theme', (kind) => {
+  const folder = path.join(THEMES, realm.loginTheme, kind);
+  const textsIn = (locale: string): Map<string, string> =>
+    properties(path.join(folder, 'messages', `messages_${locale}.properties`));
+
+  it('exist in every language, none of them empty, with the same places for values', () => {
+    const offered = properties(path.join(folder, 'theme.properties')).get('locales');
+    expect(offered?.split(',').sort()).toEqual(webLocales);
+    const english = textsIn('en');
+    expect(english.size).toBeGreaterThan(0);
+    for (const locale of webLocales) {
+      const texts = textsIn(locale);
+      expect([...texts.keys()].sort(), locale).toEqual([...english.keys()].sort());
+      for (const [key, text] of texts) {
+        expect(text, `${locale}: ${key}`).not.toBe('');
+        expect(placesOf(text), `${locale}: ${key}`).toEqual(placesOf(english.get(key)));
+      }
+    }
   });
 });

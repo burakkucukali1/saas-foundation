@@ -80,7 +80,7 @@ export const emailSubscriptionSchema = z.object({
 });
 
 /** The languages of the emails: the app's locales. */
-export const EMAIL_LOCALES = ['en', 'de'] as const;
+export const EMAIL_LOCALES = ['en', 'de', 'tr'] as const;
 
 /**
  * What the browser may send to subscribe: the language only. The address comes from the user's

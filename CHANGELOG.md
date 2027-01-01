@@ -2,6 +2,10 @@
 
 Foundation changes that products copied from this repository may want to port (docs/adr/0003).
 
+## Unreleased
+
+- **Turkish** (ADR 0056): the web app, the emails and Keycloak's login pages and emails speak it, next to English and German. A rule in `CLAUDE.md` asks for every new text in all three, and tests fail when one is missing. Upgrading, in this order: migrate; replace every instance of the notification service, then tenancy; then add `tr` to the realm's supported languages with its theme (locally `pnpm infra:up` does it) and deploy the web app. An older notification service loses emails in Turkish: the ADR says how to go back.
+
 ## 1.0.0
 
 The first release. Stages 15 to 55 come first, grouped by area; a copy made before Stage 15 ports them. Stages 1 to 14 follow, one section each. The [stage log](docs/stage-log.md) has the details of every stage.

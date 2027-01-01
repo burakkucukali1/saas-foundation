@@ -324,6 +324,8 @@ describe('where a user gets the notice', () => {
     const user = { email: 'a@example.test', emailVerified: true };
     const german = contact(200, { ...user, attributes: { locale: ['de'] } });
     expect(await german.answer).toEqual({ address: 'a@example.test', locale: 'de' });
+    const turkish = contact(200, { ...user, attributes: { locale: ['tr'] } });
+    expect(await turkish.answer).toEqual({ address: 'a@example.test', locale: 'tr' });
     expect(german.urls[0]?.pathname).toBe('/admin/realms/example/users/user%2F..%2Fa');
     for (const attributes of [undefined, {}, { locale: ['fr'] }]) {
       expect(await contact(200, { ...user, attributes }).answer).toMatchObject({ locale: 'en' });

@@ -162,19 +162,18 @@ describe('notificationText', () => {
     expect(notificationText({ ...planChanged, params: { plan: 1 } }).key).toBe('kinds.other');
   });
 
-  it('has every text in English and German', () => {
-    const de = readMessages('de');
-    const keys = (all: AbstractIntlMessages): string[] => {
-      const tenant = all['tenant'];
-      const block = isMessages(tenant) ? tenant['notifications'] : undefined;
-      const flatten = (value: unknown, prefix: string): string[] =>
-        isMessages(value)
-          ? Object.entries(value).flatMap(([key, inner]) => flatten(inner, `${prefix}.${key}`))
-          : [prefix];
-      return flatten(block, 'notifications').sort();
+  it('writes a number the way the language does (docs/adr/0056)', () => {
+    const textIn = (locale: string): string => {
+      const translate = createTranslator({
+        locale,
+        messages: readMessages(locale),
+        namespace: 'tenant.notifications',
+      }) as unknown as (key: string, values: Record<string, string | number>) => string;
+      return translate('kinds.limit-reached', { meter: 'members', limit: 3000 });
     };
-    expect(keys(de)).toEqual(keys(messages));
-    expect(keys(messages)).toContain('notifications.kinds.plan-changed');
+    expect(textIn('en')).toContain('3,000');
+    expect(textIn('de')).toContain('3.000');
+    expect(textIn('tr')).toContain('3.000');
   });
 });
 
@@ -185,6 +184,7 @@ describe('emailLocaleOf', () => {
 
   it("writes emails in the page's language, English for any other", () => {
     expect(emailLocaleOf('de')).toBe('de');
+    expect(emailLocaleOf('tr')).toBe('tr');
     expect(emailLocaleOf('en')).toBe('en');
     expect(emailLocaleOf('fr')).toBe('en');
   });

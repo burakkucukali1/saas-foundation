@@ -227,7 +227,7 @@
                   },
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"],
+                    "enum": ["en", "de", "tr"],
                     "description": "The language of the welcome email"
                   }
                 },
@@ -889,7 +889,7 @@
                   },
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"],
+                    "enum": ["en", "de", "tr"],
                     "description": "The language of the email"
                   },
                   "role": {

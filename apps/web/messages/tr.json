@@ -1,0 +1,542 @@
+{
+  "app": {
+    "title": "SaaS Foundation"
+  },
+  "layout": {
+    "skipToContent": "İçeriğe geç",
+    "menu": "Menü",
+    "navigation": "Ana gezinme",
+    "home": "Ana sayfa",
+    "overview": "Genel bakış",
+    "roles": "Roller",
+    "members": "Üyeler",
+    "language": "Dil",
+    "changeLanguage": "Dili değiştir",
+    "noScript": "JavaScript olmadan bu sayfaları okuyabilir, sayfalar arasında gezinebilir, dili değiştirebilir ve oturumu kapatabilirsiniz. Sayfalardaki formlar JavaScript gerektirir.",
+    "signIn": "Oturum aç",
+    "signOut": "Oturumu kapat",
+    "sections": "Bölümler",
+    "openApp": "Uygulamayı aç",
+    "section": {
+      "features": "Özellikler",
+      "pricing": "Fiyatlar"
+    },
+    "theme": {
+      "label": "Tema",
+      "light": "Açık",
+      "dark": "Koyu",
+      "system": "Sistem"
+    },
+    "toasts": {
+      "region": "Mesajlar (Alt+T)",
+      "close": "Mesajı kapat"
+    },
+    "settings": "Ayarlar",
+    "sidebar": "Kenar çubuğu",
+    "closeMenu": "Menüyü kapat",
+    "switcher": "Çalışma alanını değiştir",
+    "projects": "Projeler",
+    "billing": "Faturalandırma",
+    "userMenu": "Hesabınız",
+    "profile": "Profil",
+    "workspaces": "Çalışma alanlarına git",
+    "groups": {
+      "general": "Genel",
+      "workspace": "Çalışma alanı",
+      "team": "Ekip",
+      "manage": "Yönetim"
+    },
+    "upgrade": {
+      "title": "Planı yükselt",
+      "text": "Tüm özelliklerin kilidini açın"
+    },
+    "pages": {
+      "invitation": "Davet"
+    }
+  },
+  "locales": {
+    "en": "English",
+    "de": "Deutsch",
+    "tr": "Türkçe"
+  },
+  "home": {
+    "tenants": "Çalışma alanlarınız",
+    "noTenants": "Henüz hiçbir çalışma alanının üyesi değilsiniz.",
+    "create": {
+      "title": "Çalışma alanı oluştur",
+      "name": "Ad",
+      "slug": "Adres adı",
+      "slugHint": "3 ile 63 arasında küçük harf, rakam ve kısa çizgi; çalışma alanının adresinde yer alır.",
+      "submit": "Çalışma alanı oluştur",
+      "submitting": "Çalışma alanı oluşturuluyor…",
+      "unverified": "Yalnızca e-posta adresi doğrulanmış bir hesap çalışma alanı oluşturabilir.",
+      "invalid": "Ad veya adres adı kabul edilmedi.",
+      "failed": "Çalışma alanı oluşturulamadı.",
+      "created": "{name} hazır."
+    },
+    "welcome": "Hoş geldiniz",
+    "placeholder": "Yer tutucu",
+    "cards": {
+      "start": {
+        "title": "İlk adımlar",
+        "body": "Yeni kullanıcılar için adımlar burada yer alacak."
+      },
+      "team": {
+        "title": "Ekibiniz",
+        "body": "Ekibin özeti burada yer alacak."
+      },
+      "usage": {
+        "title": "Kullanım",
+        "body": "Planla ilgili rakamlar burada yer alacak."
+      }
+    },
+    "tenantsFailed": "Çalışma alanlarınız yüklenemedi. Daha sonra tekrar deneyin.",
+    "lead": "Çalışma alanlarınız ve sıradaki adımlar."
+  },
+  "landing": {
+    "placeholder": "Yer tutucu",
+    "loginFailed": "Oturum açılamadı. Lütfen tekrar deneyin.",
+    "hero": {
+      "title": "Ekibinizin işini tek yerden yürütün",
+      "lead": "Bir ürün için başlangıç noktası: ekiplere ayrı alanlar, üyeler ve roller, planlar ve faturalandırma. Bu metnin yerine ürününüzün ne yaptığını yazın.",
+      "cta": "Hemen başla",
+      "signIn": "Oturum aç"
+    },
+    "features": {
+      "title": "Özellikler",
+      "lead": "Bu temel üzerine kurulan her ürünün başlangıçta sahip olduğu özellikler.",
+      "items": {
+        "tenants": {
+          "title": "Her ekibe ayrı bir alan",
+          "body": "Her ekip, diğerlerinden ayrı olan kendi çalışma alanında çalışır."
+        },
+        "team": {
+          "title": "Üyeler ve roller",
+          "body": "Kişileri davet edin ve her birinin neler yapabileceğini rollerle belirleyin."
+        },
+        "security": {
+          "title": "Güvenebileceğiniz oturum açma",
+          "body": "Ürünün her bölümü için tek oturum, kendi kurallarınızla."
+        },
+        "billing": {
+          "title": "Planlar ve faturalandırma",
+          "body": "Sınırları belli planlar; ödeme sağlayıcısının sayfasından satın alınır ve değiştirilir."
+        },
+        "notifications": {
+          "title": "Bildirimler",
+          "body": "İsteyenler için sayfada ve e-posta ile haberler."
+        },
+        "languages": {
+          "title": "Kendi dilinizde",
+          "body": "Her sayfa, ürünün sunduğu her dilde."
+        }
+      }
+    },
+    "pricing": {
+      "title": "Fiyatlar",
+      "lead": "Yer tutucu planlar ve fiyatlar: her ürün kendininkini belirler.",
+      "choose": "Hemen başla",
+      "onRequest": "Bize sorun",
+      "note": "Örnek kademeler ve fiyatlar; ürünün planları değildir. Her ürün bunların yerine kendi planlarını koyar.",
+      "tiers": {
+        "starter": {
+          "name": "Başlangıç",
+          "description": "Denemek isteyen tek kişi için.",
+          "period": "aylık",
+          "points": {
+            "one": "Bir üye",
+            "two": "E-posta bildirimleri",
+            "three": "Topluluk desteği"
+          }
+        },
+        "team": {
+          "name": "Ekip",
+          "description": "Birlikte çalışan bir ekip için.",
+          "period": "aylık",
+          "points": {
+            "one": "En fazla 25 üye",
+            "two": "Kendi rolleriniz",
+            "three": "E-posta desteği"
+          }
+        },
+        "business": {
+          "name": "Kurumsal",
+          "description": "Daha büyük kuruluşlar için.",
+          "period": "yıllık",
+          "points": {
+            "one": "Sınırsız sayıda üye",
+            "two": "Etkinlik günlüğü",
+            "three": "Kurulum desteği"
+          }
+        }
+      }
+    },
+    "footer": {
+      "label": "Alt bilgi",
+      "note": "{product}: ürünün kendi metniyle değiştireceği yer tutucu metin."
+    }
+  },
+  "tenant": {
+    "roles": {
+      "title": "Roller",
+      "description": "Her çalışma alanında bulunan roller ve bu çalışma alanının kendi rolleri.",
+      "system": "Sistem rolleri",
+      "own": "Bu çalışma alanının rolleri",
+      "none": "Bu çalışma alanının henüz kendi rolü yok.",
+      "loading": "Roller yükleniyor…",
+      "loadFailed": "Roller yüklenemedi.",
+      "permissionCount": "{count, plural, one {# izin} other {# izin}}",
+      "create": {
+        "title": "Yeni rol",
+        "name": "Ad",
+        "nameHint": "Küçük harf, rakam ve kısa çizgi; bir harfle başlar.",
+        "submit": "Rol oluştur",
+        "submitting": "Oluşturuluyor…",
+        "created": "Rol oluşturuldu.",
+        "failed": "Rol oluşturulamadı.",
+        "permissions": "İzinler",
+        "permissionsHint": "En az birini seçin.",
+        "denied": "Yalnızca kendinizde olan izinleri verebilirsiniz."
+      },
+      "delete": {
+        "submit": "Sil",
+        "label": "Sil: {name} rolü",
+        "denied": "Bu rolü silemezsiniz: sizde olandan fazlasına izin veriyor.",
+        "conflict": "Rol bu arada değiştirildi. Şimdi güncel haliyle gösteriliyor; kontrol edip tekrar deneyin.",
+        "failed": "Rol silinemedi.",
+        "done": "{name} rolü silindi.",
+        "confirm": {
+          "title": "{name} rolü silinsin mi?",
+          "description": "Bu role sahip üyeler, rolün izin verdiklerini kaybeder. Bu işlem geri alınamaz.",
+          "submit": "Rolü sil",
+          "cancel": "Vazgeç"
+        }
+      },
+      "edit": {
+        "submit": "Düzenle",
+        "label": "Düzenle: {name} rolü",
+        "title": "{name} rolünü düzenle",
+        "save": "Kaydet",
+        "saving": "Kaydediliyor…",
+        "cancel": "Vazgeç",
+        "saved": "Rol kaydedildi.",
+        "failed": "Rol kaydedilemedi.",
+        "denied": "Yalnızca izinleri sizde de olan rolleri değiştirebilir ve yalnızca kendinizde olan izinleri verebilirsiniz."
+      }
+    },
+    "plan": {
+      "title": "Plan",
+      "description": "Bu çalışma alanının planının neleri içerdiği ve ne kadarının kullanıldığı.",
+      "current": "Geçerli plan",
+      "usage": "Kullanım",
+      "used": "{used} / {limit}",
+      "usedUnlimited": "{used} (sınırsız)",
+      "loadFailed": "Plan yüklenemedi.",
+      "meters": {
+        "members": "Üyeler",
+        "api-calls": "Bu ayki API çağrıları"
+      }
+    },
+    "billing": {
+      "title": "Abonelik",
+      "description": "Bu çalışma alanının ödemesini yaptığı hizmet. Ödeme ve kart bilgileri ödeme sağlayıcısında kalır.",
+      "none": "Bu çalışma alanının aboneliği yok.",
+      "subscribed": "Abonelik: {plan}",
+      "unknownPlan": "bilinen bir teklife ait olmayan fiyat",
+      "status": {
+        "active": "Etkin",
+        "past-due": "Ödeme gecikti",
+        "ended": "Sona erdi"
+      },
+      "renews": "Yenilenme tarihi: {date}.",
+      "ends": "Bitiş tarihi: {date}.",
+      "buy": "{plan} planını satın al",
+      "resume": "Yenilemeyi sürdür",
+      "portal": "Ödemeyi yönet",
+      "notConfigured": "Ödeme sağlayıcısı ayarlanmamış; bu nedenle burada satın alma yapılamaz.",
+      "loadFailed": "Abonelik yüklenemedi.",
+      "conflict": "Abonelik bu arada değişti. Sayfayı yenileyip tekrar deneyin.",
+      "ended": "Abonelik dönem sonunda sona erecek.",
+      "resumed": "Abonelik yeniden yenilenecek.",
+      "leaveFailed": "Ödeme sayfası açılamadı.",
+      "renewalFailed": "Abonelik değiştirilemedi.",
+      "toCancel": "Aboneliği sonlandır"
+    },
+    "notifications": {
+      "title": "Bildirimler",
+      "description": "Bu çalışma alanının üyelerine bildirilenler, en yeniden eskiye.",
+      "empty": "Henüz bildirim yok.",
+      "loadFailed": "Bildirimler yüklenemedi.",
+      "kinds": {
+        "plan-changed": "Plan değişti: önceki {previousPlan}, yeni {plan}.",
+        "limit-reached": "Sınıra ulaşıldı: {meter} ({limit, number}).",
+        "other": "Bu çalışma alanına ait bir bildirim."
+      },
+      "email": {
+        "off": "Bu bildirimleri e-posta ile almıyorsunuz.",
+        "on": "Bu bildirimleri şu e-posta adresinde alıyorsunuz: {address}.",
+        "start": "Bu bildirimleri e-posta ile gönder",
+        "stop": "E-postaları durdur",
+        "noVerifiedEmail": "Hesabınızın doğrulanmış bir e-posta adresi yok.",
+        "failed": "Seçim kaydedilemedi.",
+        "started": "Bu bildirimleri artık e-posta ile alacaksınız.",
+        "stopped": "Bu bildirimleri artık e-posta ile almayacaksınız.",
+        "title": "E-posta bildirimleri",
+        "description": "Bu çalışma alanının bildirimleri, ayrıca kendi adresinize de gönderilir.",
+        "loadFailed": "Seçim yüklenemedi."
+      },
+      "toSettings": "E-posta ile al"
+    },
+    "activity": {
+      "title": "Etkinlik",
+      "description": "Bu çalışma alanında kaydedilen son olaylar, en yeniden eskiye.",
+      "empty": "Henüz kayıt yok.",
+      "loadFailed": "Etkinlik yüklenemedi.",
+      "events": {
+        "tenancy-member-added": "Üye eklendi",
+        "tenancy-member-removed": "Üye çıkarıldı",
+        "tenancy-tenant-provisioned": "Çalışma alanı hazırlandı",
+        "access-assignments-changed": "Atamalar değişti",
+        "access-role-changed": "Rol oluşturuldu, değiştirildi veya silindi",
+        "access-membership-applied": "Üyelik uygulandı",
+        "entitlement-plan-changed": "Plan değişti",
+        "entitlement-limit-reached": "Sınıra ulaşıldı",
+        "tenancy-invitation-created": "Davet gönderildi",
+        "tenancy-invitation-accepted": "Davet kabul edildi",
+        "tenancy-invitation-revoked": "Davet geri çekildi",
+        "billing-subscription-changed": "Abonelik değişti",
+        "tenancy-operator-acted": "Operatör işlemi",
+        "entitlement-operator-acted": "Operatör işlemi"
+      }
+    },
+    "members": {
+      "title": "Ekip üyeleri",
+      "count": "{count, plural, one {# üye} other {# üye}}",
+      "joined": "Katılma tarihi: {date}",
+      "description": "Bu çalışma alanında kimlerin olduğu ve her birinin rolü.",
+      "loading": "Üyeler yükleniyor…",
+      "loadFailed": "Üyeler yüklenemedi.",
+      "you": "(siz)",
+      "noRole": "rol yok",
+      "roleOf": "{member} için rol",
+      "chooseRole": "Rol seçin",
+      "change": {
+        "submit": "Rolü değiştir",
+        "label": "Rolü değiştir: {member}",
+        "denied": "Yalnızca izinleri sizde de olan rolleri verebilir ve geri alabilirsiniz.",
+        "failed": "Rol değiştirilemedi.",
+        "done": "Rol değiştirildi."
+      },
+      "remove": {
+        "submit": "Çıkar",
+        "label": "Çıkar: {member}",
+        "confirm": {
+          "title": "{member} çıkarılsın mı?",
+          "description": "Bu kişi tüm rollerini ve bu çalışma alanına erişimini hemen kaybeder. Daha sonra yeniden davet edebilirsiniz.",
+          "submit": "Üyeyi çıkar",
+          "cancel": "Vazgeç"
+        },
+        "denied": "Yalnızca rollerini kendiniz geri alabileceğiniz üyeleri çıkarabilirsiniz.",
+        "failed": "Üye çıkarılamadı.",
+        "done": "Üye çıkarıldı."
+      },
+      "invite": {
+        "open": "Üye davet et",
+        "title": "Üye davet et",
+        "description": "Kişi e-posta ile bir bağlantı alır. Bağlantı 7 gün boyunca, bu adresle oturum açıldıktan sonra bir kez kullanılabilir.",
+        "email": "E-posta adresi",
+        "role": "Rol",
+        "noRole": "Rol yok",
+        "rolesFailed": "Roller yüklenemedi. Davet herhangi bir rol içermez.",
+        "roleHint": "Kişi daveti kabul ettiğinde bu rolü alır. Yalnızca izinleri sizde de olan rolleri sunabilirsiniz.",
+        "cancel": "Vazgeç",
+        "close": "Kapat",
+        "submit": "Daveti gönder",
+        "submitting": "Gönderiliyor…",
+        "sent": "Davet gönderildi.",
+        "denied": "Üye davet etme izniniz yok.",
+        "failed": "Davet gönderilemedi.",
+        "planLimit": "Planınız daha fazla üyeye izin vermiyor. Bir üyeyi çıkarın, bir daveti geri çekin veya planı değiştirin."
+      },
+      "invitations": {
+        "title": "Davetler",
+        "description": "Davet edilmiş ve henüz katılmamış kişiler. Her davet, planınızda bir yer tutar.",
+        "loading": "Davetler yükleniyor…",
+        "noRole": "rol yok",
+        "empty": {
+          "title": "Gönderilmiş davet yok",
+          "description": "Bir üyeyi e-posta ile davet edin; davet, kabul edilene kadar burada görünür."
+        },
+        "loadFailed": "Davetler yüklenemedi.",
+        "until": "Son geçerlilik: {date}",
+        "withdraw": {
+          "submit": "Geri çek",
+          "label": "Geri çek: {email} adresine gönderilen davet",
+          "denied": "Davetleri geri çekme izniniz yok.",
+          "failed": "Davet geri çekilemedi.",
+          "done": "Davet geri çekildi."
+        }
+      },
+      "hidden": "Bu çalışma alanının üyelerini göremezsiniz: rolünüz buna izin vermiyor."
+    },
+    "description": "Plan, ekip ve son gelişmeler."
+  },
+  "errors": {
+    "title": "Bir sorun oluştu.",
+    "retry": "Tekrar dene",
+    "notFoundTitle": "Bulunamadı",
+    "notFoundBody": "Böyle bir sayfa yok veya sayfanın çalışma alanının üyesi değilsiniz.",
+    "backHome": "Ana sayfaya dön",
+    "because": "{what} {reason}",
+    "reasons": {
+      "signedOut": "Oturumunuz kapandı. Yeniden oturum açın.",
+      "denied": "Rolünüz buna izin vermiyor.",
+      "notFound": "Bu öğe artık yok.",
+      "conflict": "Bu arada bir değişiklik yapıldı. Sayfayı yenileyip tekrar deneyin.",
+      "invalid": "Girilen değerler kabul edilmedi.",
+      "tooMany": "Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.",
+      "unavailable": "Bir hizmet yanıt vermedi. Daha sonra tekrar deneyin.",
+      "offline": "Bağlantı yok. Ağınızı kontrol edip tekrar deneyin.",
+      "planLimit": "Planın sınırına ulaşıldı.",
+      "dailyLimit": "Bugünkü sınıra ulaşıldı. Yarın tekrar deneyin.",
+      "alreadyInvited": "Bu adres için zaten açık bir davet var.",
+      "roleDenied": "Bu rolü veremezsiniz: sizin yapabildiğinizden fazlasına izin veriyor.",
+      "roleGone": "Bu rol artık yok. Başka bir rol seçin.",
+      "lastOwner": "Bir çalışma alanının en az bir sahibi olmalıdır.",
+      "nameTaken": "Bu adla bir rol zaten var.",
+      "slugTaken": "Bu adres adı alınmış.",
+      "hasTenant": "Zaten bir çalışma alanının üyesisiniz."
+    }
+  },
+  "invitation": {
+    "title": "Daveti kabul et",
+    "description": "Bir çalışma alanına katılmaya davet edildiniz. Davetin gönderildiği adresin hesabıyla kabul edin.",
+    "submit": "Daveti kabul et",
+    "submitting": "Kabul ediliyor…",
+    "missing": "Bu bağlantıda davet yok. E-postadaki bağlantıyı yeniden açın.",
+    "invalid": "Bu davet artık geçerli değil: kullanılmış, geri çekilmiş veya süresi dolmuş.",
+    "otherAddress": "Bu davet başka bir adrese gönderildi. O adresin hesabıyla oturum açın; adresin doğrulanmış olması gerekir.",
+    "failed": "Davet kabul edilemedi. Lütfen tekrar deneyin.",
+    "accepted": "{name} çalışma alanına katıldınız."
+  },
+  "settings": {
+    "navigation": "Ayarlar",
+    "back": "Geri",
+    "sections": {
+      "general": "Genel",
+      "profile": "Profil",
+      "security": "Güvenlik",
+      "danger-zone": "Tehlikeli bölge"
+    },
+    "descriptions": {
+      "general": "Temel bilgiler ve uygulamanın sizin için görünümü.",
+      "profile": "Bu uygulamada kim olduğunuz.",
+      "security": "Nasıl oturum açtığınız.",
+      "danger-zone": "Bir şeyi sonlandıran işlemler. Her biri önce onayınızı ister."
+    },
+    "tenant": {
+      "title": "Çalışma alanı",
+      "description": "Bu ayarların ait olduğu çalışma alanı.",
+      "name": "Ad",
+      "slug": "Adres adı"
+    },
+    "appearance": {
+      "title": "Dil ve tema",
+      "description": "Yalnızca bu tarayıcı için."
+    },
+    "profile": {
+      "title": "Kişisel bilgiler",
+      "description": "Çalışma alanlarınızın üyeleri adınızı ve adresinizi görebilir. Size de bu adrese yazarız.",
+      "name": "Ad soyad",
+      "email": "E-posta adresi",
+      "emailHint": "E-posta adresinizle oturum açarsınız ve davetler bu adrese gelir; bu nedenle burada değiştirilemez.",
+      "noEmail": "Hesabınızın e-posta adresi yok. Buradan eklenemez.",
+      "save": "Değişiklikleri kaydet",
+      "saving": "Kaydediliyor…",
+      "saved": "Profiliniz kaydedildi.",
+      "failed": "Profiliniz kaydedilemedi.",
+      "loadFailed": "Profiliniz yüklenemedi. Daha sonra tekrar deneyin.",
+      "problems": {
+        "empty": "Adınızı girin.",
+        "long": "Ad en fazla {max} karakter olabilir.",
+        "characters": "Adda < > & $ veya % gibi özel karakterler bulunamaz."
+      },
+      "account": "Hesap",
+      "accountHint": "Bu uygulama sizi böyle tanır. Adınızı değiştirdiğinizde ikisi de aynı kalır.",
+      "username": "Kullanıcı adı",
+      "userId": "Kullanıcı kimliği"
+    },
+    "password": {
+      "title": "Şifreyi değiştir",
+      "description": "Size e-posta ile bir bağlantı göndeririz. Bağlantı, yeni şifre seçeceğiniz bir sayfa açar ve bir saat geçerlidir.",
+      "goesTo": "E-postanın gideceği adres: {email}.",
+      "submit": "Sıfırlama e-postası gönder",
+      "sending": "Gönderiliyor…",
+      "sent": "E-posta yolda: {email}.",
+      "failed": "E-posta gönderilemedi.",
+      "tooSoon": "Bu e-postayı size az önce gönderdik. Yenisini istemeden önce bir dakika bekleyin.",
+      "noVerifiedEmail": "Hesabınızın, e-postanın gönderilebileceği doğrulanmış bir adresi yok.",
+      "loadFailed": "Hesabınız yüklenemedi. Daha sonra tekrar deneyin."
+    },
+    "twoFactor": {
+      "title": "İki faktörlü kimlik doğrulama",
+      "description": "Şifrenizden sonra telefonunuzdaki bir uygulamanın gösterdiği kodu da girersiniz. Şifrenizi bilen biri yine de oturum açamaz.",
+      "enabled": "Açık",
+      "notEnabled": "Kapalı",
+      "setUp": "İki faktörlü kimlik doğrulamayı kur",
+      "setUpDone": "İki faktörlü kimlik doğrulama açık.",
+      "setUpWithoutCodes": "İki faktörlü kimlik doğrulama açık, ancak kurtarma kodunuz yok. Şimdi oluşturun.",
+      "cancelled": "Vazgeçtiniz. Hiçbir şey değiştirilmedi.",
+      "failed": "İşlem başarısız oldu. Tekrar deneyin.",
+      "codesTitle": "Kurtarma kodları",
+      "codesDescription": "Telefonunuzu kaybederseniz bir kurtarma koduyla oturum açarsınız. Kodlar yalnızca oluşturulduklarında, bir kez gösterilir.",
+      "codesRemaining": "Kalan kod: {remaining} / {total}",
+      "codesNone": "Kurtarma kodunuz yok. Telefonunuzu kaybederseniz kodlar olmadan oturum açamazsınız.",
+      "codesFew": "Az sayıda kurtarma kodunuz kaldı. Yenilerini oluşturun.",
+      "createCodes": "Kurtarma kodları oluştur",
+      "renewCodes": "Yeni kodlar oluştur",
+      "renewTitle": "Yeni kurtarma kodları oluşturulsun mu?",
+      "renewBody": "Yeni bir liste alırsınız. İşlemi bitirdiğinizde, daha önce kaydettiğiniz kodlar geçersiz olur.",
+      "renewConfirm": "Yeni kodlar oluştur",
+      "codesRenewed": "Kurtarma kodlarınız hazır.",
+      "turnOff": "Kapat",
+      "turningOff": "Kapatılıyor…",
+      "turnOffTitle": "İki faktörlü kimlik doğrulama kapatılsın mı?",
+      "turnOffBody": "Oturum açmak için yalnızca şifreniz yeterli olacak. Kimlik doğrulama uygulaması ve kurtarma kodları hesabınızdan kaldırılır.",
+      "turnedOff": "İki faktörlü kimlik doğrulama kapalı.",
+      "turnOffFailed": "İki faktörlü kimlik doğrulama kapatılamadı.",
+      "keep": "Vazgeç",
+      "loadFailed": "İki faktörlü kimlik doğrulamanın durumu yüklenemedi. Daha sonra tekrar deneyin."
+    },
+    "danger": {
+      "denied": "Rolünüz buradaki işlemlerin hiçbirine izin vermiyor.",
+      "tenantEmpty": "Sonlandırılacak bir şey yok: bu çalışma alanının aboneliği yok.",
+      "accountEmpty": "Hesabınız için sonlandırılacak bir şey yok.",
+      "subscription": {
+        "title": "Aboneliği sonlandır",
+        "description": "Çalışma alanı, ödemesi yapılmış dönemin sonuna kadar planını korur; ardından aboneliği olmayan bir çalışma alanının planına ve sınırlarına geçer.",
+        "submit": "Aboneliği sonlandır",
+        "submitting": "Sonlandırılıyor…",
+        "confirmTitle": "Abonelik sonlandırılsın mı?",
+        "confirmBody": "{tenant}, ödemesi yapılmış dönemin sonuna kadar planını korur ve yeniden ücretlendirilmez. O zamana kadar yenilemeyi sürdürmeyi seçebilirsiniz.",
+        "confirm": "Aboneliği sonlandır",
+        "keep": "Aboneliği koru",
+        "ending": "Abonelik dönem sonunda sona erecek.",
+        "endingOn": "Aboneliğin bitiş tarihi: {date}.",
+        "loadFailed": "Abonelik yüklenemedi."
+      }
+    }
+  },
+  "projects": {
+    "title": "Projeler",
+    "description": "Bu çalışma alanının işleri.",
+    "emptyTitle": "Henüz proje yok",
+    "empty": "Bu temel üzerine kurulan bir ürün burada kendi içeriğini gösterir."
+  },
+  "billingPage": {
+    "title": "Faturalandırma",
+    "description": "{tenant} çalışma alanının planı ve aboneliği.",
+    "hiddenTitle": "Burada görülecek bir şey yok",
+    "hidden": "Rolünüz planı ve aboneliği görmenize izin vermiyor."
+  }
+}

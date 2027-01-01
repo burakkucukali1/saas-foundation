@@ -3016,3 +3016,39 @@ Found by the user, trying the commit meant for `v1.0.0` by hand: in a fresh copy
 
 - **CI never runs on Windows.** Every job, the copy drill included, runs on Ubuntu; on Windows the suites and the drill run only by hand on the developer's machine. This failure was not one of Windows itself: by the loader's code it can happen on Linux too, though CI has not shown it.
 - `pnpm audit` reports a moderate advisory for `glob` 14.0.9 (GHSA-ph72-6qx5-m2gq, fixed in 15.0.5), through `node-pg-migrate` and `@sentry/node`. CI fails only from high on. Neither path calls it here: migrations do not set `useGlob`, and no Sentry bundler plugin is used. Update when the two packages take 15.0.5 or later.
+
+## Stage 56: Turkish (2027-01-01)
+
+Stage A of the user's task "members, roles and activity" (seven stages, A to G; the log numbers them 56 to 62).
+
+**Already there**
+
+- The web app's key test, the email templates' types, and tests that compare Keycloak's theme with the web app's languages.
+
+**What changed**
+
+- Turkish (`tr`) in the web app, every email, Keycloak's login pages and emails, the language menu (flag and `TR`), and the services that take a language.
+- Four migrations of the notification service widen the checks of the stored language, one table each and then the validation.
+- The placeholder prices of the public page come from `Intl` in the reader's language, as dates and numbers do.
+- The language rule is in `CLAUDE.md` and ADR 0056. The key test now also compares each message's arguments and formats every message once per language. Keycloak's texts have the same checks.
+- The browser tests go through Turkish: public page, login with a wrong and a right password, the app and its dates, axe and a phone's width on the settings and the app's pages.
+
+**Decisions**
+
+- ADR 0056. Services still do not translate problems: they send a code, and the web app has the words.
+- A password is "şifre" in our Turkish texts, the word Keycloak's own pages use.
+
+**Checks**
+
+- `pnpm verify`, `pnpm infra:test` (the Turkish login page and password email on a running Keycloak), the notification service's `test:integration`, and `pnpm web:e2e` (91 tests).
+- The first browser run failed on the word for a password (above), and once more before it on the types of a new test; both are fixed.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers: no critical or high finding.
+- Fixed: one migration took three tables' locks together, so a slow email could block all three; the upgrade order and the way back were not written down (an older notification service loses Turkish emails for good); ADR 0016 still named two languages; number and money formatting, broken messages, Keycloak's placeholders and two of the three widened checks had no test.
+- Not changed: an avatar's initials are made without the reader's language, so "ilker" gives I. The language of a name is not known.
+
+**Deferred**
+
+- A native speaker should read the Turkish and German texts before a product is public.

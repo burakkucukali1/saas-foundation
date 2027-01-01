@@ -4,7 +4,7 @@
   "loginTheme": "app",
   "emailTheme": "app",
   "internationalizationEnabled": true,
-  "supportedLocales": ["en", "de"],
+  "supportedLocales": ["en", "de", "tr"],
   "defaultLocale": "en",
   "enabled": true,
   "sslRequired": "external",

@@ -20,7 +20,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { redirect } from 'next/navigation';
-import { getTranslations } from 'next-intl/server';
+import { getFormatter, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { APP_HOME, SIGN_IN_HREF } from '../../lib/navigation.ts';
 import { currentUser } from '../../server/session.ts';
@@ -42,15 +42,22 @@ const FEATURES: readonly { readonly key: string; readonly icon: LucideIcon }[] =
 /** The pricing section's placeholder tiers, each with three points; the middle one is featured. */
 const TIERS = ['starter', 'team', 'business'] as const;
 const POINTS = ['one', 'two', 'three'] as const;
+/** The placeholder prices in euros; a tier without one says so in words. */
+const AMOUNTS: Readonly<Record<(typeof TIERS)[number], number | undefined>> = {
+  starter: 0,
+  team: 29,
+  business: undefined,
+};
 
 export default async function LandingPage({
   searchParams,
 }: {
   readonly searchParams: Promise<Record<string, string | string[] | undefined>>;
 }): Promise<ReactNode> {
-  const [user, t, { login }] = await Promise.all([
+  const [user, t, format, { login }] = await Promise.all([
     currentUser(),
     getTranslations('landing'),
+    getFormatter(),
     searchParams,
   ]);
   if (user !== undefined) redirect(APP_HOME);
@@ -118,7 +125,13 @@ export default async function LandingPage({
                 <CardContent className="flex flex-col gap-4">
                   <p>
                     <span className="text-xl font-semibold">
-                      {t(`pricing.tiers.${tier}.price`)}
+                      {AMOUNTS[tier] === undefined
+                        ? t('pricing.onRequest')
+                        : format.number(AMOUNTS[tier], {
+                            style: 'currency',
+                            currency: 'EUR',
+                            maximumFractionDigits: 0,
+                          })}
                     </span>{' '}
                     <span className="text-sm text-muted-foreground">
                       {t(`pricing.tiers.${tier}.period`)}

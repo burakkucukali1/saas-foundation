@@ -20,6 +20,7 @@ type Templates = { readonly [K in NotificationKind]: Readonly<Record<Locale, Tem
 const FOOTER: Readonly<Record<Locale, string>> = {
   en: 'You get this email because you asked for the workspace’s notifications by email. You can stop them in the workspace’s settings.',
   de: 'Sie erhalten diese E-Mail, weil Sie die Benachrichtigungen des Arbeitsbereichs per E-Mail angefordert haben. Sie können sie in den Einstellungen des Arbeitsbereichs abbestellen.',
+  tr: 'Bu e-postayı, çalışma alanının bildirimlerini e-posta ile istediğiniz için aldınız. Bunları çalışma alanının ayarlarından durdurabilirsiniz.',
 };
 
 export const TEMPLATES: Templates = {
@@ -34,6 +35,11 @@ export const TEMPLATES: Templates = {
       heading: 'Der Tarif wurde geändert',
       text: `Der Tarif von ${tenant} wurde von ${previousPlan} auf ${plan} geändert.`,
     }),
+    tr: ({ plan, previousPlan }, tenant) => ({
+      subject: `${tenant}: plan değişti, yeni plan ${plan}`,
+      heading: 'Plan değişti',
+      text: `${tenant} çalışma alanının planı değişti: önceki ${previousPlan}, yeni ${plan}.`,
+    }),
   },
   'limit-reached': {
     en: ({ meter, limit }, tenant) => ({
@@ -45,6 +51,11 @@ export const TEMPLATES: Templates = {
       subject: `${tenant}: Grenze für ${meter} erreicht`,
       heading: 'Eine Grenze ist erreicht',
       text: `${tenant} hat die Grenze seines Tarifs für ${meter} erreicht (${String(limit)}).`,
+    }),
+    tr: ({ meter, limit }, tenant) => ({
+      subject: `${tenant}: sınıra ulaşıldı (${meter})`,
+      heading: 'Bir sınıra ulaşıldı',
+      text: `${tenant} çalışma alanı, planının sınırına ulaştı: ${meter} (${String(limit)}).`,
     }),
   },
 };

@@ -9,7 +9,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useToasts, type Toasts } from '../src/app/_shell/use-toasts.ts';
 import type { Locale } from '../src/i18n/locales.ts';
 
-// The one helper behind every toast (docs/adr/0049), with the real messages of both languages.
+// The one helper behind every toast (docs/adr/0049), with the real messages of two languages; the
+// others have the same keys (messages.test.ts).
 
 function toastsIn(locale: Locale): Toasts {
   const messages = JSON.parse(
@@ -73,6 +74,12 @@ describe('the toast of a failed action', () => {
     expect(spied[kind]).toHaveBeenLastCalledWith(expect.stringContaining(de));
     expect(spied[kind === 'error' ? 'warning' : 'error']).not.toHaveBeenCalled();
     expect(spied.success).not.toHaveBeenCalled();
+  });
+
+  it('says it in Turkish too', () => {
+    const { error } = spies();
+    toastsIn('tr').failure(new ApiError(403), 'Kaydedilmedi.');
+    expect(error).toHaveBeenLastCalledWith('Kaydedilmedi. Rolünüz buna izin vermiyor.');
   });
 
   it('shows the feature’s own words alone, for the reason they are for', () => {

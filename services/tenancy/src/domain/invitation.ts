@@ -13,7 +13,7 @@ export const INVITATIONS_PER_DAY = 20;
 export const INVITATION_BUDGET_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** The languages an invitation's email is written in: the web app's, and the notification service's. */
-export const INVITATION_LOCALES = ['en', 'de'] as const;
+export const INVITATION_LOCALES = ['en', 'de', 'tr'] as const;
 export type InvitationLocale = (typeof INVITATION_LOCALES)[number];
 
 /**

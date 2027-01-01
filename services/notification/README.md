@@ -13,7 +13,7 @@ The notification service tells a tenant's members what concerns the whole tenant
 
 - One consumer, `notification.events`. Each event is parsed with its contract (`@workspace/contracts`). One that does not match goes to `notification.events.dlq`.
 - An event is handled once, however often it is delivered: the inbox and the key `(tenant_id, id)` of `notifications` each see to that.
-- Kinds and their email texts (en, de) are code: `src/domain/notification.ts` and `src/domain/templates.ts`. A new kind needs its texts in every language, and the type checks it.
+- Kinds and their email texts (en, de, tr) are code: `src/domain/notification.ts` and `src/domain/templates.ts`. A new kind needs its texts in every language, and the type checks it.
 
 ## Email
 
@@ -41,7 +41,7 @@ The notification service tells a tenant's members what concerns the whole tenant
 | `DELETE /tenants/{tenantId}/email-subscription` | `notification.notifications.read` |
 
 - Notifications come newest first. `limit` is 1–50 (default 20).
-- `PUT` takes `{ locale: 'en' | 'de', tenantName }` and answers the subscription. It answers 422 for a caller without a verified address.
+- `PUT` takes `{ locale: 'en' | 'de' | 'tr', tenantName }` and answers the subscription. It answers 422 for a caller without a verified address.
 - `DELETE` answers 204, also when there was no subscription, and drops the emails not sent yet.
 - There is no operation that writes a notification.
 - Deny by default (docs/adr/0013): every route but `/health/*` requires an access token, and the access service decides on the permission in the tenant of the path, except the user and service operations below.
@@ -50,7 +50,7 @@ The notification service tells a tenant's members what concerns the whole tenant
 | -------------------------------- | ---------------------------- |
 | `POST /me/password-reset-emails` | a signed-in user, for itself |
 
-- It takes `{ locale: 'en' | 'de' }` and answers 204 once Keycloak took the request; 422 without a verified address; 429 when the user asks again within a minute, or for a sixth time in 24 hours (code `daily-limit`); 503 when Keycloak did not send it; 403 for a service's token.
+- It takes `{ locale: 'en' | 'de' | 'tr' }` and answers 204 once Keycloak took the request; 422 without a verified address; 429 when the user asks again within a minute, or for a sixth time in 24 hours (code `daily-limit`); 503 when Keycloak did not send it; 403 for a service's token.
 - The user is the token's, so nobody can have an email sent to someone else.
 
 | Service operation                            | Caller                                 |

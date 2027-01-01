@@ -21,6 +21,7 @@ import {
 import { SERVICE_NAME } from '../src/config.ts';
 import {
   FIRST_RETRY_DELAY_MS,
+  LOCALES,
   MAX_ATTEMPTS,
   type Notification,
 } from '../src/domain/notification.ts';
@@ -304,6 +305,26 @@ describe('row-level security', () => {
         ),
       ),
     ).rejects.toThrow(/row-level security/);
+  });
+});
+
+describe('the languages', () => {
+  it('stores a subscription and its email in each of them (docs/adr/0056)', async () => {
+    for (const locale of LOCALES) {
+      const tenant = randomUUID();
+      await useCases().subscribe(tenant, alice, { locale, tenantName: 'North' });
+      expect((await useCases().subscription(tenant, alice))?.locale).toBe(locale);
+      expect(await notify(tenant, planChanged())).toBe('notified');
+      const stored = await withTenantTransaction(app(), tenant, (client) =>
+        client.query<{ locale: string }>('SELECT locale FROM email_deliveries'),
+      );
+      expect(stored.rows).toEqual([{ locale }]);
+      await expect(
+        withTenantTransaction(app(), tenant, (client) =>
+          client.query("UPDATE email_deliveries SET locale = 'fr'"),
+        ),
+      ).rejects.toThrow(/check constraint/);
+    }
   });
 });
 

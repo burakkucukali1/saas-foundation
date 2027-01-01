@@ -6,6 +6,7 @@ import {
   ERROR_MAX_LENGTH,
   FIRST_RETRY_DELAY_MS,
   LOCALES,
+  type Locale,
   MAX_ATTEMPTS,
   NOTIFICATION_KINDS,
   retryDelayMs,
@@ -84,7 +85,7 @@ describe('email templates', () => {
     }
   });
 
-  it('writes a plan change in English and German, with the tenant and both plans', () => {
+  it('writes a plan change in each language, with the tenant and both plans', () => {
     const en = renderEmail(planChanged, 'en', 'North');
     expect(en.subject).toBe('North: plan changed to standard');
     expect(textOf(en)).toContain('The plan of North changed from free to standard.');
@@ -92,6 +93,11 @@ describe('email templates', () => {
     const de = renderEmail(planChanged, 'de', 'North');
     expect(de.subject).toBe('North: Tarif auf standard geändert');
     expect(textOf(de)).toContain('Der Tarif von North wurde von free auf standard geändert.');
+    const tr = renderEmail(planChanged, 'tr', 'North');
+    expect(tr.subject).toBe('North: plan değişti, yeni plan standard');
+    expect(textOf(tr)).toContain(
+      'North çalışma alanının planı değişti: önceki free, yeni standard.',
+    );
   });
 
   it('writes a reached limit with the meter and the limit', () => {
@@ -103,6 +109,9 @@ describe('email templates', () => {
     );
     expect(renderEmail(limitReached, 'de', 'North').subject).toBe(
       'North: Grenze für members erreicht',
+    );
+    expect(renderEmail(limitReached, 'tr', 'North').subject).toBe(
+      'North: sınıra ulaşıldı (members)',
     );
   });
 
@@ -153,6 +162,10 @@ describe('the invitation email (docs/adr/0035)', () => {
     expect(de.subject).toBe('Einladung zu North');
     expect(textOf(de)).toContain(invitation.acceptUrl);
     expect(textOf(de)).toContain('bis 2027-01-04 10:00 (UTC)');
+    const tr = renderInvitationEmail(invitation, 'tr');
+    expect(tr.subject).toBe('Davet: North');
+    expect(textOf(tr)).toContain(invitation.acceptUrl);
+    expect(textOf(tr)).toContain('son geçerlilik: 2027-01-04 10:00 (UTC)');
   });
 
   it('keeps the subject on one line, without invisible format characters', () => {
@@ -165,7 +178,7 @@ describe('the invitation email (docs/adr/0035)', () => {
 });
 
 describe('the welcome email (docs/adr/0039)', () => {
-  const welcome = (tenantName: string, locale: 'en' | 'de') =>
+  const welcome = (tenantName: string, locale: Locale) =>
     renderSystemEmail({ kind: 'welcome', params: { tenantName } }, locale);
 
   it('names the tenant and its owner, in each language, without a link', () => {
@@ -175,7 +188,10 @@ describe('the welcome email (docs/adr/0039)', () => {
     const de = welcome('North', 'de');
     expect(de.subject).toBe('Willkommen bei North');
     expect(textOf(de)).toContain('North ist bereit');
-    expect(`${textOf(en)}${textOf(de)}`).not.toMatch(/https?:/);
+    const tr = welcome('North', 'tr');
+    expect(tr.subject).toBe('Hoş geldiniz: North');
+    expect(textOf(tr)).toContain('North hazır ve sahibi sizsiniz.');
+    expect(`${textOf(en)}${textOf(de)}${textOf(tr)}`).not.toMatch(/https?:/);
   });
 
   it('keeps the subject on one line, without invisible format characters', () => {
@@ -198,8 +214,8 @@ describe('the words (docs/adr/0054)', () => {
         (kind) => renderSystemEmail({ kind, params: {} }, locale),
       ),
     ].map((email) => `${email.subject} ${textOf(email)}`);
-    for (const email of emails) expect(email).not.toMatch(/tenant|mandant/i);
-    expect(emails.join(' ')).toMatch(/workspace|Arbeitsbereich/);
+    for (const email of emails) expect(email).not.toMatch(/tenant|mandant|kiracı/i);
+    expect(emails.join(' ')).toMatch(/workspace|Arbeitsbereich|çalışma alanı/);
   });
 });
 

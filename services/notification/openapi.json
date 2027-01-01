@@ -267,7 +267,7 @@
                         },
                         "locale": {
                           "type": "string",
-                          "enum": ["en", "de"]
+                          "enum": ["en", "de", "tr"]
                         }
                       },
                       "required": ["subscribed", "address", "locale"],
@@ -360,7 +360,7 @@
                 "properties": {
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"],
+                    "enum": ["en", "de", "tr"],
                     "description": "The language of the emails"
                   },
                   "tenantName": {
@@ -408,7 +408,7 @@
                         },
                         "locale": {
                           "type": "string",
-                          "enum": ["en", "de"]
+                          "enum": ["en", "de", "tr"]
                         }
                       },
                       "required": ["subscribed", "address", "locale"],
@@ -587,7 +587,7 @@
                 "properties": {
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"],
+                    "enum": ["en", "de", "tr"],
                     "description": "The language the caller uses the app in, for the record"
                   }
                 },
@@ -715,7 +715,7 @@
                   },
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"]
+                    "enum": ["en", "de", "tr"]
                   },
                   "tenantName": {
                     "type": "string",
@@ -828,7 +828,7 @@
                   },
                   "locale": {
                     "type": "string",
-                    "enum": ["en", "de"]
+                    "enum": ["en", "de", "tr"]
                   },
                   "tenantName": {
                     "type": "string",
