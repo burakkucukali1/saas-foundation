@@ -106,6 +106,7 @@ const { default: TenantSecurity } =
   await import('../src/app/(app)/t/[tenantSlug]/settings/security/page.tsx');
 const { default: SettingsIndex } =
   await import('../src/app/(app)/t/[tenantSlug]/settings/page.tsx');
+const { PermissionsProvider } = await import('../src/app/_shell/permissions.tsx');
 const { SettingsNav } = await import('../src/app/(app)/_settings/settings-nav.tsx');
 const { SettingsPage } = await import('../src/app/(app)/_settings/settings-frame.tsx');
 const { SettingsBackLink } = await import('../src/app/_shell/settings-back-link.tsx');
@@ -161,14 +162,26 @@ afterEach(() => {
 describe('the settings navigation', () => {
   it('has an icon for every section, marks the one shown, and shows the danger zone in red', () => {
     state.pathname = '/t/north/settings/security';
-    const nav = renderToStaticMarkup(<SettingsNav tenantSlug="north" />);
+    const nav = renderToStaticMarkup(
+      <PermissionsProvider held={['audit.records.read']}>
+        <SettingsNav tenantSlug="north" />
+      </PermissionsProvider>,
+    );
     const links = [...nav.matchAll(/<a[^>]*>.*?<\/a>/g)].map((match) => match[0]);
-    expect(links).toHaveLength(4);
+    expect(links).toHaveLength(7);
     for (const link of links) expect(link).toContain('<svg');
-    expect(links.filter((link) => link.includes('aria-current="page"'))).toEqual([links[2]]);
-    expect(links[2]).toContain('border-primary');
-    expect(links[3]).toContain('text-destructive');
-    expect(links[3]).toContain('href="/t/north/settings/danger-zone"');
+    expect(links.filter((link) => link.includes('aria-current="page"'))).toEqual([links[5]]);
+    expect(links[5]).toContain('border-primary');
+    expect(links[6]).toContain('text-destructive');
+    expect(links[6]).toContain('href="/t/north/settings/danger-zone"');
+  });
+
+  it('leads to the activity only who may read it, and the account to no page of a tenant', () => {
+    const nav = renderToStaticMarkup(<SettingsNav tenantSlug="north" />);
+    expect(nav).toContain('href="/t/north/settings/members"');
+    expect(nav).toContain('href="/t/north/settings/roles"');
+    expect(nav).not.toContain('/settings/activity');
+    expect(renderToStaticMarkup(<SettingsNav />).match(/<a /g)).toHaveLength(4);
   });
 
   it('turns a spinner in the link whose page is loading', () => {

@@ -21,18 +21,19 @@ import {
 import { apiPath } from '@workspace/web-core';
 import { useFormatter, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode } from 'react';
-import { initialsOf } from '../../../../lib/initials.ts';
+import { initialsOf } from '../../../../../../lib/initials.ts';
 import {
   memberLabel,
   roleFromValue,
   roleLabel,
   roleValue,
   type RoleChoice,
-} from '../../../../lib/member-form.ts';
-import { membersQueryKey, type Member, type Roles } from '../../../../lib/tenant-schemas.ts';
-import { useToasts } from '../../../_shell/use-toasts.ts';
-import { bff } from './bff.ts';
-import { RoleBadge } from './role-badge.tsx';
+} from '../../../../../../lib/member-form.ts';
+import { membersQueryKey, type Member, type Roles } from '../../../../../../lib/tenant-schemas.ts';
+import { Can } from '../../../../../_shell/permissions.tsx';
+import { useToasts } from '../../../../../_shell/use-toasts.ts';
+import { bff } from '../../bff.ts';
+import { RoleBadge } from '../../role-badge.tsx';
 
 /** Who the member is: a name and an address, or the id while Keycloak gives neither. */
 function Identity({
@@ -143,67 +144,72 @@ export function MemberRow({
             </RoleBadge>
           ))}
         </span>
-        <Label htmlFor={roleId} className="sr-only">
-          {t('roleOf', { member: label })}
-        </Label>
-        <NativeSelect
-          id={roleId}
-          size="sm"
-          value={chosen}
-          disabled={change.isPending || remove.isPending}
-          onChange={(event) => {
-            setPicked(event.target.value);
-          }}
-        >
-          {chosen === '' && <NativeSelectOption value="">{t('chooseRole')}</NativeSelectOption>}
-          {choices.map((choice) => (
-            <NativeSelectOption key={choice.value} value={choice.value}>
-              {choice.label}
-            </NativeSelectOption>
-          ))}
-        </NativeSelect>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={change.isPending || remove.isPending || roleFromValue(chosen) === undefined}
-          aria-label={t('change.label', { member: label })}
-          onClick={() => {
-            change.mutate(chosen);
-          }}
-        >
-          {t('change.submit')}
-        </Button>
-        <AlertDialog>
-          <AlertDialogTrigger asChild>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={remove.isPending}
-              aria-label={t('remove.label', { member: label })}
-            >
-              {t('remove.submit')}
-            </Button>
-          </AlertDialogTrigger>
-          <AlertDialogContent>
-            <AlertDialogHeader>
-              <AlertDialogTitle className="wrap-anywhere">
-                {t('remove.confirm.title', { member: label })}
-              </AlertDialogTitle>
-              <AlertDialogDescription>{t('remove.confirm.description')}</AlertDialogDescription>
-            </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>{t('remove.confirm.cancel')}</AlertDialogCancel>
-              <AlertDialogAction
-                variant="destructive"
-                onClick={() => {
-                  remove.mutate();
-                }}
+        <Can all={['access.assignments.manage']}>
+          <Label htmlFor={roleId} className="sr-only">
+            {t('roleOf', { member: label })}
+          </Label>
+          <NativeSelect
+            id={roleId}
+            size="sm"
+            value={chosen}
+            disabled={change.isPending || remove.isPending}
+            onChange={(event) => {
+              setPicked(event.target.value);
+            }}
+          >
+            {chosen === '' && <NativeSelectOption value="">{t('chooseRole')}</NativeSelectOption>}
+            {choices.map((choice) => (
+              <NativeSelectOption key={choice.value} value={choice.value}>
+                {choice.label}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={change.isPending || remove.isPending || roleFromValue(chosen) === undefined}
+            aria-label={t('change.label', { member: label })}
+            onClick={() => {
+              change.mutate(chosen);
+            }}
+          >
+            {t('change.submit')}
+          </Button>
+        </Can>
+        {/* Removing takes the member's roles away first. */}
+        <Can all={['tenancy.members.manage', 'access.assignments.manage']}>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={remove.isPending}
+                aria-label={t('remove.label', { member: label })}
               >
-                {t('remove.confirm.submit')}
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
+                {t('remove.submit')}
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle className="wrap-anywhere">
+                  {t('remove.confirm.title', { member: label })}
+                </AlertDialogTitle>
+                <AlertDialogDescription>{t('remove.confirm.description')}</AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>{t('remove.confirm.cancel')}</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    remove.mutate();
+                  }}
+                >
+                  {t('remove.confirm.submit')}
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </Can>
       </div>
     </li>
   );

@@ -6,7 +6,8 @@ import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Locale } from '../src/i18n/locales.ts';
-import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/members-panel.tsx';
+import { PermissionsProvider } from '../src/app/_shell/permissions.tsx';
+import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/settings/members/members-panel.tsx';
 import {
   invitationsQueryKey,
   membersQueryKey,
@@ -93,7 +94,13 @@ function render(
   return renderPanel(queryClient, locale);
 }
 
-function renderPanel(queryClient: QueryClient, locale: Locale, mayManage = true): string {
+const MANAGER = ['access.assignments.manage', 'tenancy.members.manage'];
+
+function renderPanel(
+  queryClient: QueryClient,
+  locale: Locale,
+  held: readonly string[] = MANAGER,
+): string {
   return renderToStaticMarkup(
     <NextIntlClientProvider
       locale={locale}
@@ -104,7 +111,9 @@ function renderPanel(queryClient: QueryClient, locale: Locale, mayManage = true)
       }}
     >
       <QueryClientProvider client={queryClient}>
-        <MembersPanel tenantSlug="north" you={ALICE} mayManage={mayManage} />
+        <PermissionsProvider held={held}>
+          <MembersPanel tenantSlug="north" you={ALICE} />
+        </PermissionsProvider>
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
@@ -215,14 +224,34 @@ describe('the members panel', () => {
     expect(html).toContain(`aria-label="Change role of bob@example.test"`);
   });
 
-  it('shows the members but neither invitations nor inviting to who may not manage them', () => {
+  it.each([
+    // What is held, and whether each is there: invitations and inviting, changing a role, removing.
+    [[], false, false, false],
+    [['access.assignments.manage'], false, true, false],
+    [['tenancy.members.manage'], true, false, false],
+    [MANAGER, true, true, true],
+  ])('shows who holds %o only the controls that allows', (held, invites, changes, removes) => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(membersQueryKey('north'), members);
     queryClient.setQueryData(rolesQueryKey('north'), roles);
-    const html = renderPanel(queryClient, 'en', false);
+    const html = renderPanel(queryClient, 'en', held);
     expect(html).toContain('Alice Example');
-    expect(html).not.toContain('id="invitations"');
-    expect(html).not.toContain('Invite member');
+    expect(html.includes('id="invitations"')).toBe(invites);
+    expect(html.includes('Invite member')).toBe(invites);
+    expect(html.includes('Change role of')).toBe(changes);
+    expect(html.includes('<select')).toBe(changes);
+    expect(html.includes('Remove member')).toBe(removes);
+  });
+
+  it('offers to send an invitation with a role again only to who may give roles', () => {
+    const queryClient = new QueryClient();
+    queryClient.setQueryData(membersQueryKey('north'), members);
+    queryClient.setQueryData(invitationsQueryKey('north'), invitations);
+    queryClient.setQueryData(rolesQueryKey('north'), roles);
+    const html = renderPanel(queryClient, 'en', ['tenancy.members.manage']);
+    expect(html).not.toContain('Send again: invitation to dave@example.test');
+    expect(html).toContain('Send again: invitation to erin@example.test');
+    expect(html).toContain('Withdraw the invitation to dave@example.test');
   });
 
   it('offers the tenant’s roles to give a member, and never the owner’s', () => {
@@ -237,7 +266,7 @@ describe('the members panel', () => {
     expect(html).not.toContain('type="email"');
   });
 
-  it('lists the open invitations with their expiry, each with a way to withdraw it', () => {
+  it('lists the open invitations with their expiry, each with a way to send it again and to withdraw it', () => {
     const html = render();
     expect(html.match(/data-testid="tenant-invitation"/g)).toHaveLength(2);
     // The role each one offers, or that it offers none.
@@ -250,6 +279,7 @@ describe('the members panel', () => {
     expect(html).toContain('dave@example.test');
     expect(html).toContain('Valid until Jan 3, 2027');
     expect(html).toContain('aria-label="Withdraw the invitation to dave@example.test"');
+    expect(html).toContain('aria-label="Send again: invitation to dave@example.test"');
     const empty = render({ items: [] });
     expect(empty).toMatch(/data-slot="empty-media".*?lucide-mail/s);
     expect(empty).toContain('No invitations sent');
@@ -277,6 +307,7 @@ describe('the members panel', () => {
       'invite.denied',
       'invite.planLimit',
       'invite.failed',
+      ...['done', 'denied', 'failed'].map((each) => `invitations.resend.${each}`),
       'invitations.withdraw.done',
       'invitations.withdraw.denied',
       'invitations.withdraw.failed',

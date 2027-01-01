@@ -160,6 +160,9 @@ export const newInvitationSchema = z.strictObject({
   role: roleRefSchema.optional(),
 });
 
+/** What the browser may send to send an invitation again: the language of the new email. */
+export const invitationResendSchema = z.strictObject({ locale: z.enum(EMAIL_LOCALES) });
+
 /**
  * What the browser may send to make a tenant for the signed-in user (docs/adr/0039): its slug and
  * name, and the language of the welcome email (the user's own). The owner is the user of the
@@ -245,6 +248,7 @@ export type Member = Members['items'][number];
 export type Invitations = z.infer<typeof invitationsSchema>;
 export type Invitation = Invitations['items'][number];
 export type NewInvitation = z.infer<typeof newInvitationSchema>;
+export type InvitationResend = z.infer<typeof invitationResendSchema>;
 export type NewTenant = z.infer<typeof newTenantSchema>;
 export type Role = z.infer<typeof roleSchema>;
 export type Roles = z.infer<typeof rolesSchema>;

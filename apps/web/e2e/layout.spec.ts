@@ -446,18 +446,18 @@ test("alice's sidebar leads to her tenant, its roles and its members, and she si
   const shown = new URL(page.url()).pathname;
   await expect(nav.getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Roles' }).click();
-  await expect(page).toHaveURL(`${String(baseURL)}${shown}#roles`);
-  await expect(page.locator('#roles')).toBeInViewport();
+  await expect(page).toHaveURL(`${String(baseURL)}${shown}/settings/roles`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeVisible();
   await nav.getByRole('link', { name: 'Members' }).click();
-  await expect(page).toHaveURL(`${String(baseURL)}${shown}#members`);
-  await expect(page.locator('#members')).toBeInViewport();
+  await expect(page).toHaveURL(`${String(baseURL)}${shown}/settings/members`);
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
 
   // On North's page, the sidebar is North's.
   await page.goto(`/t/${NORTH.slug}`);
   await expect(sidebar(page).getByTestId('workspace-name')).toHaveText(NORTH.name);
   await expect(nav.getByRole('link', { name: 'Roles' })).toHaveAttribute(
     'href',
-    `/t/${NORTH.slug}#roles`,
+    `/t/${NORTH.slug}/settings/roles`,
   );
 
   expect(await page.evaluate(() => document.cookie)).not.toContain(`__Host-${project}-session`);

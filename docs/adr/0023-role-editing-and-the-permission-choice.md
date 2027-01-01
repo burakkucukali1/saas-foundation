@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too)
+- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (roles have a page; a reader sees no controls)
 
 ## Context
 

@@ -64,6 +64,12 @@ export function sidebar(page: Page): Locator {
   return page.locator('#app-sidebar');
 }
 
+/** Opens the roles page of the workspace shown, from the sidebar (docs/adr/0058). */
+export async function openRoles(page: Page): Promise<void> {
+  await sidebar(page).getByRole('link', { name: 'Roles' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Roles' })).toBeVisible();
+}
+
 /** The toasts on the page, by their kind (docs/adr/0049). */
 export function toast(page: Page, kind: 'success' | 'warning' | 'error'): Locator {
   return page.locator(`[data-sonner-toast][data-type="${kind}"]`);

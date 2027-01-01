@@ -178,7 +178,7 @@
   },
   "tenant": {
     "roles": {
-      "title": "Roller",
+      "title": "Mevcut roller",
       "description": "Her çalışma alanında bulunan roller ve bu çalışma alanının kendi rolleri.",
       "system": "Sistem rolleri",
       "own": "Bu çalışma alanının rolleri",
@@ -196,7 +196,8 @@
         "failed": "Rol oluşturulamadı.",
         "permissions": "İzinler",
         "permissionsHint": "En az birini seçin.",
-        "denied": "Yalnızca kendinizde olan izinleri verebilirsiniz."
+        "denied": "Yalnızca kendinizde olan izinleri verebilirsiniz.",
+        "description": "Bu çalışma alanına ait bir rol: adı ve izin verdikleri."
       },
       "delete": {
         "submit": "Sil",
@@ -222,7 +223,8 @@
         "saved": "Rol kaydedildi.",
         "failed": "Rol kaydedilemedi.",
         "denied": "Yalnızca izinleri sizde de olan rolleri değiştirebilir ve yalnızca kendinizde olan izinleri verebilirsiniz."
-      }
+      },
+      "permissionsOf": "{name} rolünün izin verdikleri"
     },
     "plan": {
       "title": "Plan",
@@ -288,7 +290,7 @@
       "toSettings": "E-posta ile al"
     },
     "activity": {
-      "title": "Etkinlik",
+      "title": "Son olaylar",
       "description": "Bu çalışma alanında kaydedilen son olaylar, en yeniden eskiye.",
       "empty": "Henüz kayıt yok.",
       "loadFailed": "Etkinlik yüklenemedi.",
@@ -307,7 +309,8 @@
         "billing-subscription-changed": "Abonelik değişti",
         "tenancy-operator-acted": "Operatör işlemi",
         "entitlement-operator-acted": "Operatör işlemi"
-      }
+      },
+      "hidden": "Rolünüz bu çalışma alanının etkinliğini görmenize izin vermiyor."
     },
     "members": {
       "title": "Ekip üyeleri",
@@ -375,11 +378,18 @@
           "denied": "Davetleri geri çekme izniniz yok.",
           "failed": "Davet geri çekilemedi.",
           "done": "Davet geri çekildi."
+        },
+        "resend": {
+          "submit": "Yeniden gönder",
+          "submitting": "Gönderiliyor…",
+          "label": "Yeniden gönder: {email} adresine gönderilen davet",
+          "denied": "Davet gönderme izniniz yok.",
+          "failed": "Davet yeniden gönderilemedi. Artık listede yoksa bağlantısı da geçersizdir: kişiyi yeniden davet edin.",
+          "done": "Davet yeniden gönderildi. Önceki e-postadaki bağlantı artık geçerli değil."
         }
-      },
-      "hidden": "Bu çalışma alanının üyelerini göremezsiniz: rolünüz buna izin vermiyor."
+      }
     },
-    "description": "Plan, ekip ve son gelişmeler."
+    "description": "Plan ve üyelere bildirilenler."
   },
   "errors": {
     "title": "Bir sorun oluştu.",
@@ -424,12 +434,18 @@
     "back": "Geri",
     "sections": {
       "general": "Genel",
+      "members": "Üyeler",
+      "roles": "Roller",
+      "activity": "Etkinlik",
       "profile": "Profil",
       "security": "Güvenlik",
       "danger-zone": "Tehlikeli bölge"
     },
     "descriptions": {
       "general": "Temel bilgiler ve uygulamanın sizin için görünümü.",
+      "members": "Bu çalışma alanında kimler var ve kimler davetli.",
+      "roles": "Üyelerin neler yapabileceği.",
+      "activity": "Bu çalışma alanında son olanlar.",
       "profile": "Bu uygulamada kim olduğunuz.",
       "security": "Nasıl oturum açtığınız.",
       "danger-zone": "Bir şeyi sonlandıran işlemler. Her biri önce onayınızı ister."

@@ -4,7 +4,7 @@ import { assignPlan, signInAsAlice, SOUTH } from './support.ts';
 // The operator through the whole stack (docs/adr/0038): `pnpm cli plan change` gets a token of the
 // operator's own Keycloak client, looks the tenant up by its slug in the tenancy service and puts it
 // on a plan in the entitlement service. Both record the action in the tenant's audit trail, which
-// the tenant page reads back from the audit service. South stays on Free, which plan.spec.ts reads:
+// the activity page reads back from the audit service. South stays on Free, which plan.spec.ts reads:
 // an action that changes nothing is audited all the same.
 
 /** Whether one of the records occurred at or after `since`. */
@@ -26,6 +26,7 @@ test("an operator's plan change shows up in the tenant's activity as an operator
   await signInAsAlice(page, `/t/${SOUTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(page.getByTestId('tenant-plan')).toHaveText('Free');
+  await page.goto(`/t/${SOUTH.slug}/settings/activity`);
   const activity = page.getByTestId('tenant-activity');
   const changed = activity.locator('li[data-event-type="entitlement.operator.acted.v1"]', {
     hasText: 'plan.change',

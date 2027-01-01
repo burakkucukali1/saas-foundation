@@ -1,17 +1,18 @@
 import { expect, test } from '@playwright/test';
 import { NORTH, signInAsAlice, SOUTH, unique } from './support.ts';
 
+const activityOf = (slug: string): string => `/t/${slug}/settings/activity`;
+
 // The audit trail through the whole stack (docs/adr/0020): a role created and deleted through the
 // web app makes the access service publish access.role.changed.v2 (docs/adr/0036); the audit service
-// consumes it from the broker and records it; the tenant page reads it back from the audit service.
+// consumes it from the broker and records it; the activity page reads it back from the audit service.
 
 test("creating and deleting a role show up in the tenant's activity, recorded by the audit service", async ({
   page,
   baseURL,
 }) => {
-  await signInAsAlice(page, `/t/${NORTH.slug}`);
-  await expect(page.getByTestId('tenant-name')).toHaveText(NORTH.name);
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await signInAsAlice(page, activityOf(NORTH.slug));
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
 
   const headers = { origin: String(baseURL) };
   const name = unique('audited');
@@ -50,7 +51,8 @@ test("creating and deleting a role show up in the tenant's activity, recorded by
   // The record is North's: South's activity does not have it.
   await page.getByLabel('Switch workspace').selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
-  await expect(page.getByRole('heading', { name: 'Activity' })).toBeVisible();
+  await page.goto(activityOf(SOUTH.slug));
+  await expect(page.getByRole('heading', { level: 1, name: 'Activity' })).toBeVisible();
   // The panel answered (records or none), so the record's absence is not a failed load.
   await expect(page.getByText('The activity could not be loaded.')).toHaveCount(0);
   await expect(

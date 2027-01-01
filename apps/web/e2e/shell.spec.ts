@@ -101,6 +101,8 @@ test('the sidebar names the workspace, groups its pages and marks the one shown,
   const title = page.getByRole('banner').getByTestId('page-title');
   const pages = [
     ['Projects', '/projects'],
+    ['Members', '/settings/members'],
+    ['Roles', '/settings/roles'],
     ['Billing', '/billing'],
     ['Settings', '/settings/general'],
     ['Overview', ''],
@@ -207,7 +209,7 @@ test('on a phone the sidebar is a sheet: it traps the focus, and closes by key, 
   await expect(sheet).toBeHidden();
   await expect(menu).toBeFocused();
 
-  // A page, a place on the same page, and another workspace.
+  // Pages, one of them in the settings, and another workspace.
   await menu.click();
   await sheet.getByRole('link', { name: 'Projects' }).click();
   await expect(page.getByTestId('projects-empty')).toBeVisible();
@@ -219,7 +221,7 @@ test('on a phone the sidebar is a sheet: it traps the focus, and closes by key, 
   await menu.click();
   await sheet.getByRole('link', { name: 'Members' }).click();
   await expect(sheet).toBeHidden();
-  await expect(page.locator('#members')).toBeInViewport();
+  await expect(page.getByRole('heading', { level: 1, name: 'Members' })).toBeVisible();
   await menu.click();
   await sheet.getByRole('combobox', { name: 'Switch workspace' }).selectOption(SOUTH.slug);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);

@@ -178,7 +178,7 @@
   },
   "tenant": {
     "roles": {
-      "title": "Roles",
+      "title": "Existing roles",
       "description": "The roles every workspace has, and the roles of this workspace.",
       "system": "System roles",
       "own": "Roles of this workspace",
@@ -196,7 +196,8 @@
         "failed": "The role could not be created.",
         "permissions": "Permissions",
         "permissionsHint": "Choose at least one.",
-        "denied": "You can only give permissions you hold yourself."
+        "denied": "You can only give permissions you hold yourself.",
+        "description": "A role of this workspace, with a name and what it allows."
       },
       "delete": {
         "submit": "Delete",
@@ -222,7 +223,8 @@
         "saved": "Role saved.",
         "failed": "The role could not be saved.",
         "denied": "You can only change roles whose permissions you hold, and only give permissions you hold yourself."
-      }
+      },
+      "permissionsOf": "What the role {name} allows"
     },
     "plan": {
       "title": "Plan",
@@ -288,7 +290,7 @@
       "toSettings": "Get them by email"
     },
     "activity": {
-      "title": "Activity",
+      "title": "Latest events",
       "description": "The latest recorded events of this workspace, newest first.",
       "empty": "Nothing recorded yet.",
       "loadFailed": "The activity could not be loaded.",
@@ -307,7 +309,8 @@
         "billing-subscription-changed": "Subscription changed",
         "tenancy-operator-acted": "Operator action",
         "entitlement-operator-acted": "Operator action"
-      }
+      },
+      "hidden": "Your role does not allow you to see the activity of this workspace."
     },
     "members": {
       "title": "Team members",
@@ -375,11 +378,18 @@
           "denied": "You may not withdraw invitations.",
           "failed": "The invitation could not be withdrawn.",
           "done": "Invitation withdrawn."
+        },
+        "resend": {
+          "submit": "Send again",
+          "submitting": "Sending…",
+          "label": "Send again: invitation to {email}",
+          "denied": "You may not send invitations.",
+          "failed": "The invitation could not be sent again. If it is no longer in the list, its link does not work any more: invite the person anew.",
+          "done": "Invitation sent again. The link in the earlier email no longer works."
         }
-      },
-      "hidden": "You cannot see the members of this workspace: your role does not allow it."
+      }
     },
-    "description": "The plan, the team, and what happened lately."
+    "description": "The plan, and what the members are told."
   },
   "errors": {
     "title": "Something went wrong.",
@@ -424,12 +434,18 @@
     "back": "Back",
     "sections": {
       "general": "General",
+      "members": "Members",
+      "roles": "Roles",
+      "activity": "Activity",
       "profile": "Profile",
       "security": "Security",
       "danger-zone": "Danger zone"
     },
     "descriptions": {
       "general": "The basics, and how the app looks for you.",
+      "members": "Who belongs to this workspace, and who is invited.",
+      "roles": "What the members may do.",
+      "activity": "What happened in this workspace lately.",
       "profile": "Who you are in this app.",
       "security": "How you sign in.",
       "danger-zone": "Actions that end something. Each asks you to confirm."

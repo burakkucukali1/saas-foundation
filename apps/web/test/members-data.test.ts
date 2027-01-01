@@ -32,6 +32,7 @@ const {
   membersOf,
   permissionsOf,
   removeMember,
+  resendInvitation,
   withdrawInvitation,
 } = await import('../src/server/tenant-data.ts');
 
@@ -136,22 +137,13 @@ describe('membersOf', () => {
     });
   });
 
-  it('hides the panel when either service refuses the user (403)', async () => {
+  it.each([TENANCY, ACCESS])('passes a refusal of %s on', async (service) => {
     serve((_method, url) =>
-      url.startsWith(ACCESS)
+      url.startsWith(service)
         ? { status: 403, body: { status: 403 } }
         : { status: 200, body: { items: [] } },
     );
-    expect(await membersOf(tenant)).toBe('hidden');
-  });
-
-  it('hides the panel when the tenancy service refuses the members (403) too', async () => {
-    serve((_method, url) =>
-      url.startsWith(TENANCY)
-        ? { status: 403, body: { status: 403 } }
-        : { status: 200, body: { items: [] } },
-    );
-    expect(await membersOf(tenant)).toBe('hidden');
+    await expect(membersOf(tenant)).rejects.toMatchObject({ status: 403 });
   });
 
   it('passes any other failure on, so the page reports it', async () => {
@@ -230,6 +222,18 @@ describe('invitations', () => {
     expect(calls(sent)).toEqual([
       `GET ${TENANCY}/invitations`,
       `DELETE ${TENANCY}/invitations/${INVITATION}`,
+    ]);
+  });
+
+  it('sends an invitation again through the tenancy service, in the language asked for', async () => {
+    const sent = serve(() => ({ status: 201, body: pending }));
+    await resendInvitation(tenant, INVITATION, { locale: 'tr' });
+    expect(sent).toEqual([
+      {
+        method: 'POST',
+        url: `${TENANCY}/invitations/${INVITATION}/resend`,
+        body: { locale: 'tr' },
+      },
     ]);
   });
 

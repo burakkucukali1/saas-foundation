@@ -1,6 +1,6 @@
 // The sidebar's links (docs/adr/0025, 0051), as plain data so that they can be tested without a
-// browser. They link to pages that exist: the app's home, a tenant's pages, its members and roles
-// panels (anchors on its overview), and the settings (docs/adr/0050).
+// browser. They link to pages that exist: the app's home, a tenant's pages, and the settings
+// (docs/adr/0050), two of whose pages, the members and the roles, have links of their own.
 
 import { settingsHref, settingsSectionOf } from './settings.ts';
 
@@ -45,7 +45,7 @@ export type NavItemKey =
 export interface NavItem {
   readonly key: NavItemKey;
   readonly href: string;
-  /** The page shown now; a panel's anchor is never "current", its page is. */
+  /** The page shown now. */
   readonly current: boolean;
 }
 
@@ -67,7 +67,7 @@ export interface Navigation {
 const TENANT_PATH = /^\/t\/([^/]+)(?:\/([^/]*))?/;
 
 /** What a path shows, as the header and the sidebar name it. */
-export type Page = Exclude<NavItemKey, 'members' | 'roles'> | 'invitation';
+export type Page = NavItemKey | 'invitation';
 
 const TENANT_PAGES: ReadonlyMap<string, Page> = new Map([
   ['', 'overview'],
@@ -79,7 +79,9 @@ const TENANT_PAGES: ReadonlyMap<string, Page> = new Map([
 export function pageOf(pathname: string): Page | undefined {
   if (pathname === APP_HOME) return 'home';
   if (pathname === '/invitations/accept') return 'invitation';
-  if (settingsSectionOf(pathname) !== undefined) return 'settings';
+  const section = settingsSectionOf(pathname);
+  if (section === 'members' || section === 'roles') return section;
+  if (section !== undefined) return 'settings';
   const below = TENANT_PATH.exec(pathname);
   return below === null ? undefined : TENANT_PAGES.get(below[2] ?? '');
 }
@@ -117,8 +119,8 @@ export function navigationOf(
       {
         key: 'team',
         items: [
-          link('members', `${tenantHref(slug)}#members`),
-          link('roles', `${tenantHref(slug)}#roles`),
+          link('members', settingsHref({ tenantSlug: slug }, 'members')),
+          link('roles', settingsHref({ tenantSlug: slug }, 'roles')),
         ],
       },
       {

@@ -23,15 +23,14 @@ import { apiPath } from '@workspace/web-core';
 import { UserPlusIcon } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
 import { useId, useState, type ReactNode, type SyntheticEvent } from 'react';
-import { failureReason } from '../../../../lib/failure.ts';
-import { roleFromValue, type RoleChoice } from '../../../../lib/member-form.ts';
-import { emailLocaleOf } from '../../../../lib/notification.ts';
-import { invitationsQueryKey, newInvitationSchema } from '../../../../lib/tenant-schemas.ts';
-import { useToasts } from '../../../_shell/use-toasts.ts';
-import { bff } from './bff.ts';
-
-/** Longer than the server's own wait for the invitation's email (server/tenant-data.ts). */
-const INVITE_TIMEOUT_MS = 60_000;
+import { failureReason } from '../../../../../../lib/failure.ts';
+import { roleFromValue, type RoleChoice } from '../../../../../../lib/member-form.ts';
+import { emailLocaleOf } from '../../../../../../lib/notification.ts';
+import { invitationsQueryKey, newInvitationSchema } from '../../../../../../lib/tenant-schemas.ts';
+import { Can } from '../../../../../_shell/permissions.tsx';
+import { useToasts } from '../../../../../_shell/use-toasts.ts';
+import { bff } from '../../bff.ts';
+import { INVITE_TIMEOUT_MS } from './invite-timeout.ts';
 
 /** A refusal the user mends in one of the fields, so it is said there and not in a toast. */
 function fieldProblem(error: unknown): {
@@ -141,38 +140,41 @@ export function InviteDialog({
               <FieldError id={`${id}-email-problem`}>{reasons(problem.email)}</FieldError>
             )}
           </Field>
-          <Field>
-            <Label htmlFor={`${id}-role`}>{t('role')}</Label>
-            <NativeSelect
-              id={`${id}-role`}
-              name="role"
-              value={role}
-              disabled={roles === 'pending'}
-              aria-describedby={
-                problem.role === undefined
-                  ? `${id}-role-hint`
-                  : `${id}-role-hint ${id}-role-problem`
-              }
-              aria-invalid={problem.role !== undefined}
-              onChange={(event) => {
-                edited();
-                setRole(event.target.value);
-              }}
-            >
-              <NativeSelectOption value="">{t('noRole')}</NativeSelectOption>
-              {choices.map((choice) => (
-                <NativeSelectOption key={choice.value} value={choice.value}>
-                  {choice.label}
-                </NativeSelectOption>
-              ))}
-            </NativeSelect>
-            <FieldDescription id={`${id}-role-hint`}>
-              {roles === 'error' ? t('rolesFailed') : t('roleHint')}
-            </FieldDescription>
-            {problem.role !== undefined && (
-              <FieldError id={`${id}-role-problem`}>{reasons(problem.role)}</FieldError>
-            )}
-          </Field>
+          {/* Who may not give a role invites without one. */}
+          <Can all={['access.assignments.manage']}>
+            <Field>
+              <Label htmlFor={`${id}-role`}>{t('role')}</Label>
+              <NativeSelect
+                id={`${id}-role`}
+                name="role"
+                value={role}
+                disabled={roles === 'pending'}
+                aria-describedby={
+                  problem.role === undefined
+                    ? `${id}-role-hint`
+                    : `${id}-role-hint ${id}-role-problem`
+                }
+                aria-invalid={problem.role !== undefined}
+                onChange={(event) => {
+                  edited();
+                  setRole(event.target.value);
+                }}
+              >
+                <NativeSelectOption value="">{t('noRole')}</NativeSelectOption>
+                {choices.map((choice) => (
+                  <NativeSelectOption key={choice.value} value={choice.value}>
+                    {choice.label}
+                  </NativeSelectOption>
+                ))}
+              </NativeSelect>
+              <FieldDescription id={`${id}-role-hint`}>
+                {roles === 'error' ? t('rolesFailed') : t('roleHint')}
+              </FieldDescription>
+              {problem.role !== undefined && (
+                <FieldError id={`${id}-role-problem`}>{reasons(problem.role)}</FieldError>
+              )}
+            </Field>
+          </Can>
           <DialogFooter>
             <DialogClose asChild>
               <Button variant="outline">{t('cancel')}</Button>

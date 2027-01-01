@@ -12,6 +12,7 @@ Foundation changes that products copied from this repository may want to port (d
   - A workspace's role cannot be named like a system role.
   - New: `GET /v1/tenants/{id}/permissions` in access, `POST /tenants/{id}/invitations/{id}/resend` in tenancy, and the event `tenancy.member.confirmed.v1`.
   - Changing the role of the only owner, or removing them, is refused before anything changes.
+- **Pages for members, roles and activity** (ADR 0058), in the settings of a workspace; the overview keeps the plan and the notifications. What a user may not do is not shown any more: a product's own controls can use the same gate, `<Can>`, below a `PermissionsProvider`, which only the settings of a workspace have so far. An open invitation can be sent again. The anchors `#members` and `#roles` are gone.
 
 ## 1.0.0
 

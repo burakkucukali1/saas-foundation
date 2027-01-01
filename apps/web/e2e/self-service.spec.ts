@@ -51,7 +51,11 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
     'href',
     `/t/${slug}/billing`,
   );
-  await expect(page.getByRole('heading', { name: 'Members' })).toBeVisible();
+  await sidebar(page).getByRole('link', { name: 'Members' }).click();
+  await expect(page.getByTestId('tenant-member')).toContainText('(you)');
+  await expect(page.getByRole('button', { name: 'Invite member' })).toBeVisible();
+  await sidebar(page).getByRole('link', { name: 'Overview' }).click();
+  await expect(page.getByTestId('tenant-name')).toHaveText(name);
 
   // The plan comes with the provisioned event, a moment after the tenant is active.
   await expect(async () => {

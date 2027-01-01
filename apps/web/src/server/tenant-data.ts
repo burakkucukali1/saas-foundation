@@ -22,6 +22,7 @@ import {
   type Billing,
   type HostedPage,
   type HostedPageRequest,
+  type InvitationResend,
   type Invitations,
   type Members,
   type NewInvitation,
@@ -164,12 +165,12 @@ export async function setCancelAtPeriodEnd(tenant: Tenant, cancel: boolean): Pro
   );
 }
 
-/** How many of the latest audit records the tenant page shows. */
+/** How many of the latest audit records the activity page shows. */
 export const RECENT_ACTIVITY = 10;
 
 /**
  * The tenant's latest audit records, newest first. `'hidden'` when the user may not see them (only
- * roles with audit.records.read may): that is not a failure, the page simply leaves the panel out.
+ * roles with audit.records.read may): that is not a failure, the page says so.
  */
 export async function recentActivityOf(tenant: Tenant): Promise<AuditRecords | 'hidden'> {
   const audit = await client('audit');
@@ -331,28 +332,21 @@ async function membershipsOf(tenant: Tenant): Promise<z.infer<typeof membershipS
 
 /**
  * The tenant's members (tenancy service), each with the roles it holds tenant-wide (access
- * service). Every member may see them (docs/adr/0057). `'hidden'` when a service says no, as it does
- * for a moment after someone joins: that is not a failure.
+ * service). Every member may see them (docs/adr/0057).
  */
-export async function membersOf(tenant: Tenant): Promise<Members | 'hidden'> {
-  try {
-    const [memberships, assignments] = await Promise.all([
-      membershipsOf(tenant),
-      assignmentsOf(tenant),
-    ]);
-    const members = { items: memberships };
-    return {
-      items: members.items.map((member) => ({
-        ...member,
-        roles: assignments
-          .filter((each) => each.subject === member.subject && each.resource === undefined)
-          .map((each) => each.role),
-      })),
-    };
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) return 'hidden';
-    throw error;
-  }
+export async function membersOf(tenant: Tenant): Promise<Members> {
+  const [memberships, assignments] = await Promise.all([
+    membershipsOf(tenant),
+    assignmentsOf(tenant),
+  ]);
+  return {
+    items: memberships.map((member) => ({
+      ...member,
+      roles: assignments
+        .filter((each) => each.subject === member.subject && each.resource === undefined)
+        .map((each) => each.role),
+    })),
+  };
 }
 
 function sameRole(left: RoleRef, right: RoleRef): boolean {
@@ -397,6 +391,22 @@ export async function invite(tenant: Tenant, invitation: NewInvitation): Promise
   const tenancy = await client('tenancy', INVITE_TIMEOUT_MS);
   await tenancy.request('POST', apiPath`/tenants/${tenant.id}/invitations`, {
     body: invitation,
+    schema: z.object({ id: z.uuid() }),
+  });
+}
+
+/**
+ * Sends an open invitation again: a new one takes its place, with a new link and lifetime, and the
+ * old link stops working (docs/adr/0057). The sender must be allowed to give the role it offers.
+ */
+export async function resendInvitation(
+  tenant: Tenant,
+  invitationId: string,
+  request: InvitationResend,
+): Promise<void> {
+  const tenancy = await client('tenancy', INVITE_TIMEOUT_MS);
+  await tenancy.request('POST', apiPath`/tenants/${tenant.id}/invitations/${invitationId}/resend`, {
+    body: request,
     schema: z.object({ id: z.uuid() }),
   });
 }
