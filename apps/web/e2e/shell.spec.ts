@@ -8,6 +8,7 @@ import {
   signInAs,
   signInAsAlice,
   SOUTH,
+  still,
   WEST,
 } from './support.ts';
 
@@ -16,13 +17,6 @@ import {
 
 const sidebarCookie = `__Host-${process.env['PROJECT_NAME'] ?? ''}-sidebar`;
 const PHONE = { width: 360, height: 740 };
-
-/** Waits until nothing moves or fades: half faded in, a text has less contrast than it will have. */
-async function still(page: Page): Promise<void> {
-  await page.evaluate(async () => {
-    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
-  });
-}
 
 /** Two frames later: what a hover or a focus would have opened is there. */
 async function settled(page: Page): Promise<void> {
@@ -336,6 +330,50 @@ test('a long name, address and workspace are cut off, and move nothing', async (
       await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
     ).toBeLessThan(1);
   }
+});
+
+test('a tab left open follows when someone else signs in in another one', async ({
+  page,
+  context,
+}) => {
+  // Alice's tab, without a page load from here on. What it learned is hers.
+  await signInAsAlice(page, `/t/${NORTH.slug}`);
+  const activity = sidebar(page).locator(`a[href="/t/${NORTH.slug}/activity"]`);
+  await expect(activity).toBeVisible();
+  await sidebar(page).getByRole('link', { name: 'Home' }).click();
+  await expect(page.getByTestId('tenant-list')).toBeVisible();
+  let loads = 0;
+  page.on('load', () => {
+    loads += 1;
+  });
+  await page.evaluate(() => {
+    new BroadcastChannel('viewer').onmessage = () => {
+      document.body.dataset['heard'] = 'yes';
+    };
+  });
+
+  // Another tab of hers changes nothing.
+  const other = await context.newPage();
+  await other.goto('/app');
+  await expect(page.locator('body[data-heard]')).toHaveCount(1);
+
+  // Bob signs in there: her tab becomes his, with nothing of hers left.
+  await sidebar(other).getByRole('button', { name: 'Sign out' }).click();
+  await expect(other.getByRole('banner').getByRole('link', { name: 'Sign in' })).toBeVisible();
+  await signInAs(other, 'bob', '/app');
+  await expect(other.getByTestId('header-user')).toContainText('bob', { ignoreCase: true });
+  await expect(page.getByTestId('header-user')).toContainText('bob', { ignoreCase: true });
+  await expect(page.getByTestId('header-user')).toHaveAttribute('data-ready', 'true');
+  await expect(activity).toHaveCount(0);
+  await expect(page.locator('body')).not.toContainText('alice', { ignoreCase: true });
+  // Once, for bob: the other tab of alice's did not load it again.
+  expect(loads).toBe(1);
+
+  // A page the browser kept for its back button loads again too.
+  await page.evaluate(() => {
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  });
+  await expect.poll(() => loads).toBe(2);
 });
 
 test('the skip link leads past the sidebar and the header', async ({ page }) => {

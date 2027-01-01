@@ -33,6 +33,8 @@ const state = vi.hoisted(
     billing?: unknown;
     entitlements?: unknown;
     asked: unknown[];
+    /** When the answer the server gave was made. */
+    answeredAt?: number | undefined;
   } => ({ pathname: '/app', member: true, signedIn: true, asked: [] }),
 );
 
@@ -62,7 +64,16 @@ vi.mock('next/navigation', () => ({
   },
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: readonly unknown[] }) => {
+  // As TanStack Query does it: what the server gave is the answer, and nothing is asked.
+  useQuery: (options: {
+    queryKey: readonly unknown[];
+    initialData?: unknown;
+    initialDataUpdatedAt?: number;
+  }) => {
+    if (options.initialData !== undefined) {
+      state.answeredAt = options.initialDataUpdatedAt;
+      return { data: options.initialData };
+    }
     state.asked.push(options.queryKey);
     return { data: options.queryKey[0] === 'permissions' ? state.permissions : state.upgrade };
   },
@@ -103,10 +114,18 @@ const tenants = [
   { slug: 'south', name: 'South' },
 ];
 
-function sidebar(list = tenants, signedIn = true): string {
+function sidebar(
+  list = tenants,
+  signedIn = true,
+  permissions?: { tenantSlug: string; held: string[]; at: number },
+): string {
   return renderToStaticMarkup(
     <SidebarProvider open onOpenChange={() => undefined}>
-      <AppSidebar tenants={list} signedIn={signedIn} />
+      <AppSidebar
+        tenants={list}
+        signedIn={signedIn}
+        {...(permissions === undefined ? {} : { permissions })}
+      />
     </SidebarProvider>,
   );
 }
@@ -173,6 +192,21 @@ describe('the sidebar', () => {
     expect(sidebar()).not.toContain('href="/t/south/activity"');
     state.permissions = { permissions: ['audit.records.read'] };
     expect(sidebar()).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/t\/south\/activity"/);
+  });
+
+  it('takes the permissions of the workspace the page was loaded with from the server', () => {
+    state.pathname = '/t/south';
+    const activity = 'href="/t/south/activity"';
+    const held = ['audit.records.read'];
+    const at = Date.UTC(2027, 0, 2);
+    expect(sidebar(tenants, true, { tenantSlug: 'south', held, at })).toContain(activity);
+    // As old as it is: a tab open for hours must not take it for a new one.
+    expect(state.answeredAt).toBe(at);
+    expect(sidebar(tenants, true, { tenantSlug: 'south', held: [], at })).not.toContain(activity);
+    expect(state.asked).not.toContainEqual(['permissions', 'south']);
+    // Those of another workspace do not count here.
+    expect(sidebar(tenants, true, { tenantSlug: 'north', held, at })).not.toContain(activity);
+    expect(state.asked).toContainEqual(['permissions', 'south']);
   });
 
   it('asks for no permissions without a workspace', () => {

@@ -59,6 +59,13 @@ export async function pickLanguage(page: Page, word: string, language: string): 
   await menu.getByRole('menuitemradio', { name: language }).click();
 }
 
+/** Waits until nothing moves or fades: half faded in, a text has less contrast than it will have. */
+export async function still(page: Page): Promise<void> {
+  await page.evaluate(async () => {
+    await Promise.allSettled(document.getAnimations().map((animation) => animation.finished));
+  });
+}
+
 /** The signed-in app's sidebar (docs/adr/0051): the column of a wide window. */
 export function sidebar(page: Page): Locator {
   return page.locator('#app-sidebar');

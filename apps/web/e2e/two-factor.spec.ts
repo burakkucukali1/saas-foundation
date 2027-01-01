@@ -8,6 +8,7 @@ import {
   pickLanguage,
   signInAs,
   signInAsAlice,
+  still,
   toast,
   TWO_FACTOR_USER,
 } from './support.ts';
@@ -60,6 +61,7 @@ async function expectAccessible(page: Page, name: string): Promise<void> {
     // The app follows the change with a script, so a moment later.
     const seen = expect.poll(background, `${name}: dark differs from light`);
     await (colorScheme === 'dark' ? seen.not.toBe(light) : seen.toBe(light));
+    await still(page);
     const { violations } = await new AxeBuilder({ page }).analyze();
     const found = violations.map(
       ({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join(' ')}`,

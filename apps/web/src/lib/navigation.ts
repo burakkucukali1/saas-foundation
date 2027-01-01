@@ -21,6 +21,13 @@ export const SIGN_IN_HREF = `/auth/login?returnTo=${APP_HOME}`;
  */
 export const PROTECTED_PATHS = /^\/(?:app|account|t)(?:\/|$)/;
 
+/**
+ * The path of the page asked for, set by the proxy for the app's layout (docs/adr/0064). The proxy
+ * skips prefetches, so there it is the client's word: use it only to pick among what the viewer may
+ * see anyway.
+ */
+export const PATHNAME_HEADER = 'x-pathname';
+
 /** A tenant's overview; its other pages are below it. */
 export function tenantHref(slug: string): string {
   return `/t/${encodeURIComponent(slug)}`;

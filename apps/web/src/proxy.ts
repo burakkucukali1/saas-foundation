@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { PROTECTED_PATHS } from './lib/navigation.ts';
+import { PATHNAME_HEADER, PROTECTED_PATHS } from './lib/navigation.ts';
 import { readProxyConfig, type ProxyConfig } from './server/config.ts';
 import { cookieNames } from './server/cookies.ts';
 import { contentSecurityPolicy, newNonce } from './server/csp.ts';
@@ -7,7 +7,9 @@ import { contentSecurityPolicy, newNonce } from './server/csp.ts';
 // Next.js proxy (formerly middleware), on every page and route:
 //   - it sets the Content-Security-Policy with a nonce of this request (server/csp.ts);
 //   - it sends browsers without a session cookie to login before a protected page renders. This is
-//     an early, optimistic check only: the page itself checks the session in Redis.
+//     an early, optimistic check only: the page itself checks the session in Redis;
+//   - it names the page's path in a request header, which a layout cannot learn otherwise
+//     (docs/adr/0064).
 
 let settings: ProxyConfig | undefined;
 
@@ -35,6 +37,7 @@ export function proxy(request: NextRequest): NextResponse {
   const headers = new Headers(request.headers);
   headers.set('x-nonce', nonce);
   headers.set('content-security-policy', policy);
+  headers.set(PATHNAME_HEADER, pathname);
   const response = NextResponse.next({ request: { headers } });
   response.headers.set('content-security-policy', policy);
   return response;

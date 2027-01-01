@@ -463,6 +463,15 @@ test('bob, invited to North and given a role of its own, can do what the role al
     const answer = await bob.request.get(`/api/tenants/${NORTH.slug}/permissions`);
     expect(answer.status()).toBe(200);
     expect(await answer.text()).not.toContain('audit.records.read');
+    // Nor in the page as the server sends it, unlike alice's (docs/adr/0064).
+    const activityLink = `href="${OVERVIEW}/activity"`;
+    const served = await (await bob.request.get(MEMBERS)).text();
+    expect(served).toContain(`href="${MEMBERS}"`);
+    expect(served).not.toContain(activityLink);
+    // Again after a slow answer of the access service, which leaves the link to the browser.
+    await expect(async () => {
+      expect(await (await alice.request.get(MEMBERS)).text()).toContain(activityLink);
+    }).toPass({ timeout: 20_000 });
     await bob.waitForLoadState('networkidle');
     const links = ['Home', 'Overview', 'Projects', 'Members', 'Roles', 'Billing', 'Settings'];
     await expect(navigation.getByRole('link')).toHaveText(links);
