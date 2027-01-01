@@ -68,7 +68,7 @@ test('alice picks a tenant and sees only its data, never another tenant’s', as
     await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}`);
     await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
     await openRoles(page);
-    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}/settings/roles`);
+    await expect(page).toHaveURL(`${String(baseURL)}/t/${SOUTH.slug}/roles`);
     await expect(page.getByRole('heading', { name: 'Roles of this workspace' })).toBeVisible();
     await expect(page.getByText(northRole)).toHaveCount(0);
     await makeRole(page, southRole);
@@ -160,6 +160,18 @@ test('a role is read in the language of the reader, and so is what it allows', a
     ] as const) {
       await (await roleNameField(form, language)).fill(name);
     }
+    // The groups of permissions: a heading each, and a line between two with space on both sides.
+    await expect(form.locator('legend', { hasText: 'Members' })).toHaveCSS('font-weight', '600');
+    const spaces = await form.locator('[data-slot="separator"]').evaluateAll((lines) =>
+      lines.map((line) => {
+        const { top, bottom } = line.getBoundingClientRect();
+        const before = line.previousElementSibling?.getBoundingClientRect().bottom ?? top;
+        const after = line.nextElementSibling?.getBoundingClientRect().top ?? bottom;
+        return Math.round(Math.min(top - before, after - bottom));
+      }),
+    );
+    expect(spaces.length).toBeGreaterThan(2);
+    for (const space of spaces) expect(space).toBe(24);
     await permissionBox(form, 'Read notes').check();
     await form.getByRole('button', { name: 'Create role' }).click();
     const roles = page.getByTestId('tenant-roles');

@@ -7,6 +7,7 @@ import {
   password,
   PASSWORD_USER,
   pickLanguage,
+  sidebar,
   signInAs,
   signInAsAlice,
   toast,
@@ -24,9 +25,6 @@ const SETTINGS = `/t/${NORTH.slug}/settings`;
 /** The settings pages of a tenant and of the account, with their headings. */
 const PAGES = [
   [`${SETTINGS}/general`, 'General', 'Allgemein', 'Genel'],
-  [`${SETTINGS}/members`, 'Members', 'Mitglieder', 'Üyeler'],
-  [`${SETTINGS}/roles`, 'Roles', 'Rollen', 'Roller'],
-  [`${SETTINGS}/activity`, 'Activity', 'Aktivität', 'Etkinlik'],
   [`${SETTINGS}/profile`, 'Profile', 'Profil', 'Profil'],
   [`${SETTINGS}/security`, 'Security', 'Sicherheit', 'Güvenlik'],
   [`${SETTINGS}/danger-zone`, 'Danger zone', 'Gefahrenzone', 'Tehlikeli bölge'],
@@ -54,6 +52,17 @@ function background(mode: 'light' | 'dark'): string {
   return `rgb(${String(r)}, ${String(g)}, ${String(b)})`;
 }
 
+/** The link of the page shown stands out by its background, and no other does. */
+async function expectHighlight(page: Page): Promise<void> {
+  const nav = settingsNav(page);
+  const clear = 'rgba(0, 0, 0, 0)';
+  await page.mouse.move(0, 0);
+  await expect(nav.locator('[aria-current="page"]')).not.toHaveCSS('background-color', clear);
+  for (const link of await nav.locator('a:not([aria-current])').all()) {
+    await expect(link).toHaveCSS('background-color', clear);
+  }
+}
+
 async function overflows(page: Page): Promise<boolean> {
   return page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
 }
@@ -74,15 +83,8 @@ test('the settings have their own navigation, a way back, and mark the page show
   await expect(page.getByTestId('settings-tenant-name')).toHaveText(NORTH.name);
 
   const nav = settingsNav(page);
-  for (const name of [
-    'Members',
-    'Roles',
-    'Activity',
-    'Profile',
-    'Security',
-    'Danger zone',
-    'General',
-  ]) {
+  await expect(nav.getByRole('link')).toHaveText(['General', 'Profile', 'Security', 'Danger zone']);
+  for (const name of ['Profile', 'Security', 'Danger zone', 'General']) {
     const link = nav.getByRole('link', { name });
     // From the keyboard; the focus stays on the link, as the navigation stays on the page.
     await link.focus();
@@ -103,6 +105,40 @@ test('the settings have their own navigation, a way back, and mark the page show
   expect((await page.goto(`/t/${WEST.slug}/settings/general`))?.status()).toBe(404);
   await expect(page.getByTestId('not-found')).toBeVisible();
   await expect(settingsNav(page)).toHaveCount(0);
+});
+
+test('the settings stand close to the sidebar, and are wider than the other pages', async ({
+  page,
+}) => {
+  await signInAsAlice(page, `${SETTINGS}/general`);
+  await expect(page.getByTestId('settings-tenant-name')).toBeVisible();
+  const box = async (element: Locator): Promise<{ left: number; right: number; width: number }> => {
+    await expect(element).toBeVisible();
+    const found = (await element.boundingBox()) ?? { x: Number.NaN, width: Number.NaN };
+    return { left: found.x, right: found.x + found.width, width: found.width };
+  };
+  const content = page.getByRole('main');
+  for (const width of [1280, 1920]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const path of [`${SETTINGS}/general`, '/account']) {
+      await page.goto(path);
+      const column = await box(sidebar(page));
+      const nav = await box(settingsNav(page));
+      const main = await box(content);
+      expect(nav.left - column.right, `${path} ${String(width)}`).toBeLessThanOrEqual(20);
+      expect(main.left - nav.right, `${path} ${String(width)}`).toBeLessThanOrEqual(24);
+      // Before, 544 pixels were left for it.
+      expect(main.width, `${path} ${String(width)}`).toBeGreaterThan(700);
+    }
+    await page.goto(`/t/${NORTH.slug}/projects`);
+    expect((await box(content)).width).toBeLessThanOrEqual(768);
+  }
+  // On a phone the navigation is above the page, and both take the whole width.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await page.goto(`${SETTINGS}/general`);
+  const [nav, main] = [await box(settingsNav(page)), await box(content)];
+  expect(main.left).toBe(nav.left);
+  expect(main.width).toBe(360 - 2 * 16);
 });
 
 test('bob changes his name, which Keycloak keeps, and nothing else', async ({ page, baseURL }) => {
@@ -271,7 +307,7 @@ for (const mode of ['light', 'dark'] as const) {
     test.use({ colorScheme: mode });
 
     test('every settings page passes axe, and fits a phone in every language', async ({ page }) => {
-      // Forty-four page loads, most of them with axe.
+      // Thirty-two page loads, most of them with axe.
       test.setTimeout(180_000);
       await signInAsAlice(page, `${SETTINGS}/general`);
       await expect(page.getByTestId('settings-tenant-name')).toBeVisible();
@@ -280,20 +316,14 @@ for (const mode of ['light', 'dark'] as const) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await axeViolations(page), path).toEqual([]);
-        // The link of the page shown stands out by its background, and no other does.
-        const nav = settingsNav(page);
-        const clear = 'rgba(0, 0, 0, 0)';
-        await page.mouse.move(0, 0);
-        await expect(nav.locator('[aria-current="page"]')).not.toHaveCSS('background-color', clear);
-        for (const link of await nav.locator('a:not([aria-current])').all()) {
-          await expect(link).toHaveCSS('background-color', clear);
-        }
+        await expectHighlight(page);
       }
       await page.setViewportSize({ width: 360, height: 740 });
       for (const [path, heading] of PAGES) {
         await page.goto(path);
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
         expect(await overflows(page), path).toBe(false);
+        await expectHighlight(page);
       }
       for (const [word, language, lang, column] of [
         ['Language', 'Deutsch', 'de', 2],

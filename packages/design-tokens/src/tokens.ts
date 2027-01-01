@@ -62,7 +62,7 @@ export const tokensSchema = z.strictObject({
     lg: textStyle,
     xl: textStyle,
   }),
-  container: z.strictObject({ sm: length, md: length, lg: length }),
+  container: z.strictObject({ sm: length, md: length, lg: length, xl: length }),
   breakpoint: z.strictObject({ sm: length, md: length }),
 });
 

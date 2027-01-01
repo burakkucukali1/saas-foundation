@@ -49,7 +49,7 @@ vi.mock('next-intl/server', () => ({
 }));
 
 const { ActivityPanel } =
-  await import('../src/app/(app)/t/[tenantSlug]/settings/activity/activity-panel.tsx');
+  await import('../src/app/(app)/t/[tenantSlug]/(team)/activity/activity-panel.tsx');
 
 const ALICE = 'user-a';
 const BOB = 'user-b';

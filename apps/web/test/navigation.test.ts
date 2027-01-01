@@ -69,8 +69,16 @@ describe('the navigation', () => {
       navigation.groups.map((group) => [group.key, group.items.map((item) => item.href)]),
     ).toEqual([
       ['general', ['/app']],
-      ['workspace', ['/t/south', '/t/south/projects']],
-      ['team', ['/t/south/settings/members', '/t/south/settings/roles']],
+      [
+        'workspace',
+        [
+          '/t/south',
+          '/t/south/projects',
+          '/t/south/members',
+          '/t/south/roles',
+          '/t/south/activity',
+        ],
+      ],
       ['manage', ['/t/south/billing', '/t/south/settings/general']],
     ]);
   });
@@ -84,15 +92,21 @@ describe('the navigation', () => {
     ['/t/south/billing', 'billing'],
     ['/t/south/settings', 'settings'],
     ['/t/south/settings/danger-zone', 'settings'],
-    ['/t/south/settings/activity', 'settings'],
-    // Pages of the settings with links of their own in the sidebar (docs/adr/0058).
-    ['/t/south/settings/members', 'members'],
-    ['/t/south/settings/roles', 'roles'],
+    ['/t/south/activity', 'activity'],
+    ['/t/south/members', 'members'],
+    ['/t/south/roles', 'roles'],
     ['/account', 'settings'],
     ['/account/security', 'settings'],
   ])('marks one item on %s: %s', (pathname, key) => {
     expect(current(navigationOf(pathname, tenants, true))).toEqual([key]);
     expect(pageOf(pathname)).toBe(key);
+  });
+
+  it('says which link needs a permission: the activity, as the page shows nothing without it', () => {
+    const needs = items(navigationOf('/t/north', tenants, true))
+      .filter((item) => item.needs !== undefined)
+      .map((item) => [item.key, item.needs]);
+    expect(needs).toEqual([['activity', 'audit.records.read']]);
   });
 
   it('marks none on a page it does not know, and names none', () => {

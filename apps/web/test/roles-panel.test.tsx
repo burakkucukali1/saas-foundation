@@ -7,8 +7,8 @@ import { messageKeys } from '@workspace/web-core';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { Can, PermissionsProvider } from '../src/app/_shell/permissions.tsx';
-import { NewRoleCard } from '../src/app/(app)/t/[tenantSlug]/settings/roles/new-role-card.tsx';
-import { RolesCard } from '../src/app/(app)/t/[tenantSlug]/settings/roles/roles-card.tsx';
+import { NewRoleCard } from '../src/app/(app)/t/[tenantSlug]/(team)/roles/new-role-card.tsx';
+import { RolesCard } from '../src/app/(app)/t/[tenantSlug]/(team)/roles/roles-card.tsx';
 import type { Locale } from '../src/i18n/locales.ts';
 import { rolesQueryKey, type Roles } from '../src/lib/tenant-schemas.ts';
 import { OWNER, roleOf } from './support/roles.ts';
@@ -91,6 +91,17 @@ describe('the roles page', () => {
       );
     }
     expect(html).not.toContain('<select');
+  });
+
+  it('has a line between the areas of permissions, which screen readers skip', () => {
+    const html = render(roles);
+    const form = html.slice(html.indexOf('<form'));
+    const areas = form.match(/<fieldset class="min-w-0">/g)?.length ?? 0;
+    expect(areas).toBeGreaterThan(2);
+    const lines = form.match(/<\/fieldset><div[^>]*data-slot="separator"[^>]*><\/div><fieldset/g);
+    expect(lines).toHaveLength(areas - 1);
+    expect(form.match(/data-slot="separator"/g)).toHaveLength(areas - 1);
+    for (const line of lines ?? []) expect(line).toContain('role="none"');
   });
 
   it.each([

@@ -8,7 +8,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import type { Locale } from '../src/i18n/locales.ts';
 import { PermissionsProvider } from '../src/app/_shell/permissions.tsx';
-import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/settings/members/members-panel.tsx';
+import { MembersPanel } from '../src/app/(app)/t/[tenantSlug]/(team)/members/members-panel.tsx';
 import {
   invitationsQueryKey,
   membersQueryKey,

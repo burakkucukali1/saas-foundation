@@ -3296,3 +3296,47 @@ Stage G of the user's task: every point of it, with its evidence. Documents only
 - A later migration should fill the names of roles made during a replacement, and require the column. It must handle a name that another role has taken meanwhile (ADR 0060).
 - The browser tests for members and roles use the sample's permissions ("Read notes"). A copy without the sample has to change them: `pnpm copy:drill` does not run the browser tests.
 - Nothing of this is in a release: the changes are "Unreleased" in the changelog.
+
+## Stage 63: workspace navigation and the roles form (2027-01-01)
+
+Small corrections after Stages 56 to 62: the three points of the user's task, nothing else.
+
+**What changed**
+
+- Members, Roles and Activity are in the workspace group of the sidebar, at `/t/{slug}/members`, `/roles` and `/activity`. The group "Team" is gone.
+- The settings have General, Profile, Security and Danger zone only. Their navigation is close to the sidebar, and the page beside it is wider.
+- The role form has a line and more space between the groups of permissions, and a clearer heading for each.
+- New: `GET /api/tenants/{slug}/permissions` in the web app, `Separator` in `packages/ui`, and `container.xl` in the theme.
+
+**Evidence**
+
+| Point                                                                | Evidence                                                                                                                                                                                                                                                                                              |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. In the workspace group, each marked                               | `apps/web/test/navigation.test.ts` "links to the shown tenant's pages, in groups", "marks one item on %s: %s"; `apps/web/e2e/shell.spec.ts` "the sidebar names the workspace, groups its pages and marks the one shown, …"                                                                            |
+| 1. The highlight in light and dark, in every language                | `shell.spec.ts` "the frame and its pages pass axe and fit a phone, in every language"                                                                                                                                                                                                                 |
+| 1. In the phone's sheet                                              | `shell.spec.ts` "on a phone the sidebar is a sheet: …"                                                                                                                                                                                                                                                |
+| 1. Activity only for who may read it; the reader's view of the roles | `apps/web/test/shell.test.tsx` "has the members and roles for everyone, and the activity once the viewer may read it"; `apps/web/e2e/members.spec.ts` "bob, invited to North and given a role of its own, can do what the role allows and no more"                                                    |
+| 2. Only General, Profile, Security and Danger zone                   | `apps/web/test/settings-pages.test.tsx` "has General, Profile, Security and Danger zone, and nothing else"; `settings.test.ts` "have four sections, and no members, roles or activity"; `apps/web/e2e/settings.spec.ts` "the settings have their own navigation, a way back, and mark the page shown" |
+| 2. Close to the sidebar, and wider                                   | `settings.spec.ts` "the settings stand close to the sidebar, and are wider than the other pages" (1280, 1920 and 360 pixels, in light mode); "every settings page passes axe, and fits a phone in every language" (light and dark, with the highlight)                                                |
+| 3. A line, space and a clear heading for each group                  | `apps/web/test/roles-panel.test.tsx` "has a line between the areas of permissions, which screen readers skip"; `apps/web/e2e/tenants.spec.ts` "a role is read in the language of the reader, and so is what it allows" (space and heading); `packages/ui/test-browser/gallery.tsx` (`Separator`)      |
+| Every text in three languages                                        | `apps/web/test/messages.test.ts` "the messages of every locale"                                                                                                                                                                                                                                       |
+
+**Decisions** ([ADR 0062](adr/0062-members-roles-and-activity-in-the-sidebar.md))
+
+- The pages' addresses moved with their links. The old ones, never in a release, have no redirect.
+- The sidebar asks for the user's permissions from the browser, since its layout stays while the workspace changes.
+
+**Checks**
+
+- `pnpm verify`, `pnpm web:e2e` (94 tests), `pnpm ui:test` (62), `pnpm test:integration` and `pnpm copy:drill`: green. After the last two, only texts, comments and browser tests changed.
+- Looked at by eye: the settings at 1440, 1920 and 360 pixels and the role form at 1440 and 360, light and dark.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: the browser test for a member without the permission could pass before the sidebar had its answer; no browser test asked the new route, or opened the three pages, as a stranger or a visitor; the highlight was not checked in the phone's sheet and on phone width in the settings; the space and heading of the permission groups had no test; an outdated comment, and imprecise sentences in the changelog, a changeset, the handbook and the ADRs.
+
+**Deferred**
+
+- Without JavaScript the sidebar has no link to Activity; its address works.
+- The browser's query cache is kept per workspace, not per user. If someone else signs in in another tab, a tab left open can show the first user's links for up to five minutes, or until it loads again. The pages and services check the new user, so only the link is wrong. The same held for the upgrade button before.

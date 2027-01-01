@@ -43,7 +43,6 @@
     "groups": {
       "general": "Allgemein",
       "workspace": "Arbeitsbereich",
-      "team": "Team",
       "manage": "Verwaltung"
     },
     "upgrade": {
@@ -52,7 +51,8 @@
     },
     "pages": {
       "invitation": "Einladung"
-    }
+    },
+    "activity": "Aktivität"
   },
   "locales": {
     "en": "English",
@@ -425,7 +425,12 @@
         }
       }
     },
-    "description": "Der Tarif, und was die Mitglieder erfahren."
+    "description": "Der Tarif, und was die Mitglieder erfahren.",
+    "descriptions": {
+      "members": "Wer zu diesem Arbeitsbereich gehört und wer eingeladen ist.",
+      "roles": "Was die Mitglieder dürfen.",
+      "activity": "Was in diesem Arbeitsbereich zuletzt geschehen ist."
+    }
   },
   "errors": {
     "title": "Etwas ist schiefgegangen.",
@@ -470,18 +475,12 @@
     "back": "Zurück",
     "sections": {
       "general": "Allgemein",
-      "members": "Mitglieder",
-      "roles": "Rollen",
-      "activity": "Aktivität",
       "profile": "Profil",
       "security": "Sicherheit",
       "danger-zone": "Gefahrenzone"
     },
     "descriptions": {
       "general": "Das Grundlegende, und wie die App für Sie aussieht.",
-      "members": "Wer zu diesem Arbeitsbereich gehört und wer eingeladen ist.",
-      "roles": "Was die Mitglieder dürfen.",
-      "activity": "Was in diesem Arbeitsbereich zuletzt geschehen ist.",
       "profile": "Wer Sie in dieser App sind.",
       "security": "Wie Sie sich anmelden.",
       "danger-zone": "Aktionen, die etwas beenden. Jede fragt vorher nach."

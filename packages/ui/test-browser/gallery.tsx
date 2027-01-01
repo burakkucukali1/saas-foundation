@@ -34,6 +34,7 @@ import {
   NativeSelectOptGroup,
   NativeSelectOption,
   SkipLink,
+  Separator,
   Tabs,
   TabsContent,
   TabsList,
@@ -502,6 +503,12 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'color', value: (t) => t.color['muted-foreground'] },
       { property: 'font-size', value: (t) => t.text.sm.size },
     ],
+  },
+  {
+    components: ['Separator'],
+    id: 'separator',
+    element: <Separator />,
+    expect: [{ property: 'background-color', value: (t) => t.color.border }],
   },
   {
     components: ['Tabs', 'TabsContent'],

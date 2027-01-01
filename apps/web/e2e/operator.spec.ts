@@ -26,7 +26,7 @@ test("an operator's plan change shows up in the tenant's activity as an operator
   await signInAsAlice(page, `/t/${SOUTH.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(SOUTH.name);
   await expect(page.getByTestId('tenant-plan')).toHaveText('Free');
-  await page.goto(`/t/${SOUTH.slug}/settings/activity`);
+  await page.goto(`/t/${SOUTH.slug}/activity`);
   const activity = page.getByTestId('tenant-activity');
   const changed = activity.locator('li[data-event-type="entitlement.operator.acted.v1"]', {
     hasText: 'Support changed the plan.',

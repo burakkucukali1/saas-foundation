@@ -31,7 +31,7 @@ describe('the theme lint rule', () => {
     ['packages/ui', 'src/cn.ts'],
     ['packages/web-core', 'src/tenant-switcher.tsx'],
     ['apps/web', 'src/app/(public)/page.tsx'],
-    ['apps/web', 'src/app/(app)/t/[tenantSlug]/settings/roles/roles-card.tsx'],
+    ['apps/web', 'src/app/(app)/t/[tenantSlug]/(team)/roles/roles-card.tsx'],
   ])('is an error in %s for %s', async (packageDir, file) => {
     expect(await severityFor(packageDir, file)).toBe(2);
   });

@@ -14,7 +14,7 @@ Upgrading over all of the entries below at once, in this order, each service wit
   - A workspace's role cannot be named like a system role.
   - New: `GET /v1/tenants/{id}/permissions` in access, `POST /tenants/{id}/invitations/{id}/resend` in tenancy, and the event `tenancy.member.confirmed.v1`.
   - Changing the role of the only owner, or removing them, is refused before anything changes.
-- **Pages for members, roles and activity** (ADR 0058), in the settings of a workspace; the overview keeps the plan and the notifications. What a user may not do is not shown any more: a product's own controls can use the same gate, `<Can>`, below a `PermissionsProvider`, which only the settings of a workspace have so far. An open invitation can be sent again. The anchors `#members` and `#roles` are gone.
+- **Pages for members, roles and activity** (ADR 0058, 0062), in the workspace group of the sidebar: `/t/{slug}/members`, `/roles` and `/activity`; the overview keeps the plan and the notifications. What a user may not do is not shown any more: a product's own controls can use the same gate, `<Can>`, below a `PermissionsProvider`, which of the pages only these three have so far, in their layout (the sidebar has one for its links only). A sidebar link names its permission in `needs`. An open invitation can be sent again. The anchors `#members` and `#roles` are gone.
 - **Icon buttons in the members table** (ADR 0059), with tooltips; the role is changed in a dialog, and the owner's row offers nothing. `IconButton` is there for a product's own tables.
 - **Role names and permission labels in every language** (ADR 0060). Upgrading, in this order: replace every instance of the audit service; then migrate access and replace every instance of it; then the web app. In another order, role changes are refused by the audit service and end in its dead-letter queue.
   - A role has a key that never changes and a name in English, German and Turkish. Existing roles keep their name as the key and as the name in every language; someone should edit them once.
@@ -25,6 +25,9 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **An activity page that says who did what** (ADR 0061), in the reader's language. Upgrading, in this order: audit, entitlement, notification and every service of your own that consumes `tenancy.member.removed.v1`, rebuilt with the new `@workspace/contracts`; then access; then tenancy; then the web app. In another order, removals and role changes end in the dead letters, and a person removed keeps their roles at access; who gave which role is lost if access comes before audit. The page no longer shows roles given or taken before the upgrade, because their records name neither the role nor who did it.
   - New: the event `access.assignments.changed.v2`, `changedBy` in `access.role.changed.v2` and `removedBy` in `tenancy.member.removed.v1`.
   - An event of your own that audit records needs a sentence in `apps/web/src/lib/activity.ts` and `apps/web/messages`; until then it reads "Something else happened."
+
+- **Wider settings, beside the sidebar** (ADR 0062). A product's own theme file needs `container.xl` (64rem in the foundation's).
+- **`Separator`** in `packages/ui`, between the groups of permissions in the role form.
 
 ## 1.0.0
 

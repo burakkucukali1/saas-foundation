@@ -86,7 +86,8 @@
   "container": {
     "sm": "20rem",
     "md": "30rem",
-    "lg": "50rem"
+    "lg": "50rem",
+    "xl": "66rem"
   },
   "breakpoint": {
     "sm": "36rem",

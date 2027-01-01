@@ -81,8 +81,15 @@ export function AppShell({
           <div className="mr-auto flex min-w-0 items-center gap-2">{title}</div>
           {actions}
         </Header>
-        <div id={CONTENT_ID} tabIndex={-1} className="flex-1 p-4 focus:outline-none md:p-8">
-          <div className="mx-auto flex w-full max-w-lg flex-col gap-6">{children}</div>
+        {/* The settings bring a navigation of their own: close to the sidebar, and wider (docs/adr/0062). */}
+        <div
+          id={CONTENT_ID}
+          tabIndex={-1}
+          className="flex-1 p-4 focus:outline-none md:p-8 md:has-data-[slot=settings]:pl-4"
+        >
+          <div className="mx-auto flex w-full max-w-lg flex-col gap-6 has-data-[slot=settings]:mx-0 has-data-[slot=settings]:max-w-xl">
+            {children}
+          </div>
         </div>
       </div>
     </SidebarProvider>

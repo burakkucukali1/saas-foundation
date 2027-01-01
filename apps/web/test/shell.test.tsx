@@ -25,12 +25,15 @@ const state = vi.hoisted(
   (): {
     pathname: string;
     upgrade?: { available: boolean };
+    /** What the browser learned about the viewer: their permissions, or nothing yet. */
+    permissions?: { permissions: string[] };
+    held?: unknown;
     member: boolean;
     signedIn: boolean;
     billing?: unknown;
     entitlements?: unknown;
-    asked?: unknown;
-  } => ({ pathname: '/app', member: true, signedIn: true }),
+    asked: unknown[];
+  } => ({ pathname: '/app', member: true, signedIn: true, asked: [] }),
 );
 
 vi.mock('server-only', () => ({}));
@@ -59,9 +62,9 @@ vi.mock('next/navigation', () => ({
   },
 }));
 vi.mock('@tanstack/react-query', () => ({
-  useQuery: (options: { queryKey: unknown }) => {
-    state.asked = options.queryKey;
-    return { data: state.upgrade };
+  useQuery: (options: { queryKey: readonly unknown[] }) => {
+    state.asked.push(options.queryKey);
+    return { data: options.queryKey[0] === 'permissions' ? state.permissions : state.upgrade };
   },
   useMutation: () => ({ isPending: false, isError: false, mutate: () => undefined }),
 }));
@@ -81,6 +84,7 @@ vi.mock('../src/server/tenant-data.ts', () => ({
   tenantBySlug: () => Promise.resolve(state.member ? TENANT : undefined),
   billingOf: () => given(state.billing),
   entitlementsOf: () => given(state.entitlements),
+  permissionsOf: () => given(state.held),
   reportFailure: () => Promise.resolve(),
 }));
 
@@ -90,6 +94,8 @@ const { PageTitle } = await import('../src/app/_shell/page-title.tsx');
 const { default: Projects } = await import('../src/app/(app)/t/[tenantSlug]/projects/page.tsx');
 const { default: BillingPage } = await import('../src/app/(app)/t/[tenantSlug]/billing/page.tsx');
 const { GET } = await import('../src/app/api/tenants/[tenantSlug]/billing/upgrade/route.ts');
+const { GET: getPermissions } =
+  await import('../src/app/api/tenants/[tenantSlug]/permissions/route.ts');
 
 const north = { params: Promise.resolve({ tenantSlug: 'north' }) };
 const tenants = [
@@ -125,7 +131,9 @@ afterEach(() => {
     upgrade: undefined,
     billing: undefined,
     entitlements: undefined,
-    asked: undefined,
+    permissions: undefined,
+    held: undefined,
+    asked: [],
   });
 });
 
@@ -154,10 +162,28 @@ describe('the sidebar', () => {
     expect(sidebar([], false)).not.toContain('/auth/logout');
   });
 
+  it('has the members and roles for everyone, and the activity once the viewer may read it', () => {
+    state.pathname = '/t/south/activity';
+    const reader = sidebar();
+    expect(reader).toContain('href="/t/south/members"');
+    expect(reader).toContain('href="/t/south/roles"');
+    expect(reader).not.toContain('href="/t/south/activity"');
+    expect(state.asked).toContainEqual(['permissions', 'south']);
+    state.permissions = { permissions: ['access.roles.manage'] };
+    expect(sidebar()).not.toContain('href="/t/south/activity"');
+    state.permissions = { permissions: ['audit.records.read'] };
+    expect(sidebar()).toMatch(/<a[^>]*aria-current="page"[^>]*href="\/t\/south\/activity"/);
+  });
+
+  it('asks for no permissions without a workspace', () => {
+    sidebar([]);
+    expect(state.asked).toEqual([]);
+  });
+
   it('offers an upgrade of the workspace shown only once there is one', () => {
     state.pathname = '/t/south';
     expect(sidebar()).not.toContain('data-testid="upgrade"');
-    expect(state.asked).toEqual(['upgrade', 'south']);
+    expect(state.asked).toContainEqual(['upgrade', 'south']);
     state.upgrade = { available: false };
     expect(sidebar()).not.toContain('data-testid="upgrade"');
     state.upgrade = { available: true };
@@ -262,6 +288,30 @@ describe('GET /api/tenants/{slug}/billing/upgrade', () => {
     expect((await ask()).status).toBe(404);
     state.member = true;
     state.billing = new ApiError(503);
+    expect((await ask()).status).toBe(502);
+  });
+});
+
+describe('GET /api/tenants/{slug}/permissions', () => {
+  const ask = (): Promise<Response> =>
+    getPermissions(new Request('http://web.example.test/x'), north);
+
+  it("answers with the viewer's own, and keeps them out of every cache", async () => {
+    state.held = new Set(['audit.records.read', 'access.roles.read']);
+    const response = await ask();
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      permissions: ['audit.records.read', 'access.roles.read'],
+    });
+    expect(response.headers.get('cache-control')).toContain('no-store');
+  });
+
+  it('knows no tenant the viewer is no member of, and passes a failure on', async () => {
+    state.held = new Set(['audit.records.read']);
+    state.member = false;
+    expect((await ask()).status).toBe(404);
+    state.member = true;
+    state.held = new ApiError(503);
     expect((await ask()).status).toBe(502);
   });
 });
