@@ -2,6 +2,7 @@
 // under its own broker user; the tenant is the envelope's. A change that is not backwards compatible
 // is a new version next to this one, never an edit of it.
 import { z } from 'zod';
+import { actorSchema } from './actor-v1.ts';
 import { ENTITLEMENT_KEY } from './entitlement-v1.ts';
 
 export const BILLING_EVENTS = {
@@ -26,6 +27,12 @@ export const subscriptionChangedPayload = z.strictObject({
   cancelAtPeriodEnd: z.boolean(),
   /** Counts up with each change of the tenant's subscription: a consumer applies only a newer one. */
   version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  /**
+   * Who changed it: the user who ended or resumed it here, else the system, since what people do on
+   * the provider's pages reaches billing without a name. Added compatibly (docs/adr/0066); absent in
+   * an event from before.
+   */
+  actor: actorSchema.optional(),
 });
 
 export type SubscriptionStatus = (typeof SUBSCRIPTION_STATUS)[number];

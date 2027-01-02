@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator), docs/adr/0038 (an operator changes a plan through the entitlement service's API, audited; the database CLI is break-glass), docs/adr/0039 (a self-service tenant starts on `SELF_SERVICE_PLAN`, `solo`, from the provisioned event)
+- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator), docs/adr/0038 (an operator changes a plan through the entitlement service's API, audited; the database CLI is break-glass), docs/adr/0039 (a self-service tenant starts on `SELF_SERVICE_PLAN`, `solo`, from the provisioned event), [0066](0066-who-acted-in-plan-and-billing-events.md) (`plan.changed` names who acted)
 
 ## Context
 
@@ -60,7 +60,7 @@ Stage 12 adds entitlement and metering: plans, the features and limits they give
   - A plan change is such a crossing too: a downgrade that leaves a meter's usage at or above the new limit (and below the old one) publishes `limit.reached` for it with `plan.changed`. Otherwise consumers such as notifications would never hear that a tenant is over its limit.
 - The application layer keeps copies of the schemas (it may import only zod). `test/contracts.test.ts` compares them as JSON Schema, as the access service does.
 - The contract is shared before anything consumes it, an exception to ADR 0012 (a shared contract when a second service consumes a type): audit (Stage 13) and notifications (Stage 14) consume these events next.
-- `plan.changed` carries no actor yet: the CLI has no operator identity. An optional field can be added to v1 compatibly when the admin console or billing has one.
+- `plan.changed` carries no actor yet: the CLI has no operator identity. An optional field can be added to v1 compatibly when the admin console or billing has one. (Done in [0066](0066-who-acted-in-plan-and-billing-events.md).)
 
 ### Control-plane data stays in the service's database
 

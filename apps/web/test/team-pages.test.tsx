@@ -205,6 +205,28 @@ describe('the activity page', () => {
     expect(page).toContain('Alice Example joined the workspace.');
   });
 
+  it('names the role an invitation offers, and does without it when the roles are not there', async () => {
+    const invited: AuditRecords = {
+      items: [
+        {
+          id: '00000000-0000-4000-8000-000000000002',
+          type: 'tenancy.invitation.created.v1',
+          subject: ALICE,
+          occurredAt: '2026-12-15T10:00:00.000Z',
+          payload: { invitedBy: ALICE, role: { kind: 'system', key: 'owner' } },
+        },
+      ],
+    };
+    state.activity = invited;
+    expect(await html(ActivityPage(north))).toContain(
+      'Alice Example invited someone in the role Owner.',
+    );
+    expect(state.reported).toEqual([]);
+    state.roles = new Error('fictional');
+    expect(await html(ActivityPage(north))).toContain('Alice Example invited someone.');
+    expect(state.reported).toEqual(['activity roles failed']);
+  });
+
   it('says that nothing has happened yet', async () => {
     state.activity = none;
     expect(await html(ActivityPage(north))).toContain('Nothing has happened yet.');

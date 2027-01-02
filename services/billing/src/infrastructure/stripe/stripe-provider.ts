@@ -118,8 +118,9 @@ export function normalizeEvent(event: Stripe.Event): WebhookEvent {
 export function stripePaymentProvider(config: StripeConfig): PaymentProvider {
   const stripe = new Stripe(config.STRIPE_SECRET_KEY, {
     apiVersion: STRIPE_API_VERSION,
-    // A webhook's sync reads Stripe while it holds the tenant's lock: at most about 10 s, after
-    // which Stripe delivers again (docs/adr/0037).
+    // A sync reads Stripe while it holds the tenant's lock: at most about 10 s, and as long again for
+    // a change a user asked for. A webhook that waits longer than the lock's 5 s is delivered again
+    // (docs/adr/0037, 0066).
     maxNetworkRetries: 1,
     timeout: 5_000,
   });

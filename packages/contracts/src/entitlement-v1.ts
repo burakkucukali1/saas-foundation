@@ -3,6 +3,7 @@
 // is a new version next to this one, never an edit of it.
 import { z } from 'zod';
 import { subjectSchema } from './access-v1.ts';
+import { actorSchema } from './actor-v1.ts';
 
 /** A plan, feature or meter key of the entitlement service's catalog, such as `free` or `api-calls`. */
 export const ENTITLEMENT_KEY = /^[a-z][a-z0-9-]{0,62}$/;
@@ -10,7 +11,7 @@ export const ENTITLEMENT_KEY = /^[a-z][a-z0-9-]{0,62}$/;
 const key = z.string().regex(ENTITLEMENT_KEY);
 
 export const ENTITLEMENT_EVENTS = {
-  /** An operator (later: billing) put the tenant on another plan. */
+  /** An operator, or a change of the subscription, put the tenant on another plan. */
   planChanged: 'entitlement.plan.changed.v1',
   /**
    * A meter of the tenant reached its limit: a counter within its period, or a gauge such as the
@@ -37,6 +38,11 @@ export const planChangedPayload = z.strictObject({
   plan: key,
   /** The plan before; every tenant starts on the catalog's default plan. */
   previousPlan: key,
+  /**
+   * Who changed it: an operator, or whoever the subscription's change names. Added compatibly
+   * (docs/adr/0066); absent in an event from before.
+   */
+  actor: actorSchema.optional(),
 });
 
 export const limitReachedPayload = z.strictObject({

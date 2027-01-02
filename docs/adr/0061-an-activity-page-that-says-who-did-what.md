@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2027-01-01
 - Amends: [0020](0020-audit-records.md) (three events name who acted), [0024](0024-tenant-members-through-tenancy.md) (a removal says who removed), [0036](0036-role-changes-before-and-after.md) (who changed the role; version 2 of the assignment event), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (what the page shows)
+- Amended by: [0066](0066-who-acted-in-plan-and-billing-events.md) (plan and subscription events name who acted; an invitation its role)
 
 ## Context
 

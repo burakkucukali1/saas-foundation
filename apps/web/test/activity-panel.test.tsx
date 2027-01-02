@@ -11,7 +11,8 @@ import { createFormatter, createTranslator, type AbstractIntlMessages } from 'ne
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityOf } from '../src/lib/activity.ts';
-import type { AuditRecord } from '../src/lib/tenant-schemas.ts';
+import type { AuditRecord, Roles } from '../src/lib/tenant-schemas.ts';
+import { named, OWNER, roleOf } from './support/roles.ts';
 
 // The activity panel with the real messages; next-intl's server helpers stand in for the request's
 // locale and time zone, as src/i18n/request.ts sets them.
@@ -60,6 +61,12 @@ const NAMES = new Map([
   [BOB, 'bob@example.test'],
   [NAMELESS, undefined],
 ]);
+const EDITORS = '0c000000-0000-4000-8000-000000000001';
+const ROLES: Roles = {
+  systemRoles: [OWNER],
+  items: [{ ...roleOf(EDITORS, 'editors'), names: named('Editors') }],
+  permissions: [],
+};
 const NOW = new Date('2026-12-15T12:00:00.000Z');
 const READERS = { name: 'readers-1', names: { en: 'Readers', de: 'Leser', tr: 'Okurlar' } };
 
@@ -80,7 +87,9 @@ function record(
 
 async function render(items: readonly AuditRecord[] | undefined): Promise<string> {
   const records = items === undefined ? undefined : { items: [...items] };
-  return renderToStaticMarkup(await ActivityPanel({ records, names: NAMES, now: NOW }));
+  return renderToStaticMarkup(
+    await ActivityPanel({ records, names: NAMES, roles: ROLES, now: NOW }),
+  );
 }
 
 /** The sentence of a record, as the page shows it. */
@@ -166,6 +175,37 @@ describe('the activity panel', () => {
     );
   });
 
+  it('names the role an invitation offers, and none that is gone', async () => {
+    const invited = (roleId: string): AuditRecord =>
+      record('tenancy.invitation.created.v1', {
+        invitedBy: ALICE,
+        role: { kind: 'tenant', roleId },
+      });
+    expect(await sentence(invited(EDITORS))).toBe(
+      'Alice Example invited someone in the role Editors.',
+    );
+    expect(await sentence(invited('0c000000-0000-4000-8000-000000000002'))).toBe(
+      'Alice Example invited someone.',
+    );
+  });
+
+  it.each([
+    ['en', 'Alice Example cancelled the subscription. It ends with the paid period.'],
+    ['de', 'Alice Example hat das Abonnement gekündigt. Es endet mit dem bezahlten Zeitraum.'],
+    ['tr', 'Alice Example aboneliği iptal etti. Abonelik, ödenen dönemin sonunda bitecek.'],
+  ])('says in %s who cancelled the subscription', async (locale, text) => {
+    reader.locale = locale;
+    expect(
+      await sentence(
+        record('billing.subscription.changed.v1', {
+          status: 'active',
+          cancelAtPeriodEnd: true,
+          actor: { kind: 'user', subject: ALICE },
+        }),
+      ),
+    ).toBe(text);
+  });
+
   it('names the limit that was reached, and no limit it has no words for', async () => {
     const reached = (meter: string): AuditRecord =>
       record('entitlement.limit.reached.v1', { meter });
@@ -245,6 +285,22 @@ describe('the events the audit service records', () => {
       record(subscription, { status: 'active', cancelAtPeriodEnd: true }),
       record(subscription, { status: 'past-due' }),
       record(subscription, { status: 'ended' }),
+      ...(['active', 'past-due', 'ended'] as const).map((status) =>
+        record(subscription, { status, actor: { kind: 'system' } }),
+      ),
+      ...[{ kind: 'system' }, { kind: 'user', subject: ALICE }].map((actor) =>
+        record(subscription, { status: 'active', cancelAtPeriodEnd: true, actor }),
+      ),
+      record(subscription, { status: 'active', actor: { kind: 'user', subject: ALICE } }),
+      ...[
+        { kind: 'system' },
+        { kind: 'operator', operator: 'operator-service' },
+        { kind: 'user', subject: ALICE },
+      ].map((actor) => record('entitlement.plan.changed.v1', { ...full, actor })),
+      record('tenancy.invitation.created.v1', {
+        invitedBy: ALICE,
+        role: { kind: 'system', key: 'owner' },
+      }),
       record('entitlement.operator.acted.v1', { action: 'plan.change' }),
       record('example.thing.happened.v1'),
     ];

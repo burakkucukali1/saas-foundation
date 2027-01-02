@@ -1,6 +1,7 @@
 // Presentation layer: translates HTTP to use cases and back. registerOperations has already parsed
 // params, query and body with the schemas in operations.ts, the same ones openapi.json publishes.
 import { randomUUID } from 'node:crypto';
+import { principalOf } from '@workspace/auth';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import {
@@ -88,13 +89,18 @@ export function billingHandlers(
     },
     cancelSubscription: async ({ params }, _request, response) => {
       const after = await billing
-        .setCancelAtPeriodEnd(params.tenantId, true, correlationId())
+        .setCancelAtPeriodEnd(params.tenantId, true, principalOf(response).subject, correlationId())
         .catch(rethrow);
       response.json(subscriptionJson(after));
     },
     resumeSubscription: async ({ params }, _request, response) => {
       const after = await billing
-        .setCancelAtPeriodEnd(params.tenantId, false, correlationId())
+        .setCancelAtPeriodEnd(
+          params.tenantId,
+          false,
+          principalOf(response).subject,
+          correlationId(),
+        )
         .catch(rethrow);
       response.json(subscriptionJson(after));
     },

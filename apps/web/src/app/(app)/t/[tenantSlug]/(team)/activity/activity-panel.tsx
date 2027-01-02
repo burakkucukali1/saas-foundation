@@ -14,7 +14,8 @@ import { HistoryIcon } from 'lucide-react';
 import { getFormatter, getLocale, getTranslations } from 'next-intl/server';
 import type { ReactNode } from 'react';
 import { recentActivities, type Activity } from '../../../../../../lib/activity.ts';
-import type { AuditRecords } from '../../../../../../lib/tenant-schemas.ts';
+import { knownRoleName } from '../../../../../../lib/member-form.ts';
+import type { AuditRecords, Roles } from '../../../../../../lib/tenant-schemas.ts';
 
 // The tenant's latest activities, rendered on the server from the audit service's answer
 // (docs/adr/0020, 0061). Read only: audit records are never changed or removed.
@@ -41,17 +42,24 @@ export async function ActivityCard({
 }
 
 /** Says an activity in the reader's language: who did what. */
-async function sentences(names: MemberNames): Promise<(activity: Activity) => string> {
+async function sentences(
+  names: MemberNames,
+  roles: Roles | undefined,
+): Promise<(activity: Activity) => string> {
   const t = await getTranslations('tenant.activity');
+  const locale = await getLocale();
   const meters = await getTranslations('tenant.plan.meters');
   const actorName = (subject: string | undefined): string => {
     if (subject === undefined) return t('people.someone');
     if (!names.has(subject)) return t('people.former');
     return names.get(subject) ?? t('people.member');
   };
-  return ({ sentence, actor, member, values = {}, forOneItem }) => {
+  return ({ sentence, actor, member, values = {}, forOneItem, offered }) => {
     const said: Record<string, string> = { ...values, actor: actorName(actor) };
     if (forOneItem) said['role'] = t('roleForOneItem', { role: values['role'] ?? '' });
+    // By its name now. A role deleted since goes unnamed: the record has only its id.
+    const role = offered === undefined ? undefined : knownRoleName(offered, roles, locale);
+    if (role !== undefined) return t(`sentences.${sentence}-as`, { ...said, role });
     const meter = values['meter'];
     if (member === undefined && meter === undefined) return t(`sentences.${sentence}`, said);
     // What it is about: a member who left, or a limit this app has no words for, goes unnamed. The
@@ -66,16 +74,18 @@ async function sentences(names: MemberNames): Promise<(activity: Activity) => st
 export async function ActivityPanel({
   records,
   names,
+  roles,
   now,
 }: {
   /** Undefined when the audit service did not answer; the panel says so. */
   readonly records: AuditRecords | undefined;
   readonly names: MemberNames;
+  readonly roles: Roles | undefined;
   readonly now: Date;
 }): Promise<ReactNode> {
   const t = await getTranslations('tenant.activity');
   const format = await getFormatter();
-  const say = await sentences(names);
+  const say = await sentences(names, roles);
   if (records === undefined) return <Alert variant="destructive">{t('loadFailed')}</Alert>;
   const activities = recentActivities(records.items, await getLocale());
   if (activities.length === 0) {

@@ -3,7 +3,7 @@
 // (docs/adr/0012). Creating and accepting first lock the tenant row, so the seats the members and
 // the open invitations take are counted by one transaction at a time. SQL with parameters only.
 import { randomUUID } from 'node:crypto';
-import { TENANCY_EVENTS } from '@workspace/contracts';
+import { invitedRole, TENANCY_EVENTS } from '@workspace/contracts';
 import { withTenantTransaction } from '@workspace/db';
 import type pg from 'pg';
 import type { AcceptResult, CreateResult, InvitationStore } from '../application/invitations.ts';
@@ -182,6 +182,8 @@ export function postgresInvitationStore(
             invitation.role?.kind === 'tenant' ? invitation.role.roleId : null,
           ],
         );
+        // As in the event of the member who accepts: a system role the contract lacks is left out.
+        const role = invitedRole.safeParse(invitation.role);
         await enqueueInvitationEvent(
           client,
           { tenantId, correlationId, at: invitation.createdAt },
@@ -191,6 +193,7 @@ export function postgresInvitationStore(
               invitationId: id,
               invitedBy: invitation.invitedBy,
               expiresAt: invitation.expiresAt.toISOString(),
+              ...(role.success ? { role: role.data } : {}),
             },
           },
         );

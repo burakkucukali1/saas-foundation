@@ -12,6 +12,7 @@ import { inMemoryEntitlements } from './support/in-memory-entitlement-store.ts';
 
 // Fictional tenants and users.
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+const COMMAND_LINE = { kind: 'operator', operator: 'entitlement-cli' };
 const NOW = new Date('2026-12-15T10:00:00.000Z');
 
 function setup(now: () => Date = () => NOW) {
@@ -127,7 +128,10 @@ describe('assigning a plan', () => {
       changed: true,
     });
     expect(memory.events.map(({ event }) => [event.type, event.payload])).toEqual([
-      ['entitlement.plan.changed.v1', { plan: 'standard', previousPlan: 'free' }],
+      [
+        'entitlement.plan.changed.v1',
+        { plan: 'standard', previousPlan: 'free', actor: COMMAND_LINE },
+      ],
     ]);
     expect((await entitlements.getEntitlements(TENANT)).plan.key).toBe('standard');
   });
@@ -180,7 +184,11 @@ describe('assigning a plan', () => {
     expect(
       memory.events.map(({ event }) => [event.type, event.payload, event.correlationId]),
     ).toEqual([
-      ['entitlement.plan.changed.v1', { plan: 'free', previousPlan: 'standard' }, 'op-2'],
+      [
+        'entitlement.plan.changed.v1',
+        { plan: 'free', previousPlan: 'standard', actor: COMMAND_LINE },
+        'op-2',
+      ],
       ['entitlement.limit.reached.v1', { meter: 'members', limit: 3, used: 5 }, 'op-2'],
     ]);
   });
@@ -214,8 +222,8 @@ describe('assigning a plan', () => {
     await entitlements.assignPlan(TENANT, 'standard', 'op-5');
     await entitlements.assignPlan(TENANT, 'free', 'op-6');
     expect(memory.events.map(({ event }) => event.payload)).toEqual([
-      { plan: 'standard', previousPlan: 'free' },
-      { plan: 'free', previousPlan: 'standard' },
+      { plan: 'standard', previousPlan: 'free', actor: COMMAND_LINE },
+      { plan: 'free', previousPlan: 'standard', actor: COMMAND_LINE },
       { meter: 'members', limit: 3, used: 4 },
       { meter: 'api-calls', limit: 1000, used: 1000, periodStart: '2026-12-01' },
     ]);

@@ -22,11 +22,11 @@ export function subscriptionHandlers(
     [BILLING_EVENTS.subscriptionChanged]: eventHandler(
       subscriptionChangedPayload,
       async (event, { client }) => {
-        const { plan, status, version } = event.payload;
+        const { plan, status, version, actor } = event.payload;
         try {
           await subscriptions.subscriptionChanged(
             writerFor(client, event.tenantId),
-            { plan, status, version },
+            { plan, status, version, actor },
             event.correlationId,
           );
         } catch (error) {

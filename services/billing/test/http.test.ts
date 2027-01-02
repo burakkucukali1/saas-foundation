@@ -194,14 +194,21 @@ describe('billing over HTTP, with the fake provider', () => {
   });
 
   it('cancels at the period end and resumes the subscription', async () => {
-    const { post, subscribe } = await world();
+    const { post, store, subscribe } = await world();
     await subscribe();
     const cancelled = await post('subscription/cancel', undefined);
     expect(cancelled.status).toBe(200);
     expect(await cancelled.json()).toMatchObject({ status: 'active', cancelAtPeriodEnd: true });
+    expect(store.published.at(-1)?.payload).toMatchObject({
+      actor: { kind: 'user', subject: MANAGER },
+    });
     const resumed = await post('subscription/resume', undefined);
     expect(resumed.status).toBe(200);
     expect(await resumed.json()).toMatchObject({ cancelAtPeriodEnd: false });
+    expect(store.published.at(-1)?.payload).toMatchObject({
+      cancelAtPeriodEnd: false,
+      actor: { kind: 'user', subject: MANAGER },
+    });
   });
 
   it('answers 409 for cancelling without a subscription', async () => {

@@ -17,7 +17,13 @@ import {
   type PlanKey,
 } from '../domain/catalog.ts';
 import { consume, monthlyPeriodStart, planChangeReachedLimit } from '../domain/usage.ts';
-import { limitReached, operatorActed, planChanged, type OutgoingEvent } from './events.ts';
+import {
+  limitReached,
+  operatorActed,
+  planChanged,
+  type Actor,
+  type OutgoingEvent,
+} from './events.ts';
 
 /** What the store holds for a tenant: its plan key (undefined: the default plan) and its usage. */
 export interface StoredUsage {
@@ -162,8 +168,8 @@ export interface EntitlementUseCases {
   /**
    * Puts the tenant on a plan of the catalog; publishes `entitlement.plan.changed.v1` when that is a
    * change, and `entitlement.limit.reached.v1` for each meter the new plan's limit leaves reached
-   * that the old plan's did not (a downgrade below current usage). For operators (src/cli.ts) and
-   * later billing, never for the tenant's own users.
+   * that the old plan's did not (a downgrade below current usage). For src/cli.ts, never for
+   * the tenant's own users.
    */
   assignPlan(tenantId: string, plan: string, correlationId: string): Promise<PlanAssignment>;
   /**
@@ -183,6 +189,9 @@ export interface EntitlementUseCases {
     correlationId: string,
   ): Promise<PlanAssignment>;
 }
+
+/** Whoever runs src/cli.ts on the server: no account names them. */
+const COMMAND_LINE: Actor = { kind: 'operator', operator: 'entitlement-cli' };
 
 /** What a tenant's plan gives, and what of it is used in the period. */
 function entitlementsOf(stored: StoredUsage, periodStart: string): Entitlements {
@@ -221,7 +230,13 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
       const periodStart = monthlyPeriodStart(now);
       const acted = operatorActed({ action: 'plan.change', operator }, correlationId, now);
       return store.assignPlan(tenantId, periodStart, (stored) => {
-        const decision = decidePlanAssignment(stored, plan, { correlationId, now, periodStart });
+        const actor: Actor = { kind: 'operator', operator };
+        const decision = decidePlanAssignment(stored, plan, {
+          actor,
+          correlationId,
+          now,
+          periodStart,
+        });
         // Unchanged, the plan is written as it is: the record of the action needs the write.
         return {
           result: decision.result,
@@ -267,7 +282,12 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
       const now = clock();
       const periodStart = monthlyPeriodStart(now);
       return store.assignPlan(tenantId, periodStart, (stored) =>
-        decidePlanAssignment(stored, plan, { correlationId, now, periodStart }),
+        decidePlanAssignment(stored, plan, {
+          actor: COMMAND_LINE,
+          correlationId,
+          now,
+          periodStart,
+        }),
       );
     },
   };
@@ -282,9 +302,14 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
 export function decidePlanAssignment(
   stored: StoredUsage,
   plan: PlanKey,
-  context: { readonly correlationId: string; readonly now: Date; readonly periodStart: string },
+  context: {
+    readonly actor: Actor;
+    readonly correlationId: string;
+    readonly now: Date;
+    readonly periodStart: string;
+  },
 ): Decision<PlanAssignment, PlanKey> {
-  const { correlationId, now, periodStart } = context;
+  const { actor, correlationId, now, periodStart } = context;
   const before = planOf(stored.planKey);
   const previousPlan = before.key;
   // A tenant on a removed key is on the default plan; assigning that one stores it explicitly.
@@ -292,7 +317,7 @@ export function decidePlanAssignment(
   const changed = previousPlan !== PLANS[plan].key;
   const events = changed
     ? [
-        planChanged({ plan, previousPlan }, correlationId, now),
+        planChanged({ plan, previousPlan, actor }, correlationId, now),
         ...METER_KEYS.flatMap((meter) => {
           const { kind } = METERS[meter];
           const used = kind === 'gauge' ? stored.members : (stored.counters[meter] ?? 0);

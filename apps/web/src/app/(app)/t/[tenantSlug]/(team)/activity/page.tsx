@@ -6,6 +6,7 @@ import {
   memberNamesOf,
   recentActivityOf,
   reportFailure,
+  rolesOf,
 } from '../../../../../../server/tenant-data.ts';
 import { tenantViewer } from '../../viewer.ts';
 import { TeamPage } from '../team-page.tsx';
@@ -13,19 +14,25 @@ import { ActivityCard, ActivityPanel } from './activity-panel.tsx';
 
 /** The latest activities, or why there are none to see. */
 async function LatestActivity({ tenant }: { readonly tenant: Tenant }): Promise<ReactNode> {
-  const answer = await Promise.all([recentActivityOf(tenant), memberNamesOf(tenant)]).catch(
-    async (error: unknown) => {
-      await reportFailure('activity failed', error);
+  const answer = await Promise.all([
+    recentActivityOf(tenant),
+    memberNamesOf(tenant),
+    // Only for the name of the role an invitation offers: without it the sentence says less.
+    rolesOf(tenant).catch(async (error: unknown) => {
+      await reportFailure('activity roles failed', error);
       return undefined;
-    },
-  );
-  const [records, names] = answer ?? [undefined, new Map<string, string>()];
+    }),
+  ]).catch(async (error: unknown) => {
+    await reportFailure('activity failed', error);
+    return undefined;
+  });
+  const [records, names, roles] = answer ?? [undefined, new Map<string, string>(), undefined];
   if (records === 'hidden') {
     // No link leads here without the permission; an address typed or kept does.
     const t = await getTranslations('tenant.activity');
     return <p className="text-sm text-muted-foreground">{t('hidden')}</p>;
   }
-  return <ActivityPanel records={records} names={names} now={new Date()} />;
+  return <ActivityPanel records={records} names={names} roles={roles} now={new Date()} />;
 }
 
 /** /t/{slug}/activity: what happened lately, for who may read the audit records. */

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   billingUseCases,
   BillingNotConfiguredError,
@@ -22,6 +22,11 @@ import { inMemoryBillingStore } from './support/in-memory-billing-store.ts';
 
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
+const ALICE = 'user-a';
+const BOB = 'user-b';
+/** Who acted, in the events. */
+const SYSTEM = { kind: 'system' };
+const user = (subject: string) => ({ kind: 'user', subject });
 const WEB = 'https://app.example.test';
 const PATH = '/t/acme';
 /** The correlation id of the checkout request. */
@@ -33,9 +38,14 @@ interface World {
   readonly store: ReturnType<typeof inMemoryBillingStore>;
   readonly secret: Buffer;
   readonly deliveries: { body: Uint8Array; signature: string }[];
+  /** What billing answered to each delivery. */
+  readonly answers: Promise<string>[];
 }
 
-function world(): World {
+type Fake = ReturnType<typeof fakePaymentProvider>;
+
+/** `changed`: the fake provider with some of its operations replaced. */
+function world(changed: (fake: Fake) => Partial<Fake> = () => ({})): World {
   const secret = randomBytes(32);
   const store = inMemoryBillingStore();
   const fake = fakePaymentProvider({
@@ -45,16 +55,19 @@ function world(): World {
   });
   const billing = billingUseCases({
     store,
-    provider: fake,
+    provider: { ...fake, ...changed(fake) },
     webOrigin: WEB,
     clock: () => new Date(),
   });
   const deliveries: { body: Uint8Array; signature: string }[] = [];
+  const answers: Promise<string>[] = [];
   fake.onWebhook(async (body, signature) => {
     deliveries.push({ body, signature });
-    await billing.receiveWebhook(body, signature, 'webhook-correlation');
+    const answer = billing.receiveWebhook(body, signature, 'webhook-correlation');
+    answers.push(answer);
+    await answer;
   });
-  return { billing, fake, store, secret, deliveries };
+  return { billing, fake, store, secret, deliveries, answers };
 }
 
 function sessionIdOf(url: string): string {
@@ -92,7 +105,13 @@ describe('a subscription through the provider’s hosted pages', () => {
       {
         tenantId: TENANT,
         type: 'billing.subscription.changed.v1',
-        payload: { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
+        payload: {
+          plan: 'team',
+          status: 'active',
+          cancelAtPeriodEnd: false,
+          version: 1,
+          actor: SYSTEM,
+        },
       },
     ]);
   });
@@ -133,15 +152,103 @@ describe('a subscription through the provider’s hosted pages', () => {
   it('cancels at the end of the period and resumes, one version each', async () => {
     const w = world();
     await subscribe(w);
-    const cancelled = await w.billing.setCancelAtPeriodEnd(TENANT, true, 'request-1');
-    expect(cancelled).toMatchObject({ status: 'active', cancelAtPeriodEnd: true, version: 2 });
-    const resumed = await w.billing.setCancelAtPeriodEnd(TENANT, false, 'request-2');
+    const cancelled = await w.billing.setCancelAtPeriodEnd(TENANT, true, ALICE, 'request-1');
+    expect(cancelled).toMatchObject({
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      version: 2,
+    });
+    const resumed = await w.billing.setCancelAtPeriodEnd(TENANT, false, BOB, 'request-2');
     expect(resumed).toMatchObject({ cancelAtPeriodEnd: false, version: 3 });
     expect(w.store.published.map((event) => event.payload)).toEqual([
-      { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
-      { plan: 'team', status: 'active', cancelAtPeriodEnd: true, version: 2 },
-      { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 3 },
+      { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1, actor: SYSTEM },
+      { plan: 'team', status: 'active', cancelAtPeriodEnd: true, version: 2, actor: user(ALICE) },
+      { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 3, actor: user(BOB) },
     ]);
+  });
+
+  it('names the user although the provider’s webhook comes before its answer', async () => {
+    const w = world((fake) => ({
+      setCancelAtPeriodEnd: async (id, cancel) => {
+        await fake.setCancelAtPeriodEnd(id, cancel);
+        await vi.waitFor(() => {
+          expect(w.answers).toHaveLength(delivered + 1);
+        });
+      },
+    }));
+    await subscribe(w);
+    const delivered = w.answers.length;
+    await w.billing.setCancelAtPeriodEnd(TENANT, true, ALICE, 'request-1');
+    await Promise.all(w.answers);
+    expect(w.store.published.slice(1).map((event) => event.payload)).toEqual([
+      { plan: 'team', status: 'active', cancelAtPeriodEnd: true, version: 2, actor: user(ALICE) },
+    ]);
+  });
+
+  it.each([
+    ['the status', { status: 'past-due' }],
+    ['the plan', { plan: null }],
+    ['the subscription', { externalId: 'sub_fake_before' }],
+    ['the status, and not the renewal', { status: 'past-due', cancelAtPeriodEnd: true }],
+  ] as const)('names nobody when %s changed too, unnoticed until then', async (_what, missed) => {
+    const w = world((fake) => ({
+      // The stored id may be another one: the provider changes the subscription it has.
+      setCancelAtPeriodEnd: (_id, cancel) => fake.setCancelAtPeriodEnd(current, cancel),
+    }));
+    await subscribe(w);
+    const stored = await w.store.readSubscription(TENANT);
+    if (stored === undefined) throw new Error('not subscribed');
+    const current = stored.externalId;
+    w.store.put(TENANT, { ...stored, ...missed });
+    await w.billing.setCancelAtPeriodEnd(TENANT, true, ALICE, 'request-1');
+    expect(w.store.published.at(-1)?.payload).toMatchObject({
+      plan: 'team',
+      status: 'active',
+      cancelAtPeriodEnd: true,
+      actor: SYSTEM,
+    });
+  });
+
+  it('names nobody when the provider has the opposite of what was asked, or the end', async () => {
+    for (const found of [{ cancelAtPeriodEnd: true }, { status: 'ended' }] as const) {
+      const w = world((fake) => ({
+        readSubscription: async (customerId) => {
+          const read = await fake.readSubscription(customerId);
+          return read !== null && asked ? { ...read, ...found } : read;
+        },
+      }));
+      let asked = false;
+      await subscribe(w);
+      asked = true;
+      await w.billing.setCancelAtPeriodEnd(TENANT, false, ALICE, 'request-1');
+      expect(w.store.published.at(-1)?.payload).toMatchObject({ ...found, actor: SYSTEM });
+    }
+  });
+
+  it('records a change as the system’s when the read after it fails, by its webhook', async () => {
+    let failing = false;
+    const w = world((fake) => ({
+      readSubscription: (customerId) => {
+        if (!failing) return fake.readSubscription(customerId);
+        failing = false;
+        return Promise.reject(new Error('provider down'));
+      },
+    }));
+    await subscribe(w);
+    const delivered = w.answers.length;
+    failing = true;
+    await expect(w.billing.setCancelAtPeriodEnd(TENANT, true, ALICE, 'request-1')).rejects.toThrow(
+      'provider down',
+    );
+    expect(w.store.published).toHaveLength(1);
+    await vi.waitFor(() => {
+      expect(w.answers).toHaveLength(delivered + 1);
+    });
+    await Promise.all(w.answers);
+    expect(w.store.published.at(-1)?.payload).toMatchObject({
+      cancelAtPeriodEnd: true,
+      actor: SYSTEM,
+    });
   });
 
   it('ends in the portal: no plan is paid for, and a new checkout is possible', async () => {
@@ -157,6 +264,7 @@ describe('a subscription through the provider’s hosted pages', () => {
       status: 'ended',
       cancelAtPeriodEnd: false,
       version: 2,
+      actor: SYSTEM,
     });
     await subscribe(w);
     expect((await w.billing.getBilling(TENANT)).subscription).toMatchObject({
@@ -167,7 +275,7 @@ describe('a subscription through the provider’s hosted pages', () => {
 
   it('refuses to cancel, resume or open the portal for a tenant that never subscribed', async () => {
     const w = world();
-    await expect(w.billing.setCancelAtPeriodEnd(TENANT, true, 'r')).rejects.toThrow(
+    await expect(w.billing.setCancelAtPeriodEnd(TENANT, true, ALICE, 'r')).rejects.toThrow(
       NoSubscriptionError,
     );
     await expect(w.billing.openPortal(TENANT, PATH)).rejects.toThrow(NoCustomerError);
@@ -245,7 +353,7 @@ describe('webhook deliveries', () => {
     const { url } = await restarted.billing.startCheckout(TENANT, 'team', PATH, CHECKOUT);
     expect(url).toContain('/fake-provider/checkout/');
     expect(restarted.store.published.map((event) => event.payload)).toEqual([
-      { plan: null, status: 'ended', cancelAtPeriodEnd: false, version: 2 },
+      { plan: null, status: 'ended', cancelAtPeriodEnd: false, version: 2, actor: SYSTEM },
     ]);
     // The change is traced to the checkout request that found it.
     expect(restarted.store.published[0]?.correlationId).toBe(CHECKOUT);
@@ -265,7 +373,7 @@ describe('webhook deliveries', () => {
       status: 'ended',
     });
     expect(restarted.store.published.map((event) => event.payload)).toEqual([
-      { plan: null, status: 'ended', cancelAtPeriodEnd: false, version: 2 },
+      { plan: null, status: 'ended', cancelAtPeriodEnd: false, version: 2, actor: SYSTEM },
     ]);
   });
 });

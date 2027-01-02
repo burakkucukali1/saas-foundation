@@ -25,6 +25,7 @@ import {
   TENANCY_EVENTS,
   tenancyOperatorActionPayload,
   tenantProvisionedPayload,
+  type Actor,
 } from '@workspace/contracts';
 import {
   eventHandler,
@@ -46,7 +47,7 @@ type HandlerFactory = (audit: AuditUseCases, appenderFor: Appenders) => EventHan
 /** An audited event: its contract's payload schema, and the subject it is about, if it names one. */
 function audited<S extends z.ZodType>(
   schema: S,
-  subjectOf?: (payload: z.output<S>) => string,
+  subjectOf?: (payload: z.output<S>) => string | undefined,
 ): HandlerFactory {
   return (audit, appenderFor) =>
     eventHandler(schema, async (event, { client, logger }) => {
@@ -71,6 +72,19 @@ function audited<S extends z.ZodType>(
         throw new PermanentEventError(`The id of ${event.type} is taken by another event.`);
       }
     });
+}
+
+/** The user or operator who made a change; undefined when the system did, or nobody is named. */
+function nameOf(actor: Actor | undefined): string | undefined {
+  switch (actor?.kind) {
+    case 'user':
+      return actor.subject;
+    case 'operator':
+      return actor.operator;
+    case 'system':
+    case undefined:
+      return undefined;
+  }
 }
 
 /**
@@ -124,7 +138,7 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
     membershipAppliedPayload,
     (payload) => payload.subject,
   ),
-  [ENTITLEMENT_EVENTS.planChanged]: audited(planChangedPayload),
+  [ENTITLEMENT_EVENTS.planChanged]: audited(planChangedPayload, ({ actor }) => nameOf(actor)),
   [ENTITLEMENT_EVENTS.limitReached]: audited(limitReachedPayload),
   // The operator's client acted (docs/adr/0038).
   [TENANCY_EVENTS.operatorActed]: audited(
@@ -135,7 +149,9 @@ export const AUDITED_EVENTS: Readonly<Record<string, HandlerFactory>> = {
     entitlementOperatorActionPayload,
     (payload) => payload.operator,
   ),
-  [BILLING_EVENTS.subscriptionChanged]: audited(subscriptionChangedPayload),
+  [BILLING_EVENTS.subscriptionChanged]: audited(subscriptionChangedPayload, ({ actor }) =>
+    nameOf(actor),
+  ),
 };
 
 export function auditHandlers(

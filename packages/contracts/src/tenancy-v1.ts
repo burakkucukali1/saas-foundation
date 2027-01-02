@@ -97,6 +97,10 @@ export const invitationCreatedPayload = z.strictObject({
   /** The member who invited. */
   invitedBy: subjectSchema,
   expiresAt: z.iso.datetime(),
+  /**
+   * The role it offers, if any. Added compatibly (docs/adr/0066); absent in an event from before.
+   */
+  role: invitedRole.optional(),
 });
 
 export const invitationAcceptedPayload = z.strictObject({

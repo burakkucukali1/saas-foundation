@@ -11,6 +11,7 @@ import {
   type PlanAssignment,
   type StoredUsage,
 } from './entitlements.ts';
+import type { Actor } from './events.ts';
 
 /** Port: writes of one consumer transaction. The PostgreSQL adapter binds it to that transaction. */
 export interface SubscriptionWriter {
@@ -32,6 +33,8 @@ export interface SubscriptionChange {
   readonly plan: string | null;
   readonly status: 'active' | 'past-due' | 'ended';
   readonly version: number;
+  /** Who changed the subscription, and with it the plan; an event from before names nobody. */
+  readonly actor?: Actor | undefined;
 }
 
 export interface SubscriptionUseCases {
@@ -61,7 +64,12 @@ export function subscriptionUseCases(dependencies: {
       const now = dependencies.clock();
       const periodStart = monthlyPeriodStart(now);
       return writer.assignPlan(periodStart, (current) =>
-        decidePlanAssignment(current, plan, { correlationId, now, periodStart }),
+        decidePlanAssignment(current, plan, {
+          actor: change.actor ?? { kind: 'system' },
+          correlationId,
+          now,
+          periodStart,
+        }),
       );
     },
   };

@@ -120,6 +120,47 @@ describe('the audited events', () => {
     [ACCESS_EVENTS.membershipApplied, { subject: 'user-c', requestId: REQUEST }, 'user-c'],
     [ENTITLEMENT_EVENTS.planChanged, { plan: 'standard', previousPlan: 'free' }, undefined],
     [
+      ENTITLEMENT_EVENTS.planChanged,
+      {
+        plan: 'standard',
+        previousPlan: 'free',
+        actor: { kind: 'operator', operator: 'operator-service' },
+      },
+      'operator-service',
+    ],
+    [
+      BILLING_EVENTS.subscriptionChanged,
+      {
+        plan: 'team',
+        status: 'active',
+        cancelAtPeriodEnd: true,
+        version: 2,
+        actor: { kind: 'user', subject: 'user-a' },
+      },
+      'user-a',
+    ],
+    [
+      BILLING_EVENTS.subscriptionChanged,
+      {
+        plan: 'team',
+        status: 'past-due',
+        cancelAtPeriodEnd: false,
+        version: 3,
+        actor: { kind: 'system' },
+      },
+      undefined,
+    ],
+    [
+      TENANCY_EVENTS.invitationCreated,
+      {
+        invitationId: REQUEST,
+        invitedBy: 'user-a',
+        expiresAt: '2026-12-22T10:00:00.000Z',
+        role: { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+      },
+      'user-a',
+    ],
+    [
       ENTITLEMENT_EVENTS.limitReached,
       { meter: 'api-calls', limit: 1000, used: 1000, periodStart: '2026-12-01' },
       undefined,

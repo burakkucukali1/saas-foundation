@@ -166,6 +166,22 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await expect(toast(page, 'success').filter({ hasText: 'renews again' })).toBeVisible();
     await expect(page.getByTestId('billing-renewal')).toContainText('Renews on');
 
+    // The activity names alice for both, and the provider for the purchase (docs/adr/0066).
+    await page.goto(`/t/${EAST.slug}/activity`);
+    const changes = page
+      .getByTestId('tenant-activity')
+      .locator('li[data-event-type="billing.subscription.changed.v1"]');
+    await expect(async () => {
+      await page.reload();
+      await expect(changes.nth(0)).toContainText('Alice Example resumed the subscription.', {
+        timeout: 1000,
+      });
+      const now = { timeout: 100 };
+      await expect(changes.nth(1)).toContainText('Alice Example cancelled the subscription.', now);
+      await expect(changes.nth(2)).toContainText('reported that the subscription is active.', now);
+    }).toPass({ timeout: 30_000 });
+    await page.goto(`/t/${EAST.slug}/billing`);
+
     // Ending it at once in the portal puts the tenant back on the default plan.
     expect(await endSubscriptionIfAny(page)).toBe(true);
     await expectPlan(page, 'Free');

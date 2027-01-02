@@ -25,6 +25,11 @@ function record(
 const roleChange = (payload: Record<string, unknown>): AuditRecord =>
   record('access.role.changed.v2', { roleId: ROLE, changedBy: ALICE, ...payload });
 
+const PLANS = { plan: 'team', previousPlan: 'free' };
+const BY_ALICE = { kind: 'user', subject: ALICE };
+const subscription = (payload: Record<string, unknown>): AuditRecord =>
+  record('billing.subscription.changed.v1', { status: 'active', ...payload });
+
 describe('what a record says', () => {
   it.each([
     [
@@ -86,6 +91,50 @@ describe('what a record says', () => {
     [
       record('entitlement.plan.changed.v1', { plan: 'team', previousPlan: 'free' }),
       { sentence: 'plan-changed', values: { before: 'free', plan: 'team' } },
+    ],
+    [
+      record('tenancy.invitation.created.v1', {
+        invitedBy: ALICE,
+        role: { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+      }),
+      {
+        sentence: 'invitation-created',
+        actor: ALICE,
+        offered: { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' },
+      },
+    ],
+    [
+      record('entitlement.plan.changed.v1', { ...PLANS, actor: BY_ALICE }),
+      {
+        sentence: 'plan-changed-by',
+        actor: ALICE,
+        values: { before: 'free', plan: 'team' },
+      },
+    ],
+    [
+      record('entitlement.plan.changed.v1', {
+        ...PLANS,
+        actor: { kind: 'operator', operator: 'operator-service' },
+      }),
+      { sentence: 'plan-changed-support', values: { before: 'free', plan: 'team' } },
+    ],
+    [
+      record('entitlement.plan.changed.v1', { ...PLANS, actor: { kind: 'system' } }),
+      { sentence: 'plan-changed-system', values: { before: 'free', plan: 'team' } },
+    ],
+    [
+      subscription({ cancelAtPeriodEnd: true, actor: BY_ALICE }),
+      { sentence: 'subscription-cancelled-by', actor: ALICE },
+    ],
+    [
+      subscription({ cancelAtPeriodEnd: false, actor: BY_ALICE }),
+      { sentence: 'subscription-active-by', actor: ALICE },
+    ],
+    [subscription({ status: 'past-due', actor: BY_ALICE }), { sentence: 'subscription-past-due' }],
+    [subscription({ actor: { kind: 'system' } }), { sentence: 'subscription-active-system' }],
+    [
+      subscription({ status: 'ended', actor: { kind: 'system' } }),
+      { sentence: 'subscription-ended-system' },
     ],
     [
       record('entitlement.limit.reached.v1', { meter: 'members' }),
