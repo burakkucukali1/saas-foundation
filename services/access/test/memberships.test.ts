@@ -20,10 +20,18 @@ function fakeWriter(
   const assignments = [...existing];
   const published: OutgoingEvent[] = [];
   const versions = new Map<string, number>();
-  const known = new Map<string, { version: number; member: boolean }>();
+  // Who holds a role is a member, unless the test says otherwise.
+  const known = new Map(existing.map((each) => [each.subject, { version: 0, member: true }]));
   const changes: string[] = [];
+  let locked = false;
   const writer: MembershipWriter = {
+    lockTenant() {
+      locked = true;
+      return Promise.resolve();
+    },
+    // The first step of every use case: it must have the tenant's lock.
     recordMembership(subject, version, member) {
+      if (!locked) return Promise.reject(new Error('The tenant is not locked.'));
       if ((known.get(subject)?.version ?? 0) >= version) return Promise.resolve(false);
       known.set(subject, { version, member });
       return Promise.resolve(true);
@@ -171,6 +179,23 @@ describe('memberAdded with the role of an invitation', () => {
       types: published.map((event) => event.type),
     };
   };
+
+  it('does not give it when who offered it is no member any more, whatever they still hold', async () => {
+    const owner = held('user-ada', OWNER_ROLE);
+    const { writer, assignments } = fakeWriter([owner], ROLES);
+    await writer.lockTenant();
+    await writer.recordMembership('user-ada', 1, false);
+    await memberships.memberAdded(
+      writer,
+      {
+        subject: 'user-bo',
+        version: 1,
+        grant: { role: role('reader'), grantedBy: 'user-ada' },
+      },
+      EVENT,
+    );
+    expect(assignments).toEqual([owner]);
+  });
 
   it('gives it tenant-wide when the member who offered it may give it', async () => {
     const { given, types } = await join([held('user-ada', OWNER_ROLE)], role('writer'));

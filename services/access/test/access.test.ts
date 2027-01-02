@@ -76,6 +76,7 @@ function assign(
   role: RoleRef,
   scope: Scope = { kind: 'tenant' },
 ) {
+  store.join(tenantId, subject);
   return store.addAssignment(tenantId, { id, subject, role, scope, createdAt: NOW }, [seedEvent]);
 }
 
@@ -97,6 +98,26 @@ describe('decisions', () => {
     expect(await access.decide(STRANGER, TENANT, { permission: READ })).toBe(false);
   });
 
+  it('deny everything to who is no member (any more), the owner’s role included', async () => {
+    store.leave(TENANT, OWNER);
+    for (const permission of [READ, ROLES_READ, ROLES_MANAGE]) {
+      expect(await access.decide(OWNER, TENANT, { permission })).toBe(false);
+    }
+    expect(await access.permissionsOf(OWNER, TENANT)).toEqual([]);
+    const ofItem = { permission: READ, resource: { type: 'item', id: '7' } };
+    expect(await access.decide(OWNER, TENANT, ofItem)).toBe(false);
+    await expect(access.listRoles(OWNER, TENANT)).rejects.toThrow(AccessDeniedError);
+    await expect(access.listAssignments(OWNER, TENANT, {})).rejects.toThrow(AccessDeniedError);
+    await expect(access.checkAssignment(OWNER, TENANT, LEGACY_REF)).rejects.toThrow(
+      AccessDeniedError,
+    );
+    await expect(
+      access.createRole(OWNER, TENANT, { names: named('late'), permissions: [READ] }, 'r'),
+    ).rejects.toThrow(AccessDeniedError);
+    // The other tenant, where they still are one, is not affected.
+    expect(await access.decide(OWNER, OTHER_TENANT, { permission: READ })).toBe(true);
+  });
+
   it('allows the system owner every permission of the catalog, and nothing outside it', async () => {
     for (const permission of [READ, WRITE, REPORTS, ROLES_MANAGE]) {
       expect(await access.decide(OWNER, TENANT, { permission })).toBe(true);
@@ -105,6 +126,8 @@ describe('decisions', () => {
   });
 
   it('never carries an assignment into another tenant', async () => {
+    // A member there too: only the role must not follow.
+    store.join(OTHER_TENANT, ADMIN);
     expect(await access.decide(ADMIN, TENANT, { permission: READ })).toBe(true);
     expect(await access.decide(ADMIN, OTHER_TENANT, { permission: READ })).toBe(false);
   });
@@ -552,6 +575,9 @@ describe('assignments', () => {
       'req-4',
     );
     expect(assignment).toMatchObject({ subject: MEMBER, createdAt: NOW });
+    // It counts once they are a member, and no earlier (docs/adr/0067).
+    expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(false);
+    store.join(TENANT, MEMBER);
     expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(true);
     expect(store.events).toEqual([
       expect.objectContaining({
@@ -576,6 +602,7 @@ describe('assignments', () => {
   });
 
   it('gives a role for one resource only', async () => {
+    store.join(TENANT, MEMBER);
     await access.createAssignment(
       ADMIN,
       TENANT,
@@ -765,6 +792,8 @@ describe('assignments', () => {
       'req-10',
     );
     store.events.length = 0;
+    store.join(TENANT, MEMBER);
+    expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(true);
     await access.deleteAssignment(ADMIN, TENANT, assignment.id, 'req-11');
     expect(await access.decide(MEMBER, TENANT, { permission: READ })).toBe(false);
     expect(store.events).toEqual([
@@ -948,7 +977,40 @@ describe('permissionsOf', () => {
       type: 'item',
       id: '7',
     });
-    expect(await access.permissionsOf(MEMBER, TENANT)).toEqual([]);
+    expect(await access.permissionsOf(MEMBER, TENANT)).toEqual([ROLES_READ, ASSIGNMENTS_READ]);
+  });
+});
+
+describe('a change whose caller loses the right while it is under way (docs/adr/0067)', () => {
+  const tenantWide = { kind: 'tenant' } as const;
+  const readers = { names: named('late readers'), permissions: [READ] };
+  const given = { subject: MEMBER, role: LEGACY_REF, scope: tenantWide };
+
+  const everyChange = [
+    ['createRole', () => access.createRole(ADMIN, TENANT, readers, 'r')],
+    ['updateRole', () => access.updateRole(ADMIN, TENANT, LEGACY.id, readers, 'r')],
+    ['deleteRole', () => access.deleteRole(ADMIN, TENANT, LEGACY.id, 'r')],
+    ['createAssignment', () => access.createAssignment(ADMIN, TENANT, given, 'r')],
+    ['deleteAssignment', () => access.deleteAssignment(ADMIN, TENANT, ADMIN_ASSIGNMENT, 'r')],
+  ] as const;
+
+  it.each(everyChange)('goes through while the caller keeps it: %s', async (_name, change) => {
+    await change();
+    expect(store.events).not.toEqual([]);
+  });
+
+  it.each(everyChange)('is refused: %s', async (_name, change) => {
+    const taken = Promise.withResolvers<undefined>();
+    const other = store.exclusively(TENANT, async (changes) => {
+      await taken.promise;
+      await changes.removeAssignment(TENANT, ADMIN_ASSIGNMENT, []);
+    });
+    const attempt = change();
+    taken.resolve(undefined);
+    await expect(attempt).rejects.toThrow(AccessDeniedError);
+    await other;
+    expect(store.events).toEqual([]);
+    expect(await store.findRole(TENANT, LEGACY.id)).toEqual(LEGACY);
   });
 });
 

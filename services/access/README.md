@@ -5,7 +5,7 @@ Permissions, roles, assignments and decisions per tenant (docs/adr/0013). Genera
 - **Permissions** are code: the catalog in `packages/contracts/src/permissions.ts`. So are the **system roles** every tenant has (`owner`: every permission).
 - **Roles** are data: a tenant's own roles, each with a key the service makes once, a name in every language (docs/adr/0060) and permissions of the catalog. A role that names a permission the catalog dropped is listed with `unknownPermissions`; that permission grants nothing.
 - **Assignments** give a user (Keycloak's `sub`) one role in one tenant, for the whole tenant or for one resource (`{ type, id }`).
-- **Decisions:** allowed only when the caller holds a catalog permission in that tenant, through an assignment with a scope that covers the request or as a member (below). Everything else is denied.
+- **Decisions:** allowed only when the caller holds a catalog permission in that tenant, as a current member (below) and, beyond what every member may, through an assignment with a scope that covers the request. Everything else is denied. Who is no member has no permission, whatever is assigned to them (docs/adr/0067).
 - **Members:** a member of the tenant may read its roles, assignments and members without any role (`MEMBER_PERMISSIONS`, docs/adr/0057). Who is a member comes from the tenancy service's events.
 - **One owner:** nobody gives the system role `owner`, its holder included (403); only provisioning sets it. A tenant's role cannot take a system role's name (409).
 - **No escalation:** giving or taking away a role, and creating, editing or deleting one, needs every permission of that role, in a scope that covers the assignment's. Editing needs the permissions before and after the edit (docs/adr/0023).
@@ -35,6 +35,8 @@ Every change writes an event to the outbox in its transaction (docs/adr/0012). O
 - `access.role.changed.v1` `{ roleId }`: a role was edited (names or permissions), or deleted with its assignments. An edit that changes nothing reports nothing. Creating a role changes no decision and reports nothing in version 1.
 - `access.role.changed.v2`, next to version 1, for the audit trail (docs/adr/0036): `{ roleId, change, before?, after?, changedBy }`, where `change` is `created`, `updated` or `deleted`, and `before` and `after` are the role's `{ name, names, permissions }`: `name` is its key, and the permissions are sorted. `changedBy` is the user who did it (docs/adr/0061). Also published for a new role, with `after` only. It never says who holds the role. The audit trail keeps role names for good, so a role name must not name a person.
 
+Every change runs in one transaction with its permission check, under one lock per tenant that the membership events take too (docs/adr/0067): a right taken away meanwhile stops the change. Waiting for the lock ends after 5 seconds with a 500, and nothing is changed.
+
 An edit and a deletion are compare-and-set: they apply only while the role is the version the checks, and the event's `before`, were made against; otherwise 409.
 
 It consumes the tenancy service's membership events (consumer `tenancy-members`, docs/adr/0015):
@@ -42,7 +44,7 @@ It consumes the tenancy service's membership events (consumer `tenancy-members`,
 - Each carries a `version`; an event older than the last one applied for that subject and tenant changes nothing (`membership_versions`).
 - `tenancy.member.added.v1` `{ subject, version, systemRole?, grant? }`: gives the named system role across the tenant, once. `grant` `{ role, grantedBy }` is the role of an accepted invitation: it is given only if the role exists and `grantedBy` may still give it, checked in the same transaction; else the member joins without a role (docs/adr/0052). It answers `access.membership.applied.v1` `{ subject, requestId }` with the event's id. Provisioning waits for that answer before it activates a tenant.
 - `tenancy.member.removed.v1` `{ subject, version, removedBy? }`: removes all of the subject's assignments in the tenant, the last owner's too, and ends a removal reserved at that version (`POST /removals`, docs/adr/0031). While a removal is reserved, `POST /assignments` refuses the subject (409), so the event takes nothing given meanwhile.
-- `tenancy.member.confirmed.v1` `{ subject, version }`: a member from before this service kept memberships. It changes no role and has no answer (docs/adr/0057).
+- `tenancy.member.confirmed.v1` `{ subject, version }`: a member from before this service kept memberships. It changes no role and has no answer; from then on the member's roles count (docs/adr/0057, 0067).
 
 ## Tenant data
 

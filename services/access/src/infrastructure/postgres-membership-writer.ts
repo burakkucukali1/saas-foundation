@@ -4,12 +4,15 @@ import { enqueueEvent } from '@workspace/messaging';
 import type pg from 'pg';
 import type { MembershipWriter } from '../application/memberships.ts';
 import { selectGrants } from './grants.ts';
+import { lockTenant } from './tenant-lock.ts';
 
 export function postgresMembershipWriter(
   client: pg.PoolClient,
   tenantId: string,
 ): MembershipWriter {
   return {
+    lockTenant: () => lockTenant(client, tenantId),
+
     async recordMembership(subject, version, member) {
       // A member as of a later version than a reserved removal's: that removal did not happen and can
       // no longer happen, as tenancy removes only what is older than the reservation.

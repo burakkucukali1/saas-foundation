@@ -1,13 +1,18 @@
 // Use cases driven by the tenancy service's membership events (docs/adr/0015). They run inside the
 // consumer's tenant transaction, which also records the event in the inbox, so each event is applied
 // once. Memberships themselves live in the tenancy service; here they give and take away roles, and
-// what every member may do (docs/adr/0057).
+// decide whether those count and what every member may do (docs/adr/0057, 0067).
 import type { Assignment, Catalog, RoleRef } from '../domain/access.ts';
 import { assignmentsChanged, membershipApplied, type OutgoingEvent } from './events.ts';
 import { mayAssign, resolveGrants, type SubjectGrants } from './grants.ts';
 
 /** Port: writes of one consumer transaction. The PostgreSQL adapter binds it to that transaction. */
 export interface MembershipWriter {
+  /**
+   * Waits for the other changes of the tenant's roles, assignments and memberships, and keeps them
+   * waiting until the transaction ends (docs/adr/0067). Every use case calls it first.
+   */
+  lockTenant(): Promise<void>;
   /**
    * Keeps whether the subject is a member, as of `version`; false when something newer is known.
    * Apart from advanceMembership: a removal that is only reserved has not happened yet, and a
@@ -73,7 +78,7 @@ export interface MembershipUseCases {
   ): Promise<void>;
   /**
    * A member since before this service kept memberships: from now on it may do what every member
-   * may. It changes no role, is not answered and not announced: a service that cached a "no" for
+   * may, and what its roles allow. It changes no role, is not answered and not announced: a service that cached a "no" for
    * this member asks again when its cache forgets (seconds), and the audit trail would otherwise
    * hold a change for everyone that nobody made.
    */
@@ -121,6 +126,7 @@ export function membershipUseCases(dependencies: {
 
   return {
     async memberAdded(writer, member, event) {
+      await writer.lockTenant();
       const now = clock();
       // What the subject may do changes with its membership, also without a role.
       let changed = await writer.recordMembership(member.subject, member.version, true);
@@ -155,10 +161,12 @@ export function membershipUseCases(dependencies: {
     },
 
     async memberConfirmed(writer, member) {
+      await writer.lockTenant();
       await writer.recordMembership(member.subject, member.version, true);
     },
 
     async memberRemoved(writer, member, event) {
+      await writer.lockTenant();
       const left = await writer.recordMembership(member.subject, member.version, false);
       const applied = await writer.advanceMembership(member.subject, member.version, 'removed');
       const removed = applied ? await writer.removeSubject(member.subject) : 0;

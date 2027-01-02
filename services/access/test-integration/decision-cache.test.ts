@@ -69,6 +69,10 @@ beforeAll(async () => {
     logger,
   });
   const store = postgresAccessStore(pool);
+  await withTenantTransaction(pool, TENANT, async (connection) => {
+    const writer = postgresMembershipWriter(connection, TENANT);
+    for (const subject of [OWNER, MEMBER, READER]) await writer.recordMembership(subject, 1, true);
+  });
   // The tenant's first owner, as provisioning will give it (Stage 8).
   await store.addAssignment(
     TENANT,
@@ -126,15 +130,18 @@ afterAll(async () => {
   await postgres?.stop();
 });
 
-/** May `subject` read the tenant's roles? Each test asks for its own subject. */
-function mayRead(subject: string): AccessCheck {
+/** May `subject` read the tenant's roles, as every member? Each test asks for its own subject. */
+function mayRead(subject: string, permission = 'access.roles.read'): AccessCheck {
   return {
     token: `token-of-${subject}`,
     subject,
     tenantId: TENANT,
-    permission: 'access.roles.read',
+    permission,
   };
 }
+
+/** What no member may do without a role. */
+const AUDIT = 'audit.records.read';
 
 /** Polls the cached decision until it is `expected`; resolves with the seconds it took. */
 async function decisionBecomes(check: AccessCheck, expected: boolean): Promise<number> {
@@ -158,13 +165,13 @@ function asOwner(method: string, route: string, body?: unknown): Promise<Respons
 
 describe('cached decisions of another service', () => {
   it(`follow an assignment given and taken away within ${String(N_SECONDS)} seconds`, async () => {
-    const check = mayRead(MEMBER);
+    const check = mayRead(MEMBER, AUDIT);
     // Cached: denied, and asked again only after an event.
     expect(await client.isAllowed(check)).toBe(false);
 
     const role = await asOwner('POST', `/v1/tenants/${TENANT}/roles`, {
       name: 'viewers',
-      permissions: ['access.roles.read'],
+      permissions: [AUDIT],
     });
     const { id: roleId } = (await role.json()) as { id: string };
     const given = await asOwner('POST', `/v1/tenants/${TENANT}/assignments`, {
@@ -205,11 +212,11 @@ describe('cached decisions of another service', () => {
   });
 
   it(`follow a role deleted with its assignments within ${String(N_SECONDS)} seconds`, async () => {
-    const check = mayRead(READER);
+    const check = mayRead(READER, AUDIT);
     expect(await client.isAllowed(check)).toBe(false);
     const role = await asOwner('POST', `/v1/tenants/${TENANT}/roles`, {
       name: 'readers',
-      permissions: ['access.roles.read'],
+      permissions: [AUDIT],
     });
     expect(role.status).toBe(201);
     const { id: roleId } = (await role.json()) as { id: string };

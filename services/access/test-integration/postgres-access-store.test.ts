@@ -11,8 +11,14 @@ import { createLogger } from '@workspace/logger';
 import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { AccessConflictError, NotFoundError } from '../src/application/access.ts';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  AccessConflictError,
+  AccessDeniedError,
+  accessUseCases,
+  NotFoundError,
+  type AccessChanges,
+} from '../src/application/access.ts';
 import {
   assignmentsChanged,
   assignmentsChangedV2,
@@ -25,6 +31,7 @@ import { membershipUseCases } from '../src/application/memberships.ts';
 import { contractsCatalog } from '../src/catalog.ts';
 import { postgresAccessStore } from '../src/infrastructure/postgres-access-store.ts';
 import { postgresMembershipWriter } from '../src/infrastructure/postgres-membership-writer.ts';
+import { lockTenant } from '../src/infrastructure/tenant-lock.ts';
 import { named } from '../test/support/fixtures.ts';
 
 // The PostgreSQL adapter against a real database, migrated by the service's own migrations and used
@@ -463,6 +470,14 @@ describe('postgresAccessStore', () => {
     await clearOutbox();
     await expect(store().findRole(TENANT_B, readersOfA.id)).resolves.toBeUndefined();
     await expect(store().findAssignment(TENANT_B, givenInA.id)).resolves.toBeUndefined();
+    // Also for a member of both.
+    await withTenantTransaction(app(), TENANT_B, (client) =>
+      postgresMembershipWriter(client, TENANT_B).recordMembership(ALICE, 1, true),
+    );
+    await expect(store().grantsOf(TENANT_B, ALICE)).resolves.toEqual({
+      member: true,
+      assignments: [],
+    });
     await expect(
       store().removeAssignment(TENANT_B, givenInA.id, [assignmentsChanged(ALICE, 'req', NOW)]),
     ).resolves.toBe('missing');
@@ -896,5 +911,220 @@ describe('reserved removals and the last owner', () => {
     await expect(store().beginRemoval(TENANT_B, CAROL, 4)).resolves.toBe('begun');
     await addAssignment(TENANT_A, ownerOf(1, CAROL));
     await expect(addAssignment(TENANT_B, ownerOf(2, CAROL))).rejects.toThrow(AccessConflictError);
+  });
+});
+
+// A check and the write it protects, against a change of what was checked (docs/adr/0067). In each
+// race the other change is made but not committed when the use case starts.
+describe('a change whose caller loses the right meanwhile', () => {
+  const BOB = 'user-bob';
+  const CAROL = 'user-carol';
+  const MANAGERS = role(50, 'managers', [
+    'access.assignments.manage',
+    'access.roles.manage',
+    'access.roles.read',
+  ]);
+  const VIEWERS = role(51, 'viewers', ['access.roles.read']);
+  const BOBS = assignment(50, {
+    role: { kind: 'tenant', roleId: MANAGERS.id },
+    scope: { kind: 'tenant' },
+  });
+  const toCarol = {
+    subject: CAROL,
+    role: { kind: 'tenant', roleId: VIEWERS.id },
+    scope: { kind: 'tenant' },
+  } as const;
+  const access = () =>
+    accessUseCases({
+      store: store(),
+      catalog: contractsCatalog,
+      clock: () => NOW,
+      newId: () => '0f000000-0000-4000-8000-0000000000f2',
+    });
+
+  const inTenant = (work: (writer: ReturnType<typeof postgresMembershipWriter>) => Promise<void>) =>
+    withTenantTransaction(app(), TENANT_A, (client) =>
+      work(postgresMembershipWriter(client, TENANT_A)),
+    );
+
+  beforeEach(async () => {
+    await inTenant(async (writer) => {
+      for (const subject of [BOB, CAROL]) await writer.recordMembership(subject, 1, true);
+    });
+    await addRole(TENANT_A, MANAGERS);
+    await addRole(TENANT_A, VIEWERS);
+    await addAssignment(TENANT_A, { ...BOBS, subject: BOB });
+    await clearOutbox();
+  });
+
+  /**
+   * Starts `attempt` while `hold`'s transaction is open, commits that one once the attempt waits for
+   * it, and resolves with how the attempt ended.
+   */
+  async function against(
+    hold: (beforeCommit: () => Promise<void>) => Promise<void>,
+    attempt: () => Promise<unknown>,
+  ): Promise<string> {
+    const made = Promise.withResolvers<undefined>();
+    const commit = Promise.withResolvers<undefined>();
+    const other = hold(async () => {
+      made.resolve(undefined);
+      await commit.promise;
+    });
+    await Promise.race([made.promise, other]);
+    const outcome = attempt().then(
+      () => 'done',
+      (error: unknown) => (error instanceof Error ? error.name : 'error'),
+    );
+    try {
+      await vi.waitFor(
+        async () => {
+          const { rows } = await migrator().query(
+            "SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory'",
+          );
+          expect(rows).toHaveLength(1);
+        },
+        { timeout: 4_000, interval: 20 },
+      );
+    } finally {
+      commit.resolve(undefined);
+      await other;
+    }
+    return outcome;
+  }
+
+  const change =
+    (work: (changes: AccessChanges) => Promise<unknown>) => (commit: () => Promise<void>) =>
+      store().exclusively(TENANT_A, async (changes) => {
+        await work(changes);
+        await commit();
+      });
+
+  it('goes through while nothing changes', async () => {
+    await access().createAssignment(BOB, TENANT_A, toCarol, 'req');
+    await expect(store().listAssignments(TENANT_A, { subject: CAROL })).resolves.toHaveLength(1);
+  });
+
+  it('has no right without a membership, whatever is assigned, until the person joins', async () => {
+    const auditors = role(52, 'auditors', ['audit.records.read']);
+    await addRole(TENANT_A, auditors);
+    const given = assignment(52, {
+      role: { kind: 'tenant', roleId: auditors.id },
+      scope: { kind: 'tenant' },
+    });
+    await addAssignment(TENANT_A, given);
+    await expect(access().permissionsOf(ALICE, TENANT_A)).resolves.toEqual([]);
+    await inTenant(async (writer) => {
+      await writer.recordMembership(ALICE, 1, true);
+    });
+    await expect(access().permissionsOf(ALICE, TENANT_A)).resolves.toContain('audit.records.read');
+  });
+
+  it('gives up after five seconds behind another change, and has changed nothing', async () => {
+    const input = { names: named('late'), permissions: ['access.roles.read'] };
+    await store().exclusively(TENANT_A, async () => {
+      await expect(access().createRole(BOB, TENANT_A, input, 'req')).rejects.toMatchObject({
+        code: '55P03',
+      });
+    });
+    expect((await store().listRoles(TENANT_A)).map(({ key }) => key)).not.toContain('late');
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('is refused once the caller’s role is taken away', async () => {
+    const input = { names: named('late'), permissions: ['access.roles.read'] };
+    expect(
+      await against(
+        change((changes) => changes.removeAssignment(TENANT_A, BOBS.id, [])),
+        () => access().createRole(BOB, TENANT_A, input, 'req'),
+      ),
+    ).toBe('AccessDeniedError');
+    expect((await store().listRoles(TENANT_A)).map(({ key }) => key)).not.toContain('late');
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('is refused once the caller’s role no longer allows it', async () => {
+    const narrowed = { ...MANAGERS, permissions: ['access.roles.manage', 'access.roles.read'] };
+    expect(
+      await against(
+        change((changes) => changes.updateRole(TENANT_A, MANAGERS, narrowed, [])),
+        () => access().createAssignment(BOB, TENANT_A, toCarol, 'req'),
+      ),
+    ).toBe('AccessDeniedError');
+    await expect(store().listAssignments(TENANT_A, { subject: CAROL })).resolves.toEqual([]);
+  });
+
+  it('is refused once the role to give allows more than the caller may', async () => {
+    const wider = { ...VIEWERS, permissions: ['access.roles.read', 'audit.records.read'] };
+    expect(
+      await against(
+        change((changes) => changes.updateRole(TENANT_A, VIEWERS, wider, [])),
+        () => access().createAssignment(BOB, TENANT_A, toCarol, 'req'),
+      ),
+    ).toBe('AccessDeniedError');
+    await expect(store().listAssignments(TENANT_A, { subject: CAROL })).resolves.toEqual([]);
+  });
+
+  it('is refused once the caller is no member any more', async () => {
+    const memberships = membershipUseCases({
+      catalog: contractsCatalog,
+      clock: () => NOW,
+      newId: () => '0f000000-0000-4000-8000-0000000000f3',
+    });
+    const event = { id: '0f000000-0000-4000-8000-0000000000e3', correlationId: 'req' };
+    expect(
+      await against(
+        (commit) =>
+          inTenant(async (writer) => {
+            await memberships.memberRemoved(writer, { subject: BOB, version: 2 }, event);
+            await commit();
+          }),
+        () => access().createAssignment(BOB, TENANT_A, toCarol, 'req'),
+      ),
+    ).toBe('AccessDeniedError');
+    await expect(store().listAssignments(TENANT_A, { subject: CAROL })).resolves.toEqual([]);
+  });
+
+  it('is refused at once to who may not make it, however long the tenant is locked', async () => {
+    const input = { names: named('late'), permissions: ['access.roles.read'] };
+    await store().exclusively(TENANT_A, async () => {
+      // Waiting for the lock would end in its timeout instead.
+      await expect(access().createRole(CAROL, TENANT_A, input, 'req')).rejects.toThrow(
+        AccessDeniedError,
+      );
+    });
+  });
+
+  it('ends a transaction that holds the lock and hangs', async () => {
+    await withTenantTransaction(app(), TENANT_A, async (client) => {
+      await lockTenant(client, TENANT_A);
+      const { rows } = await client.query('SHOW idle_in_transaction_session_timeout');
+      expect(rows).toEqual([{ idle_in_transaction_session_timeout: '10s' }]);
+    });
+  });
+
+  it('undoes everything when the work fails', async () => {
+    await expect(
+      store().exclusively(TENANT_A, async (changes) => {
+        await changes.removeAssignment(TENANT_A, BOBS.id, [assignmentsChanged(BOB, 'req', NOW)]);
+        throw new Error('fictional');
+      }),
+    ).rejects.toThrow('fictional');
+    await expect(store().findAssignment(TENANT_A, BOBS.id)).resolves.toBeDefined();
+    expect(await outbox()).toEqual([]);
+  });
+
+  it('is one lock per tenant, whatever the case of its id, and none for another', async () => {
+    const add = (tenantId: string) => () =>
+      store().exclusively(tenantId, (changes) => changes.findRole(tenantId, VIEWERS.id));
+    expect(
+      await against(
+        change(() => Promise.resolve()),
+        add(TENANT_A.toUpperCase()),
+      ),
+    ).toBe('done');
+    await store().exclusively(TENANT_A, async () => {
+      await add(TENANT_B)();
+    });
   });
 });

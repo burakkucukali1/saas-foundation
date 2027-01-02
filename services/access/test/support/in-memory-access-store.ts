@@ -19,6 +19,8 @@ export interface InMemoryAccessStore extends AccessStore {
   readonly events: (OutgoingEvent & { readonly tenantId: string })[];
   /** Makes the subject a member, as the tenancy service's event does. */
   join(tenantId: string, subject: string): void;
+  /** Ends the membership and keeps the roles, as if the event had not taken them. */
+  leave(tenantId: string, subject: string): void;
 }
 
 interface TenantData {
@@ -63,6 +65,7 @@ function sameScope(a: Scope, b: Scope): boolean {
 export function inMemoryAccessStore(): InMemoryAccessStore {
   const tenants = new Map<string, TenantData>();
   const events: (OutgoingEvent & { readonly tenantId: string })[] = [];
+  const locks = new Map<string, Promise<unknown>>();
 
   function data(tenantId: string): TenantData {
     let found = tenants.get(tenantId);
@@ -82,6 +85,20 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
     events,
     join(tenantId, subject) {
       data(tenantId).members.add(subject);
+    },
+    leave(tenantId, subject) {
+      data(tenantId).members.delete(subject);
+    },
+    // One after another per tenant, as the database's lock makes them; nothing is undone. With `this`,
+    // a test can replace single operations of the store.
+    exclusively(tenantId, work) {
+      const run = () => work(this);
+      const next = (locks.get(tenantId) ?? Promise.resolve()).then(run, run);
+      locks.set(
+        tenantId,
+        next.catch(() => undefined),
+      );
+      return next;
     },
     grantsOf(tenantId, subject) {
       const { roles, assignments, members } = data(tenantId);

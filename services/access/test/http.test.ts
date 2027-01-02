@@ -49,6 +49,8 @@ beforeAll(async () => {
     roleChanged(HELPERS.roleId, 'seed', NOW),
   );
   store.join(TENANT, PLAIN);
+  store.join(TENANT, OWNER);
+  store.join(TENANT, MEMBER);
   await store.addAssignment(
     TENANT,
     {

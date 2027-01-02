@@ -43,6 +43,12 @@ import { ACCESS_PERMISSIONS, mayAssign, resolveGrants, type SubjectGrants } from
  * transaction (docs/adr/0012).
  */
 export interface AccessStore {
+  /**
+   * Runs `work` in one transaction. Until it ends, no other `exclusively` of the tenant runs and no
+   * membership event of the tenant is applied, so what `work` checks still holds when it writes
+   * (docs/adr/0067). Everything it wrote is undone when it throws.
+   */
+  exclusively<T>(tenantId: string, work: (changes: AccessChanges) => Promise<T>): Promise<T>;
   grantsOf(tenantId: string, subject: string): Promise<SubjectGrants>;
   listRoles(tenantId: string): Promise<Role[]>;
   findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
@@ -103,6 +109,19 @@ export interface AccessStore {
     events: readonly OutgoingEvent[],
   ): Promise<RemoveResult>;
 }
+
+/** What a use case reads and writes in one `exclusively`. */
+export type AccessChanges = Pick<
+  AccessStore,
+  | 'grantsOf'
+  | 'findRole'
+  | 'addRole'
+  | 'updateRole'
+  | 'removeRole'
+  | 'findAssignment'
+  | 'addAssignment'
+  | 'removeAssignment'
+>;
 
 export type RemoveResult = 'removed' | 'missing' | 'last-owner';
 
@@ -241,8 +260,12 @@ export interface AccessUseCases {
 export function accessUseCases(dependencies: AccessDependencies): AccessUseCases {
   const { store, catalog } = dependencies;
 
-  async function grantsOf(tenantId: string, subject: string): Promise<Grant[]> {
-    return resolveGrants(await store.grantsOf(tenantId, subject), catalog);
+  async function grantsOf(
+    tenantId: string,
+    subject: string,
+    from: Pick<AccessStore, 'grantsOf'>,
+  ): Promise<Grant[]> {
+    return resolveGrants(await from.grantsOf(tenantId, subject), catalog);
   }
 
   /** The caller's grants, once it is known to hold `permission` tenant-wide; else AccessDeniedError. */
@@ -250,10 +273,27 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     caller: string,
     tenantId: string,
     permission: string,
+    from: Pick<AccessStore, 'grantsOf'>,
   ): Promise<Grant[]> {
-    const grants = await grantsOf(tenantId, caller);
+    const grants = await grantsOf(tenantId, caller, from);
     if (!decide(grants, { permission }, catalog)) throw new AccessDeniedError();
     return grants;
+  }
+
+  /**
+   * Runs a change that needs `permission`, in one transaction with the check (docs/adr/0067). The
+   * check before it decides nothing: it keeps whoever may not change anything out of the queue.
+   */
+  async function change<T>(
+    caller: string,
+    tenantId: string,
+    permission: string,
+    work: (changes: AccessChanges, grants: readonly Grant[]) => Promise<T>,
+  ): Promise<T> {
+    await requireTenantPermission(caller, tenantId, permission, store);
+    return store.exclusively(tenantId, async (changes) =>
+      work(changes, await requireTenantPermission(caller, tenantId, permission, changes)),
+    );
   }
 
   /** A system role's names are taken: a tenant role called "owner" would pass for the owner. */
@@ -265,6 +305,7 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
   async function roleOf(
     tenantId: string,
     role: RoleRef,
+    from: Pick<AccessStore, 'findRole'>,
   ): Promise<NamedRole & Pick<Role, 'permissions'>> {
     if (role.kind === 'system') {
       const permissions = catalog.systemRolePermissions(role.key);
@@ -272,28 +313,23 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
       const names = catalog.systemRoles().find((each) => each.key === role.key)?.names;
       return { key: role.key, names, permissions };
     }
-    const found = await store.findRole(tenantId, role.roleId);
+    const found = await from.findRole(tenantId, role.roleId);
     if (found === undefined) throw new NotFoundError(`Role ${role.roleId}`);
     return found;
   }
 
   /**
-   * The role, if the caller may give it for the scope; throws otherwise: the one rule of every way to
-   * do it.
+   * The role, if the holder of `grants` (who may manage assignments) may give it for the scope;
+   * throws otherwise: the one rule of every way to do it.
    */
   async function requireMayAssign(
-    caller: string,
+    grants: readonly Grant[],
     tenantId: string,
     role: RoleRef,
     scope: Scope,
+    from: Pick<AccessStore, 'findRole'>,
   ): Promise<NamedRole> {
-    // Before the role is read: a caller without the permission does not learn which roles exist.
-    const grants = await requireTenantPermission(
-      caller,
-      tenantId,
-      ACCESS_PERMISSIONS.assignmentsManage,
-    );
-    const found = await roleOf(tenantId, role);
+    const found = await roleOf(tenantId, role, from);
     if (!mayAssign(grants, role, found.permissions, scope, catalog)) throw new AccessDeniedError();
     return found;
   }
@@ -304,105 +340,93 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
 
   return {
     async decide(caller, tenantId, query) {
-      return decide(await grantsOf(tenantId, caller), query, catalog);
+      return decide(await grantsOf(tenantId, caller, store), query, catalog);
     },
 
     async permissionsOf(caller, tenantId) {
-      return tenantPermissions(await grantsOf(tenantId, caller), catalog);
+      return tenantPermissions(await grantsOf(tenantId, caller, store), catalog);
     },
 
     async listRoles(caller, tenantId) {
-      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.rolesRead);
+      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.rolesRead, store);
       return {
         items: (await store.listRoles(tenantId)).map(view),
         permissions: [...catalog.permissions()],
       };
     },
 
-    async createRole(caller, tenantId, input, correlationId) {
-      const grants = await requireTenantPermission(
-        caller,
-        tenantId,
-        ACCESS_PERMISSIONS.rolesManage,
-      );
-      const now = dependencies.clock();
-      const role = createRole(
-        { id: dependencies.newId(), ...withNames(input, catalog) },
-        catalog,
-        now,
-      );
-      refuseSystemRoleNames(role.names);
-      // A role with more than the caller holds would be a way to escalate once assigned.
-      if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
-        throw new AccessDeniedError();
-      }
-      await store.addRole(
-        tenantId,
-        role,
-        roleChangedV2({ change: 'created', after: role }, caller, correlationId, now),
-      );
-      return view(role);
-    },
-
-    async deleteRole(caller, tenantId, roleId, correlationId) {
-      const grants = await requireTenantPermission(
-        caller,
-        tenantId,
-        ACCESS_PERMISSIONS.rolesManage,
-      );
-      const role = await store.findRole(tenantId, roleId);
-      if (role === undefined) throw new NotFoundError(`Role ${roleId}`);
-      if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
-        throw new AccessDeniedError();
-      }
-      const now = dependencies.clock();
-      const result = await store.removeRole(tenantId, role, [
-        roleChanged(roleId, correlationId, now),
-        roleChangedV2({ change: 'deleted', before: role }, caller, correlationId, now),
-      ]);
-      if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
-      if (result === 'stale') {
-        throw new AccessConflictError('The role was changed meanwhile; load it again.');
-      }
-    },
-
-    async updateRole(caller, tenantId, roleId, input, correlationId) {
-      const grants = await requireTenantPermission(
-        caller,
-        tenantId,
-        ACCESS_PERMISSIONS.rolesManage,
-      );
-      const existing = await store.findRole(tenantId, roleId);
-      if (existing === undefined) throw new NotFoundError(`Role ${roleId}`);
-      const edited = editRole(existing, withNames(input, catalog, existing), catalog);
-      // Also when only the permissions change: a role named so before the rule gets another name now.
-      refuseSystemRoleNames(edited.names);
-      // The caller must hold what the role grants today (or a manager could strip a stronger role)
-      // and what it will grant (or the edit would escalate whoever holds it).
-      const touched = [...new Set([...existing.permissions, ...edited.permissions])];
-      if (!mayHandOver(grants, touched, { kind: 'tenant' }, catalog)) {
-        throw new AccessDeniedError();
-      }
-      if (sameRole(existing, edited)) return view(existing);
-      const now = dependencies.clock();
-      const result = await store.updateRole(tenantId, existing, edited, [
-        roleChanged(roleId, correlationId, now),
-        roleChangedV2(
-          { change: 'updated', before: existing, after: edited },
-          caller,
-          correlationId,
+    createRole: (caller, tenantId, input, correlationId) =>
+      change(caller, tenantId, ACCESS_PERMISSIONS.rolesManage, async (changes, grants) => {
+        const now = dependencies.clock();
+        const role = createRole(
+          { id: dependencies.newId(), ...withNames(input, catalog) },
+          catalog,
           now,
-        ),
-      ]);
-      if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
-      if (result === 'stale') {
-        throw new AccessConflictError('The role was changed meanwhile; load it again.');
-      }
-      return view(edited);
-    },
+        );
+        refuseSystemRoleNames(role.names);
+        // A role with more than the caller holds would be a way to escalate once assigned.
+        if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
+          throw new AccessDeniedError();
+        }
+        await changes.addRole(
+          tenantId,
+          role,
+          roleChangedV2({ change: 'created', after: role }, caller, correlationId, now),
+        );
+        return view(role);
+      }),
+
+    deleteRole: (caller, tenantId, roleId, correlationId) =>
+      change(caller, tenantId, ACCESS_PERMISSIONS.rolesManage, async (changes, grants) => {
+        const role = await changes.findRole(tenantId, roleId);
+        if (role === undefined) throw new NotFoundError(`Role ${roleId}`);
+        if (!mayHandOver(grants, role.permissions, { kind: 'tenant' }, catalog)) {
+          throw new AccessDeniedError();
+        }
+        const now = dependencies.clock();
+        const result = await changes.removeRole(tenantId, role, [
+          roleChanged(roleId, correlationId, now),
+          roleChangedV2({ change: 'deleted', before: role }, caller, correlationId, now),
+        ]);
+        if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
+        if (result === 'stale') {
+          throw new AccessConflictError('The role was changed meanwhile; load it again.');
+        }
+      }),
+
+    updateRole: (caller, tenantId, roleId, input, correlationId) =>
+      change(caller, tenantId, ACCESS_PERMISSIONS.rolesManage, async (changes, grants) => {
+        const existing = await changes.findRole(tenantId, roleId);
+        if (existing === undefined) throw new NotFoundError(`Role ${roleId}`);
+        const edited = editRole(existing, withNames(input, catalog, existing), catalog);
+        // Also when only the permissions change: a role named so before the rule gets another name now.
+        refuseSystemRoleNames(edited.names);
+        // The caller must hold what the role grants today (or a manager could strip a stronger role)
+        // and what it will grant (or the edit would escalate whoever holds it).
+        const touched = [...new Set([...existing.permissions, ...edited.permissions])];
+        if (!mayHandOver(grants, touched, { kind: 'tenant' }, catalog)) {
+          throw new AccessDeniedError();
+        }
+        if (sameRole(existing, edited)) return view(existing);
+        const now = dependencies.clock();
+        const result = await changes.updateRole(tenantId, existing, edited, [
+          roleChanged(roleId, correlationId, now),
+          roleChangedV2(
+            { change: 'updated', before: existing, after: edited },
+            caller,
+            correlationId,
+            now,
+          ),
+        ]);
+        if (result === 'missing') throw new NotFoundError(`Role ${roleId}`);
+        if (result === 'stale') {
+          throw new AccessConflictError('The role was changed meanwhile; load it again.');
+        }
+        return view(edited);
+      }),
 
     async listAssignments(caller, tenantId, filter) {
-      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.assignmentsRead);
+      await requireTenantPermission(caller, tenantId, ACCESS_PERMISSIONS.assignmentsRead, store);
       if (filter.limit === undefined) {
         return { items: await store.listAssignments(tenantId, filter), hasMore: false };
       }
@@ -412,49 +436,53 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
     },
 
     async checkAssignment(caller, tenantId, role) {
-      await requireMayAssign(caller, tenantId, role, { kind: 'tenant' });
-    },
-
-    async createAssignment(caller, tenantId, input, correlationId) {
-      const role = await requireMayAssign(caller, tenantId, input.role, input.scope);
-      const now = dependencies.clock();
-      const assignment: Assignment = { id: dependencies.newId(), ...input, createdAt: now };
-      await store.addAssignment(tenantId, assignment, [
-        assignmentsChanged(input.subject, correlationId, now),
-        assignmentsChangedV2({ change: 'given', assignment, role }, caller, correlationId, now),
-      ]);
-      return assignment;
-    },
-
-    async deleteAssignment(caller, tenantId, assignmentId, correlationId) {
+      // Before the role is read: a caller without the permission does not learn which roles exist.
       const grants = await requireTenantPermission(
         caller,
         tenantId,
         ACCESS_PERMISSIONS.assignmentsManage,
+        store,
       );
-      const assignment = await store.findAssignment(tenantId, assignmentId);
-      if (assignment === undefined) throw new NotFoundError(`Assignment ${assignmentId}`);
-      // Taking a role away needs the same as giving it: otherwise a manager could strip an owner.
-      const role = await roleOf(tenantId, assignment.role).catch((error: unknown) => {
-        // A system role the catalog dropped grants nothing; it may go.
-        if (error instanceof NotFoundError && assignment.role.kind === 'system') {
-          return { key: assignment.role.key, permissions: [] };
-        }
-        throw error;
-      });
-      if (!mayHandOver(grants, role.permissions, assignment.scope, catalog)) {
-        throw new AccessDeniedError();
-      }
-      const now = dependencies.clock();
-      const result = await store.removeAssignment(tenantId, assignmentId, [
-        assignmentsChanged(assignment.subject, correlationId, now),
-        assignmentsChangedV2({ change: 'taken', assignment, role }, caller, correlationId, now),
-      ]);
-      if (result === 'last-owner') {
-        throw new AccessConflictError('The tenant’s last owner cannot be removed.', 'last-owner');
-      }
-      if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
+      await requireMayAssign(grants, tenantId, role, { kind: 'tenant' }, store);
     },
+
+    createAssignment: (caller, tenantId, input, correlationId) =>
+      change(caller, tenantId, ACCESS_PERMISSIONS.assignmentsManage, async (changes, grants) => {
+        const role = await requireMayAssign(grants, tenantId, input.role, input.scope, changes);
+        const now = dependencies.clock();
+        const assignment: Assignment = { id: dependencies.newId(), ...input, createdAt: now };
+        await changes.addAssignment(tenantId, assignment, [
+          assignmentsChanged(input.subject, correlationId, now),
+          assignmentsChangedV2({ change: 'given', assignment, role }, caller, correlationId, now),
+        ]);
+        return assignment;
+      }),
+
+    deleteAssignment: (caller, tenantId, assignmentId, correlationId) =>
+      change(caller, tenantId, ACCESS_PERMISSIONS.assignmentsManage, async (changes, grants) => {
+        const assignment = await changes.findAssignment(tenantId, assignmentId);
+        if (assignment === undefined) throw new NotFoundError(`Assignment ${assignmentId}`);
+        // Taking a role away needs the same as giving it: otherwise a manager could strip an owner.
+        const role = await roleOf(tenantId, assignment.role, changes).catch((error: unknown) => {
+          // A system role the catalog dropped grants nothing; it may go.
+          if (error instanceof NotFoundError && assignment.role.kind === 'system') {
+            return { key: assignment.role.key, permissions: [] };
+          }
+          throw error;
+        });
+        if (!mayHandOver(grants, role.permissions, assignment.scope, catalog)) {
+          throw new AccessDeniedError();
+        }
+        const now = dependencies.clock();
+        const result = await changes.removeAssignment(tenantId, assignmentId, [
+          assignmentsChanged(assignment.subject, correlationId, now),
+          assignmentsChangedV2({ change: 'taken', assignment, role }, caller, correlationId, now),
+        ]);
+        if (result === 'last-owner') {
+          throw new AccessConflictError('The tenant’s last owner cannot be removed.', 'last-owner');
+        }
+        if (result === 'missing') throw new NotFoundError(`Assignment ${assignmentId}`);
+      }),
 
     async beginMemberRemoval(tenantId, subject, version) {
       const result = await store.beginRemoval(tenantId, subject, version);

@@ -10,6 +10,7 @@ import { AccessConflictError, NotFoundError, type AccessStore } from '../applica
 import type { OutgoingEvent } from '../application/events.ts';
 import { OWNER_ROLE, type Assignment, type Role } from '../domain/access.ts';
 import { selectGrants, toRoleRef, toScope } from './grants.ts';
+import { lockTenant } from './tenant-lock.ts';
 
 /** Thrown inside beginRemoval's transaction to roll it back. */
 class HoldsRoles extends Error {}
@@ -102,17 +103,35 @@ async function roleExists(
   return rowCount === 1;
 }
 
+/** Runs work in a transaction of the tenant: one of its own, or the one that is open. */
+type TenantTransaction = <T>(
+  tenantId: string,
+  work: (client: pg.PoolClient) => Promise<T>,
+) => Promise<T>;
+
 /** Stores roles and assignments in the service's database, through the app role's pool. */
 export function postgresAccessStore(pool: pg.Pool): AccessStore {
   return {
+    ...recordsIn((tenantId, work) => withTenantTransaction(pool, tenantId, work)),
+
+    exclusively(tenantId, work) {
+      return withTenantTransaction(pool, tenantId, async (client) => {
+        await lockTenant(client, tenantId);
+        // The open transaction is the tenant's: row-level security holds whatever id `work` passes.
+        return work(recordsIn((_tenantId, part) => part(client)));
+      });
+    },
+  };
+}
+
+function recordsIn(transaction: TenantTransaction): Omit<AccessStore, 'exclusively'> {
+  return {
     async grantsOf(tenantId, subject) {
-      return withTenantTransaction(pool, tenantId, (client) =>
-        selectGrants(client, tenantId, subject),
-      );
+      return transaction(tenantId, (client) => selectGrants(client, tenantId, subject));
     },
 
     async listRoles(tenantId) {
-      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+      const { rows } = await transaction(tenantId, (client) =>
         client.query<RoleRow>(
           `SELECT ${ROLE_COLUMNS} FROM roles WHERE tenant_id = $1 ORDER BY created_at, id`,
           [tenantId],
@@ -122,7 +141,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     },
 
     async findRole(tenantId, roleId) {
-      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+      const { rows } = await transaction(tenantId, (client) =>
         client.query<RoleRow>(
           `SELECT ${ROLE_COLUMNS} FROM roles WHERE tenant_id = $1 AND id = $2`,
           [tenantId, roleId],
@@ -134,7 +153,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
 
     async addRole(tenantId, role, event) {
       try {
-        await withTenantTransaction(pool, tenantId, async (client) => {
+        await transaction(tenantId, async (client) => {
           await client.query(
             `INSERT INTO roles (tenant_id, id, name, names, permissions, created_at)
              VALUES ($1, $2, $3, $4, $5, $6)`,
@@ -155,7 +174,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     },
 
     async removeRole(tenantId, previous, events) {
-      return withTenantTransaction(pool, tenantId, async (client) => {
+      return transaction(tenantId, async (client) => {
         // Compare and delete: only the version the caller's checks were made against, so the
         // event's "before" is what was deleted. Its assignments go with it (ON DELETE CASCADE); the
         // role events make every service forget the tenant's cached decisions, and audit record it.
@@ -175,7 +194,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
 
     async updateRole(tenantId, previous, next, events) {
       try {
-        return await withTenantTransaction(pool, tenantId, async (client) => {
+        return await transaction(tenantId, async (client) => {
           // Compare and set: only the version the caller's checks were made against is replaced.
           const { rowCount } = await client.query(
             `UPDATE roles SET names = $3, permissions = $4
@@ -210,7 +229,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     },
 
     async listAssignments(tenantId, filter) {
-      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+      const { rows } = await transaction(tenantId, (client) =>
         // NULL parameters mean "any subject" and "no limit".
         client.query<AssignmentRow>(
           `SELECT id, subject, system_role, role_id, scope_type, scope_id, created_at
@@ -225,7 +244,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     },
 
     async findAssignment(tenantId, id) {
-      const { rows } = await withTenantTransaction(pool, tenantId, (client) =>
+      const { rows } = await transaction(tenantId, (client) =>
         client.query<AssignmentRow>(
           `SELECT id, subject, system_role, role_id, scope_type, scope_id, created_at
              FROM assignments WHERE tenant_id = $1 AND id = $2`,
@@ -239,7 +258,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     async addAssignment(tenantId, assignment, events) {
       const { role, scope } = assignment;
       try {
-        await withTenantTransaction(pool, tenantId, async (client) => {
+        await transaction(tenantId, async (client) => {
           // Locks the subject's row (creating it at version 0 when no membership event came yet),
           // as beginRemoval does: one of the two waits, then sees the other's result.
           const { rows } = await client.query<{ removing: boolean }>(
@@ -282,7 +301,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
 
     async beginRemoval(tenantId, subject, version) {
       try {
-        return await withTenantTransaction(pool, tenantId, async (client) => {
+        return await transaction(tenantId, async (client) => {
           const { rowCount } = await client.query(
             `INSERT INTO membership_versions (tenant_id, subject, version, removing)
              VALUES ($1, $2, $3, true)
@@ -308,7 +327,7 @@ export function postgresAccessStore(pool: pg.Pool): AccessStore {
     },
 
     async removeAssignment(tenantId, id, events) {
-      return withTenantTransaction(pool, tenantId, async (client) => {
+      return transaction(tenantId, async (client) => {
         // Locks the tenant-wide owners first: a second removal waits here, then sees the first one's
         // result, so the last owner always stays.
         const owners = await client.query<{ target: boolean }>(
