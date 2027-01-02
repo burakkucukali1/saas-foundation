@@ -7,14 +7,17 @@ import { Sparkles } from 'lucide-react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { tabCheckoutReturn } from '../../lib/checkout-return.ts';
 import { billingHref } from '../../lib/navigation.ts';
 import { upgradeSchema } from '../../lib/tenant-schemas.ts';
 
-/**
- * Buying a plan loads the page again and so asks again. The subscription follows by the provider's
- * webhook, so the offer can stay for up to this long after a purchase; checkout refuses a second one.
- */
+/** How long an answer is kept. */
 const FRESH_MS = 5 * 60_000;
+/**
+ * Back from the payment page, the offer is asked for again until it is gone: the subscription follows
+ * by the provider's webhook (lib/checkout-return.ts).
+ */
+const AFTER_CHECKOUT_MS = 3_000;
 
 /**
  * "Upgrade plan" (docs/adr/0051): only for a tenant that can buy a plan now, and a viewer who may see
@@ -31,6 +34,10 @@ export function UpgradeLink({ tenantSlug }: { readonly tenantSlug: string }): Re
         upgradeSchema,
       ),
     staleTime: FRESH_MS,
+    refetchInterval: ({ state }) =>
+      tabCheckoutReturn.isRecent(tenantSlug) && state.data?.available === true
+        ? AFTER_CHECKOUT_MS
+        : false,
     retry: false,
   });
   if (data?.available !== true) return null;

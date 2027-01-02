@@ -213,21 +213,20 @@ describe.skipIf(!live)('the email service through the real Resend', () => {
     expect(ids[2]).not.toBe(ids[0]);
   });
 
-  it('gives up an email that Resend refuses for good', async () => {
+  it('sends a queued email whose key was used for another text under a new key (docs/adr/0070)', async () => {
     const id = await queued(DELIVERED, emailOf('two-factor-disabled'), 'en');
-    // The email's key, already used for another text: Resend refuses the second one.
-    await sender(apiKey).send({
+    const other = {
       to: DELIVERED,
       content: renderSystemEmail(emailOf('two-factor-enabled'), 'en'),
       idempotencyKey: `system-email/${id}`,
-    });
+    };
+    await sender(apiKey).send(other);
     await round(id);
-    expect(await rowOf(id)).toMatchObject({
-      status: 'failed',
-      attempts: 1,
-      failure: 'permanent',
-      last_error: 'EmailSendError (409 invalid_idempotent_request)',
-    });
+    expect(await rowOf(id)).toEqual(SENT);
+    // An email that may not arrive twice is refused for good.
+    await expect(
+      sender(apiKey).send({ ...other, content: renderSystemEmail(emailOf('welcome'), 'en') }),
+    ).rejects.toMatchObject({ code: '409 invalid_idempotent_request', retryable: false });
   });
 
   it('keeps an email waiting while the key is refused', async () => {

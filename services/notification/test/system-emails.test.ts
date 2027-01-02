@@ -126,6 +126,8 @@ describe('the queue of system emails', () => {
     for (const each of sender.sent) {
       expect(each.unsubscribeUrl).toBeUndefined();
       expect(each.text).not.toContain('/unsubscribe');
+      // They inform only, so a changed text may go out again (docs/adr/0070).
+      expect(each.repeatable).toBe(true);
     }
   });
 
@@ -221,6 +223,8 @@ describe('an invitation email, sent while the caller waits', () => {
     expect(sender.sent).toHaveLength(1);
     expect(sender.sent[0]?.text).toContain(invitation.acceptUrl);
     expect(sender.sent[0]?.unsubscribeUrl).toBeUndefined();
+    // Its link is a secret: never a second email with it (docs/adr/0070).
+    expect(sender.sent[0]?.repeatable).toBeUndefined();
     expect(sender.sent[0]?.text).not.toContain('/unsubscribe');
     expect(rows).toMatchObject([
       { kind: 'invitation', tenantId: TENANT, status: 'sent', attempts: 1, queued: undefined },

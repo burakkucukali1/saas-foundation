@@ -716,6 +716,7 @@ describe('the delivery queue', () => {
         unsubscribeUrl: expect.stringMatching(
           /^http:\/\/localhost:3000\/api\/unsubscribe\?token=[\w-]+\.[\w-]+$/,
         ) as string,
+        repeatable: true,
       },
     ]);
     expect(await deliveriesOf(tenant)).toMatchObject([

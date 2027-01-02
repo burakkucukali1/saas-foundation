@@ -33,9 +33,15 @@ const state = vi.hoisted(
     billing?: unknown;
     entitlements?: unknown;
     asked: unknown[];
+    /** Whether the tab is just back from the checkout, and how the offer is asked for again. */
+    backFromCheckout: boolean;
+    offer?: {
+      staleTime?: number;
+      refetchInterval?: (query: { state: { data?: { available: boolean } } }) => number | false;
+    };
     /** When the answer the server gave was made. */
     answeredAt?: number | undefined;
-  } => ({ pathname: '/app', member: true, signedIn: true, asked: [] }),
+  } => ({ pathname: '/app', member: true, signedIn: true, asked: [], backFromCheckout: false }),
 );
 
 vi.mock('server-only', () => ({}));
@@ -69,7 +75,10 @@ vi.mock('@tanstack/react-query', () => ({
     queryKey: readonly unknown[];
     initialData?: unknown;
     initialDataUpdatedAt?: number;
+    staleTime?: number;
+    refetchInterval?: (query: { state: { data?: { available: boolean } } }) => number | false;
   }) => {
+    if (options.queryKey[0] === 'upgrade') state.offer = options;
     if (options.initialData !== undefined) {
       state.answeredAt = options.initialDataUpdatedAt;
       return { data: options.initialData };
@@ -81,6 +90,9 @@ vi.mock('@tanstack/react-query', () => ({
 }));
 const given = (value: unknown): Promise<unknown> =>
   value instanceof Error ? Promise.reject(value) : Promise.resolve(value);
+vi.mock('../src/lib/checkout-return.ts', () => ({
+  tabCheckoutReturn: { isRecent: () => state.backFromCheckout, leave: () => undefined },
+}));
 vi.mock('../src/server/session.ts', () => ({
   currentUser: () =>
     Promise.resolve(state.signedIn ? { subject: 'fictional-id', username: 'alice' } : undefined),
@@ -212,6 +224,20 @@ describe('the sidebar', () => {
   it('asks for no permissions without a workspace', () => {
     sidebar([]);
     expect(state.asked).toEqual([]);
+  });
+
+  it('asks for the offer again only just after a checkout, and only while it stands', () => {
+    state.pathname = '/t/south';
+    sidebar();
+    const again = (data?: { available: boolean }) =>
+      state.offer?.refetchInterval?.({ state: data === undefined ? {} : { data } });
+    expect(state.offer?.staleTime).toBe(5 * 60_000);
+    expect(again({ available: true })).toBe(false);
+    state.backFromCheckout = true;
+    expect(again({ available: true })).toBe(3_000);
+    expect(again({ available: false })).toBe(false);
+    expect(again()).toBe(false);
+    state.backFromCheckout = false;
   });
 
   it('offers an upgrade of the workspace shown only once there is one', () => {

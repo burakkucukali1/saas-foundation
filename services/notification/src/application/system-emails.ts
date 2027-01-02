@@ -76,6 +76,8 @@ export function dispatchSystemEmails(dependencies: {
       to: due.to,
       content: renderSystemEmail(due.email, due.locale),
       idempotencyKey: `system-email/${due.id}`,
+      // None of these emails holds a secret or a link that is used up (domain/system-email.ts).
+      repeatable: true,
     }),
   });
 }

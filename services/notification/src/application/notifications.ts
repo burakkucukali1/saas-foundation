@@ -259,6 +259,7 @@ export function dispatchDue(dependencies: {
         to: delivery.address,
         content: renderEmail(notification, locale, tenantName, page),
         idempotencyKey: `notification/${delivery.tenantId}/${delivery.notificationId}/${delivery.subject}`,
+        repeatable: true,
         unsubscribeUrl: oneClick,
       };
     },

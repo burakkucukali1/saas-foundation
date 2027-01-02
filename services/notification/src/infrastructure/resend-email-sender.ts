@@ -15,7 +15,10 @@ export interface ResendOptions {
   /** The sender address of every email, of a domain verified at Resend. */
   readonly from: string;
   readonly brand: EmailBrand;
-  /** How long one request may take; 10 s by default. */
+  /**
+   * How long one request may take; 10 s by default. An email can take two (docs/adr/0070), inside the
+   * transaction of its row, which PostgreSQL ends after 60 s.
+   */
   readonly timeoutMs?: number;
   /** For tests. */
   readonly fetch?: typeof fetch;
@@ -32,6 +35,12 @@ const PASSING_CONFLICTS: ReadonlySet<string> = new Set([
   'concurrent_idempotent_requests',
   'resource_locked',
 ]);
+
+/**
+ * The key was used for other content: an attempt whose answer was lost, and a new version of the
+ * service that writes the email differently. Resend keeps a key for 24 hours.
+ */
+const CONTENT_CHANGED = '409 invalid_idempotent_request';
 
 /** A used-up daily or monthly quota comes back in hours, not seconds. */
 const QUOTA_RETRY_MS = 3_600_000;
@@ -64,6 +73,8 @@ async function refusal(response: Response): Promise<EmailSendError> {
   });
 }
 
+const sha256 = (text: string): string => createHash('sha256').update(text).digest('hex');
+
 /** A display name as a quoted string, so that no character of it ends the name (RFC 5322). */
 function sender(productName: string, address: string): string {
   return `"${productName.replace(/["\\]/g, '')}" <${address}>`;
@@ -72,36 +83,49 @@ function sender(productName: string, address: string): string {
 export function resendEmailSender(options: ResendOptions): ResendEmailSender {
   const request = options.fetch ?? fetch;
   const timeoutMs = options.timeoutMs ?? 10_000;
+
+  async function post(body: string, key: string): Promise<void> {
+    let response: Response;
+    try {
+      response = await request(RESEND_ENDPOINT, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${options.apiKey}`,
+          'content-type': 'application/json',
+          // Hashed: Resend takes at most 256 characters, and needs none of our identifiers.
+          'idempotency-key': sha256(key),
+        },
+        body,
+        signal: AbortSignal.timeout(timeoutMs),
+        redirect: 'error',
+      });
+    } catch (error) {
+      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      throw new EmailSendError(timedOut ? 'ETIMEDOUT' : 'ECONNECTION', { retryable: true });
+    }
+    if (!response.ok) throw await refusal(response);
+    await response.body?.cancel();
+  }
+
   return {
     async send(message) {
       const { html, text } = renderEmailLayout(message.content, options.brand);
-      let response: Response;
+      const body = JSON.stringify({
+        from: sender(options.brand.productName, options.from),
+        to: [message.to],
+        subject: message.content.subject,
+        html,
+        text,
+        headers: unsubscribeHeaders(message.unsubscribeUrl),
+      });
       try {
-        response = await request(RESEND_ENDPOINT, {
-          method: 'POST',
-          headers: {
-            authorization: `Bearer ${options.apiKey}`,
-            'content-type': 'application/json',
-            // Hashed: Resend takes at most 256 characters, and needs none of our identifiers.
-            'idempotency-key': createHash('sha256').update(message.idempotencyKey).digest('hex'),
-          },
-          body: JSON.stringify({
-            from: sender(options.brand.productName, options.from),
-            to: [message.to],
-            subject: message.content.subject,
-            html,
-            text,
-            headers: unsubscribeHeaders(message.unsubscribeUrl),
-          }),
-          signal: AbortSignal.timeout(timeoutMs),
-          redirect: 'error',
-        });
+        await post(body, message.idempotencyKey);
       } catch (error) {
-        const timedOut = error instanceof Error && error.name === 'TimeoutError';
-        throw new EmailSendError(timedOut ? 'ETIMEDOUT' : 'ECONNECTION', { retryable: true });
+        const changed = error instanceof EmailSendError && error.code === CONTENT_CHANGED;
+        if (!changed || message.repeatable !== true) throw error;
+        // A key of this content: every later attempt with it is again the same one for Resend.
+        await post(body, `${message.idempotencyKey}/${sha256(body)}`);
       }
-      if (!response.ok) throw await refusal(response);
-      await response.body?.cancel();
     },
     close() {
       // Nothing to close: each email is one request.
