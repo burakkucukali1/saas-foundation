@@ -220,5 +220,6 @@ function git(repo: string, ...args: string[]): ReturnType<typeof spawnSync> {
       GIT_CONFIG_GLOBAL: path.join(path.dirname(repo), 'gitconfig'),
       GIT_CONFIG_NOSYSTEM: '1',
     },
+    timeout: 15_000,
   });
 }

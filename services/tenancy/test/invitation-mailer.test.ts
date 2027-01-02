@@ -90,6 +90,25 @@ describe('the invitation email', () => {
     await expect(failing.send(ATLAS.id, welcome)).rejects.toThrow(MembersUnavailableError);
   });
 
+  it('gives up on a notification service that does not answer within the time set', async () => {
+    // Answers only when the request is aborted, as a hanging service does.
+    const hanging: typeof fetch = (_input, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () => {
+          reject(new DOMException('The operation timed out.', 'TimeoutError'));
+        });
+      });
+    const mailer = httpWelcomeMailer({
+      notificationUrl: 'http://notification.test',
+      serviceTokens,
+      timeoutMs: 20,
+      fetch: hanging,
+    });
+    await expect(
+      mailer.send(ATLAS.id, { to: 'owner@example.test', locale: 'en', tenantName: ATLAS.name }),
+    ).rejects.toThrow('send the welcome email: request failed');
+  });
+
   it('asks nothing, and fails closed, without a token of its own', async () => {
     const { fetch, asked } = fakeFetch(204);
     const mailer = httpInvitationMailer({

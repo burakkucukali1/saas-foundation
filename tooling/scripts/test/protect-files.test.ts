@@ -9,6 +9,7 @@ function runHook(input: unknown): { status: number | null; stderr: string } {
   const result = spawnSync(process.execPath, [CLI], {
     input: JSON.stringify(input),
     encoding: 'utf8',
+    timeout: 15_000,
   });
   return { status: result.status, stderr: result.stderr };
 }
@@ -120,7 +121,11 @@ describe('protect-files hook (CLI)', () => {
   });
 
   it('fails closed on malformed input', () => {
-    const result = spawnSync(process.execPath, [CLI], { input: '{not json', encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [CLI], {
+      input: '{not json',
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
     expect(result.status).toBe(2);
   });
 });

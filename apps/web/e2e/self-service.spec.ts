@@ -38,7 +38,12 @@ test('a user without a tenant makes one, owns it, starts on Solo and is welcomed
   await expect(toast(page, 'error')).toHaveCount(0);
   await address.fill(slug);
   await expect(form.getByRole('alert')).toHaveCount(0);
+  const asked = page.waitForRequest(
+    (request) => request.method() === 'POST' && request.url().endsWith('/api/tenants'),
+  );
   await submit.click();
+  // The language the page is in, for the welcome email.
+  expect((await asked).postDataJSON()).toEqual({ slug, name, locale: 'en' });
 
   // The tenant opens, and its owner may see everything in it.
   await expect(page).toHaveURL(new RegExp(`/t/${slug}$`), { timeout: 45_000 });

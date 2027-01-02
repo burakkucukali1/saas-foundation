@@ -34,7 +34,7 @@ Earlier ADRs left conditions for this:
   - 403: no verified address;
   - 409: the slug is taken, the user is a member of a tenant already, or another request of theirs is running;
   - 422: a provisioning rule;
-  - 503: no broker, or the saga failed and was undone.
+  - 503: no broker, or the saga failed. It was undone, unless the undo failed too; then the same request again goes on from there.
 
 **The rule is the abuse control.** A user may make a tenant only:
 

@@ -30,6 +30,7 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **The sidebar follows the viewer** (ADR 0064): the link to Activity is there without JavaScript too, and when someone else signs in in another tab, the open ones load again.
 - **Wider settings, beside the sidebar** (ADR 0062). A product's own theme file needs `container.xl` (64rem in the foundation's).
 - **`Separator`** in `packages/ui`, between the groups of permissions in the role form.
+- **A failed rollback says so**: `pnpm cli tenant create` no longer claims "was rolled back" when the rollback failed too. It names both errors; running the same command again finishes it.
 
 ## 1.0.0
 

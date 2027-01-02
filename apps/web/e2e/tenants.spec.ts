@@ -172,7 +172,7 @@ test('a role is read in the language of the reader, and so is what it allows', a
     );
     expect(spaces.length).toBeGreaterThan(2);
     for (const space of spaces) expect(space).toBe(24);
-    await permissionBox(form, 'Read notes').check();
+    await permissionBox(form, 'Get notifications').check();
     await form.getByRole('button', { name: 'Create role' }).click();
     const roles = page.getByTestId('tenant-roles');
     await expect(roles).toContainText(names.en);
@@ -182,15 +182,17 @@ test('a role is read in the language of the reader, and so is what it allows', a
     await expect(roles).toContainText(names.tr);
     await expect(roles).not.toContainText(names.en);
     const turkish = page.getByRole('form', { name: 'Yeni rol' });
-    await expect(turkish.getByRole('checkbox', { name: 'Notları okuma' })).toBeVisible();
-    await expect(turkish).toContainText('Çalışma alanının notlarını okur.');
+    await expect(turkish.getByRole('checkbox', { name: 'Bildirim alma' })).toBeVisible();
+    await expect(turkish).toContainText(
+      'Çalışma alanının bildirimlerini görür ve e-postayla alır.',
+    );
 
     await pickLanguage(page, 'Dil', 'Deutsch');
     await expect(roles).toContainText(names.de);
     await expect(
       page
         .getByRole('form', { name: 'Neue Rolle' })
-        .getByRole('checkbox', { name: 'Notizen lesen' }),
+        .getByRole('checkbox', { name: 'Benachrichtigungen erhalten' }),
     ).toBeVisible();
     // The page shows no code.
     await expect(page.getByRole('main')).not.toContainText(
@@ -232,7 +234,7 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
   try {
     const create = page.getByRole('form', { name: 'New role' });
     // Every permission of the catalog can be chosen, not only those of the system roles.
-    for (const permission of ['See roles', 'Write notes', 'See activity']) {
+    for (const permission of ['See roles', 'Manage billing', 'See activity']) {
       await expect(permissionBox(create, permission)).toBeVisible();
     }
     // Each in the group of its area.
@@ -244,7 +246,7 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     await expect(page.getByRole('button', { name: 'Edit role Owner' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Delete role Owner' })).toHaveCount(0);
 
-    await makeRole(page, name, ['Read notes', 'Write notes']);
+    await makeRole(page, name, ['Get notifications', 'Manage billing']);
     const roles = page.getByTestId('tenant-roles');
     await expect(roles.getByRole('listitem').filter({ hasText: name })).toContainText(
       '2 permissions',
@@ -253,11 +255,11 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     // Editing starts from the role as it is, and replaces its name and permissions.
     await page.getByRole('button', { name: `Edit role ${name}` }).click();
     const edit = page.getByRole('form', { name: `Edit role ${name}` });
-    await expect(permissionBox(edit, 'Read notes')).toBeChecked();
-    await expect(permissionBox(edit, 'Write notes')).toBeChecked();
+    await expect(permissionBox(edit, 'Get notifications')).toBeChecked();
+    await expect(permissionBox(edit, 'Manage billing')).toBeChecked();
     await expect(permissionBox(edit, 'See activity')).not.toBeChecked();
     await fillRoleName(edit, renamed);
-    await permissionBox(edit, 'Write notes').uncheck();
+    await permissionBox(edit, 'Manage billing').uncheck();
     await permissionBox(edit, 'See activity').check();
     await permissionBox(edit, 'See roles').check();
     await edit.getByRole('button', { name: 'Save' }).click();
@@ -272,7 +274,7 @@ test('alice creates a role with several permissions, edits it, and deletes it', 
     await page.reload();
     await page.getByRole('button', { name: `Edit role ${renamed}` }).click();
     const again = page.getByRole('form', { name: `Edit role ${renamed}` });
-    await expect(permissionBox(again, 'Write notes')).not.toBeChecked();
+    await expect(permissionBox(again, 'Manage billing')).not.toBeChecked();
     await expect(permissionBox(again, 'See activity')).toBeChecked();
     // A name another role has is refused, and nothing changes.
     await again.getByRole('button', { name: 'Cancel' }).click();

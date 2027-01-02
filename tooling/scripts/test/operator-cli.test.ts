@@ -111,6 +111,7 @@ describe('the operator actions of pnpm cli', () => {
       encoding: 'utf8',
       // No .env path reaches it: a refusal must not need one.
       env: { PATH: process.env['PATH'] ?? '', SystemRoot: process.env['SystemRoot'] ?? '' },
+      timeout: 15_000,
     });
     expect(result.status).toBe(2);
     expect(result.stdout).toBe('');

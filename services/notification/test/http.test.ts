@@ -223,6 +223,7 @@ describe('email subscriptions over HTTP', () => {
     ['an unknown language', { locale: 'fr', tenantName: 'North' }],
     ['no name', { locale: 'en' }],
     ['an empty name', { locale: 'en', tenantName: '' }],
+    ['a blank name', { locale: 'en', tenantName: '   ' }],
     ['a name with a line break', { locale: 'en', tenantName: 'North\nBcc: x@example.test' }],
     ['a name with a NUL', { locale: 'en', tenantName: 'North\u0000' }],
     ['a name too long', { locale: 'en', tenantName: 'n'.repeat(201) }],
@@ -310,6 +311,7 @@ describe('invitation emails over HTTP (docs/adr/0035)', () => {
     ['a link that is not http', { ...invitation, acceptUrl: 'javascript:alert(1)' }],
     ['a link with a line break', { ...invitation, acceptUrl: 'http://localhost/a\nBcc: x' }],
     ['a name with a line break', { ...invitation, tenantName: 'North\nBcc: x@example.test' }],
+    ['a blank name', { ...invitation, tenantName: '   ' }],
     ['an unknown language', { ...invitation, locale: 'fr' }],
     ['a field too many', { ...invitation, cc: 'other@example.test' }],
   ])('answers 400 for %s', async (_case, body) => {
@@ -423,6 +425,8 @@ describe('welcome emails over HTTP (docs/adr/0039)', () => {
   it.each([
     ['an address that is none', { ...welcome, to: 'not-an-address' }],
     ['a name with a line break', { ...welcome, tenantName: 'North\nBcc: x@example.test' }],
+    ['a blank name', { ...welcome, tenantName: '   ' }],
+    ['a name too long', { ...welcome, tenantName: 'x'.repeat(201) }],
     ['an unknown language', { ...welcome, locale: 'fr' }],
     ['a field too many', { ...welcome, acceptUrl: 'http://localhost/' }],
   ])('answers 400 for %s', async (_case, body) => {

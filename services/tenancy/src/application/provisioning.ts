@@ -95,13 +95,27 @@ export class OwnerNotConfirmedError extends Error {
   }
 }
 
-/** The run failed and was compensated; the tenant is marked failed. Running again retries it. */
+/**
+ * The run failed. `rolledBack`: it was compensated, and the tenant is marked failed; running again
+ * retries it. Otherwise the undo failed too or could not start, and the tenant, if it was
+ * registered, stays `provisioning` until the same request runs again and finishes it. The message
+ * names both failures, so it tells the two apart.
+ */
 export class ProvisioningFailedError extends Error {
   readonly tenantId: string;
-  constructor(tenantId: string, cause: unknown) {
-    super(`Provisioning failed and was rolled back: ${describe(cause)}`, { cause });
+  readonly rolledBack: boolean;
+  constructor(tenantId: string, reason: unknown, undoFailure?: unknown) {
+    const rolledBack = undoFailure === undefined;
+    super(
+      rolledBack
+        ? `Provisioning failed and was rolled back: ${describe(reason)}`
+        : `Provisioning failed and could not be rolled back: ${describe(reason)}. ` +
+            `The rollback failed with ${describe(undoFailure)}. Run the same command again to finish it.`,
+      { cause: rolledBack ? reason : new AggregateError([reason, undoFailure]) },
+    );
     this.name = 'ProvisioningFailedError';
     this.tenantId = tenantId;
+    this.rolledBack = rolledBack;
   }
 }
 
@@ -143,16 +157,14 @@ export interface ProvisioningUseCases {
   /**
    * Provisions a tenant, or finishes or retries an earlier run with the same request. Throws
    * ProvisioningRuleError, ProvisioningConflictError, ProvisioningInProgressError, or
-   * ProvisioningFailedError after compensating.
+   * ProvisioningFailedError after compensating, or after trying to (`rolledBack` says which).
    */
   provision(request: ProvisioningRequest): Promise<ProvisioningResult>;
 }
 
-const MAX_REASON_LENGTH = 1000;
-
+/** Whole: who prints or stores it redacts secrets first, which a cut could split, and then cuts. */
 function describe(error: unknown): string {
-  const text = error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
-  return text.slice(0, MAX_REASON_LENGTH);
+  return error instanceof Error ? `${error.name}: ${error.message}` : 'unknown error';
 }
 
 export function provisioningUseCases(dependencies: ProvisioningDependencies): ProvisioningUseCases {
@@ -227,10 +239,7 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
       await compensate(steps, tenantId, request, correlationId);
       await store.fail(tenantId, describe(reason), clock());
     } catch (compensationError) {
-      throw new ProvisioningFailedError(
-        tenantId,
-        new AggregateError([reason, compensationError], 'The compensation failed too.'),
-      );
+      throw new ProvisioningFailedError(tenantId, reason, compensationError);
     }
   }
 
@@ -264,10 +273,7 @@ export function provisioningUseCases(dependencies: ProvisioningDependencies): Pr
         compensating = await store.beginCompensation(tenantId, clock());
       } catch (checkError) {
         // Nothing was undone, and the saga is still running: a later run resumes it.
-        throw new ProvisioningFailedError(
-          tenantId,
-          new AggregateError([error, checkError], 'The compensation could not start.'),
-        );
+        throw new ProvisioningFailedError(tenantId, error, checkError);
       }
       // The activation committed although its answer was lost (a dropped connection): the tenant
       // is live, and undoing anything would break it.

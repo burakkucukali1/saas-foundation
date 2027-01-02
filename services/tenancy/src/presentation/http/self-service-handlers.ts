@@ -17,6 +17,13 @@ import {
 import { ProvisioningRuleError } from '../../domain/provisioning.ts';
 import type { selfServiceOperations } from './operations.ts';
 
+/** The names of the errors behind one, as names only: a message can name a host. */
+function causesOf(error: Error): string[] {
+  const causes: unknown[] =
+    error.cause instanceof AggregateError ? error.cause.errors : [error.cause];
+  return causes.map((cause) => (cause instanceof Error ? cause.name : 'unknown'));
+}
+
 /** Maps errors of the inner layers to problem responses; anything else stays a 500. */
 function toHttpProblem(error: unknown, logger: Logger): unknown {
   if (error instanceof EmailNotVerifiedError)
@@ -34,10 +41,13 @@ function toHttpProblem(error: unknown, logger: Logger): unknown {
     return new HttpProblem(422, { detail: error.message });
   }
   if (error instanceof SelfServiceUnavailableError || error instanceof ProvisioningFailedError) {
-    // The kind of failure only: a message can name a host.
-    const cause: unknown = error.cause;
     logger.warn(
-      { error: error.name, cause: cause instanceof Error ? cause.name : 'unknown' },
+      {
+        error: error.name,
+        causes: causesOf(error),
+        // Not rolled back: the tenant stays unfinished until its user asks for it again.
+        ...(error instanceof ProvisioningFailedError ? { rolledBack: error.rolledBack } : {}),
+      },
       'self-service tenant not made',
     );
     return new HttpProblem(503, { detail: 'A tenant cannot be made now. Try again later.' });

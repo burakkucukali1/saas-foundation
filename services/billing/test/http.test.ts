@@ -36,6 +36,8 @@ interface WorldOptions {
    * sends them over HTTP itself.
    */
   readonly webhooks?: 'in-process' | 'captured';
+  /** Runs billing as without a configured provider. */
+  readonly noProvider?: boolean;
   /** Changes the store, for example to make its writes fail. */
   readonly store?: (store: ReturnType<typeof inMemoryBillingStore>) => BillingStore;
 }
@@ -64,7 +66,7 @@ async function world(options: WorldOptions = {}) {
   });
   const billing = billingUseCases({
     store: options.store?.(store) ?? store,
-    provider: fake,
+    provider: options.noProvider === true ? undefined : fake,
     webOrigin: WEB,
     clock: () => new Date(),
   });
@@ -398,6 +400,23 @@ describe('access to billing', () => {
       expect((await call(w, operation, MANAGER, OTHER_TENANT)).status).toBe(403);
     },
   );
+
+  it('answers 503 to every change, and still reads, when no provider is configured', async () => {
+    const { get, post } = await world({ noProvider: true });
+    const refused = [
+      await post('checkout-sessions', { plan: 'team', returnPath: '/t/acme' }),
+      await post('portal-sessions', { returnPath: '/t/acme' }),
+      await post('subscription/cancel', undefined),
+      await post('subscription/resume', undefined),
+    ];
+    for (const response of refused) {
+      expect(response.status, response.url).toBe(503);
+      expect(await response.json()).toMatchObject({ detail: 'Billing is not configured.' });
+    }
+    const read = await get('billing');
+    expect(read.status).toBe(200);
+    expect(await read.json()).toMatchObject({ provider: null, subscription: null });
+  });
 
   it('fails closed with 503 when the access service gives no decision', async () => {
     const { get } = await world();

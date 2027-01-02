@@ -196,6 +196,10 @@ describe('a failure during provisioning', () => {
     const { store, confirmations, provisioning } = setup();
     confirmations.answering = false;
     const error = await failure(provisioning.provision(POOL_REQUEST));
+    expect(error.rolledBack).toBe(true);
+    expect(error.message).toMatch(
+      /^Provisioning failed and was rolled back: OwnerNotConfirmedError: /,
+    );
     expect(error.cause).toBeInstanceOf(OwnerNotConfirmedError);
     expect(store.sagaOf('harbor-lights')).toMatchObject({ status: 'failed' });
     expect(store.published.map((event) => event.type)).toEqual(['member.added', 'member.removed']);
@@ -205,7 +209,12 @@ describe('a failure during provisioning', () => {
     const { store, silos, provisioning } = setup({ failAt: 'databases' });
     silos.failDrop = true;
     const error = await failure(provisioning.provision(SILO_REQUEST));
+    expect(error.rolledBack).toBe(false);
     expect(error.cause).toBeInstanceOf(AggregateError);
+    // Both failures in the message: without the second, nobody could say why the undo stopped.
+    expect(error.message).toMatch(
+      /^Provisioning failed and could not be rolled back: InjectedFailure: .* The rollback failed with Error: /,
+    );
     expect(store.sagaOf('quiet-pine')).toMatchObject({
       status: 'provisioning',
       state: 'compensating',
@@ -252,7 +261,11 @@ describe('a failure during provisioning', () => {
     const { store, silos, provisioning } = setup({ failAt: 'activate' });
     store.failBeginCompensation = true;
     const error = await failure(provisioning.provision(SILO_REQUEST));
+    expect(error.rolledBack).toBe(false);
     expect(error.cause).toBeInstanceOf(AggregateError);
+    expect(error.message).toMatch(
+      /could not be rolled back: InjectedFailure: .* The rollback failed with Error: /,
+    );
     expect(store.sagaOf('quiet-pine')).toMatchObject({ state: 'running', status: 'provisioning' });
     expect(store.published.map((event) => event.type)).toEqual(['member.added']);
     expect(silos.tenants.size).toBe(1);

@@ -8,7 +8,12 @@ import {
 } from '@workspace/db';
 import { createLogger } from '@workspace/logger';
 import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
-import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import {
+  backendPid,
+  startTestPostgres,
+  untilBlockedBy,
+  type TestPostgres,
+} from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -242,15 +247,9 @@ describe('postgresEntitlementStore', () => {
         'SELECT plan_key FROM tenant_entitlements WHERE tenant_id = $1 FOR NO KEY UPDATE',
         [TENANT_A],
       );
-      let settled = false;
-      const recording = useCases()
-        .recordUsage(TENANT_A, 'api-calls', 5000, 'req-1')
-        .finally(() => {
-          settled = true;
-        });
+      const recording = useCases().recordUsage(TENANT_A, 'api-calls', 5000, 'req-1');
       // Without the share lock it would read the committed plan (enterprise) and finish now.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(settled).toBe(false);
+      await untilBlockedBy(migrator(), await backendPid(operator), recording);
       await operator.query(
         "UPDATE tenant_entitlements SET plan_key = 'free', plan_assigned_at = now() WHERE tenant_id = $1",
         [TENANT_A],
@@ -278,17 +277,11 @@ describe('postgresEntitlementStore', () => {
         [TENANT_A],
       );
       const recording = useCases().recordUsage(TENANT_A, 'api-calls', 4999, 'req-1');
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      let settled = false;
-      const downgrade = useCases()
-        .assignPlan(TENANT_A, 'free', 'op-2')
-        .finally(() => {
-          settled = true;
-        });
+      const recorder = await untilBlockedBy(migrator(), await backendPid(other), recording);
+      const downgrade = useCases().assignPlan(TENANT_A, 'free', 'op-2');
       // Without the share lock the downgrade would commit now, and the recording then grant 4999
       // by the old plan, over the new limit, with no limit.reached.
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      expect(settled).toBe(false);
+      await untilBlockedBy(migrator(), recorder, downgrade);
       await other.query('COMMIT');
       await expect(recording).resolves.toMatchObject({ used: 5000, limit: null });
       await expect(downgrade).resolves.toMatchObject({ changed: true });
@@ -475,6 +468,12 @@ describe('the provisioned event (docs/adr/0039)', () => {
     expect((await outbox()).map((event) => event.type)).not.toContain(
       'entitlement.plan.changed.v1',
     );
+  });
+
+  it('keeps the plan of a subscription that was applied before the event came', async () => {
+    await subscription(TENANT_A, { plan: 'team', status: 'active', version: 1 });
+    expect(await provisioned(TENANT_A, { origin: 'self-service' })).toBeUndefined();
+    expect((await useCases().getEntitlements(TENANT_A)).plan.key).toBe('team');
   });
 
   it("keeps a plan the tenant has already, and leaves an operator's tenant as it is", async () => {

@@ -1,7 +1,7 @@
 // The provisioning CLI, the orchestrator of the provisioning saga (docs/adr/0015). An operator tool:
 //   node src/cli.ts tenant create --slug <slug> --name <name> --owner <user id> [--placement pool|silo]
 // From the repository root, `pnpm cli tenant create ...` runs it against the local infrastructure.
-// It prints the result as one JSON line. Exit codes: 0 done, 1 failed (rolled back where it started),
+// It prints the result as one JSON line. Exit codes: 0 done, 1 failed (stderr says if it was undone),
 // 2 refused (usage, rules, conflict, or another run in progress).
 import { randomUUID } from 'node:crypto';
 import { loadConfigOrExit } from '@workspace/config';

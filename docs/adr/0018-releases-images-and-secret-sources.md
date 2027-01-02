@@ -39,7 +39,7 @@ The owner decided the four open questions:
   2. The tag `v<version>` is pushed on a commit of `main`, by a person, or by the agent after the user confirmed that exact tag on that commit in the chat (docs/adr/0014, workflow step 6). The agent never creates a GitHub release.
 - `pnpm copy:drill` exercises this path on every change:
   1. it adds a changeset in the renamed copy;
-  2. it runs `pnpm changeset version` and `pnpm release:check-tag`;
+  2. it runs `pnpm changeset version`, compares the version with the one the changesets lead to, and runs `pnpm release:check-tag`;
   3. it runs `pnpm verify` at the new version.
 - A product copy inherits the foundation's version line, its package changelogs and any pending changeset, renamed to its scope. It goes on from that version. To start at 0.0.0 instead, reset the versions and delete the changelogs in the copy's first commit.
 

@@ -118,6 +118,15 @@ describe('pnpm sentry:check', { timeout: 30_000 }, () => {
     expect(result).toEqual({ code: 1, output: 'failed: timeout\n' });
   });
 
+  it('prints only "failed: not delivered" when nothing listens at the address', async () => {
+    const sentry = await fakeSentry(200);
+    const closed = server;
+    server = undefined;
+    await new Promise((resolve) => closed?.close(resolve));
+    const result = await run({ SENTRY_DSN: sentry.dsn });
+    expect(result).toEqual({ code: 1, output: 'failed: not delivered\n' });
+  });
+
   it('refuses a malformed DSN with the error class only, never the DSN', async () => {
     const result = await run({ SENTRY_DSN: `ftp://${KEY}@127.0.0.1/1` });
     expect(result.code).toBe(1);

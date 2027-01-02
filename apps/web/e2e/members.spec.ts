@@ -344,8 +344,8 @@ test('bob, invited to North and given a role of its own, can do what the role al
   let bobId = '';
   try {
     await withdrawAll(alice, origin);
-    await makeRole(alice, readers, ['Read notes']);
-    await makeRole(alice, notes, ['Read notes']);
+    await makeRole(alice, readers, ['Get notifications']);
+    await makeRole(alice, notes, ['Get notifications']);
     // The gauge may count tenants made before the entitlement service ran: compare, do not assume.
     const usedBefore = await membersUsed(alice);
 
@@ -481,7 +481,9 @@ test('bob, invited to North and given a role of its own, can do what the role al
     // The reader's view of the roles: what each one allows, and nothing to change.
     await expect(
       bob.getByRole('list', { name: `What the role ${readers} allows` }).getByRole('listitem'),
-    ).toHaveText(['Read notes – Read the notes of the workspace.']);
+    ).toHaveText([
+      'Get notifications – See the notifications of the workspace, and get them by email.',
+    ]);
     await expect(bob.getByRole('form', { name: 'New role' })).toHaveCount(0);
     await expect(main.getByRole('button')).toHaveCount(0);
     await bob.goto(`${OVERVIEW}/activity`);
@@ -742,7 +744,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
     await withdrawAll(alice, String(baseURL));
     const helpers = unique('helpers');
     try {
-      await makeRole(alice, helpers, ['Read notes']);
+      await makeRole(alice, helpers, ['Get notifications']);
       await alice.goto(MEMBERS);
       const violations = async (): Promise<string[]> =>
         (await new AxeBuilder({ page: alice }).analyze()).violations.map(

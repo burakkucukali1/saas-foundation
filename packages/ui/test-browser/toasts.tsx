@@ -1,9 +1,10 @@
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Toaster, toast } from '../src/index.ts';
+import { Button, Toaster, toast } from '../src/index.ts';
 import type { LivePart } from './live.ts';
 
-// The page of the toast test: one toast of each kind the app shows, side by side and never closed.
+// The page of the toast test: one toast of each kind the app shows, side by side and never closed,
+// and a button for one more than Sonner shows at once.
 
 export const TOAST_PARTS: readonly LivePart[] = [
   {
@@ -39,10 +40,15 @@ export const TOAST_PARTS: readonly LivePart[] = [
   })),
 ];
 
+const stay = { duration: Number.POSITIVE_INFINITY };
+
 export function Toasts(): ReactNode {
   return (
     <main className="bg-background p-6 font-sans text-foreground">
       <h1>Toasts</h1>
+      <Button onClick={() => toast.success('The workspace was renamed.', stay)}>
+        Show another
+      </Button>
       <Toaster expand labels={{ region: 'Messages', close: 'Close message' }} />
     </main>
   );
@@ -51,7 +57,6 @@ export function Toasts(): ReactNode {
 const root = typeof document === 'undefined' ? null : document.getElementById('root');
 if (root !== null) {
   createRoot(root).render(<Toasts />);
-  const stay = { duration: Number.POSITIVE_INFINITY };
   toast.success('Invitation sent.', stay);
   toast.warning('The plan allows no more members.', stay);
   toast.error('The role could not be saved.', stay);

@@ -15,6 +15,8 @@ function runHook(filePath: string): { status: number | null; stdout: string } {
     input: JSON.stringify({ tool_name: 'Write', tool_input: { file_path: filePath } }),
     encoding: 'utf8',
     env: { ...process.env, CLAUDE_PROJECT_DIR: REPO_ROOT },
+    // A hung child is ended before the test's 30 s.
+    timeout: 25_000,
   });
   return { status: result.status, stdout: result.stdout };
 }

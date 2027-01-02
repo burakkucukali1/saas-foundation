@@ -35,9 +35,14 @@ test("an operator's plan change shows up in the tenant's activity as an operator
     hasText: 'Support looked at the workspace’s details.',
   });
   // Eventually consistent: outbox, broker and the audit service's consumer take a moment.
+  // The list shows the newest records only. Other tests act in this workspace meanwhile, and may push
+  // the two off it before a reload looks, so what was seen once counts.
+  const seen = { changed: false, lookedUp: false };
   await expect(async () => {
     await page.reload();
-    expect(await anySince(changed, since)).toBe(true);
-    expect(await anySince(lookedUp, since)).toBe(true);
+    await expect(activity.getByRole('listitem').first()).toBeVisible({ timeout: 2_000 });
+    seen.changed ||= await anySince(changed, since);
+    seen.lookedUp ||= await anySince(lookedUp, since);
+    expect(seen).toEqual({ changed: true, lookedUp: true });
   }).toPass({ timeout: 30_000 });
 });

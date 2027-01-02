@@ -106,8 +106,9 @@ pnpm cli tenant create --slug harbor-lights --name "Harbor Lights" --owner <user
 - A failing step is undone with the steps before it, in reverse, and the tenant is marked `failed`.
   Running the same command again returns an active tenant, resumes an unfinished run or retries a
   failed one. Another request for the slug is refused, and so is a run while another holds the slug.
-- It prints the result as one JSON line; exit code 0 done, 1 failed (rolled back), 2 refused. Logs go
-  to stderr.
+- It prints the result as one JSON line; exit code 0 done, 1 failed, 2 refused. Logs go
+  to stderr. After a failure stderr says whether the run was rolled back; if the rollback failed too,
+  it names both errors, and running the same command again finishes it.
 - The owner step needs the access service running against the same broker.
 
 | Variable                        | Value                                                                       |

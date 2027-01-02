@@ -102,7 +102,7 @@ export interface SelfServiceUseCases {
    * Makes the user's tenant and makes them its owner. Throws EmailNotVerifiedError, HasTenantError,
    * ProvisioningInProgressError (another request of the user, or an unfinished tenant of theirs
    * with another slug), ProvisioningConflictError (the slug is taken), ProvisioningRuleError,
-   * SelfServiceUnavailableError, or ProvisioningFailedError after the saga undid its steps.
+   * SelfServiceUnavailableError, or ProvisioningFailedError when the saga failed, undone or not.
    */
   create(user: SignedInUser, request: SelfServiceRequest): Promise<CreatedTenant>;
 }

@@ -258,14 +258,20 @@ describe('pnpm service:new', () => {
   it.each([[[]], [['orders', '--force']], [['--example']]])(
     'prints the usage and fails for arguments %j',
     (args) => {
-      const result = spawnSync(process.execPath, [CLI, ...args], { encoding: 'utf8' });
+      const result = spawnSync(process.execPath, [CLI, ...args], {
+        encoding: 'utf8',
+        timeout: 15_000,
+      });
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('Usage: pnpm service:new <name> [--example]');
     },
   );
 
   it('fails without writing anything for an invalid name', () => {
-    const result = spawnSync(process.execPath, [CLI, 'Bad-Name'], { encoding: 'utf8' });
+    const result = spawnSync(process.execPath, [CLI, 'Bad-Name'], {
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('lowercase letters and digits');
     expect(existsSync(path.join(repoRoot, 'services', 'Bad-Name'))).toBe(false);

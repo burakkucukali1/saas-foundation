@@ -56,6 +56,8 @@ describe('a provisioned tenant', () => {
     expect(
       await tenantUseCases().tenantProvisioned(tenantWriter, { origin: 'self-service' }),
     ).toBeUndefined();
+    // Asked once; the store decides, in the same statement, whether there is a plan already.
+    expect(tenantWriter.asked).toEqual(['solo']);
   });
 
   it.each([['operator' as const], [undefined]])(
@@ -68,17 +70,20 @@ describe('a provisioned tenant', () => {
   );
 
   it('is read from the event with its tenant, also from an event that names no origin', async () => {
-    const seen: { tenantId: string; origin: string | undefined }[] = [];
+    const seen: { tenantId: string | undefined; origin: string | undefined }[] = [];
+    // Which tenant each writer was made for, so the test sees the one the use case was given.
+    const tenantOf = new Map<TenantWriter, string>();
     const handlers = tenantHandlers(
       {
-        tenantProvisioned: (_writer, tenant) => {
-          seen.push({ tenantId: TENANT, origin: tenant.origin });
+        tenantProvisioned: (used, tenant) => {
+          seen.push({ tenantId: tenantOf.get(used), origin: tenant.origin });
           return Promise.resolve(undefined);
         },
       },
       (_client, tenantId) => {
-        expect(tenantId).toBe(TENANT);
-        return writer();
+        const made = writer();
+        tenantOf.set(made, tenantId);
+        return made;
       },
     );
     const handler = handlers['tenancy.tenant.provisioned.v1'];
