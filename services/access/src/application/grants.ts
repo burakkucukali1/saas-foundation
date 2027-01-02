@@ -35,10 +35,11 @@ export interface SubjectGrants {
 }
 
 /**
- * The stored assignments with the permissions their roles hold today, and for a member what every
- * member may do.
+ * What every member may do, and the stored assignments with the permissions their roles hold today.
+ * Nothing for who is no member, whatever is assigned to them (docs/adr/0067).
  */
 export function resolveGrants(stored: SubjectGrants, catalog: Catalog): Grant[] {
+  if (!stored.member) return [];
   const assigned = stored.assignments.map((grant): Grant => ({
     permissions:
       grant.role.kind === 'system'
@@ -46,7 +47,6 @@ export function resolveGrants(stored: SubjectGrants, catalog: Catalog): Grant[] 
         : (grant.permissions ?? []),
     scope: grant.scope,
   }));
-  if (!stored.member) return assigned;
   return [{ permissions: catalog.memberPermissions(), scope: { kind: 'tenant' } }, ...assigned];
 }
 

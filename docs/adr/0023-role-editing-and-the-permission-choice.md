@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-27
-- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (roles have a page; a reader sees no controls), [0060](0060-role-names-and-permission-labels-in-every-language.md) (the form has the names and the permissions' labels; 190 permissions at most)
+- Amended by: docs/adr/0036 (the role event of version 2 carries the role before and after; deleting is compare-and-set too), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (roles have a page; a reader sees no controls), [0060](0060-role-names-and-permission-labels-in-every-language.md) (the form has the names and the permissions' labels; 190 permissions at most), [0067](0067-membership-in-every-decision-and-checks-with-their-write.md) (no permission without a membership; a change and its check are one transaction)
 
 ## Context
 
@@ -41,7 +41,7 @@ creating, giving and deleting roles:
 - The form does not know the user's own permissions. It offers the whole catalog and shows the service's 403 as a translated message. Hiding choices would need a second read and would still not replace the server's check.
 - A role that still names a permission the catalog dropped can be edited by anyone who holds its other permissions: dropped permissions grant nothing, so `mayHandOver` does not require them. The edit form starts without them, so saving removes them and clears the role's `unknownPermissions` flag.
 - The handler takes the list from `PERMISSION_KEYS` of `@workspace/contracts`, as it already does for the system roles; the use cases check against the same catalog through the `Catalog` port (`services/access/src/catalog.ts`). An HTTP test compares the field with `PERMISSION_KEYS`.
-- The caller's own grants are read in one transaction and the role is replaced in the next, as for creating and deleting roles: a permission taken from the caller in between does not stop an edit already checked. Accepted, as for the other operations; a lock on the caller's assignments would be needed to close it.
+- The caller's own grants are read in one transaction and the role is replaced in the next, as for creating and deleting roles: a permission taken from the caller in between does not stop an edit already checked. Accepted, as for the other operations; a lock on the caller's assignments would be needed to close it. (Closed by [0067](0067-membership-in-every-decision-and-checks-with-their-write.md).)
 - Compare-and-set compares the stored, sorted permission array. It cannot see a change from A to B and back to A, which is harmless: the checks depend only on name and permissions, and those match again.
 - Verified by:
   - unit tests in `services/access/test`: escalation both ways, no event for a no-op, a stale edit, duplicate names, the create rules, cleaning a role of dropped permissions, PUT over HTTP, and `permissions` equal to `PERMISSION_KEYS`;

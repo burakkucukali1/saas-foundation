@@ -37,6 +37,7 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **The activity says who changed the plan or the subscription, and which role an invitation offers** (ADR 0066). Upgrading, in this order: audit, notification and every service of your own that consumes these events, rebuilt with the new `@workspace/contracts`; then entitlement; then billing and tenancy; then the web app. In another order the events end in the dead letters, and a paid subscription may not change the plan.
   - New optional fields: `actor` in `entitlement.plan.changed.v1` and `billing.subscription.changed.v1`, `role` in `tenancy.invitation.created.v1`. Older records keep their sentences.
   - What someone does on the payment provider's pages, a purchase included, is reported by the provider and names nobody.
+- **A role without a membership grants nothing, and a change cannot outlive the right to make it** (ADR 0067). Access checks and writes in one transaction, one change per workspace at a time. Between replacing access and migrating tenancy, in an upgrade from before ADR 0057, nobody has any permission: do the two right after each other.
 
 ## 1.0.0
 

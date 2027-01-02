@@ -3515,3 +3515,35 @@ The audit trail did not say who changed a plan or a subscription, nor which role
 **Deferred**
 
 - A slow payment provider can use up billing's database connections when many requests come at once. The risk is from Stage 32; ending and resuming now hold one for up to about 20 seconds.
+
+## Stage 69: membership in every decision, and checks with their write (2027-01-02)
+
+An assigned role worked without a membership, and a permission was checked in one transaction and the change written in the next.
+
+**What changed**
+
+- Who is no current member of a workspace has no permission there, whatever is assigned to them: in every decision, in `/permissions` and in the access service's own operations.
+- Creating, editing and deleting a role, and giving and taking one, check and write in one transaction, under one lock per tenant. The membership events take the same lock. A right taken away meanwhile stops the change.
+- The permission is also checked once before the lock, so nobody without it waits there.
+
+**Decisions** ([ADR 0067](adr/0067-membership-in-every-decision-and-checks-with-their-write.md))
+
+- One advisory lock per tenant. Not row locks (two managers could block each other), not a version number per person, not serializable transactions.
+- A role can still be stored for someone who is no member; it counts once they join.
+- Waiting ends after 5 seconds and a holder that hangs is ended after 10, before an event runs out of attempts.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration` and `pnpm web:e2e` (95 tests): green after the fixes from the reviews.
+- Each protection was removed on purpose (the membership rule, the lock, the lock of the events, the check before the lock): tests failed every time.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: strangers could queue on a tenant's lock and hold database connections; a holder that hangs could outlast the attempts of an event; two older tests had become trivial; missing tests for the time limit and for a role that waits for its membership.
+
+**Deferred**
+
+- Someone who may manage roles can still send many changes at once, each waiting with a database connection: a task for the rate limits.
+- The guard for the last owner counts owner roles without asking whether their holders are members. Only data from before Stage 57 can have such a role.
+- Other services check with access first and write in their own database, so a right taken away can allow one more change for up to 30 seconds (ADR 0067).

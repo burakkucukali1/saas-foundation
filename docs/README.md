@@ -84,6 +84,7 @@ Read in this order if you are new to the repository:
 | [0064](adr/0064-the-viewer-in-the-sidebar-and-in-other-tabs.md)                | The sidebar's permissions come with the page; another user's sign-in reloads the tabs |
 | [0065](adr/0065-event-type-in-the-inbox-key-and-a-size-limit-at-the-broker.md) | The event type in the inbox key; a size limit at the broker                           |
 | [0066](adr/0066-who-acted-in-plan-and-billing-events.md)                       | Plan and billing events name who acted; an invitation its role                        |
+| [0067](adr/0067-membership-in-every-decision-and-checks-with-their-write.md)   | No permission without a membership, and a change with its check in one transaction    |
 
 ## History
 
