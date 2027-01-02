@@ -14,9 +14,11 @@ import type { PasswordResetEmails } from '../../application/password-reset-email
 import type { SystemEmails } from '../../application/system-emails.ts';
 import { accountHandlers } from './account-handlers.ts';
 import { notificationHandlers } from './handlers.ts';
+import { linkHandlers } from './link-handlers.ts';
 import {
   accountOperations,
   API_INFO,
+  linkOperations,
   notificationOperations,
   serviceOperations,
 } from './operations.ts';
@@ -28,6 +30,8 @@ export interface ServiceAppOptions {
   readonly invitationEmails: InvitationEmails;
   readonly systemEmails: SystemEmails;
   readonly passwordResets: PasswordResetEmails;
+  /** Ends the subscription the token of an email's link names (docs/adr/0069). */
+  readonly unsubscribeByLink: (token: string) => Promise<void>;
   readonly verifier: AccessTokenVerifier;
   readonly access: AccessClient;
   readonly readiness: Readonly<Record<string, ReadinessCheck>>;
@@ -40,13 +44,15 @@ export interface ServiceAppOptions {
  * path (docs/adr/0013). An operation without a permission keeps the app from starting. The
  * service operations are the exception: only the tenancy service's own identity may call them, which
  * their handlers check (docs/adr/0034), and so are the account operations, which act on the caller's
- * own account only (docs/adr/0050).
+ * own account only (docs/adr/0050). Only the link of an email works without an access token: its own
+ * token is signed by this service (docs/adr/0069).
  */
 export function createServiceApp(options: ServiceAppOptions): Express {
   return createHttpApp({
     logger: options.logger,
     readiness: options.readiness,
     routes: (app) => {
+      registerOperations(app, linkOperations, linkHandlers(options.unsubscribeByLink));
       app.use(requireAuthentication(options.verifier, options.logger));
       registerOperations(app, notificationOperations, notificationHandlers(options.notifications), {
         authorize: authorizeOperations(options.access, options.logger),
@@ -72,6 +78,7 @@ export function createServiceApp(options: ServiceAppOptions): Express {
 export function openApiDocument(): Record<string, unknown> {
   return buildOpenApiDocument(API_INFO, [
     ...notificationOperations,
+    ...linkOperations,
     ...accountOperations,
     ...serviceOperations,
   ]);

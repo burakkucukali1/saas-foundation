@@ -19,6 +19,7 @@ import {
   rowSecurityHoldsAtStartup,
   rowSecurityReadiness,
 } from '@workspace/db';
+import { NOTIFIER_SERVICE } from '@workspace/contracts';
 import { readTokens } from '@workspace/design-tokens';
 import { startServer } from '@workspace/http';
 import { createLogger } from '@workspace/logger';
@@ -29,7 +30,9 @@ import { dispatchDue, notificationUseCases } from './application/notifications.t
 import { passwordResetEmails } from './application/password-reset-emails.ts';
 import { securityNotices } from './application/security-notices.ts';
 import { dispatchSystemEmails, systemEmails } from './application/system-emails.ts';
+import { unsubscribeByLink, unsubscribeLinks } from './application/unsubscribe.ts';
 import { emailProvider, SERVICE_NAME, serviceConfig } from './config.ts';
+import { accessReaders } from './infrastructure/access-readers.ts';
 import { createEmailSender } from './infrastructure/email-provider.ts';
 import {
   keycloakAccountChanges,
@@ -47,10 +50,13 @@ import {
   postgresSecurityNoticeLog,
   postgresSystemEmailQueue,
 } from './infrastructure/postgres-system-emails.ts';
+import { hmacUnsubscribeTokens } from './infrastructure/unsubscribe-tokens.ts';
 import { createServiceApp } from './presentation/http/app.ts';
 import { startEmailDispatcher } from './presentation/jobs/email-dispatcher.ts';
 import { startSecurityNotices } from './presentation/jobs/security-notices.ts';
 import {
+  ACCESS_CHANGES_CONSUMER,
+  accessChangeHandlers,
   NOTIFICATION_CONSUMER,
   notificationHandlers,
 } from './presentation/messaging/notification-handlers.ts';
@@ -71,10 +77,23 @@ if (!(await rowSecurityHoldsAtStartup(pool, logger))) {
 }
 
 const clock = (): Date => new Date();
-const notifications = notificationUseCases({ store: postgresNotificationStore(pool), clock });
+const store = postgresNotificationStore(pool);
+const notifications = notificationUseCases({
+  store,
+  // With a client for the platform's APIs alone (docs/adr/0069).
+  readersAmong: accessReaders({
+    baseUrl: config.ACCESS_URL,
+    tokens: clientCredentialsTokens({
+      issuer: config.OIDC_ISSUER,
+      clientId: serviceClientId(NOTIFIER_SERVICE),
+      clientSecret: config.NOTIFIER_CLIENT_SECRET,
+    }),
+  }),
+  clock,
+});
 
 // Notifications from the entitlement service's events; subscriptions end with the tenancy service's
-// member.removed (docs/adr/0012, 0021). Without the broker the service still serves.
+// member.removed (docs/adr/0012, 0021) and with the right to read them (access's events, 0069). Without the broker the service still serves.
 const consumer = startConsumer({
   pool,
   service: SERVICE_NAME,
@@ -82,6 +101,14 @@ const consumer = startConsumer({
   broker: { url: config.RABBITMQ_URL },
   logger,
   handlers: notificationHandlers(notifications, postgresNotificationInbox),
+});
+const accessChanges = startConsumer({
+  ...ACCESS_CHANGES_CONSUMER,
+  pool,
+  service: SERVICE_NAME,
+  broker: { url: config.RABBITMQ_URL },
+  logger,
+  handlers: accessChangeHandlers(notifications, postgresNotificationInbox),
 });
 
 // The email provider: Resend when its key is set, SMTP otherwise (docs/adr/0048).
@@ -95,10 +122,15 @@ const sender = createEmailSender(provider, {
 // Sends the queued emails and keeps their state: one loop per queue, so neither holds up the
 // other. Without the provider the emails are tried again later and, after the last attempt, kept as
 // failed (docs/adr/0021).
+const unsubscribeTokens = hmacUnsubscribeTokens(config.UNSUBSCRIBE_SECRET);
+const links = unsubscribeLinks({
+  tokens: unsubscribeTokens,
+  webAppOrigin: config.WEB_APP_ORIGIN,
+});
 const deliveries = postgresDeliveryQueue(pool);
 const systemQueue = postgresSystemEmailQueue(pool);
 const dispatchers = [
-  () => dispatchDue({ queue: deliveries, sender, clock }),
+  () => dispatchDue({ queue: deliveries, sender, clock, links }),
   () => dispatchSystemEmails({ queue: systemQueue, sender, clock }),
 ].map((round) =>
   startEmailDispatcher({ round, intervalMs: config.EMAIL_DISPATCH_INTERVAL_MS, logger }),
@@ -165,6 +197,7 @@ const app = createServiceApp({
     onLogFailure,
   }),
   systemEmails: systemEmails({ queue: systemQueue, clock, newId: randomUUID }),
+  unsubscribeByLink: unsubscribeByLink({ tokens: unsubscribeTokens, store, clock }),
   verifier: createAccessTokenVerifier({
     issuer: config.OIDC_ISSUER,
     audience: config.TOKEN_AUDIENCE,
@@ -181,7 +214,7 @@ await startServer({
   signals: ['SIGTERM', 'SIGINT'],
   onShutdown: async () => {
     await invalidation.stop();
-    await consumer.stop();
+    await Promise.all([consumer.stop(), accessChanges.stop()]);
     await Promise.all([noticeRounds, ...dispatchers].map((rounds) => rounds.stop()));
     sender.close();
     await pool.end();

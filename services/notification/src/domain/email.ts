@@ -14,6 +14,8 @@ export interface EmailContent {
   readonly closing?: readonly string[];
   /** Why the reader gets this email. */
   readonly footer: string;
+  /** A link after the footer, such as to get no more of these emails. */
+  readonly footerLink?: { readonly label: string; readonly url: string };
 }
 
 /** What a template writes; the language is added when it is rendered. */

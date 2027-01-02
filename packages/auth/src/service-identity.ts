@@ -12,7 +12,8 @@ const SERVICE_CLIENT_SUFFIX = '-service';
 
 /**
  * The Keycloak client of a service's own identity: `<service>-service`. `directory` is taken: it is
- * the client the tenancy service reads members' names with (docs/adr/0052), and no service.
+ * the client the tenancy service reads members' names with (docs/adr/0052), and no service. `notifier` is
+ * the notification service at the platform's APIs (docs/adr/0069).
  */
 export function serviceClientId(service: string): string {
   if (!SERVICE_NAME.test(service)) throw new Error(`Invalid service name: ${service}`);

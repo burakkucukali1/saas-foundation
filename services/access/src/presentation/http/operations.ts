@@ -6,12 +6,14 @@
 // The access service guards its own operations with its own decisions, inside the use cases, not
 // with @workspace/authz (which would ask this service over HTTP): each operation names the permission
 // it needs in its summary. Deny by default: a caller without it gets 403, whether or not the tenant
-// exists. The one exception is `createRemoval`: only tenancy's own identity may call it, which its
-// handler checks (docs/adr/0034).
+// exists. The exceptions are for one service's own identity, which their handlers check
+// (docs/adr/0034): `createRemoval` for tenancy, `listPermittedSubjects` for the notifier.
 import {
   decisionRequest,
   decisionResponse,
   LOCALES,
+  permittedSubjectsRequest,
+  permittedSubjectsResponse,
   resourceRef,
   subjectSchema,
 } from '@workspace/contracts';
@@ -246,6 +248,20 @@ export const accessOperations = [
     responses: { 204: { description: 'Deleted' } },
     authenticated: true,
     problems: [401, 403, 404],
+  },
+  {
+    operationId: 'listPermittedSubjects',
+    method: 'post',
+    path: '/v1/tenants/:tenantId/permitted-subjects',
+    summary:
+      'Which of these subjects may do this tenant-wide now? For notifications to people who are not there. Only the notification service’s own token (client notifier-service, docs/adr/0069); any other caller, a user included, gets 403',
+    params: tenantParams,
+    body: permittedSubjectsRequest,
+    responses: {
+      200: { description: 'Those who may, each once', schema: permittedSubjectsResponse },
+    },
+    authenticated: true,
+    problems: [401, 403],
   },
   {
     operationId: 'createRemoval',

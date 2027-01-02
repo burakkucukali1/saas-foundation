@@ -8,6 +8,9 @@ const base = {
   OIDC_ISSUER: 'https://keycloak.example.test/realms/example',
   ACCESS_URL: 'http://access:3000',
   SERVICE_CLIENT_SECRET: 'fictional-notification-client-secret',
+  NOTIFIER_CLIENT_SECRET: 'fictional-notifier-client-secret',
+  UNSUBSCRIBE_SECRET: 'fictional-unsubscribe-signing-secret',
+  WEB_APP_ORIGIN: 'https://app.example.test',
   SMTP_URL: 'smtp://mail.example.test:587',
   EMAIL_FROM: 'notifications@example.test',
 };
@@ -44,6 +47,19 @@ describe('serviceConfig', () => {
     const withoutSender: Record<string, string> = { ...base };
     delete withoutSender['EMAIL_FROM'];
     expect(serviceConfig.safeParse(withoutSender).success).toBe(false);
+  });
+
+  it.each([
+    ['a short signing secret', { UNSUBSCRIBE_SECRET: 'short' }],
+    ['a web address with a path', { WEB_APP_ORIGIN: 'https://app.example.test/path' }],
+    ['a web address without TLS', { WEB_APP_ORIGIN: 'http://app.example.test' }],
+    ['a web address of another protocol', { WEB_APP_ORIGIN: 'ftp://app.example.test' }],
+    ['no identity at the access service', { NOTIFIER_CLIENT_SECRET: '' }],
+  ])('refuses %s (docs/adr/0069)', (_case, change) => {
+    expect(serviceConfig.safeParse(base).success).toBe(true);
+    expect(serviceConfig.safeParse({ ...base, ...change }).success).toBe(false);
+    const local = { ...base, WEB_APP_ORIGIN: 'http://localhost:3000' };
+    expect(serviceConfig.safeParse(local).success).toBe(true);
   });
 
   it('refuses a TLS flag other than true or false', () => {

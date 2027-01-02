@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { listMailpit } from '@workspace/testing';
+import { listMailpit, readMailpit } from '@workspace/testing';
 import { assignPlan, NORTH, signInAs, WEST } from './support.ts';
 
 // Notifications through the whole stack: bob asks for his tenant's notifications by email on the
@@ -28,8 +28,10 @@ async function emailSwitch(page: Page): Promise<'on' | 'off'> {
 
 test('bob gets his tenant’s plan change on the page and by email, once he asked for it', async ({
   page,
+  browser,
   baseURL,
 }) => {
+  test.setTimeout(90_000);
   expect(MAILPIT, 'E2E_MAILPIT_URL (run with pnpm web:e2e)').not.toBe('');
   await signInAs(page, 'bob', `/t/${WEST.slug}`);
   await expect(page.getByTestId('tenant-name')).toHaveText(WEST.name);
@@ -79,10 +81,46 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
       )
       .toContain(`The plan changed from ${current ?? ''} to ${next}.`);
 
-    // Leave as found: no emails.
-    await page.goto(GENERAL);
-    await page.getByRole('button', { name: 'Stop the emails' }).click();
-    await expect(page.getByText('You do not get these notifications by email.')).toBeVisible();
+    // The email's own ways to stop it, without a sign-in (docs/adr/0069): first the mail client's
+    // one click, from another site and without a cookie, then the link and its button.
+    const mail = (await readMailpit(MAILPIT)).findLast(
+      (each) => each.subject === expectedSubject && each.to.includes('bob@example.test'),
+    );
+    expect(mail?.listUnsubscribe.post).toBe('List-Unsubscribe=One-Click');
+    const oneClick = mail?.listUnsubscribe.header.slice(1, -1) ?? '';
+    const link = /https?:\/\/\S+\/unsubscribe\?token=\S+/.exec(mail?.text ?? '')?.[0] ?? '';
+    expect(oneClick.startsWith(`${String(baseURL)}/api/unsubscribe?token=`)).toBe(true);
+    const context = await browser.newContext();
+    try {
+      // Opening either address stops nothing: a mail scanner does that.
+      const reader = await context.newPage();
+      await reader.goto(oneClick);
+      expect(reader.url()).toBe(link);
+      await expect(reader.locator('meta[name="referrer"]')).toHaveAttribute(
+        'content',
+        'same-origin',
+      );
+      await page.goto(GENERAL);
+      expect(await emailSwitch(page)).toBe('on');
+      const posted = await context.request.post(oneClick, {
+        headers: { origin: 'https://mail.example.test' },
+        form: { 'List-Unsubscribe': 'One-Click' },
+      });
+      expect(posted.status()).toBe(200);
+      await page.reload();
+      expect(await emailSwitch(page)).toBe('off');
+
+      await page.getByRole('button', { name: 'Email me these notifications' }).click();
+      await expect(
+        page.getByText('You get these notifications by email at bob@example.test.'),
+      ).toBeVisible();
+      await reader.getByRole('button', { name: 'Stop the emails' }).click();
+      await expect(reader.getByText('Done. You get no more of these emails.')).toBeVisible();
+      await page.reload();
+      expect(await emailSwitch(page)).toBe('off');
+    } finally {
+      await context.close();
+    }
   } finally {
     // Also when a step above failed: later runs start without bob's subscription.
     const ended = await page.request.delete(`/api/tenants/${WEST.slug}/email-subscription`, {
@@ -90,6 +128,35 @@ test('bob gets his tenant’s plan change on the page and by email, once he aske
     });
     expect(ended.status()).toBe(204);
   }
+});
+
+test('an unsubscribe link that is not valid is refused, and says so in every language', async ({
+  browser,
+  request,
+  baseURL,
+}) => {
+  for (const [locale, button, refusal] of [
+    ['en', 'Stop the emails', 'This link is not valid or has expired.'],
+    ['de', 'E-Mails abbestellen', 'Dieser Link ist ungültig oder abgelaufen.'],
+    ['tr', 'E-postaları durdur', 'Bu bağlantı geçersiz veya süresi dolmuş.'],
+  ] as const) {
+    const context = await browser.newContext({ locale });
+    try {
+      const page = await context.newPage();
+      await page.goto('/unsubscribe');
+      await expect(page.locator('main h1')).toHaveCount(1);
+      await expect(page.getByText(refusal)).toBeVisible();
+      await expect(page.getByRole('button', { name: button })).toHaveCount(0);
+      await page.goto('/unsubscribe?token=forged.token');
+      await page.getByRole('button', { name: button }).click();
+      await expect(page.getByText(refusal)).toBeVisible();
+    } finally {
+      await context.close();
+    }
+  }
+  const api = `${String(baseURL)}/api/unsubscribe`;
+  expect((await request.post(api)).status()).toBe(422);
+  expect((await request.post(`${api}?token=forged.token`)).status()).toBe(422);
 });
 
 test('the email subscription refuses requests from another site, as a form, or out of shape', async ({

@@ -696,5 +696,14 @@
         }
       }
     }
+  },
+  "unsubscribe": {
+    "title": "Benachrichtigungen per E-Mail abbestellen",
+    "description": "Sie erhalten keine Benachrichtigungen dieses Arbeitsbereichs mehr per E-Mail. In der App sehen Sie sie weiterhin.",
+    "submit": "E-Mails abbestellen",
+    "submitting": "Wird abbestellt …",
+    "done": "Erledigt. Sie erhalten diese E-Mails nicht mehr. In den Einstellungen des Arbeitsbereichs können Sie sie wieder einschalten.",
+    "invalid": "Dieser Link ist ungültig oder abgelaufen. Sie können die E-Mails in den Einstellungen des Arbeitsbereichs abbestellen.",
+    "failed": "Das hat nicht geklappt. Bitte versuchen Sie es noch einmal."
   }
 }

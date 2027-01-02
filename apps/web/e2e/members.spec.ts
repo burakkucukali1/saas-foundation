@@ -335,7 +335,7 @@ test('bob, invited to North and given a role of its own, can do what the role al
   baseURL,
 }) => {
   // Three signed-in browsers, an email, and several waits for events (each well under 30 s).
-  test.setTimeout(120_000);
+  test.setTimeout(200_000);
   const origin = String(baseURL);
   const alice = await signedIn(browser, 'alice', `/t/${NORTH.slug}`);
   await expect(alice.getByTestId('tenant-name')).toHaveText(NORTH.name);
@@ -547,6 +547,41 @@ test('bob, invited to North and given a role of its own, can do what the role al
     }).toPass({ timeout: 10_000 });
     await bob.goto(ROLES);
     await expect(bob.getByTestId('tenant-roles')).toContainText(readers);
+
+    // He asked for the notifications by email. The role stops allowing him to read them, and with
+    // that the emails end: they do not start again once he may (docs/adr/0069).
+    const notesRole = `${north}/roles/${await roleIdOf(alice, notes)}`;
+    const allow = async (permission: string): Promise<void> => {
+      const saved = await alice.request.put(notesRole, {
+        headers: { origin, 'content-type': 'application/json' },
+        data: JSON.stringify({ names: named(notes), permissions: [permission] }),
+      });
+      expect(saved.status()).toBe(200);
+    };
+    await expect(async () => {
+      // Also when the try before stopped halfway.
+      await allow('notification.notifications.read');
+      const asked = await bob.request.put(`${north}/email-subscription`, {
+        headers: { origin, 'content-type': 'application/json' },
+        data: JSON.stringify({ locale: 'en' }),
+      });
+      expect(asked.status()).toBe(200);
+      await allow('entitlement.entitlements.read');
+      // The services learn it through the broker.
+      await expect(async () => {
+        await bob.goto(OVERVIEW);
+        await expect(bob.getByRole('heading', { name: 'Notifications' })).toHaveCount(0, {
+          timeout: 1_000,
+        });
+      }).toPass({ timeout: 10_000 });
+      await allow('notification.notifications.read');
+      await expect(async () => {
+        await bob.goto(`${OVERVIEW}/settings/general`);
+        await expect(
+          bob.getByTestId('email-subscription').locator('[data-subscribed]'),
+        ).toHaveAttribute('data-subscribed', 'false', { timeout: 1_000 });
+      }).toPass({ timeout: 5_000 });
+    }).toPass({ timeout: 40_000 });
 
     // The owner stays: her row offers nothing, and the server refuses it too.
     const me = alice.getByTestId('tenant-member').filter({ hasText: '(you)' });

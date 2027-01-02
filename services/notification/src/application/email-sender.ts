@@ -12,6 +12,11 @@ export interface EmailMessage {
    * once even when its first answer was lost.
    */
   readonly idempotencyKey: string;
+  /**
+   * Where a mail client's own "unsubscribe" posts to, with one click and no login (RFC 8058). Only for
+   * emails someone asked for; an email about an account or its security has none.
+   */
+  readonly unsubscribeUrl?: string;
 }
 
 /** Port for an email provider. Three implementations: Resend, SMTP and in memory (tests). */

@@ -18,6 +18,8 @@ export interface EmailDocument {
   readonly closing?: readonly string[] | undefined;
   /** Why the reader gets this email. */
   readonly footer: string;
+  /** A link after the footer, such as to get no more of these emails. */
+  readonly footerLink?: { readonly label: string; readonly url: string } | undefined;
 }
 
 export interface EmailBrand {
@@ -63,12 +65,13 @@ function darkStyles({ colorDark }: Tokens): string {
 }
 
 function renderText(document: EmailDocument, brand: EmailBrand): string {
-  const { action } = document;
+  const { action, footerLink } = document;
   return `${[
     ...document.paragraphs,
     ...(action === undefined ? [] : [`${action.label}: ${action.url}`]),
     ...(document.closing ?? []),
     `--\n${brand.productName}\n${document.footer}`,
+    ...(footerLink === undefined ? [] : [`${footerLink.label}: ${footerLink.url}`]),
   ].join('\n\n')}\n`;
 }
 
@@ -79,7 +82,11 @@ function renderHtml(document: EmailDocument, { productName, tokens }: EmailBrand
   const small = `font-size: ${px(text.xs.size)}; line-height: ${px(text.xs.lineHeight)}; color: ${color['muted-foreground']};`;
   const paragraph = (value: string): string =>
     `                <p class="email-text" style="${body}">${escapeHtml(value)}</p>`;
-  const { action } = document;
+  const { action, footerLink } = document;
+  const footerLinkHtml =
+    footerLink === undefined
+      ? ''
+      : `<br><a class="email-link" href="${escapeHtml(footerLink.url)}" style="color: ${color.primary};">${escapeHtml(footerLink.label)}</a>`;
   return [
     '<!doctype html>',
     `<html lang="${escapeHtml(document.locale)}">`,
@@ -117,7 +124,7 @@ function renderHtml(document: EmailDocument, { productName, tokens }: EmailBrand
     '              </td>',
     '            </tr>',
     '            <tr>',
-    `              <td class="email-muted" style="padding: 16px 8px 0; ${small}">${escapeHtml(document.footer)}</td>`,
+    `              <td class="email-muted" style="padding: 16px 8px 0; ${small}">${escapeHtml(document.footer)}${footerLinkHtml}</td>`,
     '            </tr>',
     '          </table>',
     '        </td>',

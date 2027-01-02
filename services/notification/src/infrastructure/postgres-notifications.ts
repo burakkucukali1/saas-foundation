@@ -10,6 +10,7 @@ import type {
   NotificationInbox,
   NotificationStore,
   StoredSubscription,
+  Subscriber,
 } from '../application/notifications.ts';
 import { LOCALES, type DeliveryOutcome, type Notification } from '../domain/notification.ts';
 
@@ -72,6 +73,10 @@ const subscriptionRow = z
   }));
 
 const SUBSCRIPTION_COLUMNS = 'subject, address, locale, tenant_name, subscribed_at';
+
+const subscriberRow = z
+  .object({ subject: z.string(), subscribed_at: z.date() })
+  .transform((row): Subscriber => ({ subject: row.subject, subscribedAt: row.subscribed_at }));
 
 const membershipRow = z.object({
   version: z.coerce.number().int().nonnegative(),
@@ -149,7 +154,38 @@ export function postgresNotificationInbox(
       await client.query(DROP_PENDING, [subject]);
       return true;
     },
+    async subscribers(subject) {
+      // No lock: two events of the tenant that both delete what they read must not hold it first.
+      const result = await client.query(
+        `SELECT subject, subscribed_at FROM email_subscriptions
+          WHERE $1::text IS NULL OR subject = $1 ORDER BY subject`,
+        [subject ?? null],
+      );
+      return result.rows.map((row) => subscriberRow.parse(row));
+    },
+    async removeSubscription({ subject, subscribedAt }) {
+      await client.query(LOCK_TIMEOUT);
+      const removed = await client.query(
+        'DELETE FROM email_subscriptions WHERE subject = $1 AND subscribed_at = $2',
+        [subject, subscribedAt],
+      );
+      if (removed.rowCount === 1) await client.query(DROP_PENDING, [subject]);
+    },
   };
+}
+
+/** Ends the subject's subscription and drops its emails not sent yet; false when there was none. */
+async function endSubscription(
+  client: Pick<pg.PoolClient, 'query'>,
+  subject: string,
+): Promise<boolean> {
+  await client.query(LOCK_TIMEOUT);
+  const removed = await client.query('DELETE FROM email_subscriptions WHERE subject = $1', [
+    subject,
+  ]);
+  // Emails already queued for the subscriber are not sent any more.
+  await client.query(DROP_PENDING, [subject]);
+  return removed.rowCount === 1;
 }
 
 export function postgresNotificationStore(pool: pg.Pool): NotificationStore {
@@ -213,15 +249,7 @@ export function postgresNotificationStore(pool: pg.Pool): NotificationStore {
       });
     },
     unsubscribe(tenantId, subject) {
-      return withTenantTransaction(pool, tenantId, async (client) => {
-        await client.query(LOCK_TIMEOUT);
-        const removed = await client.query('DELETE FROM email_subscriptions WHERE subject = $1', [
-          subject,
-        ]);
-        // Emails already queued for the subscriber are not sent any more.
-        await client.query(DROP_PENDING, [subject]);
-        return removed.rowCount === 1;
-      });
+      return withTenantTransaction(pool, tenantId, (client) => endSubscription(client, subject));
     },
   };
 }

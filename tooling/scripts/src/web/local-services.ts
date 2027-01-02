@@ -59,12 +59,16 @@ export const LOCAL_SERVICES: readonly LocalService[] = [
     name: 'notification',
     dir: 'services/notification',
     port: 'NOTIFICATION_PORT',
-    requires: ['NOTIFICATION_CLIENT_SECRET'],
+    requires: ['NOTIFICATION_CLIENT_SECRET', 'NOTIFIER_CLIENT_SECRET', 'UNSUBSCRIBE_SECRET'],
     env: ({ ports }, dotenv) => ({
       ...notificationEmailEnv(localEmailProvider(dotenv), ports),
       EMAIL_DISPATCH_INTERVAL_MS: '500',
       ACCOUNT_CHANGES_INTERVAL_MS: '1000',
       SERVICE_CLIENT_SECRET: dotenv['NOTIFICATION_CLIENT_SECRET'] ?? '',
+      // Asks the access service who may still read the notifications (docs/adr/0069).
+      NOTIFIER_CLIENT_SECRET: dotenv['NOTIFIER_CLIENT_SECRET'] ?? '',
+      UNSUBSCRIBE_SECRET: dotenv['UNSUBSCRIBE_SECRET'] ?? '',
+      WEB_APP_ORIGIN: `http://localhost:${String(ports.WEB_PORT)}`,
     }),
   },
   // With the fake payment provider, whose hosted pages it serves itself: no keys, no money, and

@@ -20,6 +20,9 @@ const HELLO: EmailMessage = {
   },
 };
 
+/** As long as a real one, so that a folded header would show. */
+const UNSUBSCRIBE_URL = `https://app.example.test/api/unsubscribe?token=${'x'.repeat(220)}`;
+
 let mailpit: TestMailpit | undefined;
 
 function catcher(): TestMailpit {
@@ -55,8 +58,14 @@ describe('smtpEmailSender', () => {
         },
         'de',
         'Nördlich GmbH',
+        'https://app.example.test/unsubscribe?token=fictional',
       );
-      await sender.send({ to: 'alice@example.test', content, idempotencyKey: 'test' });
+      await sender.send({
+        to: 'alice@example.test',
+        content,
+        idempotencyKey: 'test',
+        unsubscribeUrl: UNSUBSCRIBE_URL,
+      });
     } finally {
       sender.close();
     }
@@ -68,11 +77,30 @@ describe('smtpEmailSender', () => {
       to: ['alice@example.test'],
       // Non-ASCII text survives the way through SMTP.
       subject: 'Nördlich GmbH: Tarif auf standard geändert',
+      listUnsubscribe: { header: `<${UNSUBSCRIBE_URL}>`, post: 'List-Unsubscribe=One-Click' },
     });
     const sentence = 'Der Tarif von Nördlich GmbH wurde von free auf standard geändert.';
     expect(messages[0]?.text).toContain(sentence);
     expect(messages[0]?.html).toContain('<html lang="de">');
     expect(messages[0]?.html).toContain(sentence);
+  });
+
+  it('sends an email without a way to stop it without the headers for one', async () => {
+    await catcher().clear();
+    const sender = smtpEmailSender({
+      url: catcher().smtpUrl,
+      requireTls: false,
+      from: 'notifications@example.test',
+      brand: TEST_BRAND,
+    });
+    try {
+      await sender.send(HELLO);
+    } finally {
+      sender.close();
+    }
+    expect(await catcher().messages()).toMatchObject([
+      { subject: 'Hello', listUnsubscribe: { header: '', post: '' } },
+    ]);
   });
 
   it('refuses to send in clear text to a server without TLS when TLS is required', async () => {

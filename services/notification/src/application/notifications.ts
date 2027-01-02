@@ -13,11 +13,15 @@ import {
   type EmailQueue,
   type EmailSender,
 } from './email-sender.ts';
+import type { UnsubscribeClaim, UnsubscribeLinks } from './unsubscribe.ts';
 
 /** A subscription as the inbox keeps it: with the name its emails give the tenant. */
 export interface StoredSubscription extends EmailSubscription {
   readonly tenantName: string;
 }
+
+/** One subscription, told apart from a later one of the same person. */
+export type Subscriber = Pick<StoredSubscription, 'subject' | 'subscribedAt'>;
 
 /**
  * Port for what one event changes, inside the event's tenant transaction (the consumer's inbox
@@ -48,7 +52,23 @@ export interface NotificationInbox {
    * `version`, with the emails still waiting for it; true when there was one.
    */
   removeSubscriptionsBefore(subject: string, version: number): Promise<boolean>;
+  /** Who has a subscription, of everyone or of `subject` alone; holds nothing. */
+  subscribers(subject?: string): Promise<readonly Subscriber[]>;
+  /** Removes that subscription, with the emails still waiting for it; not one made since. */
+  removeSubscription(subscriber: Subscriber): Promise<void>;
 }
+
+/** What reading the notifications needs, and with it getting them by email. */
+export const NOTIFICATIONS_READ = 'notification.notifications.read';
+
+/**
+ * Port: the access service's answer to who of the tenant's `subjects` may read its notifications now
+ * (docs/adr/0069). Rejects when it gives none.
+ */
+export type ReadersAmong = (
+  tenantId: string,
+  subjects: readonly string[],
+) => Promise<ReadonlySet<string>>;
 
 /** Port for what users read and change over HTTP; every method is scoped to one tenant. */
 export interface NotificationStore {
@@ -122,6 +142,7 @@ export interface Caller {
 
 export interface NotificationDependencies {
   readonly store: NotificationStore;
+  readonly readersAmong: ReadersAmong;
   readonly clock: () => Date;
 }
 
@@ -139,6 +160,12 @@ export interface NotificationUseCases {
    * membership change (the member came back). A late event changes nothing.
    */
   memberRemoved(inbox: NotificationInbox, subject: string, version: number): Promise<void>;
+  /**
+   * What `subject` may do in the tenant changed, or, without one, what a role allows: whoever may no
+   * longer read the notifications gets no more emails of them. Asks for the state of now, so the order
+   * of the events does not matter.
+   */
+  accessChanged(inbox: NotificationInbox, tenantId: string, subject?: string): Promise<void>;
   recent(tenantId: string, limit: number): Promise<Notification[]>;
   subscription(tenantId: string, caller: Caller): Promise<StoredSubscription | undefined>;
   /**
@@ -155,6 +182,7 @@ export interface NotificationUseCases {
 
 export function notificationUseCases({
   store,
+  readersAmong,
   clock,
 }: NotificationDependencies): NotificationUseCases {
   return {
@@ -172,6 +200,17 @@ export function notificationUseCases({
     async memberRemoved(inbox, subject, version) {
       if (await inbox.recordMembership(subject, version, false)) {
         await inbox.removeSubscriptionsBefore(subject, version);
+      }
+    },
+    async accessChanged(inbox, tenantId, subject) {
+      const subscribers = await inbox.subscribers(subject);
+      if (subscribers.length === 0) return;
+      const readers = await readersAmong(
+        tenantId,
+        subscribers.map((each) => each.subject),
+      );
+      for (const each of subscribers) {
+        if (!readers.has(each.subject)) await inbox.removeSubscription(each);
       }
     },
     recent(tenantId, limit) {
@@ -207,13 +246,21 @@ export function dispatchDue(dependencies: {
   readonly queue: DeliveryQueue;
   readonly sender: EmailSender;
   readonly clock: () => Date;
+  readonly links: (claim: UnsubscribeClaim, sentFor: Date) => UnsubscribeLinks;
 }): Promise<DispatchReport> {
+  const { links, ...rest } = dependencies;
   return dispatchQueue({
-    ...dependencies,
-    message: (delivery) => ({
-      to: delivery.address,
-      content: renderEmail(delivery.notification, delivery.locale, delivery.tenantName),
-      idempotencyKey: `notification/${delivery.tenantId}/${delivery.notificationId}/${delivery.subject}`,
-    }),
+    ...rest,
+    message: (delivery) => {
+      const { notification, locale, tenantName } = delivery;
+      // By the notification's time, not the clock's: every attempt sends the same email.
+      const { page, oneClick } = links(delivery, notification.occurredAt);
+      return {
+        to: delivery.address,
+        content: renderEmail(notification, locale, tenantName, page),
+        idempotencyKey: `notification/${delivery.tenantId}/${delivery.notificationId}/${delivery.subject}`,
+        unsubscribeUrl: oneClick,
+      };
+    },
   });
 }

@@ -50,6 +50,11 @@ export interface AccessStore {
    */
   exclusively<T>(tenantId: string, work: (changes: AccessChanges) => Promise<T>): Promise<T>;
   grantsOf(tenantId: string, subject: string): Promise<SubjectGrants>;
+  /** The same for several subjects in one read; has an entry for each of them. */
+  grantsOfAll(
+    tenantId: string,
+    subjects: readonly string[],
+  ): Promise<ReadonlyMap<string, SubjectGrants>>;
   listRoles(tenantId: string): Promise<Role[]>;
   findRole(tenantId: string, roleId: string): Promise<Role | undefined>;
   /**
@@ -204,6 +209,15 @@ export interface AccessUseCases {
    * authenticated caller may ask, and only about itself; a stranger to the tenant gets none.
    */
   permissionsOf(caller: string, tenantId: string): Promise<readonly string[]>;
+  /**
+   * Those of `subjects` who may do `permission` tenant-wide. About others, so only for a service with
+   * its own identity: the presentation refuses every other caller (docs/adr/0069).
+   */
+  permittedSubjects(
+    tenantId: string,
+    permission: string,
+    subjects: readonly string[],
+  ): Promise<readonly string[]>;
   /** The tenant's roles, and every permission of the catalog (what a role may name). */
   listRoles(caller: string, tenantId: string): Promise<RoleList>;
   createRole(
@@ -345,6 +359,13 @@ export function accessUseCases(dependencies: AccessDependencies): AccessUseCases
 
     async permissionsOf(caller, tenantId) {
       return tenantPermissions(await grantsOf(tenantId, caller, store), catalog);
+    },
+
+    async permittedSubjects(tenantId, permission, subjects) {
+      const grants = await store.grantsOfAll(tenantId, [...new Set(subjects)]);
+      return [...grants]
+        .filter(([, each]) => decide(resolveGrants(each, catalog), { permission }, catalog))
+        .map(([subject]) => subject);
     },
 
     async listRoles(caller, tenantId) {

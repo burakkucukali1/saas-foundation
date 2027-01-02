@@ -8,6 +8,9 @@ import type { EmailProvider } from './infrastructure/email-provider.ts';
 /** Service name: database `<name>`, roles `<name>_migrator` and `<name>_app`, telemetry service name. */
 export const SERVICE_NAME = 'notification';
 
+/** This machine: the only place where the links in emails may do without TLS. */
+const LOOPBACK: ReadonlySet<string> = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 const postgresUrl = z.url({ protocol: /^postgres(ql)?$/ });
 
 /** Environment of the running service. Connection strings carry passwords: never log them. */
@@ -19,8 +22,8 @@ export const serviceConfig = z
     /** The app role (`<name>_app`): DML only. */
     DATABASE_URL: postgresUrl,
     /**
-     * The service's broker user (`<name>`, infra/rabbitmq): consumes the entitlement and tenancy
-     * services' events. The service starts and serves without the broker; the events wait in their
+     * The service's broker user (`<name>`, infra/rabbitmq): consumes the events of the
+     * entitlement, tenancy and access services. The service starts and serves without the broker; the events wait in their
      * queues until it is back.
      */
     RABBITMQ_URL: z.url({ protocol: /^amqps?$/ }),
@@ -41,6 +44,24 @@ export const serviceConfig = z
      * realm's users, so never log it.
      */
     SERVICE_CLIENT_SECRET: z.string().min(16),
+    /**
+     * The secret of the client `notifier-service`: with it the service asks the access service who may
+     * still read a tenant's notifications (docs/adr/0069). Not the client above, whose token could
+     * change users.
+     */
+    NOTIFIER_CLIENT_SECRET: z.string().min(16),
+    /**
+     * Signs the links that stop the emails (docs/adr/0069). A new value ends the links of the emails
+     * already sent.
+     */
+    UNSUBSCRIBE_SECRET: z.string().min(32),
+    /** The web app's origin, where those links lead; https outside this machine. */
+    WEB_APP_ORIGIN: z
+      .url({ protocol: /^https?$/ })
+      .refine((value) => new URL(value).origin === value, { error: 'must be an origin' })
+      .refine((value) => value.startsWith('https:') || LOOPBACK.has(new URL(value).hostname), {
+        error: 'must use https',
+      }),
     /**
      * Resend's API key: set, every email goes through Resend, and SMTP_URL is not used
      * (docs/adr/0048). A secret, from the generated .env or the deployment's secret store. Empty

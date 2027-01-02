@@ -86,6 +86,7 @@ Read in this order if you are new to the repository:
 | [0066](adr/0066-who-acted-in-plan-and-billing-events.md)                       | Plan and billing events name who acted; an invitation its role                        |
 | [0067](adr/0067-membership-in-every-decision-and-checks-with-their-write.md)   | No permission without a membership, and a change with its check in one transaction    |
 | [0068](adr/0068-only-the-measuring-service-records-usage.md)                   | Only the service that measures a meter records its usage                              |
+| [0069](adr/0069-unsubscribe-links-and-emails-that-end-with-the-permission.md)  | Unsubscribe links in notification emails, which also end with the permission          |
 
 ## History
 
