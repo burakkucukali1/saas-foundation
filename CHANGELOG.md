@@ -42,6 +42,8 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **Unsubscribe links, and notifications that end with the permission** (ADR 0069). Every notification email has a link and the headers for a mail client's one-click unsubscribe; whoever loses `notification.notifications.read` gets no more of them.
   - New required settings of the notification service: `NOTIFIER_CLIENT_SECRET` (new Keycloak client `notifier-service`), `UNSUBSCRIBE_SECRET` and `WEB_APP_ORIGIN`. Locally run `pnpm env:init` and `pnpm infra:up`.
   - Replace access, then the web app, then notification. Upgrading over all entries at once, keep the order at the top: notification then tries access's events again until access is replaced, for an hour at most, and the links in emails work once the web app is replaced.
+- **After a purchase the upgrade button goes by itself** within seconds of the provider's message, instead of up to five minutes.
+- **An email whose text changed between two attempts is sent** under a new idempotency key at Resend (ADR 0070), instead of being given up. Only for emails that may arrive twice.
 
 ## 1.0.0
 
@@ -68,7 +70,6 @@ Good to know:
 - A user's sessions can be ended only at Keycloak ([ADR 0009](docs/adr/0009-authentication.md)).
 - A member whose role loses the permission for notifications keeps getting the emails they asked for ([ADR 0021](docs/adr/0021-notifications.md)).
 - "Sent" means that the email provider took the email. A bounce afterwards is not known to the app, and operators have no view of failed emails.
-- The upgrade button can stay for five minutes after a purchase.
 - An error in the web app's outermost layout shows Next.js's plain page.
 - **Releases:** the release workflow has not run before; the tag `v1.0.0` is its first run. Images are not signed, and only CRITICAL vulnerabilities block a release ([ADR 0018](docs/adr/0018-releases-images-and-secret-sources.md)).
 

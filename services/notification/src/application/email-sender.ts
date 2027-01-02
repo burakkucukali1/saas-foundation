@@ -13,6 +13,11 @@ export interface EmailMessage {
    */
   readonly idempotencyKey: string;
   /**
+   * Getting it twice does no harm: it informs and holds nothing that is used up. Only then may an
+   * email whose text changed since its last attempt go out under a new key (docs/adr/0070).
+   */
+  readonly repeatable?: boolean;
+  /**
    * Where a mail client's own "unsubscribe" posts to, with one click and no login (RFC 8058). Only for
    * emails someone asked for; an email about an account or its security has none.
    */

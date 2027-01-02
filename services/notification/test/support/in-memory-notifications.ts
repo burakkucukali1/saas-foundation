@@ -227,6 +227,7 @@ export interface RecordedEmail {
   readonly text: string;
   readonly idempotencyKey: string;
   readonly unsubscribeUrl: string | undefined;
+  readonly repeatable: boolean | undefined;
 }
 
 /** An email channel that keeps what it was given; `fail` makes the next sends throw. */
@@ -240,7 +241,7 @@ export function recordingSender(): EmailSender & {
     sent: [],
     keys: [],
     fail: undefined,
-    send({ to, content, idempotencyKey, unsubscribeUrl }) {
+    send({ to, content, idempotencyKey, unsubscribeUrl, repeatable }) {
       sender.keys.push(idempotencyKey);
       if (sender.fail !== undefined) return Promise.reject(sender.fail);
       sender.sent.push({
@@ -249,6 +250,7 @@ export function recordingSender(): EmailSender & {
         text: textOf(content),
         idempotencyKey,
         unsubscribeUrl,
+        repeatable,
       });
       return Promise.resolve();
     },

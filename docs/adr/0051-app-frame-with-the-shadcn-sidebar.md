@@ -56,7 +56,7 @@ Rejected:
 - A new page needs a line in `lib/navigation.ts` and its words in every message file.
 - A new locale needs a flag in `LOCALE_FLAGS`; the types refuse one without.
 - Every full page load makes one more call to Keycloak, and the browser asks for the upgrade at most every five minutes per tenant until the page is loaded in full again.
-- After a purchase the upgrade button can stay for up to five minutes, when the browser is back before the provider's webhook. Checkout refuses a second subscription.
+- After a purchase the browser can be back before the provider's webhook. Since Stage 72 the tab remembers in its session storage that it left for the checkout, and asks for the upgrade every three seconds for up to a minute after the return, until the offer is gone. In another tab, without session storage, or when the webhook takes longer than that minute, the button can stay for up to five minutes. Checkout refuses a second subscription.
 - The page stops waiting for the name after two seconds, but the call to Keycloak runs on, up to its own limit of ten. Accepted: the profile page shares the answer.
 - The new pages have no loading screen: the server sends them whole, as every page here (ADR 0050).
 - The sidebar's content renders twice while the phone's sheet is open, so it may hold no fixed ids.

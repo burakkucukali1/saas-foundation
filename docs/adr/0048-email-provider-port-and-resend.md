@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-30
-- Amended by: docs/adr/0050 (the notification service asks Keycloak for the password email, within limits), docs/adr/0053 (the security emails are sent for the changes Keycloak records), docs/adr/0056 (Turkish), [0069](0069-unsubscribe-links-and-emails-that-end-with-the-permission.md) (unsubscribe headers)
+- Amended by: docs/adr/0050 (the notification service asks Keycloak for the password email, within limits), docs/adr/0053 (the security emails are sent for the changes Keycloak records), docs/adr/0056 (Turkish), [0069](0069-unsubscribe-links-and-emails-that-end-with-the-permission.md) (unsubscribe headers), [0070](0070-send-changed-emails-under-a-new-key.md) (a conflict over changed content)
 - Amends: [0021](0021-notifications.md) (HTML emails, permanent errors), [0026](0026-keycloak-login-theme.md) (an email theme beside the login theme), [0035](0035-invite-members-by-email.md) (the state of an invitation email is recorded, and it is tried up to three times), [0039](0039-self-service-tenants.md) (the welcome email is queued)
 
 ## Context
@@ -18,11 +18,11 @@ Two emails carry a secret link:
 
 ## Decision
 
-- **The port** is `EmailSender` in the service's application layer: `send({ to, content, idempotencyKey })`. `content` is structured text, so an adapter only chooses the transport. A failure is an `EmailSendError` with a code, `retryable`, and the provider's wait if it names one. It never carries the provider's message, which can quote an address.
+- **The port** is `EmailSender` in the service's application layer: `send({ to, content, idempotencyKey })`, with two optional fields since 0069 and 0070. `content` is structured text, so an adapter only chooses the transport. A failure is an `EmailSendError` with a code, `retryable`, and the provider's wait if it names one. It never carries the provider's message, which can quote an address.
 - **Two adapters**, `resendEmailSender` and `smtpEmailSender`. As with billing (ADR 0037), another provider is a new adapter and one case in `createEmailSender`.
 - **One choice.** `emailProvider(config)` picks Resend when `RESEND_API_KEY` is set, and SMTP otherwise. Locally `localEmailProvider` in `tooling/scripts` decides from `.env` for the notification service and Keycloak together. `pnpm web:e2e` always uses Mailpit.
 - **Resend over its HTTP API with `fetch`.** The service needs one request, so no SDK is added. Each email has an idempotency key, hashed because it is made from ids. Resend keeps it for 24 hours, so a retry after a lost answer does not send twice.
-- **Retryable or permanent.** Permanent: the provider refused this email (Resend 400 and 422, and 409 unless the conflict passes by itself; SMTP 5xx). Retryable: rate limits, outages, timeouts, and errors of our own configuration (a wrong key or domain, a refused login, no TLS), which are not the email's fault. The five attempts take about eight minutes, so a longer outage or misconfiguration still ends in `failed`.
+- **Retryable or permanent.** Permanent: the provider refused this email (Resend 400 and 422, and 409 unless the conflict passes by itself or 0070 applies; SMTP 5xx). Retryable: rate limits, outages, timeouts, and errors of our own configuration (a wrong key or domain, a refused login, no TLS), which are not the email's fault. The five attempts take about eight minutes, so a longer outage or misconfiguration still ends in `failed`.
 - **States.** `queued` (`pending` for notifications), `sent` and `failed`, with the reason `permanent` or `exhausted`. A failed row is the dead letter: it is kept with its error kind, and never retried by itself. Waits start at 30 seconds and double, up to one hour, or longer if the provider asks, within that hour. After five attempts it is given up.
 - **System emails** (`welcome`, `two-factor-enabled`, `two-factor-disabled`, `recovery-codes-regenerated`) are queued in the new table `system_emails`. The address and the facts are deleted once the email is sent.
 - **The invitation** is still sent while the caller waits. It is tried up to three times, and no try starts later than ten seconds after the first. One try takes at most 20 seconds, so the tenancy service (35 seconds) and the web app (45 and 60 seconds) outwait it. `system_emails` records its state only: no address, no link. When they fail, the invitation is withdrawn and the inviter is told (ADR 0035).

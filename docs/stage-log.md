@@ -3611,3 +3611,31 @@ Notification emails could only be stopped after signing in, and whoever lost the
 - That the DKIM signature covers the two headers needs a real sending domain: unverified.
 - `/api/unsubscribe` has no rate limit of its own.
 - People who lost the permission before this stage keep the emails until the next access event about them.
+
+## Stage 72: the upgrade button after a purchase, and emails whose text changed (2027-01-02)
+
+**What changed**
+
+- Back from the payment page, the sidebar asks for the upgrade offer every three seconds for up to a minute, until it is gone. Otherwise its answer is kept for five minutes, as before.
+- A queued email that Resend refuses because its text changed since the last attempt is sent once more at once, under a key made from the new text.
+
+**Decisions** ([ADR 0070](adr/0070-send-changed-emails-under-a-new-key.md), and a note in [0051](adr/0051-app-frame-with-the-shadcn-sidebar.md))
+
+- The tab remembers in its session storage that it left for the checkout. No new setting, no message from the server.
+- Only emails that inform may go out again. An invitation holds a secret link and is given up, as before.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration` and `pnpm web:e2e` (96 tests): green after the fixes from the reviews.
+- One of two integration runs failed once in `access` (`membership-consumer.test.ts`): a connection to the test's own RabbitMQ timed out after 10 seconds while several suites started containers. This stage does not touch that code, and the next full run was green.
+- Each rule was broken on purpose (who is marked as repeatable, the mark itself, the order of the keys, the key made from the text, asking again only after a checkout, the minute): tests failed every time.
+- `pnpm resend:check` has a case for the changed text. It was not run: it needs the key of a real account.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: the check against the real Resend expected the old behaviour; no test said which emails are marked, nor that the offer is not asked for again without a checkout; the longest time of one send was not written down.
+
+**Deferred**
+
+- In another tab, or when the provider's message takes longer than a minute, the button still stays for up to five minutes.

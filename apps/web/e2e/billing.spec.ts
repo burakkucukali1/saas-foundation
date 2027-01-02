@@ -91,8 +91,21 @@ test('alice buys the team plan on the provider’s page, and the member limit ri
     await page.getByRole('button', { name: 'Buy Team' }).click();
     await expect(page.getByRole('heading', { name: 'Team' })).toBeVisible();
     await expect(page.getByText('19.00 EUR a month')).toBeVisible();
+    // The browser is back before the webhook: the first answer still offers the upgrade. The button
+    // goes by itself soon after, without a reload (docs/adr/0051).
+    let answers = 0;
+    const offers = /\/billing\/upgrade$/;
+    await page.route(offers, async (route) => {
+      answers += 1;
+      if (answers === 1) await route.fulfill({ json: { available: true } });
+      else await route.continue();
+    });
     await page.getByRole('button', { name: 'Pay' }).click();
     await expect(page).toHaveURL(BILLING_PAGE);
+    await expect(upgrade).toBeVisible();
+    await expect(upgrade).toHaveCount(0, { timeout: 30_000 });
+    expect(answers).toBeGreaterThan(1);
+    await page.unroute(offers);
 
     // Webhook, billing's outbox, the broker, the entitlement service: the plan and its limit.
     await expectPlan(page, 'Team');

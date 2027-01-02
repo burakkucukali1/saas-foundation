@@ -331,6 +331,7 @@ describe('dispatchDue', () => {
       { to: 'alice@example.test', subject: 'North: plan changed to standard' },
       { to: 'bob@example.test', subject: 'Nord: Tarif auf standard geändert' },
     ]);
+    expect(sender.sent.map((each) => each.repeatable)).toEqual([true, true]);
     expect(deliveries.map((d) => [d.status, d.attempts, d.sentAt])).toEqual([
       ['sent', 1, START],
       ['sent', 1, START],

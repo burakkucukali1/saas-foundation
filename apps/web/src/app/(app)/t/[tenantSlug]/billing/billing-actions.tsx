@@ -6,6 +6,7 @@ import { ApiError, apiPath, createApiClient } from '@workspace/web-core';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import type { ReactNode } from 'react';
+import { tabCheckoutReturn } from '../../../../../lib/checkout-return.ts';
 import { hostedPageSchema, type HostedPageRequest } from '../../../../../lib/tenant-schemas.ts';
 import { settingsHref } from '../../../../../lib/settings.ts';
 import { useToasts } from '../../../../_shell/use-toasts.ts';
@@ -41,6 +42,7 @@ export function BillingActions({
         { body: request, schema: hostedPageSchema },
       );
       if (page === undefined) throw new ApiError(502);
+      if (request.page === 'checkout') tabCheckoutReturn.leave(tenantSlug);
       window.location.assign(page.url);
     },
     onError: (error) => {

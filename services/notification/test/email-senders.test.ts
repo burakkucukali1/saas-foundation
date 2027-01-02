@@ -125,6 +125,66 @@ describe('the Resend adapter', () => {
     });
   });
 
+  it('sends an email whose text changed under a key of the new text, if it may arrive twice', async () => {
+    // As Resend: a key stands for the first content it came with.
+    const taken = new Map<string, string>();
+    const provider = resend((init) => {
+      const key = new Headers(init?.headers).get('idempotency-key') ?? '';
+      const body = typeof init?.body === 'string' ? init.body : '';
+      if (taken.has(key) && taken.get(key) !== body) {
+        return refusal(409, 'invalid_idempotent_request')();
+      }
+      taken.set(key, body);
+      return Response.json({ id: 'fictional' });
+    });
+    const changed = { ...message, content: { ...message.content, paragraphs: ['A new text.'] } };
+    await provider.sender.send({ ...message, repeatable: true });
+    expect(taken.size).toBe(1);
+    await provider.sender.send({ ...changed, repeatable: true });
+    expect(taken.size).toBe(2);
+    // Another attempt of the new text is the same email for Resend: nothing is sent a third time.
+    await provider.sender.send({ ...changed, repeatable: true });
+    expect(taken.size).toBe(2);
+    // An email that holds a secret link, such as an invitation, is given up as before.
+    await expect(provider.sender.send(changed)).rejects.toMatchObject({
+      code: '409 invalid_idempotent_request',
+      retryable: false,
+    });
+    expect(taken.size).toBe(2);
+  });
+
+  it('tries a new key once, and for no other refusal', async () => {
+    const conflict = resend(refusal(409, 'invalid_idempotent_request'));
+    await expect(conflict.sender.send({ ...message, repeatable: true })).rejects.toMatchObject({
+      retryable: false,
+    });
+    expect(conflict.calls).toHaveLength(2);
+    // The email's own key first: a new key for every text would send each retried email twice.
+    const keyOf = ({ init }: Call) => new Headers(init.headers).get('idempotency-key');
+    const plain = resend(() => Response.json({ id: 'fictional' }));
+    await plain.sender.send(message);
+    expect(conflict.calls.map(keyOf)[0]).toBe(plain.calls.map(keyOf)[0]);
+    expect(conflict.calls.map(keyOf)[1]).not.toBe(plain.calls.map(keyOf)[0]);
+    for (const name of ['concurrent_idempotent_requests', 'resource_locked']) {
+      const other = resend(refusal(409, name));
+      await expect(other.sender.send({ ...message, repeatable: true })).rejects.toThrow();
+      expect(other.calls).toHaveLength(1);
+    }
+  });
+
+  it('says how the second send failed, so that the email is tried again later', async () => {
+    const answers = [
+      refusal(409, 'invalid_idempotent_request'),
+      refusal(429, 'rate_limit_exceeded', { 'retry-after': '7' }),
+    ];
+    const { sender } = resend(() => answers.shift()?.() ?? Response.json({ id: 'fictional' }));
+    await expect(sender.send({ ...message, repeatable: true })).rejects.toMatchObject({
+      code: '429 rate_limit_exceeded',
+      retryable: true,
+      retryAfterMs: 7000,
+    });
+  });
+
   it('keeps the pause Resend asks for, and waits an hour for a used-up quota', async () => {
     await expect(
       resend(refusal(429, 'rate_limit_exceeded', { 'retry-after': '7' })).sender.send(message),

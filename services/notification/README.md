@@ -31,7 +31,7 @@ The notification service tells a tenant's members what concerns the whole tenant
   - each one in its own transaction, locked while it is sent, so replicas never send it twice at once;
   - a failed one is tried again after 30 s, then twice as long each time, or later if the provider asks;
   - after 5 attempts (`exhausted`), or at once when the provider refuses the email (`permanent`), it is `failed`, and it is kept with its error kind.
-- Delivery is at least once. Resend drops a repeated email by its idempotency key; SMTP cannot.
+- Delivery is at least once. Resend drops a repeated email by its idempotency key, unless its text changed since (docs/adr/0070); SMTP cannot.
 - Logs carry counts and error kinds only, never an address or an email's text.
 - Locally the mail server is Mailpit (`infra/compose.yaml`); open its UI to read the emails.
 
