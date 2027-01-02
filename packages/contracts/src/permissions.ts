@@ -26,7 +26,7 @@ export const PERMISSIONS = {
   // sample:end
   // entitlement:begin
   'entitlement.entitlements.read': "See the tenant's plan, features, limits and usage",
-  'entitlement.usage.record': "Record usage against the tenant's limits",
+  // Removed: entitlement.usage.record. Only the service that measures it records usage (docs/adr/0068).
   // entitlement:end
   // audit:begin
   'audit.records.read': "See the tenant's audit records",

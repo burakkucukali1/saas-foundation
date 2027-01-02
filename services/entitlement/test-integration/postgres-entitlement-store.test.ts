@@ -48,9 +48,11 @@ function migrator(): pg.Pool {
   return migratorPool;
 }
 
-// Fictional tenants.
+/** The service that measures `api-calls` (the catalog's example). */
+const GATEWAY = 'gateway';
 /** What a change made with src/cli.ts names. */
 const COMMAND_LINE = { kind: 'operator', operator: 'entitlement-cli' };
+// Fictional tenants.
 const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
 const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
 const NOW = new Date('2026-12-15T10:00:00.000Z');
@@ -161,10 +163,10 @@ describe('postgresEntitlementStore', () => {
   });
 
   it('records usage with its event in one transaction, and nothing for a refusal', async () => {
-    await useCases().recordUsage(TENANT_A, 'api-calls', 1000, 'req-1');
-    await expect(useCases().recordUsage(TENANT_A, 'api-calls', 1, 'req-2')).rejects.toThrow(
-      LimitExceededError,
-    );
+    await useCases().recordUsage(TENANT_A, 'api-calls', 1000, GATEWAY, 'req-1');
+    await expect(
+      useCases().recordUsage(TENANT_A, 'api-calls', 1, GATEWAY, 'req-2'),
+    ).rejects.toThrow(LimitExceededError);
     expect((await useCases().getEntitlements(TENANT_A)).meters[1]?.used).toBe(1000);
     expect(await outbox()).toEqual([
       {
@@ -178,7 +180,7 @@ describe('postgresEntitlementStore', () => {
   it('never grants past the limit, however many recordings run at once', async () => {
     const results = await Promise.allSettled(
       Array.from({ length: 20 }, (_, index) =>
-        useCases().recordUsage(TENANT_A, 'api-calls', 100, `req-${String(index)}`),
+        useCases().recordUsage(TENANT_A, 'api-calls', 100, GATEWAY, `req-${String(index)}`),
       ),
     );
     expect(results.filter(({ status }) => status === 'fulfilled')).toHaveLength(10);
@@ -190,8 +192,8 @@ describe('postgresEntitlementStore', () => {
   });
 
   it('keeps counters of tenants apart', async () => {
-    await useCases().recordUsage(TENANT_A, 'api-calls', 1000, 'req-1');
-    expect(await useCases().recordUsage(TENANT_B, 'api-calls', 7, 'req-2')).toMatchObject({
+    await useCases().recordUsage(TENANT_A, 'api-calls', 1000, GATEWAY, 'req-1');
+    expect(await useCases().recordUsage(TENANT_B, 'api-calls', 7, GATEWAY, 'req-2')).toMatchObject({
       used: 7,
     });
   });
@@ -205,7 +207,9 @@ describe('postgresEntitlementStore', () => {
     expect(await useCases().assignPlan(TENANT_A, 'standard', 'op-2')).toMatchObject({
       changed: false,
     });
-    expect(await useCases().recordUsage(TENANT_A, 'api-calls', 5000, 'req-1')).toMatchObject({
+    expect(
+      await useCases().recordUsage(TENANT_A, 'api-calls', 5000, GATEWAY, 'req-1'),
+    ).toMatchObject({
       limit: 100_000,
     });
     expect(await outbox()).toEqual([
@@ -249,7 +253,7 @@ describe('postgresEntitlementStore', () => {
         'SELECT plan_key FROM tenant_entitlements WHERE tenant_id = $1 FOR NO KEY UPDATE',
         [TENANT_A],
       );
-      const recording = useCases().recordUsage(TENANT_A, 'api-calls', 5000, 'req-1');
+      const recording = useCases().recordUsage(TENANT_A, 'api-calls', 5000, GATEWAY, 'req-1');
       // Without the share lock it would read the committed plan (enterprise) and finish now.
       await untilBlockedBy(migrator(), await backendPid(operator), recording);
       await operator.query(
@@ -266,7 +270,7 @@ describe('postgresEntitlementStore', () => {
 
   it('makes a plan change wait for a recording in progress, and see its usage', async () => {
     await useCases().assignPlan(TENANT_A, 'enterprise', 'op-1');
-    await useCases().recordUsage(TENANT_A, 'api-calls', 1, 'req-0');
+    await useCases().recordUsage(TENANT_A, 'api-calls', 1, GATEWAY, 'req-0');
     await migrator().query('TRUNCATE outbox');
     // Another recording of the same counter holds its row, so the recording below stops there,
     // after it has read the plan (enterprise) under its share lock.
@@ -278,7 +282,7 @@ describe('postgresEntitlementStore', () => {
         "SELECT used FROM usage_counters WHERE tenant_id = $1 AND meter = 'api-calls' FOR UPDATE",
         [TENANT_A],
       );
-      const recording = useCases().recordUsage(TENANT_A, 'api-calls', 4999, 'req-1');
+      const recording = useCases().recordUsage(TENANT_A, 'api-calls', 4999, GATEWAY, 'req-1');
       const recorder = await untilBlockedBy(migrator(), await backendPid(other), recording);
       const downgrade = useCases().assignPlan(TENANT_A, 'free', 'op-2');
       // Without the share lock the downgrade would commit now, and the recording then grant 4999
@@ -304,7 +308,7 @@ describe('postgresEntitlementStore', () => {
 
   it('publishes limit.reached for usage a downgrade leaves at its new limit', async () => {
     await useCases().assignPlan(TENANT_A, 'standard', 'op-1');
-    await useCases().recordUsage(TENANT_A, 'api-calls', 2000, 'req-1');
+    await useCases().recordUsage(TENANT_A, 'api-calls', 2000, GATEWAY, 'req-1');
     await member(TENANT_A, 'user-a', 1, true);
     await migrator().query('TRUNCATE outbox');
     await useCases().assignPlan(TENANT_A, 'free', 'op-2');

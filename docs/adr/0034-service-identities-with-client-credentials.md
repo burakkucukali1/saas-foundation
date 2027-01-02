@@ -3,7 +3,7 @@
 - Status: Accepted
 - Date: 2026-12-28
 - Amends: docs/adr/0031 (who may reserve a member's removal), docs/adr/0024 (removing a member needs only `tenancy.members.manage`), docs/adr/0013 (a second kind of caller, checked in presentation)
-- Amended by: docs/adr/0035 (tenancy's token also reaches the notification service), docs/adr/0038 (a second client, `operator-service`, for the operator's actions), docs/adr/0050 (a third client, `notification-service`, for Keycloak's admin API only), docs/adr/0052 (a fourth client, `directory-service`, for reading the names of members only), docs/adr/0053 (`notification-service` may also read events)
+- Amended by: docs/adr/0035 (tenancy's token also reaches the notification service), docs/adr/0038 (a second client, `operator-service`, for the operator's actions), docs/adr/0050 (a third client, `notification-service`, for Keycloak's admin API only), docs/adr/0052 (a fourth client, `directory-service`, for reading the names of members only), docs/adr/0053 (`notification-service` may also read events), [0068](0068-only-the-measuring-service-records-usage.md) (a service-only operation in entitlement)
 
 ## Context
 
@@ -92,7 +92,7 @@ Recommended over:
   `tooling/scripts/src/web/local-services.ts`.
 - Other services that act on their own behalf still have no client: the notification dispatcher
   (docs/adr/0021) and usage recording (docs/adr/0019). They are deferred, because each needs its
-  own endpoint and rule.
+  own endpoint and rule. (Usage recording has its rule since 0068; a product adds the client.)
 - A copied product has to run `pnpm env:init` and `pnpm infra:up` once after pulling this change.
   Tenancy refuses to start without `SERVICE_CLIENT_SECRET`.
 - Verified by:

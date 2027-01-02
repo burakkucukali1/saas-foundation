@@ -302,13 +302,12 @@
     "/tenants/{tenantId}/usage/{meter}": {
       "post": {
         "operationId": "recordUsage",
-        "summary": "Record usage of a monthly meter, if the plan's limit allows all of it",
+        "summary": "Record usage of a monthly meter, if the plan's limit allows all of it (only the own token of the service that measures the meter)",
         "security": [
           {
             "bearer": []
           }
         ],
-        "x-permission": "entitlement.usage.record",
         "parameters": [
           {
             "name": "tenantId",
@@ -467,16 +466,6 @@
           },
           "500": {
             "description": "Internal Server Error",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Service Unavailable",
             "content": {
               "application/problem+json": {
                 "schema": {

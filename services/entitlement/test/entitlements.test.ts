@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   entitlementUseCases,
   LimitExceededError,
+  NotTheRecorderError,
   MeterNotRecordableError,
   UnknownFeatureError,
   UnknownMeterError,
@@ -12,6 +13,8 @@ import { inMemoryEntitlements } from './support/in-memory-entitlement-store.ts';
 
 // Fictional tenants and users.
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
+/** The service that measures `api-calls` (the catalog's example). */
+const GATEWAY = 'gateway';
 const COMMAND_LINE = { kind: 'operator', operator: 'entitlement-cli' };
 const NOW = new Date('2026-12-15T10:00:00.000Z');
 
@@ -52,12 +55,14 @@ describe('entitlements of a tenant', () => {
 describe('recording usage', () => {
   it('counts up to the limit, publishes limit.reached once, then refuses', async () => {
     const { entitlements, memory } = setup();
-    expect(await entitlements.recordUsage(TENANT, 'api-calls', 999, 'req-1')).toMatchObject({
+    expect(
+      await entitlements.recordUsage(TENANT, 'api-calls', 999, GATEWAY, 'req-1'),
+    ).toMatchObject({
       used: 999,
       limit: 1000,
     });
     expect(memory.events).toEqual([]);
-    expect(await entitlements.recordUsage(TENANT, 'api-calls', 1, 'req-2')).toMatchObject({
+    expect(await entitlements.recordUsage(TENANT, 'api-calls', 1, GATEWAY, 'req-2')).toMatchObject({
       used: 1000,
     });
     expect(memory.events).toEqual([
@@ -71,19 +76,28 @@ describe('recording usage', () => {
         },
       },
     ]);
-    const refused = entitlements.recordUsage(TENANT, 'api-calls', 1, 'req-3');
+    const refused = entitlements.recordUsage(TENANT, 'api-calls', 1, GATEWAY, 'req-3');
     await expect(refused).rejects.toThrow(LimitExceededError);
     await expect(refused).rejects.toMatchObject({ meter: 'api-calls', limit: 1000, used: 1000 });
     expect(memory.events).toHaveLength(1);
     expect((await entitlements.getEntitlements(TENANT)).meters[1]?.used).toBe(1000);
   });
 
+  it('refuses a service that does not measure the meter, and records nothing', async () => {
+    const { entitlements, memory } = setup();
+    await expect(
+      entitlements.recordUsage(TENANT, 'api-calls', 1, 'billing', 'req-1'),
+    ).rejects.toThrow(NotTheRecorderError);
+    expect(memory.tenant(TENANT).counters.size).toBe(0);
+    expect(memory.events).toEqual([]);
+  });
+
   it('starts counting again in the next month', async () => {
     let now = new Date('2026-12-31T23:59:00.000Z');
     const { entitlements } = setup(() => now);
-    await entitlements.recordUsage(TENANT, 'api-calls', 1000, 'req-1');
+    await entitlements.recordUsage(TENANT, 'api-calls', 1000, GATEWAY, 'req-1');
     now = new Date('2027-01-01T00:00:00.000Z');
-    expect(await entitlements.recordUsage(TENANT, 'api-calls', 5, 'req-2')).toMatchObject({
+    expect(await entitlements.recordUsage(TENANT, 'api-calls', 5, GATEWAY, 'req-2')).toMatchObject({
       used: 5,
       periodStart: '2027-01-01',
     });
@@ -92,17 +106,19 @@ describe('recording usage', () => {
   it('keeps tenants apart', async () => {
     const { entitlements } = setup();
     const other = '0b0b0b0b-0000-4000-8000-00000000000b';
-    await entitlements.recordUsage(TENANT, 'api-calls', 1000, 'req-1');
-    expect(await entitlements.recordUsage(other, 'api-calls', 1, 'req-2')).toMatchObject({
+    await entitlements.recordUsage(TENANT, 'api-calls', 1000, GATEWAY, 'req-1');
+    expect(await entitlements.recordUsage(other, 'api-calls', 1, GATEWAY, 'req-2')).toMatchObject({
       used: 1,
     });
   });
 
   it('allows more on a larger plan, and anything on an unlimited one', async () => {
     const { entitlements } = setup();
-    await entitlements.recordUsage(TENANT, 'api-calls', 1000, 'req-1');
+    await entitlements.recordUsage(TENANT, 'api-calls', 1000, GATEWAY, 'req-1');
     await entitlements.assignPlan(TENANT, 'enterprise', 'op-1');
-    expect(await entitlements.recordUsage(TENANT, 'api-calls', 1_000_000, 'req-2')).toMatchObject({
+    expect(
+      await entitlements.recordUsage(TENANT, 'api-calls', 1_000_000, GATEWAY, 'req-2'),
+    ).toMatchObject({
       used: 1_001_000,
       limit: null,
     });
@@ -110,10 +126,10 @@ describe('recording usage', () => {
 
   it('refuses unknown meters and gauges, which count by themselves', async () => {
     const { entitlements } = setup();
-    await expect(entitlements.recordUsage(TENANT, 'storage', 1, 'req-1')).rejects.toThrow(
+    await expect(entitlements.recordUsage(TENANT, 'storage', 1, GATEWAY, 'req-1')).rejects.toThrow(
       UnknownMeterError,
     );
-    await expect(entitlements.recordUsage(TENANT, 'members', 1, 'req-1')).rejects.toThrow(
+    await expect(entitlements.recordUsage(TENANT, 'members', 1, GATEWAY, 'req-1')).rejects.toThrow(
       MeterNotRecordableError,
     );
   });
@@ -177,7 +193,7 @@ describe('assigning a plan', () => {
     for (const subject of ['user-a', 'user-b', 'user-c', 'user-d', 'user-e']) {
       await memberships.memberAdded(writer, { subject, version: 1 }, `evt-${subject}`);
     }
-    await entitlements.recordUsage(TENANT, 'api-calls', 400, 'req-1');
+    await entitlements.recordUsage(TENANT, 'api-calls', 400, GATEWAY, 'req-1');
     memory.events.length = 0;
     await entitlements.assignPlan(TENANT, 'free', 'op-2');
     // 5 members against a limit of 3; 400 api-calls stay below 1000.
@@ -217,7 +233,7 @@ describe('assigning a plan', () => {
     // A further change between plans the usage was over already reports nothing again.
     memory.tenant(TENANT).planKey = 'free';
     memory.events.length = 0;
-    await entitlements.recordUsage(TENANT, 'api-calls', 1000, 'req-1');
+    await entitlements.recordUsage(TENANT, 'api-calls', 1000, GATEWAY, 'req-1');
     memory.events.length = 0;
     await entitlements.assignPlan(TENANT, 'standard', 'op-5');
     await entitlements.assignPlan(TENANT, 'free', 'op-6');
@@ -232,7 +248,7 @@ describe('assigning a plan', () => {
   it('reports a counter a downgrade leaves at its limit with its period, and nothing on an upgrade', async () => {
     const { entitlements, memory } = setup();
     await entitlements.assignPlan(TENANT, 'standard', 'op-1');
-    await entitlements.recordUsage(TENANT, 'api-calls', 1000, 'req-1');
+    await entitlements.recordUsage(TENANT, 'api-calls', 1000, GATEWAY, 'req-1');
     memory.events.length = 0;
     await entitlements.assignPlan(TENANT, 'free', 'op-2');
     expect(memory.events.at(-1)?.event.payload).toEqual({

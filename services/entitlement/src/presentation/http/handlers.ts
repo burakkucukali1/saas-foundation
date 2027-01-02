@@ -1,11 +1,13 @@
 // Presentation layer: translates HTTP to use cases and back. registerOperations has already parsed
 // params, query and body with the schemas in operations.ts, the same ones openapi.json publishes.
 import { randomUUID } from 'node:crypto';
+import { callingService, principalOf } from '@workspace/auth';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import {
   LimitExceededError,
   MeterNotRecordableError,
+  NotTheRecorderError,
   UnknownFeatureError,
   UnknownMeterError,
   type Entitlements,
@@ -13,7 +15,12 @@ import {
   type MeterUsage,
 } from '../../application/entitlements.ts';
 import { UsageRuleError } from '../../domain/usage.ts';
-import type { entitlementOperations, entitlementsSchema, meterUsageSchema } from './operations.ts';
+import type {
+  entitlementOperations,
+  entitlementsSchema,
+  meterUsageSchema,
+  serviceOperations,
+} from './operations.ts';
 
 function toJson(usage: MeterUsage): z.input<typeof meterUsageSchema> {
   return {
@@ -33,6 +40,7 @@ function toHttpProblem(error: unknown): unknown {
   if (error instanceof MeterNotRecordableError || error instanceof UsageRuleError) {
     return new HttpProblem(422, { detail: error.message });
   }
+  if (error instanceof NotTheRecorderError) return new HttpProblem(403);
   if (error instanceof LimitExceededError) return new HttpProblem(409, { detail: error.message });
   return error;
 }
@@ -65,9 +73,18 @@ export function entitlementHandlers(
         });
       response.json({ feature: params.feature, enabled });
     },
+  };
+}
+
+export function serviceHandlers(
+  entitlements: EntitlementUseCases,
+): OperationHandlers<typeof serviceOperations> {
+  return {
     recordUsage: async ({ params, body }, _request, response) => {
+      const service = callingService(principalOf(response));
+      if (service === undefined) throw new HttpProblem(403);
       const usage = await entitlements
-        .recordUsage(params.tenantId, params.meter, body.quantity, correlationId())
+        .recordUsage(params.tenantId, params.meter, body.quantity, service, correlationId())
         .catch((error: unknown) => {
           throw toHttpProblem(error);
         });

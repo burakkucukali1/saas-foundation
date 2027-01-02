@@ -665,12 +665,6 @@
             "label": "Tarif und Nutzung ansehen",
             "description": "Den Tarif des Arbeitsbereichs, seine Funktionen, Grenzen und die Nutzung ansehen."
           }
-        },
-        "usage": {
-          "record": {
-            "label": "Nutzung erfassen",
-            "description": "Nutzung auf die Grenzen des Tarifs anrechnen."
-          }
         }
       },
       "audit": {
