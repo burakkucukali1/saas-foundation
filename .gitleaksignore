@@ -8,3 +8,7 @@
 
 # Stage 20: fictional JWT in the error-reporting allowlist test (marked gitleaks:allow since).
 0c5b12bd2d323b132df8019a717ccc868b1590cd:packages/error-reporting/test/scrub.test.ts:jwt:7
+
+# Stage 71: a fictional signing secret in two tests (written without digits since).
+4ec525634645054687f5e02b190a94c487502e33:services/notification/test/config.test.ts:generic-api-key:12
+4ec525634645054687f5e02b190a94c487502e33:services/notification/test-integration/image.test.ts:generic-api-key:104

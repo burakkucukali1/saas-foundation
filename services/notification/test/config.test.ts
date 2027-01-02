@@ -9,7 +9,7 @@ const base = {
   ACCESS_URL: 'http://access:3000',
   SERVICE_CLIENT_SECRET: 'fictional-notification-client-secret',
   NOTIFIER_CLIENT_SECRET: 'fictional-notifier-client-secret',
-  UNSUBSCRIBE_SECRET: 'fictional-unsubscribe-secret-0123456789',
+  UNSUBSCRIBE_SECRET: 'fictional-unsubscribe-signing-secret',
   WEB_APP_ORIGIN: 'https://app.example.test',
   SMTP_URL: 'smtp://mail.example.test:587',
   EMAIL_FROM: 'notifications@example.test',

@@ -3597,6 +3597,7 @@ Notification emails could only be stopped after signing in, and whoever lost the
 **Checks**
 
 - `pnpm verify`, `pnpm test:integration`, `pnpm infra:test` and `pnpm web:e2e` (96 tests): green after the fixes from the reviews.
+- CI's secret scan took a fictional signing secret in two tests for a key. It has no digits now, and the published commit is listed in `.gitleaksignore`, as the file says.
 - Each protection was removed on purpose (signature, expiry, purpose of the token, the question who may read, the service-only operation, the decision): tests failed every time.
 
 **Reviews**

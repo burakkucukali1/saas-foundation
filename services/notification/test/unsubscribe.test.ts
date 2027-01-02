@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { unsubscribeByLink, UnsubscribeLinkError } from '../src/application/unsubscribe.ts';
 import { accessReaders } from '../src/infrastructure/access-readers.ts';
 import { hmacUnsubscribeTokens } from '../src/infrastructure/unsubscribe-tokens.ts';
-import { testTokens } from './support/unsubscribe.ts';
+import { TEST_SIGNING_SECRET, testTokens } from './support/unsubscribe.ts';
 
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const NOW = new Date('2026-12-19T10:00:00.000Z');
@@ -25,9 +25,7 @@ describe('the token of an unsubscribe link (docs/adr/0069)', () => {
     const other = Buffer.from(
       JSON.stringify({ t: TENANT, s: 'user-bob', e: LATER.getTime() / 1000 }),
     ).toString('base64url');
-    const plain = createHmac('sha256', 'fictional-unsubscribe-secret-0123456789')
-      .update(body)
-      .digest('base64url');
+    const plain = createHmac('sha256', TEST_SIGNING_SECRET).update(body).digest('base64url');
     for (const forged of [
       '',
       '.',
