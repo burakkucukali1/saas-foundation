@@ -10,7 +10,7 @@ import { createLogger } from '@workspace/logger';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { auditUseCases, type ReceivedFact } from '../src/application/audit.ts';
+import { auditUseCases, type AppendOutcome, type ReceivedFact } from '../src/application/audit.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import { appendOnlyProblems, appendOnlyReadiness } from '../src/infrastructure/append-only.ts';
 import {
@@ -77,7 +77,7 @@ function fact(overrides: Partial<ReceivedFact> = {}): ReceivedFact {
 }
 
 /** Records as the consumer does: in one tenant transaction. */
-function record(tenantId: string, received: ReceivedFact): Promise<'recorded' | 'duplicate'> {
+function record(tenantId: string, received: ReceivedFact): Promise<AppendOutcome> {
   return withTenantTransaction(app(), tenantId, (client) =>
     audit().record(postgresAuditAppender(client, tenantId), received),
   );
@@ -191,6 +191,17 @@ describe('recording and reading', () => {
     expect(await record(tenant, received)).toBe('recorded');
     expect(await record(tenant, received)).toBe('duplicate');
     expect((await audit().listRecords(tenant, {})).records).toHaveLength(1);
+  });
+
+  it('tells an event apart whose id another event has taken, and keeps the first', async () => {
+    const tenant = randomUUID();
+    const first = fact();
+    await record(tenant, first);
+    expect(await record(tenant, { ...first, type: 'access.membership.applied.v1' })).toBe(
+      'id-taken',
+    );
+    const { records } = await audit().listRecords(tenant, {});
+    expect(records.map(({ type }) => type)).toEqual([first.type]);
   });
 
   it('records the same event id once per tenant, in each tenant it arrives in', async () => {

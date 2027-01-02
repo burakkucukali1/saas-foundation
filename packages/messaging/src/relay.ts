@@ -5,7 +5,7 @@ import type { Logger } from '@workspace/logger';
 import type pg from 'pg';
 import { z } from 'zod';
 import { connectBroker, type BrokerConnection, type BrokerOptions } from './broker.ts';
-import { EVENT_TYPE, type EventEnvelope } from './envelope.ts';
+import { EVENT_TYPE, MAX_MESSAGE_BYTES, type EventEnvelope } from './envelope.ts';
 import { assertBrokerUser, EVENTS_EXCHANGE, SERVICE_NAME } from './topology.ts';
 import { captureTraceContext, restoreTraceContext, tracer } from './tracing.ts';
 
@@ -20,8 +20,8 @@ import { captureTraceContext, restoreTraceContext, tracer } from './tracing.ts';
 //
 // A batch is published at once and its confirms are awaited together, so the transaction stays open
 // for at most about one confirm timeout, far below the app role's idle-in-transaction timeout.
-// Rows that can never be published (malformed, or a type of another service, which the broker would
-// refuse) are parked: kept with parked_at set, logged as errors, and skipped from then on, so one bad
+// Rows that can never be published (malformed, or a type of another service or a message too large,
+// which the broker would refuse) are parked: kept with parked_at set, logged as errors, and skipped from then on, so one bad
 // row cannot block the outbox.
 
 /** The transaction setting that opens the outbox to the relay (see the messaging migration). */
@@ -64,6 +64,13 @@ const outboxRowSchema = rowKeySchema.extend({
 type OutboxRow = z.infer<typeof outboxRowSchema>;
 type RowKey = z.infer<typeof rowKeySchema>;
 
+/** A row with the message it is published as. */
+interface Publishable {
+  readonly row: OutboxRow;
+  readonly envelope: EventEnvelope;
+  readonly body: Buffer;
+}
+
 function envelopeOf(row: OutboxRow): EventEnvelope {
   return {
     id: row.id,
@@ -78,9 +85,8 @@ function envelopeOf(row: OutboxRow): EventEnvelope {
 async function publishRow(
   connection: BrokerConnection,
   service: string,
-  row: OutboxRow,
+  { row, envelope, body }: Publishable,
 ): Promise<void> {
-  const envelope = envelopeOf(row);
   const parent = restoreTraceContext(row.trace_context);
   const span = tracer().startSpan(
     `publish ${envelope.type}`,
@@ -99,22 +105,17 @@ async function publishRow(
     parent,
   );
   try {
-    await connection.publish(
-      EVENTS_EXCHANGE,
-      envelope.type,
-      Buffer.from(JSON.stringify(envelope)),
-      {
-        persistent: true,
-        contentType: 'application/json',
-        messageId: envelope.id,
-        type: envelope.type,
-        // Validated by the broker against the connection's user: consumers trust the publisher only
-        // through it (docs/adr/0012).
-        userId: service,
-        timestamp: Math.floor(row.occurred_at.getTime() / 1000),
-        headers: captureTraceContext(trace.setSpan(parent, span)),
-      },
-    );
+    await connection.publish(EVENTS_EXCHANGE, envelope.type, body, {
+      persistent: true,
+      contentType: 'application/json',
+      messageId: envelope.id,
+      type: envelope.type,
+      // Validated by the broker against the connection's user: consumers trust the publisher only
+      // through it (docs/adr/0012).
+      userId: service,
+      timestamp: Math.floor(row.occurred_at.getTime() / 1000),
+      headers: captureTraceContext(trace.setSpan(parent, span)),
+    });
   } catch (error) {
     span.setStatus({ code: SpanStatusCode.ERROR });
     throw error;
@@ -169,14 +170,19 @@ export function startOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
   }
 
   /** The reason a row can never be published, or undefined for a publishable row. */
-  function unpublishable(raw: unknown): { key: RowKey; reason: string } | { row: OutboxRow } {
+  function unpublishable(raw: unknown): { key: RowKey; reason: string } | Publishable {
     const key = rowKeySchema.parse(raw);
     const parsed = outboxRowSchema.safeParse(raw);
     if (!parsed.success) return { key, reason: 'malformed row' };
     if (!parsed.data.type.startsWith(`${service}.`)) {
       return { key, reason: `type of another service (${parsed.data.type})` };
     }
-    return { row: parsed.data };
+    const envelope = envelopeOf(parsed.data);
+    const body = Buffer.from(JSON.stringify(envelope));
+    if (body.length > MAX_MESSAGE_BYTES) {
+      return { key, reason: `message too large (${String(body.length)} bytes)` };
+    }
+    return { row: parsed.data, envelope, body };
   }
 
   async function publishBatch(): Promise<number> {
@@ -191,16 +197,16 @@ export function startOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
             ORDER BY occurred_at, tenant_id, id LIMIT $1 FOR UPDATE SKIP LOCKED`,
           [batchSize],
         );
-        const publishable: OutboxRow[] = [];
+        const publishable: Publishable[] = [];
         const parked: { key: RowKey; reason: string }[] = [];
         for (const raw of rows) {
           const checked = unpublishable(raw);
-          if ('row' in checked) publishable.push(checked.row);
+          if ('row' in checked) publishable.push(checked);
           else parked.push(checked);
         }
         // All at once on the confirm channel (in order), then every confirm together.
         const results = await Promise.allSettled(
-          publishable.map((row) => publishRow(broker, service, row)),
+          publishable.map((message) => publishRow(broker, service, message)),
         );
         const published = publishable.filter(
           (_row, index) => results[index]?.status === 'fulfilled',
@@ -211,7 +217,7 @@ export function startOutboxRelay(options: OutboxRelayOptions): OutboxRelay {
           await client.query(
             `DELETE FROM outbox WHERE (tenant_id, id) IN
                (SELECT * FROM unnest($1::uuid[], $2::uuid[]))`,
-            keysParameters(published),
+            keysParameters(published.map(({ row }) => row)),
           );
         }
         if (parked.length > 0) {

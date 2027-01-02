@@ -181,6 +181,29 @@ describe('the audited events', () => {
     expect(clients).toHaveLength(0);
   });
 
+  it('refuses an event whose id another event has taken, permanently, and keeps the first', async () => {
+    const id = '0d0d0d0d-0000-4000-8000-00000000000d';
+    const deliverAs = (type: string, payload: unknown) =>
+      handlers[type]?.process(
+        {
+          id,
+          type,
+          tenantId: TENANT,
+          correlationId: 'req-audit-1',
+          occurredAt: '2026-12-15T09:59:59.000Z',
+          payload,
+        },
+        context,
+      );
+    await deliverAs(ACCESS_EVENTS.membershipApplied, { subject: 'user-c', requestId: REQUEST });
+    await expect(
+      deliverAs(ENTITLEMENT_EVENTS.planChanged, { plan: 'standard', previousPlan: 'free' }),
+    ).rejects.toBeInstanceOf(PermanentEventError);
+    expect(store.records.get(TENANT)?.map(({ type }) => type)).toEqual([
+      ACCESS_EVENTS.membershipApplied,
+    ]);
+  });
+
   it('records an event id in lowercase, as the database returns it', async () => {
     await handlers[ACCESS_EVENTS.assignmentsChanged]?.process(
       {

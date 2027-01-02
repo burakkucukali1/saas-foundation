@@ -16,6 +16,7 @@ The audit service keeps an append-only record of the facts the foundation's serv
   - the time it was recorded.
 - The source service is the type's first segment. The consumer accepts an event only from the broker user of that name (docs/adr/0012).
 - An event is recorded once, however often it is delivered: the inbox and the key `(tenant_id, event_id)` each see to that.
+- An event whose id the records already have under another type goes to the dead-letter queue: some service used another's event id, which only a faulty or compromised one does ([ADR 0065](../../docs/adr/0065-event-type-in-the-inbox-key-and-a-size-limit-at-the-broker.md)).
 - A new event type is audited once it is added to `AUDITED_EVENTS` (and the test); until then no queue of this service receives it.
 - The events about roles, members and invitations name the user who made the change (`changedBy`, `removedBy`, `invitedBy`, `revokedBy`; docs/adr/0061). The others do not. The correlation id ties a record to the request's logs and trace (docs/adr/0017). See docs/adr/0020 for what is deferred.
 

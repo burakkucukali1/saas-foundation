@@ -16,11 +16,11 @@ import { EVENTS_EXCHANGE } from '../../src/topology.ts';
 import { OUTBOX_RELAY_SETTING } from '../../src/relay.ts';
 
 // Real PostgreSQL and RabbitMQ, provisioned by the same scripts as the local stack, with the
-// messaging migration of the service template (the file every service carries) and a table for the
+// messaging migrations of the service template (the files every service carries) and a table for the
 // test handlers' effects.
 
 export const SERVICE = 'msgtest';
-const TEMPLATE_MIGRATION = path.join(
+const TEMPLATE_MIGRATIONS = path.join(
   import.meta.dirname,
   '..',
   '..',
@@ -29,8 +29,14 @@ const TEMPLATE_MIGRATION = path.join(
   'tooling',
   'service-template',
   'migrations',
-  '1766200000000_create-messaging.sql',
 );
+/** The messaging migrations every service carries, in order. */
+const MESSAGING_MIGRATIONS = [
+  '1766200000000_create-messaging.sql',
+  '1767900000000_add-inbox-event-type.sql',
+] as const;
+/** How many of them make the schema of before the inbox kept event types (docs/adr/0065). */
+export const BEFORE_EVENT_TYPES = 1;
 
 const HANDLED_TABLE = `-- Effects of the test handlers: tenant data like any other.
 CREATE TABLE handled (
@@ -86,24 +92,49 @@ export function capturingLogger(level: 'debug' | 'info' = 'info'): CapturedLogs 
   };
 }
 
-export async function startEnvironment(): Promise<TestEnvironment> {
-  const [postgres, rabbitmq] = await Promise.all([
-    startTestPostgres({ extraServices: [SERVICE] }),
-    startTestRabbitMq({ extraServices: [SERVICE] }),
-  ]);
+/**
+ * Runs the first `count` messaging migrations (default: all) on the database of `service`, with
+ * `more` of the test's own. Migrations that ran already are skipped.
+ */
+export async function migrateMessaging(
+  postgres: TestPostgres,
+  service: string,
+  options: { readonly count?: number; readonly more?: Readonly<Record<string, string>> } = {},
+): Promise<void> {
   const directory = mkdtempSync(path.join(tmpdir(), 'messaging-migrations-'));
   try {
-    copyFileSync(TEMPLATE_MIGRATION, path.join(directory, path.basename(TEMPLATE_MIGRATION)));
-    writeFileSync(path.join(directory, '1766300000000_create-handled.sql'), HANDLED_TABLE);
+    for (const file of MESSAGING_MIGRATIONS.slice(0, options.count)) {
+      copyFileSync(path.join(TEMPLATE_MIGRATIONS, file), path.join(directory, file));
+    }
+    for (const [file, sql] of Object.entries(options.more ?? {})) {
+      writeFileSync(path.join(directory, file), sql);
+    }
     await runMigrations({
-      service: SERVICE,
-      connectionString: postgres.connectionString(`${SERVICE}_migrator`, SERVICE),
+      service,
+      connectionString: postgres.connectionString(`${service}_migrator`, service),
       directory,
       logger: silentLogger,
     });
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+}
+
+export interface EnvironmentOptions {
+  /** More services with a database of their own, not migrated. */
+  readonly extraServices?: readonly string[];
+  /** False: a broker without the foundation's settings, so without its message size limit. */
+  readonly brokerSettings?: boolean;
+}
+
+export async function startEnvironment(options: EnvironmentOptions = {}): Promise<TestEnvironment> {
+  const [postgres, rabbitmq] = await Promise.all([
+    startTestPostgres({ extraServices: [SERVICE, ...(options.extraServices ?? [])] }),
+    startTestRabbitMq({ extraServices: [SERVICE], settings: options.brokerSettings ?? true }),
+  ]);
+  await migrateMessaging(postgres, SERVICE, {
+    more: { '1766300000000_create-handled.sql': HANDLED_TABLE },
+  });
   const pool = createPool({
     connectionString: postgres.connectionString(`${SERVICE}_app`, SERVICE),
     applicationName: 'messaging-test',

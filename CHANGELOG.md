@@ -4,7 +4,7 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
-Upgrading over all of the entries below at once, in this order, each service with its migrations first and every instance of it replaced: audit, entitlement, notification and every service of your own that consumes tenancy's events; then access; then tenancy; then the realm's languages with the theme; then the web app. Each entry says what goes wrong in another order.
+Upgrading over all of the entries below at once, in this order, each service with its migrations first and every instance of it replaced: billing, audit, entitlement, notification and every service of your own that consumes tenancy's events; then access; then tenancy; then the realm's languages with the theme; then the web app. Each entry says what goes wrong in another order.
 
 - **Turkish** (ADR 0056): the web app, the emails and Keycloak's login pages and emails speak it, next to English and German. A rule in `CLAUDE.md` asks for every new text in all three, and tests fail when one is missing. Upgrading, in this order: migrate; replace every instance of the notification service, then tenancy; then add `tr` to the realm's supported languages with its theme (locally `pnpm infra:up` does it) and deploy the web app. An older notification service loses emails in Turkish: the ADR says how to go back.
 - **One owner, and what every member may read** (ADR 0057). Upgrading, in this order: migrate access and replace every instance of it; then migrate and replace tenancy; then the web app. In another order the members of before are not made known to access. Tenancy answers nothing while it migrates; the ADR says what to do with very many members.
@@ -31,6 +31,9 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **Wider settings, beside the sidebar** (ADR 0062). A product's own theme file needs `container.xl` (64rem in the foundation's).
 - **`Separator`** in `packages/ui`, between the groups of permissions in the role form.
 - **A failed rollback says so**: `pnpm cli tenant create` no longer claims "was rolled back" when the rollback failed too. It names both errors; running the same command again finishes it.
+- **The inbox tells events apart by type too, and the broker limits message size** (ADR 0065). Every service gets the migration `1767900000000_add-inbox-event-type.sql`: migrate, then replace every instance of the service. Services of your own need the same file, numbered after their latest migration. `recordInInbox` now needs an `eventType`.
+  - RabbitMQ refuses a message over 72 KiB. The setting is in `infra/rabbitmq/rabbitmq.conf`; `pnpm infra:up` applies it locally, and a broker elsewhere needs it too.
+  - With an inbox so large that building its new key may take more than two minutes, stop the service's instances first: events that wait longer end in the dead letters.
 
 ## 1.0.0
 

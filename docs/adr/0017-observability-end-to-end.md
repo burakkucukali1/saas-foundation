@@ -140,7 +140,7 @@ Before this stage:
     - the local services' environment;
     - `isSameOrigin` and the client's DELETE.
 - **Not decided here:**
-  - The broker's `max_message_size` near the consumers' limit (docs/adr/0012) stays open: it needs a RabbitMQ configuration file, which the local stack does not have yet.
+  - The broker's `max_message_size` near the consumers' limit (docs/adr/0012) stays open: it needs a RabbitMQ configuration file, which the local stack does not have yet. **Done** in docs/adr/0065.
   - Contact points, notification policies and alert routing come with hosting.
   - The web app's logs are not sent to Loki: Next.js bundles pino, so the pino instrumentation cannot patch it. Its traces are complete.
   - Which span gets `tenant.id` in a service: the span active in the route handler, made by the Express instrumentation. Whether it is the HTTP server span is unverified; the tests check that the trace carries the tenant.

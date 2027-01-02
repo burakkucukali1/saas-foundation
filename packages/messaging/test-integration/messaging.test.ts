@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { withSettingsTransaction, withTenantTransaction, withTransaction } from '@workspace/db';
+import {
+  createPool,
+  withSettingsTransaction,
+  withTenantTransaction,
+  withTransaction,
+} from '@workspace/db';
 import type { Logger } from '@workspace/logger';
 import { connect } from 'amqplib';
 import { z } from 'zod';
@@ -10,15 +15,13 @@ import {
   DEAD_LETTER_REASON_HEADER,
   ERROR_NAME_HEADER,
   eventHandler,
-  MAX_MESSAGE_BYTES,
-  ORIGINAL_BYTES_HEADER,
   PermanentEventError,
   PUBLISHER_HEADER,
   startConsumer,
   type Consumer,
   type ConsumerOptions,
 } from '../src/consumer.ts';
-import type { EventEnvelope } from '../src/envelope.ts';
+import { MAX_MESSAGE_BYTES, type EventEnvelope } from '../src/envelope.ts';
 import { recordInInbox } from '../src/inbox.ts';
 import { enqueueEvent } from '../src/outbox.ts';
 import {
@@ -29,8 +32,10 @@ import {
 } from '../src/relay.ts';
 import { EVENTS_EXCHANGE } from '../src/topology.ts';
 import {
+  BEFORE_EVENT_TYPES,
   capturingLogger,
   eventually,
+  migrateMessaging,
   nextMessage,
   outboxCount,
   probeQueue,
@@ -48,6 +53,8 @@ import { startTcpProxy } from './support/tcp-proxy.ts';
 // Every test stops its relays and consumers, so no other test's consumer takes its messages.
 
 const TYPE = `${SERVICE}.widget.created.v1`;
+/** A service whose database is upgraded in a test. */
+const UPGRADED = 'upgradetest';
 const TENANT_A = '0b7e2b8e-7c1a-4f61-9a44-3f1c2d5e6a01';
 const TENANT_B = '5d0c8f3a-2e9b-4b7d-8c16-9e4f7a1b2c02';
 
@@ -57,7 +64,7 @@ const stoppers: (() => Promise<void>)[] = [];
 const queues: string[] = [];
 
 beforeAll(async () => {
-  env = await startEnvironment();
+  env = await startEnvironment({ extraServices: [UPGRADED] });
 });
 
 // Also on failure: one test's leftovers (outbox rows, queues, bindings) never reach the next.
@@ -277,6 +284,7 @@ describe('transactional outbox', () => {
       tenantId: TENANT_A,
       consumer: `${SERVICE}.direct`,
       messageId: randomUUID(),
+      eventType: TYPE,
     };
     await expect(
       withTenantTransaction(env.pool, TENANT_A, async (client) => {
@@ -291,6 +299,68 @@ describe('transactional outbox', () => {
       recordInInbox(client, entry),
     );
     expect([first, again]).toEqual([true, false]);
+    // The same id under another type is another message.
+    const other = await withTenantTransaction(env.pool, TENANT_A, (client) =>
+      recordInInbox(client, { ...entry, eventType: 'access.widget.created.v1' }),
+    );
+    expect(other).toBe(true);
+  });
+
+  it('keeps what was handled before the inbox had event types, whatever the type is now', async () => {
+    await migrateMessaging(env.postgres, UPGRADED, { count: BEFORE_EVENT_TYPES });
+    const pool = createPool({
+      connectionString: env.postgres.connectionString(`${UPGRADED}_app`, UPGRADED),
+      applicationName: 'messaging-test-upgrade',
+      logger: silentLogger,
+    });
+    stoppers.push(() => pool.end());
+    const consumerName = `${UPGRADED}.events`;
+    /** What the version before runs for a message. */
+    const handledByOldVersion = (messageId: string) =>
+      withTenantTransaction(pool, TENANT_A, (client) =>
+        client.query(
+          `INSERT INTO inbox (tenant_id, consumer, message_id) VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING`,
+          [TENANT_A, consumerName, messageId],
+        ),
+      );
+    const record = (messageId: string, eventType: string) =>
+      withTenantTransaction(pool, TENANT_A, (client) =>
+        recordInInbox(client, { tenantId: TENANT_A, consumer: consumerName, messageId, eventType }),
+      );
+    const [before, during, after] = [randomUUID(), randomUUID(), randomUUID()];
+    await handledByOldVersion(before);
+
+    await migrateMessaging(env.postgres, UPGRADED);
+
+    expect(await record(before, TYPE)).toBe(false);
+    expect(await record(before, 'access.widget.created.v1')).toBe(false);
+    // An instance of the version before still runs while the others are replaced.
+    await handledByOldVersion(during);
+    expect(await record(during, TYPE)).toBe(false);
+    expect([await record(after, TYPE), await record(after, TYPE)]).toEqual([true, false]);
+    const { rows } = await withTenantTransaction(pool, TENANT_A, (client) =>
+      client.query<{ message_id: string; event_type: string }>(
+        'SELECT message_id, event_type FROM inbox',
+      ),
+    );
+    // Handled by one consumer, it is still new to another.
+    const elsewhere = await withTenantTransaction(pool, TENANT_A, (client) =>
+      recordInInbox(client, {
+        tenantId: TENANT_A,
+        consumer: `${UPGRADED}.other`,
+        messageId: before,
+        eventType: TYPE,
+      }),
+    );
+    expect(elsewhere).toBe(true);
+    expect(new Map(rows.map((row) => [row.message_id, row.event_type]))).toEqual(
+      new Map([
+        [before, ''],
+        [during, ''],
+        [after, TYPE],
+      ]),
+    );
   });
 
   it('delivers an event committed while the broker was down once it is back', async () => {
@@ -428,26 +498,14 @@ describe('retries and dead-letter queue', () => {
         JSON.stringify(envelope({ payload: { widgetId: '0e6c1a52-0a4e-4d8f-9a3b-6c2d1e0f9a03' } })),
       ),
     );
-    await publishRaw(Buffer.alloc(MAX_MESSAGE_BYTES + 1, 0x20));
 
     const reasons: unknown[] = [];
-    for (let index = 0; index < 4; index += 1) {
+    for (let index = 0; index < 3; index += 1) {
       const dead = await nextMessage(env.adminChannel, `${queue}.dlq`);
       expect(dead.properties.headers?.[ATTEMPT_HEADER]).toBe(1);
-      const reason: unknown = dead.properties.headers?.[DEAD_LETTER_REASON_HEADER];
-      reasons.push(reason);
-      if (reason === 'too-large') {
-        // Not copied: only its size is kept.
-        expect(dead.content).toHaveLength(0);
-        expect(dead.properties.headers?.[ORIGINAL_BYTES_HEADER]).toBe(MAX_MESSAGE_BYTES + 1);
-      }
+      reasons.push(dead.properties.headers?.[DEAD_LETTER_REASON_HEADER]);
     }
-    expect(reasons.sort()).toEqual([
-      'invalid-envelope',
-      'permanent-error',
-      'permanent-error',
-      'too-large',
-    ]);
+    expect(reasons.sort()).toEqual(['invalid-envelope', 'permanent-error', 'permanent-error']);
     expect(calls).toBe(1);
   });
 
@@ -516,6 +574,14 @@ describe('outbox relay', () => {
        VALUES ($1, $2, $3, '{}', 'req-d', '{"traceparent": 1}', now())`,
       [TENANT_A, malformed, TYPE],
     );
+    // A message over the broker's limit, which would close the channel under the others. enqueueEvent
+    // refuses such a payload; the table alone would take it.
+    const large = randomUUID();
+    await env.superuser.query(
+      `INSERT INTO outbox (tenant_id, id, type, payload, correlation_id, occurred_at)
+       VALUES ($1, $2, $3, jsonb_build_object('text', repeat('x', $4::int)), 'req-e', now())`,
+      [TENANT_A, large, TYPE, MAX_MESSAGE_BYTES],
+    );
     const logs = capturingLogger();
     const firstRelay = relay(undefined, { logger: logs.logger });
 
@@ -524,7 +590,7 @@ describe('outbox relay', () => {
       (await nextMessage(env.adminChannel, probe)).properties.messageId,
     ];
     expect(delivered.sort()).toEqual([first.id, last.id].sort());
-    await eventually(async () => (await outboxCount(env.pool)) === 2, 'only parked rows left');
+    await eventually(async () => (await outboxCount(env.pool)) === 3, 'only parked rows left');
     const parkedRows = async () =>
       (
         await env.superuser.query<{ id: string; parked_at: Date | null }>(
@@ -532,7 +598,7 @@ describe('outbox relay', () => {
         )
       ).rows;
     const parked = await parkedRows();
-    expect(parked.map((row) => row.id)).toEqual([foreign.id, malformed].sort());
+    expect(parked.map((row) => row.id)).toEqual([foreign.id, large, malformed].sort());
     expect(parked.every((row) => row.parked_at !== null)).toBe(true);
     expect(
       logs
@@ -542,6 +608,7 @@ describe('outbox relay', () => {
     ).toEqual(
       [
         [foreign.id, 'type of another service (tenancy.widget.created.v1)'],
+        [large, expect.stringMatching(/^message too large \(\d+ bytes\)$/)],
         [malformed, 'malformed row'],
       ].sort(),
     );
@@ -733,6 +800,31 @@ describe('publisher checks', () => {
     expect(dead.properties.headers?.[DEAD_LETTER_REASON_HEADER]).toBe('foreign-dead-letter');
     // The genuine delivery was handled, once.
     expect(await handledRows(queue)).toEqual([{ message_id: event.id }]);
+  });
+
+  it('handles a genuine event although another service published its own event under the same id', async () => {
+    const name = 'taken-id';
+    const foreignType = 'access.widget.created.v1';
+    const handled: string[] = [];
+    const remember = eventHandler(widgetPayload, async (event) => {
+      handled.push(event.type);
+      await Promise.resolve();
+    });
+    const handling = consumer({ name, handlers: { [TYPE]: remember, [foreignType]: remember } });
+    await handling.ready;
+    const genuine = envelope();
+    const publisher = await connectBroker({ url: env.rabbitmq.url('access') });
+    stoppers.push(() => publisher.close());
+    const foreign = envelope({ id: genuine.id, type: foreignType });
+    await publisher.publish(EVENTS_EXCHANGE, foreignType, Buffer.from(JSON.stringify(foreign)), {
+      messageId: foreign.id,
+      userId: 'access',
+    });
+    await eventually(() => Promise.resolve(handled.length === 1), 'the foreign event first');
+
+    await publishRaw(Buffer.from(JSON.stringify(genuine)), genuine.id);
+    await eventually(() => Promise.resolve(handled.length === 2), 'the genuine event too');
+    expect(handled).toEqual([foreignType, TYPE]);
   });
 
   it('dead-letters an event of a type that has no handler any more', async () => {

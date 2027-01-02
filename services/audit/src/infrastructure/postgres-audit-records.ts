@@ -48,7 +48,12 @@ export function postgresAuditAppender(client: pg.ClientBase, tenantId: string): 
           JSON.stringify(fact.payload),
         ],
       );
-      return rowCount === 1;
+      if (rowCount === 1) return 'recorded';
+      const { rows } = await client.query<Pick<RecordRow, 'event_type'>>(
+        'SELECT event_type FROM audit_records WHERE tenant_id = $1 AND event_id = $2',
+        [tenantId, fact.id],
+      );
+      return rows[0]?.event_type === fact.type ? 'duplicate' : 'id-taken';
     },
   };
 }

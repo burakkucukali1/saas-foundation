@@ -16,6 +16,13 @@ export const CORRELATION_ID = /^[A-Za-z0-9._:-]{1,128}$/;
 /** Payloads larger than this are refused: an event carries ids and facts, not documents. */
 export const MAX_PAYLOAD_BYTES = 64 * 1024;
 
+/**
+ * Largest message: the payload limit plus room for the envelope. The broker refuses a larger one
+ * (max_message_size in infra/rabbitmq/rabbitmq.conf), the relay parks it, and a consumer
+ * dead-letters it, in case a broker runs without the setting (docs/adr/0065).
+ */
+export const MAX_MESSAGE_BYTES = MAX_PAYLOAD_BYTES + 8 * 1024;
+
 export const eventEnvelopeSchema = z.strictObject({
   /** Unique per event; consumers deduplicate on it (inbox). */
   id: z.uuid(),

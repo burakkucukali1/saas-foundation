@@ -65,6 +65,11 @@ function audited<S extends z.ZodType>(
         payload: Object.fromEntries(Object.entries(payload)),
       });
       if (outcome === 'duplicate') logger.info('event already recorded');
+      // Only a service that reuses another's event id causes this: kept in the dead-letter queue,
+      // with its alert, instead of missing without a word (docs/adr/0065).
+      if (outcome === 'id-taken') {
+        throw new PermanentEventError(`The id of ${event.type} is taken by another event.`);
+      }
     });
 }
 
