@@ -15,7 +15,9 @@ import {
   PAGE_SIZE,
   type Notification,
 } from '../src/domain/notification.ts';
+import { LINK_LIFETIME_MS } from '../src/application/unsubscribe.ts';
 import { inMemoryNotifications, recordingSender } from './support/in-memory-notifications.ts';
+import { links, testTokens, WEB_APP } from './support/unsubscribe.ts';
 
 const NORTH = '0a0a0a0a-0000-4000-8000-00000000000a';
 const SOUTH = '0b0b0b0b-0000-4000-8000-00000000000b';
@@ -24,11 +26,22 @@ const START = new Date('2026-12-19T10:00:00.000Z');
 function setup(): ReturnType<typeof inMemoryNotifications> & {
   readonly clock: { now: Date };
   readonly useCases: ReturnType<typeof notificationUseCases>;
+  /** Who may not read the notifications any more, and every question to the access service. */
+  readonly access: { readonly denied: Set<string>; readonly asked: unknown[]; fail: boolean };
 } {
   const memory = inMemoryNotifications();
   const clock = { now: START };
-  const useCases = notificationUseCases({ store: memory.store, clock: () => clock.now });
-  return { ...memory, clock, useCases };
+  const access = { denied: new Set<string>(), asked: [] as unknown[], fail: false };
+  const useCases = notificationUseCases({
+    store: memory.store,
+    readersAmong: (tenantId, subjects) => {
+      access.asked.push([tenantId, ...subjects]);
+      if (access.fail) return Promise.reject(new Error('no answer'));
+      return Promise.resolve(new Set(subjects.filter((each) => !access.denied.has(each))));
+    },
+    clock: () => clock.now,
+  });
+  return { ...memory, clock, useCases, access };
 }
 
 function planChanged(id: string, occurredAt = START): Notification {
@@ -148,7 +161,7 @@ describe('subscriptions', () => {
     await useCases.subscribe(NORTH, alice, choice);
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
     const sender = recordingSender();
-    await dispatchDue({ queue, sender, clock: () => clock.now });
+    await dispatchDue({ queue, sender, clock: () => clock.now, links });
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-2'));
     await useCases.unsubscribe(NORTH, alice);
     expect(deliveries.map((d) => [d.notificationId, d.status])).toEqual([['n-1', 'sent']]);
@@ -202,7 +215,7 @@ describe('subscriptions', () => {
     // As when the unsubscribe skipped the email the dispatcher was sending.
     subscriptions.get(NORTH)?.delete(alice.subject);
     const sender = recordingSender();
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toEqual({
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toEqual({
       sent: 0,
       retrying: 0,
       failed: 0,
@@ -229,6 +242,53 @@ describe('subscriptions', () => {
     await useCases.unsubscribe(NORTH, alice);
     expect(await useCases.subscription(SOUTH, alice)).toBeDefined();
     expect(deliveries.map((d) => [d.tenantId, d.status])).toEqual([[SOUTH, 'pending']]);
+  });
+});
+
+describe('a change of what someone may do (docs/adr/0069)', () => {
+  it('ends the subscription of who may no longer read, with the emails not sent', async () => {
+    const { useCases, inboxFor, deliveries, access } = setup();
+    await useCases.subscribe(NORTH, alice, choice);
+    await useCases.subscribe(NORTH, bob, choice);
+    await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
+    access.denied.add(bob.subject);
+    await useCases.accessChanged(inboxFor(undefined, NORTH), NORTH, bob.subject);
+    // Only bob is asked about: the event names him.
+    expect(access.asked).toEqual([[NORTH, bob.subject]]);
+    expect(await useCases.subscription(NORTH, bob)).toBeUndefined();
+    expect(await useCases.subscription(NORTH, alice)).toBeDefined();
+    expect(deliveries.map((each) => each.subject)).toEqual([alice.subject]);
+  });
+
+  it('looks at every subscriber of the tenant when a role changed, and at no other tenant', async () => {
+    const { useCases, inboxFor, access } = setup();
+    await useCases.subscribe(NORTH, alice, choice);
+    await useCases.subscribe(NORTH, bob, choice);
+    await useCases.subscribe(SOUTH, bob, { locale: 'en', tenantName: 'South' });
+    access.denied.add(bob.subject);
+    await useCases.accessChanged(inboxFor(undefined, NORTH), NORTH);
+    expect(access.asked).toEqual([[NORTH, alice.subject, bob.subject]]);
+    expect(await useCases.subscription(NORTH, alice)).toBeDefined();
+    expect(await useCases.subscription(NORTH, bob)).toBeUndefined();
+    expect(await useCases.subscription(SOUTH, bob)).toBeDefined();
+  });
+
+  it('asks nothing when nobody concerned has a subscription', async () => {
+    const { useCases, inboxFor, access } = setup();
+    await useCases.subscribe(NORTH, alice, choice);
+    await useCases.accessChanged(inboxFor(undefined, NORTH), NORTH, bob.subject);
+    await useCases.accessChanged(inboxFor(undefined, SOUTH), SOUTH);
+    expect(access.asked).toEqual([]);
+  });
+
+  it('fails, so that the event is tried again, when the access service gives no answer', async () => {
+    const { useCases, inboxFor, access } = setup();
+    await useCases.subscribe(NORTH, alice, choice);
+    access.fail = true;
+    await expect(
+      useCases.accessChanged(inboxFor(undefined, NORTH), NORTH, alice.subject),
+    ).rejects.toThrow('no answer');
+    expect(await useCases.subscription(NORTH, alice)).toBeDefined();
   });
 });
 
@@ -261,7 +321,7 @@ describe('dispatchDue', () => {
     await useCases.subscribe(NORTH, bob, { locale: 'de', tenantName: 'Nord' });
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
     const sender = recordingSender();
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toEqual({
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toEqual({
       sent: 2,
       retrying: 0,
       failed: 0,
@@ -276,7 +336,7 @@ describe('dispatchDue', () => {
       ['sent', 1, START],
     ]);
     // Nothing is due any more.
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toEqual({
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toEqual({
       sent: 0,
       retrying: 0,
       failed: 0,
@@ -297,7 +357,7 @@ describe('dispatchDue', () => {
       },
     );
     const round = (): ReturnType<typeof dispatchDue> =>
-      dispatchDue({ queue, sender, clock: () => clock.now });
+      dispatchDue({ queue, sender, clock: () => clock.now, links });
 
     expect(await round()).toEqual({ sent: 0, retrying: 1, failed: 0, errors: 0 });
     const [delivery] = deliveries;
@@ -320,16 +380,53 @@ describe('dispatchDue', () => {
     expect(sender.sent).toEqual([]);
   });
 
+  it('carries the links that end this subscription, the same on every attempt', async () => {
+    const { useCases, inboxFor, queue, clock } = setup();
+    await useCases.subscribe(NORTH, alice, choice);
+    await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
+    const first = recordingSender();
+    await dispatchDue({
+      // As when the provider took the email and the answer was lost: the state is rolled back.
+      queue: {
+        due: (limit, now) => queue.due(limit, now),
+        attempt: (ref, now, work) =>
+          queue.attempt(ref, now, async (delivery) => {
+            await work(delivery);
+            return { status: 'pending', attempts: 1, nextAttemptAt: now, error: 'lost' };
+          }),
+      },
+      sender: first,
+      clock: () => clock.now,
+      links,
+    });
+    clock.now = new Date(START.getTime() + 3_600_000);
+    const second = recordingSender();
+    await dispatchDue({ queue, sender: second, clock: () => clock.now, links });
+    expect(first.sent).toHaveLength(1);
+    expect(second.sent).toEqual(first.sent);
+
+    const url = new URL(second.sent[0]?.unsubscribeUrl ?? '');
+    expect(`${url.origin}${url.pathname}`).toBe(`${WEB_APP}/api/unsubscribe`);
+    const token = url.searchParams.get('token') ?? '';
+    expect(second.sent[0]?.text).toContain(`${WEB_APP}/unsubscribe?token=${token}`);
+    const claim = { tenantId: NORTH, subject: alice.subject };
+    const expiry = START.getTime() + LINK_LIFETIME_MS;
+    expect(testTokens.read(token, new Date(expiry - 1))).toEqual(claim);
+    expect(testTokens.read(token, new Date(expiry))).toBeUndefined();
+  });
+
   it('sends a retried email once the mail server is back', async () => {
     const { useCases, inboxFor, queue, deliveries, clock } = setup();
     await useCases.subscribe(NORTH, alice, choice);
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
     const sender = recordingSender();
     sender.fail = new Error('down');
-    await dispatchDue({ queue, sender, clock: () => clock.now });
+    await dispatchDue({ queue, sender, clock: () => clock.now, links });
     sender.fail = undefined;
     clock.now = new Date(START.getTime() + FIRST_RETRY_DELAY_MS);
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toMatchObject({ sent: 1 });
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toMatchObject({
+      sent: 1,
+    });
     expect(deliveries[0]).toMatchObject({ status: 'sent', attempts: 2, lastError: undefined });
   });
 
@@ -344,10 +441,12 @@ describe('dispatchDue', () => {
     }
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
     const sender = recordingSender();
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toMatchObject({
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toMatchObject({
       sent: DISPATCH_BATCH,
     });
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toMatchObject({ sent: 5 });
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toMatchObject({
+      sent: 5,
+    });
   });
 
   it('waits twice as long before each further attempt', async () => {
@@ -359,7 +458,7 @@ describe('dispatchDue', () => {
     const delays: number[] = [];
     for (let attempt = 1; attempt < MAX_ATTEMPTS; attempt += 1) {
       const before = clock.now.getTime();
-      await dispatchDue({ queue, sender, clock: () => clock.now });
+      await dispatchDue({ queue, sender, clock: () => clock.now, links });
       const next = deliveries[0]?.nextAttemptAt ?? START;
       delays.push((next.getTime() - before) / FIRST_RETRY_DELAY_MS);
       clock.now = next;
@@ -375,7 +474,7 @@ describe('dispatchDue', () => {
     await useCases.notify(inboxFor(undefined, NORTH), unknown);
     await useCases.notify(inboxFor(undefined, NORTH), planChanged('n-1'));
     const sender = recordingSender();
-    expect(await dispatchDue({ queue, sender, clock: () => clock.now })).toEqual({
+    expect(await dispatchDue({ queue, sender, clock: () => clock.now, links })).toEqual({
       sent: 1,
       retrying: 0,
       failed: 1,
@@ -400,7 +499,7 @@ describe('dispatchDue', () => {
           : queue.attempt(ref, now, work),
     };
     const sender = recordingSender();
-    expect(await dispatchDue({ queue: broken, sender, clock: () => clock.now })).toEqual({
+    expect(await dispatchDue({ queue: broken, sender, clock: () => clock.now, links })).toEqual({
       sent: 1,
       retrying: 0,
       failed: 0,

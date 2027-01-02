@@ -123,7 +123,13 @@ describe('the local services', () => {
       NOTIFICATION_APP_PASSWORD: 'fictional-notification-app',
       RABBITMQ_NOTIFICATION_PASSWORD: 'fictional-notification-broker',
       NOTIFICATION_CLIENT_SECRET: 'fictional-notification-client-secret',
+      NOTIFIER_CLIENT_SECRET: 'fictional-notifier-client-secret',
+      UNSUBSCRIBE_SECRET: 'fictional-unsubscribe-secret',
     });
+    // Another one at the access service, and the links in its emails (docs/adr/0069).
+    expect(notificationEnv['NOTIFIER_CLIENT_SECRET']).toBe('fictional-notifier-client-secret');
+    expect(notificationEnv['UNSUBSCRIBE_SECRET']).toBe('fictional-unsubscribe-secret');
+    expect(notificationEnv['WEB_APP_ORIGIN']).toBe('http://localhost:15000');
     // Its own identity at Keycloak, for password reset emails (docs/adr/0050).
     expect(notificationEnv['SERVICE_CLIENT_SECRET']).toBe('fictional-notification-client-secret');
     expect(notificationEnv['PORT']).toBe('15405');

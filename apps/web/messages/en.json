@@ -696,5 +696,14 @@
         }
       }
     }
+  },
+  "unsubscribe": {
+    "title": "Stop the notification emails",
+    "description": "You get no more notifications of this workspace by email. In the app you still see them.",
+    "submit": "Stop the emails",
+    "submitting": "Stopping…",
+    "done": "Done. You get no more of these emails. You can turn them on again in the workspace’s settings.",
+    "invalid": "This link is not valid or has expired. You can stop the emails in the workspace’s settings.",
+    "failed": "That did not work. Please try again."
   }
 }

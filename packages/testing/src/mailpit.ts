@@ -27,6 +27,8 @@ export interface CaughtMail {
   readonly text: string;
   /** The HTML part; empty without one. */
   readonly html: string;
+  /** The headers of a mail client's own "unsubscribe" (RFC 8058); empty without them. */
+  readonly listUnsubscribe: { readonly header: string; readonly post: string };
 }
 
 export interface TestMailpit {
@@ -76,6 +78,7 @@ const messageSchema = z.object({
   Subject: z.string(),
   Text: z.string(),
   HTML: z.string(),
+  ListUnsubscribe: z.object({ Header: z.string(), HeaderPost: z.string() }),
 });
 
 /** Reads every message Mailpit holds, oldest first, through the API at `apiUrl`. */
@@ -92,6 +95,10 @@ export async function readMailpit(apiUrl: string): Promise<CaughtMail[]> {
       subject: message.Subject,
       text: message.Text,
       html: message.HTML,
+      listUnsubscribe: {
+        header: message.ListUnsubscribe.Header,
+        post: message.ListUnsubscribe.HeaderPost,
+      },
     });
   }
   return messages;

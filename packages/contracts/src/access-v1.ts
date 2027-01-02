@@ -46,6 +46,31 @@ export const subjectSchema = z
   .max(255)
   .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII without spaces');
 
+/** How many subjects one question may name. */
+export const MAX_PERMITTED_SUBJECTS = 100;
+
+/**
+ * Which of these subjects may do `permission` tenant-wide now? For a service that acts for users who
+ * are not there (docs/adr/0069): its own identity asks, never a user's token.
+ */
+export const permittedSubjectsRequest = z.strictObject({
+  permission: z.string().regex(PERMISSION_KEY),
+  subjects: z.array(subjectSchema).min(1).max(MAX_PERMITTED_SUBJECTS),
+});
+
+export const permittedSubjectsResponse = z.strictObject({ subjects: z.array(subjectSchema) });
+
+export function permittedSubjectsPath(tenantId: string): string {
+  return `/v1/tenants/${encodeURIComponent(tenantId)}/permitted-subjects`;
+}
+
+/**
+ * The calling service of the notification service's token for the platform's APIs: its client is
+ * `notifier-service`. Its other client, `notification-service`, may manage Keycloak's users, so that
+ * token goes to Keycloak only (docs/adr/0050, 0069).
+ */
+export const NOTIFIER_SERVICE = 'notifier';
+
 /** Events of the access service; published through its outbox under its own broker user. */
 export const ACCESS_EVENTS = {
   /** A subject's assignments in the tenant changed, or it joined or left: forget its decisions. */

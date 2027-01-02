@@ -3576,3 +3576,37 @@ Every owner could record usage, and so use up the quota of their own workspace. 
 **Deferred**
 
 - A role that names the removed permission still counts it on the roles page until it is saved again. It allows nothing.
+
+## Stage 71: unsubscribe links, and emails that end with the permission (2027-01-02)
+
+Notification emails could only be stopped after signing in, and whoever lost the permission or the role behind it kept getting them.
+
+**What changed**
+
+- Notification emails carry the headers for a one-click unsubscribe (RFC 8058) and a visible link. Invitations, welcome and security emails have neither.
+- The link opens a page in English, German or Turkish without a sign-in. A button ends the emails. The link is signed and works for 90 days.
+- The notification service listens to the access events, asks the access service who may still read, and ends the subscriptions of the others, with the emails not sent yet.
+- New Keycloak client `notifier-service`, and the settings `NOTIFIER_CLIENT_SECRET`, `UNSUBSCRIBE_SECRET` and `WEB_APP_ORIGIN`.
+
+**Decisions** ([ADR 0069](adr/0069-unsubscribe-links-and-emails-that-end-with-the-permission.md))
+
+- A signed token, nothing stored. It can end that one subscription and nothing else.
+- The service asks access instead of reading rights from the event, so the order of the events does not matter.
+- The access events have a consumer of their own that tries for an hour: while access is down, no other event waits and no lost permission is forgotten.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration`, `pnpm infra:test` and `pnpm web:e2e` (96 tests): green after the fixes from the reviews.
+- Each protection was removed on purpose (signature, expiry, purpose of the token, the question who may read, the service-only operation, the decision): tests failed every time.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion. One high finding, fixed: an integration test still expected an email without the link. The database reviewer read the fixes again: nothing critical or high.
+- Fixed: about 20 seconds without access sent the event to the dead-letter queue; one transaction per person asked about; a subscription made again meanwhile could be deleted; a test that could not see a wrong membership.
+- Accepted and written in the ADR: the question is asked inside the event's transaction, one event at a time.
+
+**Deferred**
+
+- That the DKIM signature covers the two headers needs a real sending domain: unverified.
+- `/api/unsubscribe` has no rate limit of its own.
+- People who lost the permission before this stage keep the emails until the next access event about them.

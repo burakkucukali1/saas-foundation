@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails), docs/adr/0050 (the email switch is in the tenant's settings), docs/adr/0056 (Turkish)
+- Amended by: docs/adr/0035 (a service operation for the tenancy service sends invitation emails at once, stored and queued nowhere), docs/adr/0038 (the e2e operator is `pnpm cli plan change`, as the operator's own client), docs/adr/0039 (a second service operation sends the welcome email of a self-service tenant), docs/adr/0048 (one provider port with Resend beside SMTP, one HTML layout, permanent errors, a table for system emails), docs/adr/0050 (the email switch is in the tenant's settings), docs/adr/0056 (Turkish), [0069](0069-unsubscribe-links-and-emails-that-end-with-the-permission.md) (unsubscribe links; the emails end with the permission)
 
 ## Context
 
@@ -22,7 +22,7 @@ Open questions take the recommended option, recorded here. The local stack alrea
 - `services/notification`, made with `pnpm service:new`. It consumes:
   - `entitlement.plan.changed.v1` and `entitlement.limit.reached.v1`: each becomes one notification of the tenant (kinds `plan-changed` and `limit-reached`);
   - `tenancy.member.added.v1` and `tenancy.member.removed.v1`: who is a member, by the tenancy service's membership version. A removal ends the member's email subscription.
-- One consumer, `notification.events`, parses each event with its contract (`@workspace/contracts`). A payload outside the contract goes to the dead-letter queue.
+- One consumer, `notification.events` (since 0069 a second one for access's events), parses each event with its contract (`@workspace/contracts`). A payload outside the contract goes to the dead-letter queue.
 - The service publishes no events, so it has no outbox relay.
 - Notifications, subscriptions and deliveries are control-plane data: one database, and no placement consumer (as ADR 0019 and 0020).
 
@@ -102,12 +102,12 @@ Open questions take the recommended option, recorded here. The local stack alrea
 
 - Notifications have no read state and are never removed. A retention job, like the one for the inbox, is deferred. It will also cover `memberships`: version-0 rows of subscribers and removal tombstones are kept until then, like access's `membership_versions`.
 - Only tenant-wide notifications exist. Notifications to one person (an invitation, a role given) wait for events that carry what they need. **Invitations since Stage 30** (docs/adr/0035): not from an event, which would carry the link's secret, but from tenancy's call to `POST /tenants/{id}/invitation-emails`, sent while it waits.
-- Permission is checked when a member subscribes, not when an email is sent: the dispatcher has no caller's token. A member whose role loses the permission keeps getting emails until they unsubscribe or leave the tenant. Deferred: re-checking on `access.role.changed.v1` with a service identity, or subscriptions that expire.
+- Permission is checked when a member subscribes, not when an email is sent: the dispatcher has no caller's token. A member whose role loses the permission keeps getting emails until they unsubscribe or leave the tenant. (Since 0069 the subscription ends with the permission.)
 - The address is the one at subscribe time. A changed address in Keycloak applies once the member subscribes again.
 - A subscription made before the subject's `member.added` arrived has version 0, so any removal ends it. That is safe: the access service let the request through, so the subject was a member.
 - An email of a dead-lettered event is never sent; the event waits in `notification.events.dlq` for inspection.
 - Failed deliveries are kept, but nothing shows them yet: an operator view, and an alert on failed deliveries, are deferred.
-- No unsubscribe link in the email: unsubscribing needs a signed-in member. A signed one-click link (RFC 8058) comes with a real mail provider.
+- No unsubscribe link in the email: unsubscribing needs a signed-in member. (Since 0069 every notification email has one.)
 - The dispatcher's cross-tenant read sees addresses of all tenants, like the relay sees all outbox payloads. Only the service's own code sets the setting. A view or function that returns only the keys is deferred.
 - The send runs inside the delivery's tenant transaction, which holds a pool connection and the row lock for up to the SMTP timeouts (10 s each). That is fine for one dispatcher with rounds of 20. With more replicas or larger rounds, a claim with a lease (`status = 'sending'`, `lease_until`) replaces the held lock.
 - A crash after the mail server accepted an email but before the outcome was stored sends it again, and that attempt is not counted. Delivery is at least once.

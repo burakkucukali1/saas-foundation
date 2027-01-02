@@ -39,6 +39,9 @@ Upgrading over all of the entries below at once, in this order, each service wit
   - What someone does on the payment provider's pages, a purchase included, is reported by the provider and names nobody.
 - **A role without a membership grants nothing, and a change cannot outlive the right to make it** (ADR 0067). Access checks and writes in one transaction, one change per workspace at a time. Between replacing access and migrating tenancy, in an upgrade from before ADR 0057, nobody has any permission: do the two right after each other.
 - **Only the service that measures it records usage** (ADR 0068). `POST /tenants/{id}/usage/{meter}` needs that service's own token; the permission `entitlement.usage.record` is gone, and a role that names it keeps its other permissions. A service of your own that records usage needs a client `<service>-service` and its name in `recordedBy` of the meter. Replace entitlement, then that service, then access: recordings in between are refused and must be tried again.
+- **Unsubscribe links, and notifications that end with the permission** (ADR 0069). Every notification email has a link and the headers for a mail client's one-click unsubscribe; whoever loses `notification.notifications.read` gets no more of them.
+  - New required settings of the notification service: `NOTIFIER_CLIENT_SECRET` (new Keycloak client `notifier-service`), `UNSUBSCRIBE_SECRET` and `WEB_APP_ORIGIN`. Locally run `pnpm env:init` and `pnpm infra:up`.
+  - Replace access, then the web app, then notification. Upgrading over all entries at once, keep the order at the top: notification then tries access's events again until access is replaced, for an hour at most, and the links in emails work once the web app is replaced.
 
 ## 1.0.0
 

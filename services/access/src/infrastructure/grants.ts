@@ -5,6 +5,7 @@ import type { SubjectGrants } from '../application/grants.ts';
 import type { RoleRef, Scope } from '../domain/access.ts';
 
 interface GrantRow {
+  readonly subject: string;
   readonly system_role: string | null;
   readonly role_id: string | null;
   readonly permissions: string[] | null;
@@ -31,35 +32,54 @@ export function toScope(row: {
     : { kind: 'tenant' };
 }
 
-/**
- * Every assignment of the subject in the tenant, with its tenant role's permissions, and whether it
- * is a member. A newer `version` than the membership's, without a reserved removal, was written by a
- * service of before docs/adr/0057, maybe for a removal: then it is no member until tenancy says so.
- */
+/** One subject's grants, as selectGrantsOfAll reads them. */
 export async function selectGrants(
   client: pg.PoolClient,
   tenantId: string,
   subject: string,
 ): Promise<SubjectGrants> {
-  const { rowCount: member } = await client.query(
-    `SELECT 1 FROM membership_versions
-      WHERE tenant_id = $1 AND subject = $2 AND member
+  const grants = await selectGrantsOfAll(client, tenantId, [subject]);
+  return grants.get(subject) ?? { member: false, assignments: [] };
+}
+
+/**
+ * Every assignment of each subject in the tenant, with its tenant role's permissions, and whether it
+ * is a member; a subject the tenant does not know is none and has none. A newer `version` than the
+ * membership's, without a reserved removal, was written by a service of before docs/adr/0057, maybe
+ * for a removal: then it is no member until tenancy says so.
+ */
+export async function selectGrantsOfAll(
+  client: pg.PoolClient,
+  tenantId: string,
+  subjects: readonly string[],
+): Promise<ReadonlyMap<string, SubjectGrants>> {
+  const members = await client.query<{ subject: string }>(
+    `SELECT subject FROM membership_versions
+      WHERE tenant_id = $1 AND subject = ANY($2::text[]) AND member
         AND (version <= member_version OR removing)`,
-    [tenantId, subject],
+    [tenantId, subjects],
   );
   const { rows } = await client.query<GrantRow>(
-    `SELECT a.system_role, a.role_id, r.permissions, a.scope_type, a.scope_id
+    `SELECT a.subject, a.system_role, a.role_id, r.permissions, a.scope_type, a.scope_id
        FROM assignments a
        LEFT JOIN roles r ON r.tenant_id = a.tenant_id AND r.id = a.role_id
-      WHERE a.tenant_id = $1 AND a.subject = $2`,
-    [tenantId, subject],
+      WHERE a.tenant_id = $1 AND a.subject = ANY($2::text[])`,
+    [tenantId, subjects],
   );
-  return {
-    member: member === 1,
-    assignments: rows.map((row) => ({
-      role: toRoleRef(row),
-      permissions: row.permissions ?? undefined,
-      scope: toScope(row),
-    })),
-  };
+  const memberSubjects = new Set(members.rows.map((row) => row.subject));
+  return new Map(
+    subjects.map((subject) => [
+      subject,
+      {
+        member: memberSubjects.has(subject),
+        assignments: rows
+          .filter((row) => row.subject === subject)
+          .map((row) => ({
+            role: toRoleRef(row),
+            permissions: row.permissions ?? undefined,
+            scope: toScope(row),
+          })),
+      },
+    ]),
+  );
 }

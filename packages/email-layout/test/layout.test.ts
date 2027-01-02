@@ -12,6 +12,7 @@ const full: EmailDocument = {
   action: { label: 'Open', url: 'https://app.example.test/x?a=1&b=2', hint: 'Or this link:' },
   closing: ['Ignore it otherwise.'],
   footer: 'Why you get this.',
+  footerLink: { label: 'Stop them', url: 'https://app.example.test/stop?a=1&b=2' },
 };
 
 describe('the email layout', () => {
@@ -26,11 +27,13 @@ describe('the email layout', () => {
       '>Or this link:<',
       '>Ignore it otherwise.<',
       '>Why you get this.<',
+      '>Stop them</a>',
     ].map((part) => html.indexOf(part));
     expect(order.every((index) => index > 0)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(html).toContain('<html lang="de">');
     expect(html).toContain('href="https://app.example.test/x?a=1&amp;b=2"');
+    expect(html).toContain('href="https://app.example.test/stop?a=1&amp;b=2"');
   });
 
   it('fits a phone: a viewport, and a card that only has a maximum width', () => {
@@ -47,12 +50,13 @@ describe('the email layout', () => {
         'Second.',
         'Open: https://app.example.test/x?a=1&b=2',
         'Ignore it otherwise.',
-        '--\nExample Product\nWhy you get this.\n',
+        '--\nExample Product\nWhy you get this.',
+        'Stop them: https://app.example.test/stop?a=1&b=2\n',
       ].join('\n\n'),
     );
   });
 
-  it('leaves the button and its link out when there is no action', () => {
+  it('leaves every link out when there is none', () => {
     const { html } = renderEmailLayout(
       { locale: 'en', subject: 'S', heading: 'H', paragraphs: ['P'], footer: 'F' },
       brand,
@@ -71,6 +75,7 @@ describe('the email layout', () => {
         action: { label: evil, url: evil, hint: evil },
         closing: [evil],
         footer: evil,
+        footerLink: { label: evil, url: evil },
       },
       { productName: evil, tokens },
     );

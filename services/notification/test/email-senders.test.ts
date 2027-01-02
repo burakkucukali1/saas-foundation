@@ -76,6 +76,21 @@ describe('the Resend adapter', () => {
       subject: 'Hello',
       html: expect.stringContaining('A text.') as string,
       text: expect.stringContaining('A text.') as string,
+      // An email about an account or its security offers no way to stop it.
+      headers: {},
+    });
+  });
+
+  it("gives an email someone asked for the headers of the mail client's own unsubscribe", async () => {
+    const { sender, calls } = resend(() => Response.json({ id: 'fictional' }));
+    const unsubscribeUrl = 'https://app.example.test/api/unsubscribe?token=fictional';
+    await sender.send({ ...message, unsubscribeUrl });
+    const { body } = calls[0]?.init ?? {};
+    expect(JSON.parse(typeof body === 'string' ? body : '')).toMatchObject({
+      headers: {
+        'List-Unsubscribe': `<${unsubscribeUrl}>`,
+        'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      },
     });
   });
 

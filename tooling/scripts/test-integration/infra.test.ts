@@ -657,6 +657,35 @@ describe('Keycloak', () => {
     expect(change.status).toBe(changes ? 204 : 403);
   });
 
+  it('gives notifier-service a token for the services, and no right in Keycloak (docs/adr/0069)', async () => {
+    const base = `http://127.0.0.1:${context.ports.KEYCLOAK_PORT}`;
+    const answer = await fetch(
+      `${base}/realms/${context.config.name}/protocol/openid-connect/token`,
+      {
+        method: 'POST',
+        body: new URLSearchParams({
+          grant_type: 'client_credentials',
+          client_id: 'notifier-service',
+          client_secret: secret('NOTIFIER_CLIENT_SECRET'),
+        }),
+      },
+    );
+    expect(answer.status).toBe(200);
+    const { access_token: token } = z
+      .object({ access_token: z.string() })
+      .parse(await answer.json());
+    const { aud } = z
+      .object({ aud: z.union([z.string(), z.array(z.string())]) })
+      .parse(JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString('utf8')));
+    expect([aud].flat()).toContain('api');
+    const users = await fetch(`${base}/admin/realms/${context.config.name}/users?max=1`, {
+      headers: { authorization: `Bearer ${token}` },
+    });
+    // 401, not 403: without the scope `kc-admin-api`, which the two clients above have, the Admin API
+    // takes none of its tokens. The same request gives them 200.
+    expect(users.status).toBe(401);
+  });
+
   it('gets what two-factor authentication needs, also a realm set up before it (docs/adr/0053)', () => {
     const realmName = context.config.name;
     const kcadm = '/opt/keycloak/bin/kcadm.sh';

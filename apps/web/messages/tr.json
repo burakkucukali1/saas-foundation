@@ -696,5 +696,14 @@
         }
       }
     }
+  },
+  "unsubscribe": {
+    "title": "Bildirim e-postalarını durdur",
+    "description": "Bu çalışma alanının bildirimlerini artık e-posta ile almazsınız. Uygulamada görmeye devam edersiniz.",
+    "submit": "E-postaları durdur",
+    "submitting": "Durduruluyor…",
+    "done": "Tamam. Bu e-postaları artık almayacaksınız. Çalışma alanının ayarlarından yeniden açabilirsiniz.",
+    "invalid": "Bu bağlantı geçersiz veya süresi dolmuş. E-postaları çalışma alanının ayarlarından durdurabilirsiniz.",
+    "failed": "İşlem tamamlanamadı. Lütfen tekrar deneyin."
   }
 }

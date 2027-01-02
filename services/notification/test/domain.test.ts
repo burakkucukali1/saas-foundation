@@ -19,6 +19,9 @@ import { textOf } from './support/rendered.ts';
 
 const NOW = new Date('2026-12-19T10:00:00.000Z');
 
+/** The page of an unsubscribe link (fictional). */
+const UNSUBSCRIBE = 'http://localhost:3000/unsubscribe?token=fictional';
+
 const planChanged: Notification = {
   id: '0f000000-0000-4000-8000-000000000001',
   kind: 'plan-changed',
@@ -86,31 +89,42 @@ describe('email templates', () => {
   });
 
   it('writes a plan change in each language, with the tenant and both plans', () => {
-    const en = renderEmail(planChanged, 'en', 'North');
+    const en = renderEmail(planChanged, 'en', 'North', UNSUBSCRIBE);
     expect(en.subject).toBe('North: plan changed to standard');
     expect(textOf(en)).toContain('The plan of North changed from free to standard.');
     expect(textOf(en)).toContain('You can stop them in the workspace’s settings.');
-    const de = renderEmail(planChanged, 'de', 'North');
+    const de = renderEmail(planChanged, 'de', 'North', UNSUBSCRIBE);
     expect(de.subject).toBe('North: Tarif auf standard geändert');
     expect(textOf(de)).toContain('Der Tarif von North wurde von free auf standard geändert.');
-    const tr = renderEmail(planChanged, 'tr', 'North');
+    const tr = renderEmail(planChanged, 'tr', 'North', UNSUBSCRIBE);
     expect(tr.subject).toBe('North: plan değişti, yeni plan standard');
     expect(textOf(tr)).toContain(
       'North çalışma alanının planı değişti: önceki free, yeni standard.',
     );
   });
 
+  it('ends with the link that stops the emails, in each language (docs/adr/0069)', () => {
+    for (const [locale, label] of [
+      ['en', 'Stop these emails'],
+      ['de', 'Diese E-Mails abbestellen'],
+      ['tr', 'Bu e-postaları durdur'],
+    ] as const) {
+      const text = textOf(renderEmail(planChanged, locale, 'North', UNSUBSCRIBE));
+      expect(text.trimEnd().endsWith(`${label}: ${UNSUBSCRIBE}`)).toBe(true);
+    }
+  });
+
   it('writes a reached limit with the meter and the limit', () => {
-    expect(renderEmail(limitReached, 'en', 'North')).toMatchObject({
+    expect(renderEmail(limitReached, 'en', 'North', UNSUBSCRIBE)).toMatchObject({
       subject: 'North: limit reached for members',
     });
-    expect(textOf(renderEmail(limitReached, 'en', 'North'))).toContain(
+    expect(textOf(renderEmail(limitReached, 'en', 'North', UNSUBSCRIBE))).toContain(
       'North reached the limit of its plan for members (3).',
     );
-    expect(renderEmail(limitReached, 'de', 'North').subject).toBe(
+    expect(renderEmail(limitReached, 'de', 'North', UNSUBSCRIBE).subject).toBe(
       'North: Grenze für members erreicht',
     );
-    expect(renderEmail(limitReached, 'tr', 'North').subject).toBe(
+    expect(renderEmail(limitReached, 'tr', 'North', UNSUBSCRIBE).subject).toBe(
       'North: sınıra ulaşıldı (members)',
     );
   });
@@ -128,6 +142,7 @@ describe('email templates', () => {
         planChanged,
         'en',
         `North${separator}Bcc: someone@example.test`,
+        UNSUBSCRIBE,
       );
       expect(subject).toBe('North Bcc: someone@example.test: plan changed to standard');
     }
@@ -135,12 +150,12 @@ describe('email templates', () => {
 
   it('drops invisible format characters, which could make a subject read otherwise', () => {
     const marks = [0x200e, 0x200f, 0x061c, 0x200b, 0xfeff].map((code) => String.fromCharCode(code));
-    expect(renderEmail(planChanged, 'en', `No${marks.join('')}rth`).subject).toBe(
+    expect(renderEmail(planChanged, 'en', `No${marks.join('')}rth`, UNSUBSCRIBE).subject).toBe(
       'North: plan changed to standard',
     );
     // U+202E (right-to-left override) and U+2066 (left-to-right isolate).
     const name = `North${String.fromCharCode(0x202e)}gpj.exe${String.fromCharCode(0x2066)}`;
-    const content = renderEmail(planChanged, 'en', name);
+    const content = renderEmail(planChanged, 'en', name, UNSUBSCRIBE);
     expect(content.subject).toBe('Northgpj.exe: plan changed to standard');
     expect(textOf(content)).toContain('The plan of Northgpj.exe changed');
   });
@@ -203,8 +218,8 @@ describe('the welcome email (docs/adr/0039)', () => {
 describe('the words (docs/adr/0054)', () => {
   it.each(LOCALES)('no email in %s says "tenant"', (locale) => {
     const emails = [
-      renderEmail(planChanged, locale, 'North'),
-      renderEmail(limitReached, locale, 'North'),
+      renderEmail(planChanged, locale, 'North', UNSUBSCRIBE),
+      renderEmail(limitReached, locale, 'North', UNSUBSCRIBE),
       renderInvitationEmail(
         { tenantName: 'North', acceptUrl: 'http://localhost:3000/x', expiresAt: NOW },
         locale,

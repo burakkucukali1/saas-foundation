@@ -116,6 +116,13 @@ export function inMemoryAccessStore(): InMemoryAccessStore {
           })),
       });
     },
+    async grantsOfAll(tenantId, subjects) {
+      return new Map(
+        await Promise.all(
+          subjects.map(async (each) => [each, await this.grantsOf(tenantId, each)] as const),
+        ),
+      );
+    },
     listRoles(tenantId) {
       return Promise.resolve(
         [...data(tenantId).roles.values()].sort(

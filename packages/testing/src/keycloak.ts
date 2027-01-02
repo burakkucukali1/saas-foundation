@@ -39,6 +39,7 @@ export interface TestKeycloak {
     readonly tenancyClientSecret: string;
     readonly operatorClientSecret: string;
     readonly notificationClientSecret: string;
+    readonly notifierClientSecret: string;
     readonly directoryClientSecret: string;
   };
   /**
@@ -176,6 +177,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
     tenancyClientSecret: randomBytes(24).toString('base64url'),
     operatorClientSecret: randomBytes(24).toString('base64url'),
     notificationClientSecret: randomBytes(24).toString('base64url'),
+    notifierClientSecret: randomBytes(24).toString('base64url'),
     directoryClientSecret: randomBytes(24).toString('base64url'),
   };
   const container = await new GenericContainer(service.image)
@@ -189,6 +191,7 @@ export async function startTestKeycloak(options: TestKeycloakOptions = {}): Prom
       TENANCY_CLIENT_SECRET: secrets.tenancyClientSecret,
       OPERATOR_CLIENT_SECRET: secrets.operatorClientSecret,
       NOTIFICATION_CLIENT_SECRET: secrets.notificationClientSecret,
+      NOTIFIER_CLIENT_SECRET: secrets.notifierClientSecret,
       DIRECTORY_CLIENT_SECRET: secrets.directoryClientSecret,
       WEB_PORT: String(options.webPort ?? 3000),
     })

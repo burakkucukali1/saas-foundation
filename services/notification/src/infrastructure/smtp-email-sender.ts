@@ -4,6 +4,7 @@ import { renderEmailLayout, type EmailBrand } from '@workspace/email-layout';
 import nodemailer from 'nodemailer';
 import { z } from 'zod';
 import { EmailSendError, type EmailSender } from '../application/email-sender.ts';
+import { unsubscribeHeaders } from './unsubscribe-headers.ts';
 
 export interface SmtpOptions {
   /** `smtp://host:port` or `smtps://host:port`. */
@@ -95,6 +96,7 @@ export function smtpEmailSender(options: SmtpOptions): SmtpEmailSender {
           text,
           html,
           textEncoding: 'quoted-printable',
+          headers: unsubscribeHeaders(message.unsubscribeUrl),
         });
         await withDeadline(sending, options.deadlineMs ?? SMTP_DEADLINE_MS);
       } catch (error) {

@@ -3,7 +3,12 @@
 // The caller is the verified access token's subject (requireAuthentication), never a request value.
 import { randomUUID } from 'node:crypto';
 import { principalOf, requireCallingService } from '@workspace/auth';
-import { DEFAULT_LOCALE, SYSTEM_ROLE_KEYS, SYSTEM_ROLES } from '@workspace/contracts';
+import {
+  DEFAULT_LOCALE,
+  NOTIFIER_SERVICE,
+  SYSTEM_ROLE_KEYS,
+  SYSTEM_ROLES,
+} from '@workspace/contracts';
 import { getRequestContext, HttpProblem, type OperationHandlers } from '@workspace/http';
 import type { z } from 'zod';
 import {
@@ -179,6 +184,15 @@ export function accessHandlers(access: AccessUseCases): OperationHandlers<typeof
         ),
       );
       response.status(204).end();
+    },
+    listPermittedSubjects: async ({ params, body }, _request, response) => {
+      requireCallingService(response, NOTIFIER_SERVICE);
+      const subjects = await access.permittedSubjects(
+        params.tenantId,
+        body.permission,
+        body.subjects,
+      );
+      response.json({ subjects: [...subjects] });
     },
     createRemoval: async ({ params, body }, _request, response) => {
       // The tenancy service's own token only (docs/adr/0034): it picks the version.

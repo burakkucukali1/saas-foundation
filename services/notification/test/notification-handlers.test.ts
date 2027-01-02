@@ -1,10 +1,15 @@
-import { ENTITLEMENT_EVENTS, TENANCY_EVENTS } from '@workspace/contracts';
+import { ACCESS_EVENTS, ENTITLEMENT_EVENTS, TENANCY_EVENTS } from '@workspace/contracts';
 import { createLogger } from '@workspace/logger';
 import { PermanentEventError, type HandlerContext } from '@workspace/messaging';
 import { describe, expect, it } from 'vitest';
 import { notificationUseCases } from '../src/application/notifications.ts';
-import { notificationHandlers } from '../src/presentation/messaging/notification-handlers.ts';
+import {
+  accessChangeHandlers,
+  notificationHandlers,
+  type Inboxes,
+} from '../src/presentation/messaging/notification-handlers.ts';
 import { inMemoryNotifications } from './support/in-memory-notifications.ts';
+import { everyoneReads } from './support/unsubscribe.ts';
 
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const NOW = new Date('2026-12-19T10:00:00.000Z');
@@ -20,14 +25,26 @@ function setup(): ReturnType<typeof inMemoryNotifications> & {
   readonly deliver: (type: string, payload: unknown, id?: string) => Promise<void>;
   readonly useCases: ReturnType<typeof notificationUseCases>;
   readonly clients: unknown[];
+  /** Who may not read the notifications any more. */
+  readonly denied: Set<string>;
 } {
   const memory = inMemoryNotifications();
-  const useCases = notificationUseCases({ store: memory.store, clock: () => NOW });
+  const denied = new Set<string>();
+  const useCases = notificationUseCases({
+    store: memory.store,
+    readersAmong: (_tenantId, subjects) =>
+      Promise.resolve(new Set(subjects.filter((each) => !denied.has(each)))),
+    clock: () => NOW,
+  });
   const clients: unknown[] = [];
-  const handlers = notificationHandlers(useCases, (client, tenantId) => {
+  const inboxFor: Inboxes = (client, tenantId) => {
     clients.push(client);
     return memory.inboxFor(client, tenantId);
-  });
+  };
+  const handlers = {
+    ...notificationHandlers(useCases, inboxFor),
+    ...accessChangeHandlers(useCases, inboxFor),
+  };
   let ids = 0;
   const deliver = (type: string, payload: unknown, id?: string): Promise<void> => {
     const handler = handlers[type];
@@ -45,23 +62,29 @@ function setup(): ReturnType<typeof inMemoryNotifications> & {
       context,
     );
   };
-  return { ...memory, deliver, useCases, clients };
+  return { ...memory, deliver, useCases, clients, denied };
 }
 
 describe('the handled events', () => {
-  it('are the entitlement events about the tenant and the tenancy service’s membership events', () => {
-    const handlers = notificationHandlers(
-      notificationUseCases({ store: inMemoryNotifications().store, clock: () => NOW }),
-      () => inMemoryNotifications().inboxFor(undefined, TENANT),
-    );
+  it('are the events about the tenant, its members and what they may do', () => {
+    const useCases = notificationUseCases({
+      store: inMemoryNotifications().store,
+      readersAmong: everyoneReads,
+      clock: () => NOW,
+    });
+    const inboxFor: Inboxes = () => inMemoryNotifications().inboxFor(undefined, TENANT);
     // An operator's action is for the audit trail only (docs/adr/0038): nobody is notified of it.
-    expect(Object.keys(handlers).sort()).toEqual(
+    expect(Object.keys(notificationHandlers(useCases, inboxFor)).sort()).toEqual(
       [
         ENTITLEMENT_EVENTS.planChanged,
         ENTITLEMENT_EVENTS.limitReached,
         TENANCY_EVENTS.memberAdded,
         TENANCY_EVENTS.memberRemoved,
       ].sort(),
+    );
+    // Those that ask the access service wait for it apart from the others (docs/adr/0069).
+    expect(Object.keys(accessChangeHandlers(useCases, inboxFor)).sort()).toEqual(
+      [ACCESS_EVENTS.assignmentsChanged, ACCESS_EVENTS.roleChanged].sort(),
     );
   });
 
@@ -107,10 +130,27 @@ describe('the handled events', () => {
     [ENTITLEMENT_EVENTS.limitReached, { meter: 'members', limit: -1, used: 0 }],
     [TENANCY_EVENTS.memberRemoved, { subject: 'user-a' }],
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a', version: 0 }],
+    [ACCESS_EVENTS.assignmentsChanged, {}],
+    [ACCESS_EVENTS.roleChanged, { roleId: 'not-an-id' }],
   ])('refuses %s with a payload outside its contract, for good', async (type, payload) => {
     const { deliver, store } = setup();
     await expect(deliver(type, payload)).rejects.toThrow(PermanentEventError);
     expect(await store.recent(TENANT, 10)).toEqual([]);
+  });
+
+  it('ends the subscription of who lost the right to read, by their roles or by the role', async () => {
+    const { deliver, useCases, denied } = setup();
+    const alice = { subject: 'user-alice', email: 'alice@example.test' };
+    const bob = { subject: 'user-bob', email: 'bob@example.test' };
+    const north = { locale: 'en', tenantName: 'North' } as const;
+    await useCases.subscribe(TENANT, alice, north);
+    await useCases.subscribe(TENANT, bob, north);
+    denied.add(alice.subject).add(bob.subject);
+    await deliver(ACCESS_EVENTS.assignmentsChanged, { subject: alice.subject });
+    expect(await useCases.subscription(TENANT, alice)).toBeUndefined();
+    expect(await useCases.subscription(TENANT, bob)).toBeDefined();
+    await deliver(ACCESS_EVENTS.roleChanged, { roleId: '0f0f0f0f-0000-4000-8000-00000000000f' });
+    expect(await useCases.subscription(TENANT, bob)).toBeUndefined();
   });
 
   it('ends the subscription of a member who left, by membership version', async () => {

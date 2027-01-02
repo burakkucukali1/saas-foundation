@@ -205,6 +205,64 @@ describe('access over HTTP', () => {
     expect(given.status).toBe(201);
   });
 
+  it('tells the notifier which subjects hold a permission tenant-wide now (docs/adr/0069)', async () => {
+    const ask = async (body: unknown, headers = serviceBearer('notifier'), tenantId = TENANT) =>
+      fetch(`${base}/v1/tenants/${tenantId}/permitted-subjects`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+    // The owner's role, but for one item only.
+    const ofItem = 'user-of-one-item';
+    store.join(TENANT, ofItem);
+    await store.addAssignment(
+      TENANT,
+      {
+        id: 'a0000000-0000-4000-8000-0000000000aa',
+        subject: ofItem,
+        role: { kind: 'system', key: 'owner' },
+        scope: { kind: 'resource', type: 'item', id: 'item-7' },
+        createdAt: NOW,
+      },
+      [roleChanged('a0000000-0000-4000-8000-0000000000aa', 'seed', NOW)],
+    );
+    const question = { permission: WRITE, subjects: [OWNER, PLAIN, STRANGER, ofItem, OWNER] };
+    const answer = await ask(question);
+    expect(answer.status).toBe(200);
+    expect(await answer.json()).toEqual({ subjects: [OWNER] });
+    // In another tenant the owner is nobody.
+    const elsewhere = await ask(question, serviceBearer('notifier'), OTHER_TENANT);
+    expect(await elsewhere.json()).toEqual({ subjects: [] });
+    const unknown = await ask({ ...question, permission: 'nothing.at.all' });
+    expect(await unknown.json()).toEqual({ subjects: [] });
+    expect((await ask({ ...question, subjects: [] })).status).toBe(400);
+    const many = Array.from({ length: 101 }, (_, index) => `user-${String(index)}`);
+    expect((await ask({ ...question, subjects: many })).status).toBe(400);
+  });
+
+  it("refuses what others may do to everyone but the notifier, the tenant's owner included", async () => {
+    for (const headers of [
+      bearer(OWNER),
+      bearer(STRANGER),
+      serviceBearer('tenancy'),
+      // The client that may manage Keycloak's users is not the one that asks here.
+      serviceBearer('notification'),
+    ]) {
+      const refused = await fetch(`${base}/v1/tenants/${TENANT}/permitted-subjects`, {
+        method: 'POST',
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: JSON.stringify({ permission: READ, subjects: [OWNER] }),
+      });
+      expect(refused.status).toBe(403);
+    }
+    const anonymous = await fetch(`${base}/v1/tenants/${TENANT}/permitted-subjects`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ permission: READ, subjects: [OWNER] }),
+    });
+    expect(anonymous.status).toBe(401);
+  });
+
   describe('without a permission for it (docs/adr/0057)', () => {
     const roles = `/v1/tenants/${TENANT}/roles`;
     const assignments = `/v1/tenants/${TENANT}/assignments`;

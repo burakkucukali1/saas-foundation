@@ -186,6 +186,7 @@ describe("the services' own clients that infra:up applies (docs/adr/0034)", () =
       ['tenancy-service', 'TENANCY_CLIENT_SECRET'],
       ['operator-service', 'OPERATOR_CLIENT_SECRET'],
       ['notification-service', 'NOTIFICATION_CLIENT_SECRET'],
+      ['notifier-service', 'NOTIFIER_CLIENT_SECRET'],
       ['directory-service', 'DIRECTORY_CLIENT_SECRET'],
     ]);
     // Keycloak stores a client's name and description in 255 characters; a longer one fails the

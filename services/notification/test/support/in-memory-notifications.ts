@@ -74,6 +74,12 @@ export function inMemoryNotifications(): {
       }
     }
   };
+  const endSubscription = (tenantId: string, subject: string): boolean => {
+    const removed = subscriptionsOf(tenantId).delete(subject);
+    inner(subscriptionVersions, tenantId).delete(subject);
+    dropPending(tenantId, subject);
+    return removed;
+  };
   const find = (ref: DeliveryRef): MemoryDelivery | undefined =>
     deliveries.find(
       (d) =>
@@ -128,6 +134,19 @@ export function inMemoryNotifications(): {
       dropPending(tenantId, subject);
       return Promise.resolve(true);
     },
+    subscribers(subject) {
+      const all = [...subscriptionsOf(tenantId).values()]
+        .map((each) => ({ subject: each.subject, subscribedAt: each.subscribedAt }))
+        .sort((a, b) => a.subject.localeCompare(b.subject));
+      return Promise.resolve(
+        subject === undefined ? all : all.filter((each) => each.subject === subject),
+      );
+    },
+    removeSubscription({ subject, subscribedAt }) {
+      const current = subscriptionsOf(tenantId).get(subject)?.subscribedAt;
+      if (current?.getTime() === subscribedAt.getTime()) endSubscription(tenantId, subject);
+      return Promise.resolve();
+    },
   });
 
   const store: NotificationStore = {
@@ -151,10 +170,7 @@ export function inMemoryNotifications(): {
       return Promise.resolve('subscribed');
     },
     unsubscribe(tenantId, subject) {
-      const removed = subscriptionsOf(tenantId).delete(subject);
-      inner(subscriptionVersions, tenantId).delete(subject);
-      dropPending(tenantId, subject);
-      return Promise.resolve(removed);
+      return Promise.resolve(endSubscription(tenantId, subject));
     },
   };
 
@@ -210,6 +226,7 @@ export interface RecordedEmail {
   readonly subject: string;
   readonly text: string;
   readonly idempotencyKey: string;
+  readonly unsubscribeUrl: string | undefined;
 }
 
 /** An email channel that keeps what it was given; `fail` makes the next sends throw. */
@@ -223,10 +240,16 @@ export function recordingSender(): EmailSender & {
     sent: [],
     keys: [],
     fail: undefined,
-    send({ to, content, idempotencyKey }) {
+    send({ to, content, idempotencyKey, unsubscribeUrl }) {
       sender.keys.push(idempotencyKey);
       if (sender.fail !== undefined) return Promise.reject(sender.fail);
-      sender.sent.push({ to, subject: content.subject, text: textOf(content), idempotencyKey });
+      sender.sent.push({
+        to,
+        subject: content.subject,
+        text: textOf(content),
+        idempotencyKey,
+        unsubscribeUrl,
+      });
       return Promise.resolve();
     },
   };

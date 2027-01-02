@@ -17,6 +17,7 @@ import {
   notificationUseCases,
   type DeliveryQueue,
   type DeliveryRef,
+  type ReadersAmong,
 } from '../src/application/notifications.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import {
@@ -33,6 +34,7 @@ import {
   UNREADABLE,
 } from '../src/infrastructure/postgres-notifications.ts';
 import { recordingSender } from '../test/support/in-memory-notifications.ts';
+import { everyoneReads, links } from '../test/support/unsubscribe.ts';
 
 // The PostgreSQL adapters against a real database, migrated by the service's own migrations and used
 // through the app role, as in production. Each test uses tenants of its own (fictional, random ids),
@@ -69,8 +71,15 @@ afterAll(async () => {
 
 const START = new Date('2026-12-19T10:00:00.000Z');
 
-function useCases(now = START): ReturnType<typeof notificationUseCases> {
-  return notificationUseCases({ store: postgresNotificationStore(app()), clock: () => now });
+function useCases(
+  now = START,
+  readersAmong: ReadersAmong = everyoneReads,
+): ReturnType<typeof notificationUseCases> {
+  return notificationUseCases({
+    store: postgresNotificationStore(app()),
+    readersAmong,
+    clock: () => now,
+  });
 }
 
 function planChanged(occurredAt = START): Notification {
@@ -563,6 +572,72 @@ describe('notifications from events', () => {
   });
 });
 
+describe('a change of what someone may do (docs/adr/0069)', () => {
+  /** As the consumer does with an access event, when only `readers` may still read. */
+  const accessChanged = (tenantId: string, readers: string[], subject?: string): Promise<void> =>
+    withTenantTransaction(app(), tenantId, (client) =>
+      useCases(START, () => Promise.resolve(new Set(readers))).accessChanged(
+        postgresNotificationInbox(client, tenantId),
+        tenantId,
+        subject,
+      ),
+    );
+
+  it('ends the subscription of who may no longer read, with the emails not sent', async () => {
+    const [tenant, other] = [randomUUID(), randomUUID()];
+    for (const each of [tenant, other]) {
+      await useCases().subscribe(each, alice, north);
+      await useCases().subscribe(each, bob, north);
+      await notify(each, planChanged());
+    }
+    // An event about alice, who may still read, and then one about the role bob had.
+    await accessChanged(tenant, [alice.subject], alice.subject);
+    expect(await deliveriesOf(tenant)).toHaveLength(2);
+    await accessChanged(tenant, [alice.subject]);
+    expect(await useCases().subscription(tenant, bob)).toBeUndefined();
+    expect(await useCases().subscription(tenant, alice)).toBeDefined();
+    expect((await deliveriesOf(tenant)).map((each) => each.subject)).toEqual([alice.subject]);
+    // The same people in another tenant keep theirs.
+    expect(await deliveriesOf(other)).toHaveLength(2);
+  });
+
+  it('keeps a subscription made again while the access service was asked', async () => {
+    const tenant = randomUUID();
+    const again = new Date(START.getTime() + 1000);
+    await useCases().subscribe(tenant, bob, north);
+    await withTenantTransaction(app(), tenant, (client) =>
+      useCases(START, async () => {
+        await useCases(again).subscribe(tenant, bob, north);
+        await notify(tenant, planChanged());
+        return new Set<string>();
+      }).accessChanged(postgresNotificationInbox(client, tenant), tenant, bob.subject),
+    );
+    expect((await useCases().subscription(tenant, bob))?.subscribedAt).toEqual(again);
+    expect(await deliveriesOf(tenant)).toHaveLength(1);
+  });
+
+  it('lets two changes of one role end the same subscriptions at once', async () => {
+    const tenant = randomUUID();
+    await useCases().subscribe(tenant, alice, north);
+    await useCases().subscribe(tenant, bob, north);
+    // Both have read the subscribers before either ends one.
+    let asked = 0;
+    const both = signal();
+    const change = (): Promise<void> =>
+      withTenantTransaction(app(), tenant, (client) =>
+        useCases(START, async () => {
+          asked += 1;
+          if (asked === 2) both.fire();
+          await both.promise;
+          return new Set<string>();
+        }).accessChanged(postgresNotificationInbox(client, tenant), tenant),
+      );
+    await Promise.all([change(), change()]);
+    expect(await useCases().subscription(tenant, alice)).toBeUndefined();
+    expect(await useCases().subscription(tenant, bob)).toBeUndefined();
+  });
+});
+
 describe('subscriptions', () => {
   it('stores the verified address, and replaces it on a new subscription', async () => {
     const tenant = randomUUID();
@@ -586,7 +661,7 @@ describe('subscriptions', () => {
     await useCases().subscribe(tenant, alice, north);
     await notify(tenant, planChanged());
     const sender = recordingSender();
-    await dispatchDue({ queue: queueOf([tenant]), sender, clock: () => START });
+    await dispatchDue({ queue: queueOf([tenant]), sender, clock: () => START, links });
     await notify(tenant, planChanged());
     await useCases().unsubscribe(tenant, alice);
     expect((await deliveriesOf(tenant)).map((row) => row.status)).toEqual(['sent']);
@@ -628,8 +703,8 @@ describe('the delivery queue', () => {
     await notify(tenant, planChanged());
     const sender = recordingSender();
     const queue = queueOf([tenant]);
-    await dispatchDue({ queue, sender, clock: () => START });
-    await dispatchDue({ queue, sender, clock: () => START });
+    await dispatchDue({ queue, sender, clock: () => START, links });
+    await dispatchDue({ queue, sender, clock: () => START, links });
     expect(sender.sent).toEqual([
       {
         to: 'alice@example.test',
@@ -637,6 +712,9 @@ describe('the delivery queue', () => {
         text: expect.stringContaining('The plan of North changed from free to standard.') as string,
         idempotencyKey: expect.stringMatching(
           new RegExp(`^notification/${tenant}/.+/user-alice$`),
+        ) as string,
+        unsubscribeUrl: expect.stringMatching(
+          /^http:\/\/localhost:3000\/api\/unsubscribe\?token=[\w-]+\.[\w-]+$/,
         ) as string,
       },
     ]);
@@ -653,7 +731,7 @@ describe('the delivery queue', () => {
     const sender = recordingSender();
     sender.fail = Object.assign(new Error('greeting never received'), { code: 'ETIMEDOUT' });
     let now = START;
-    await dispatchDue({ queue, sender, clock: () => now });
+    await dispatchDue({ queue, sender, clock: () => now, links });
     expect(await deliveriesOf(tenant)).toMatchObject([
       {
         status: 'pending',
@@ -666,7 +744,7 @@ describe('the delivery queue', () => {
     for (let attempt = 2; attempt <= MAX_ATTEMPTS; attempt += 1) {
       const [row] = await deliveriesOf(tenant);
       now = row?.next_attempt_at ?? START;
-      await dispatchDue({ queue, sender, clock: () => now });
+      await dispatchDue({ queue, sender, clock: () => now, links });
     }
     expect(await deliveriesOf(tenant)).toMatchObject([
       { status: 'failed', attempts: MAX_ATTEMPTS, sent_at: null, failure: 'exhausted' },
@@ -751,7 +829,9 @@ describe('the delivery queue', () => {
       );
     });
     const sender = recordingSender();
-    expect(await dispatchDue({ queue: queueOf([tenant]), sender, clock: () => START })).toEqual({
+    expect(
+      await dispatchDue({ queue: queueOf([tenant]), sender, clock: () => START, links }),
+    ).toEqual({
       sent: 1,
       retrying: 0,
       failed: 1,

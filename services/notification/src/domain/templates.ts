@@ -23,6 +23,12 @@ const FOOTER: Readonly<Record<Locale, string>> = {
   tr: 'Bu e-postayı, çalışma alanının bildirimlerini e-posta ile istediğiniz için aldınız. Bunları çalışma alanının ayarlarından durdurabilirsiniz.',
 };
 
+const UNSUBSCRIBE: Readonly<Record<Locale, string>> = {
+  en: 'Stop these emails',
+  de: 'Diese E-Mails abbestellen',
+  tr: 'Bu e-postaları durdur',
+};
+
 export const TEMPLATES: Templates = {
   'plan-changed': {
     en: ({ plan, previousPlan }, tenant) => ({
@@ -62,15 +68,23 @@ export const TEMPLATES: Templates = {
 
 /**
  * The email of a notification in a language. `tenantName` is how the text names the tenant: the
- * name the subscriber's web app gave at subscribe time (docs/adr/0021).
+ * name the subscriber's web app gave at subscribe time (docs/adr/0021). `unsubscribeUrl` opens the page
+ * that stops these emails (docs/adr/0069).
  */
 export function renderEmail(
   notification: Notification,
   locale: Locale,
   tenantName: string,
+  unsubscribeUrl: string,
 ): EmailContent {
   const { subject, heading, text } = render(notification, locale, oneLine(tenantName));
-  return emailContent(locale, { subject, heading, paragraphs: [text], footer: FOOTER[locale] });
+  return emailContent(locale, {
+    subject,
+    heading,
+    paragraphs: [text],
+    footer: FOOTER[locale],
+    footerLink: { label: UNSUBSCRIBE[locale], url: unsubscribeUrl },
+  });
 }
 
 function render(notification: Notification, locale: Locale, tenant: string): NotificationText {

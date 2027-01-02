@@ -195,6 +195,61 @@ describe('postgresAccessStore', () => {
     });
   });
 
+  it('reads membership and roles of many subjects at once, each its own, of this tenant only', async () => {
+    const readers = role(1, 'readers');
+    await addRole(TENANT_A, readers);
+    const reader = { kind: 'tenant', roleId: readers.id } as const;
+    const owner = { kind: 'system', key: 'owner' } as const;
+    const everywhere = { kind: 'tenant' } as const;
+    const item = { kind: 'resource', type: 'item', id: 'item-7' } as const;
+    const given: [string, Pick<Assignment, 'role' | 'scope'>][] = [
+      ['user-stranger', { role: reader, scope: everywhere }],
+      ['user-reader', { role: reader, scope: everywhere }],
+      ['user-owner', { role: owner, scope: everywhere }],
+      ['user-of-item', { role: reader, scope: item }],
+      ['user-left', { role: reader, scope: everywhere }],
+    ];
+    for (const [index, [subject, rest]] of given.entries()) {
+      await addAssignment(TENANT_A, { ...assignment(index + 1, rest), subject });
+    }
+    await withTenantTransaction(app(), TENANT_A, async (client) => {
+      const memberships = postgresMembershipWriter(client, TENANT_A);
+      for (const subject of ['reader', 'owner', 'of-item', 'without-role', 'left']) {
+        await memberships.recordMembership(`user-${subject}`, 1, true);
+      }
+      await memberships.recordMembership('user-left', 2, false);
+    });
+    const subjects = [...given.map(([subject]) => subject), 'user-without-role', 'user-unknown'];
+    const { permissions } = readers;
+
+    expect([...(await store().grantsOfAll(TENANT_A, subjects))]).toEqual([
+      // A role without a membership: the store says both, the decision gives nothing.
+      [
+        'user-stranger',
+        { member: false, assignments: [{ role: reader, permissions, scope: everywhere }] },
+      ],
+      [
+        'user-reader',
+        { member: true, assignments: [{ role: reader, permissions, scope: everywhere }] },
+      ],
+      [
+        'user-owner',
+        { member: true, assignments: [{ role: owner, permissions: undefined, scope: everywhere }] },
+      ],
+      ['user-of-item', { member: true, assignments: [{ role: reader, permissions, scope: item }] }],
+      [
+        'user-left',
+        { member: false, assignments: [{ role: reader, permissions, scope: everywhere }] },
+      ],
+      ['user-without-role', { member: true, assignments: [] }],
+      ['user-unknown', { member: false, assignments: [] }],
+    ]);
+    const elsewhere = await store().grantsOfAll(TENANT_B, subjects);
+    expect([...elsewhere.values()]).toEqual(
+      subjects.map(() => ({ member: false, assignments: [] })),
+    );
+  });
+
   it('writes each change’s event to the outbox in the same transaction, and none for a refused one', async () => {
     const readers = role(1, 'readers');
     await addRole(TENANT_A, readers);

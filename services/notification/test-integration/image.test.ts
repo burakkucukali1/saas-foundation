@@ -100,6 +100,9 @@ beforeAll(async () => {
       OIDC_ISSUER: 'https://login.example.test/realms/fictional',
       ACCESS_URL: 'http://access.example.test:3000',
       SERVICE_CLIENT_SECRET: 'fictional-notification-client-secret',
+      NOTIFIER_CLIENT_SECRET: 'fictional-notifier-client-secret',
+      UNSUBSCRIBE_SECRET: 'fictional-unsubscribe-secret-0123456789',
+      WEB_APP_ORIGIN: 'https://app.example.test',
       SMTP_URL: mailpit.networkSmtpUrl(),
       SMTP_REQUIRE_TLS: 'false',
       EMAIL_FROM: 'notifications@example.test',
@@ -246,6 +249,12 @@ describe('the service image', () => {
         subject: 'North: plan changed to standard',
         text: expect.stringContaining('The plan of North changed from free to standard.') as string,
         html: expect.stringContaining('The plan of North changed from free to standard.') as string,
+        listUnsubscribe: {
+          header: expect.stringMatching(
+            /^<https:\/\/app\.example\.test\/api\/unsubscribe\?token=[\w.-]+>$/,
+          ) as string,
+          post: 'List-Unsubscribe=One-Click',
+        },
       },
     ]);
     const deliveries = await eventually(
@@ -262,6 +271,19 @@ describe('the service image', () => {
       (rows) => rows[0]?.status === 'sent',
     );
     expect(deliveries).toEqual([{ status: 'sent', attempts: 1 }]);
+
+    // The email's own link ends the subscription, without an access token (docs/adr/0069).
+    const link = /token=([\w.-]+)>/.exec(messages[0]?.listUnsubscribe.header ?? '')?.[1];
+    const unsubscribe = (token: string | undefined): Promise<Response> =>
+      fetch(`${base}/unsubscribes`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ token }),
+      });
+    expect((await unsubscribe(`x${link ?? ''}`)).status).toBe(422);
+    expect(await subscriptionCount(ALICE)).toBe(1);
+    expect((await unsubscribe(link)).status).toBe(204);
+    expect(await subscriptionCount(ALICE)).toBe(0);
   });
 
   it('ends a subscription when the tenancy service says the member left', async () => {
@@ -301,6 +323,40 @@ describe('the service image', () => {
       }),
     );
     expect(membership).toEqual([{ version: '2', present: false }]);
+  });
+
+  it('keeps a subscription, and tries the event again, while the access service gives no answer', async () => {
+    const carol = 'user-image-carol';
+    await withAppPool((pool) =>
+      withTenantTransaction(pool, TENANT, (client) =>
+        client.query(
+          `INSERT INTO email_subscriptions (tenant_id, subject, address, locale, tenant_name, subscribed_at)
+           VALUES ($1, $2, 'carol@example.test', 'en', 'North', now())`,
+          [TENANT, carol],
+        ),
+      ),
+    );
+    const id = '0f000000-0000-4000-8000-000000000004';
+    await publish('access', {
+      id,
+      type: 'access.assignments.changed.v1',
+      tenantId: TENANT,
+      correlationId: 'req-image-access',
+      occurredAt: OCCURRED_AT,
+      payload: { subject: carol },
+    });
+    const retried = await eventually(
+      () =>
+        Promise.resolve(
+          serviceLogs
+            .join('')
+            .split('\n')
+            .filter((line) => line.includes(id) && line.includes('will retry')),
+        ),
+      (lines) => lines.length > 0,
+    );
+    expect(retried[0]).toContain('"consumer":"notification.access-changes"');
+    expect(await subscriptionCount(carol)).toBe(1);
   });
 
   it('dead-letters an event outside its contract and stores nothing of it', async () => {

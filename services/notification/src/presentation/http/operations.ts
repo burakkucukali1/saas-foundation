@@ -6,9 +6,11 @@
 // The exceptions: `serviceOperations` names no permission: only the tenancy service's own token
 // may send an invitation email, whose link is stored nowhere, or queue a welcome email
 // (docs/adr/0034, 0035, 0039, 0048). `accountOperations` name none either: a user asks for something
-// about their own account, which no role of a tenant decides (docs/adr/0050).
+// about their own account, which no role of a tenant decides (docs/adr/0050). `linkOperations` need no
+// access token: the signed token of an email's link says whose subscription it ends (docs/adr/0069).
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
+import { NOTIFICATIONS_READ } from '../../application/notifications.ts';
 import { LOCALES, PAGE_SIZE } from '../../domain/notification.ts';
 
 export const API_INFO: ApiInfo = {
@@ -66,7 +68,7 @@ export const listNotificationsQuery = z.strictObject({
   limit: z.coerce.number().int().min(1).max(PAGE_SIZE.max).default(PAGE_SIZE.default),
 });
 
-const PERMISSION = 'notification.notifications.read';
+const PERMISSION = NOTIFICATIONS_READ;
 
 export const notificationOperations = [
   {
@@ -107,6 +109,26 @@ export const notificationOperations = [
     params: tenantParams,
     responses: { 204: { description: 'Unsubscribed (also when there was no subscription)' } },
     permission: PERMISSION,
+  },
+] as const satisfies readonly ApiOperation[];
+
+/** What the link in an email allows, without a sign-in: to end that one subscription, nothing else. */
+export const linkOperations = [
+  {
+    operationId: 'unsubscribeByLink',
+    method: 'post',
+    path: '/unsubscribes',
+    summary:
+      "Stop a tenant's notifications by email with the signed token of a link in one of them; no access token",
+    body: z.strictObject({
+      token: z
+        .string()
+        .min(1)
+        .max(1000)
+        .regex(/^[A-Za-z0-9_.-]+$/),
+    }),
+    responses: { 204: { description: 'Unsubscribed (also when there was no subscription)' } },
+    problems: [422],
   },
 ] as const satisfies readonly ApiOperation[];
 

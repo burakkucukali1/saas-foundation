@@ -115,6 +115,20 @@ describe('the queue of system emails', () => {
     expect(await round()).toMatchObject({ sent: 0 });
   });
 
+  it('offers no way to stop an email about an account or its security (docs/adr/0069)', async () => {
+    const { emails, sender, round } = setup();
+    await emails.queue(welcome);
+    for (const kind of SYSTEM_EMAIL_KINDS) {
+      if (kind !== 'welcome') await emails.queue({ ...welcome, email: { kind, params: {} } });
+    }
+    await round();
+    expect(sender.sent).toHaveLength(SYSTEM_EMAIL_KINDS.length);
+    for (const each of sender.sent) {
+      expect(each.unsubscribeUrl).toBeUndefined();
+      expect(each.text).not.toContain('/unsubscribe');
+    }
+  });
+
   it('tries again with the same idempotency key, then gives up as exhausted', async () => {
     const { emails, rows, sender, round, time } = setup();
     await emails.queue(welcome);
@@ -206,6 +220,8 @@ describe('an invitation email, sent while the caller waits', () => {
     await invitations.send(invitation);
     expect(sender.sent).toHaveLength(1);
     expect(sender.sent[0]?.text).toContain(invitation.acceptUrl);
+    expect(sender.sent[0]?.unsubscribeUrl).toBeUndefined();
+    expect(sender.sent[0]?.text).not.toContain('/unsubscribe');
     expect(rows).toMatchObject([
       { kind: 'invitation', tenantId: TENANT, status: 'sent', attempts: 1, queued: undefined },
     ]);

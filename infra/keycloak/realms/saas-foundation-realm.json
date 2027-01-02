@@ -165,6 +165,41 @@
       "optionalClientScopes": []
     },
     {
+      "clientId": "notifier-service",
+      "name": "Notification service at the platform's APIs",
+      "description": "The notification service asks the access service who may still read a tenant's notifications (docs/adr/0069). Client credentials only, without rights at Keycloak. Its access tokens carry the audience of the platform APIs.",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${NOTIFIER_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "frontchannelLogout": false,
+      "redirectUris": [],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false"
+      },
+      "protocolMappers": [
+        {
+          "name": "platform API audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
       "clientId": "directory-service",
       "name": "Member directory (tenancy service)",
       "description": "The tenancy service reads members' names and addresses from Keycloak's Admin REST API with it (docs/adr/0052). Client credentials only, and it may only view users. The platform's APIs do not accept its tokens.",

@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { renderEmailLayout, type EmailBrand } from '@workspace/email-layout';
 import { z } from 'zod';
 import { EmailSendError, type EmailSender } from '../application/email-sender.ts';
+import { unsubscribeHeaders } from './unsubscribe-headers.ts';
 
 export const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 
@@ -90,6 +91,7 @@ export function resendEmailSender(options: ResendOptions): ResendEmailSender {
             subject: message.content.subject,
             html,
             text,
+            headers: unsubscribeHeaders(message.unsubscribeUrl),
           }),
           signal: AbortSignal.timeout(timeoutMs),
           redirect: 'error',

@@ -9,11 +9,13 @@ import { invitationEmails } from '../src/application/invitation-emails.ts';
 import { passwordResetEmails } from '../src/application/password-reset-emails.ts';
 import { systemEmails } from '../src/application/system-emails.ts';
 import { notificationUseCases } from '../src/application/notifications.ts';
+import { unsubscribeByLink } from '../src/application/unsubscribe.ts';
 import type { Notification } from '../src/domain/notification.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
 import { bearer, fakeAccessClient, fakeVerifier, serviceBearer } from './support/fake-access.ts';
 import { inMemoryNotifications, recordingSender } from './support/in-memory-notifications.ts';
 import { inMemorySystemEmails } from './support/in-memory-system-emails.ts';
+import { everyoneReads, testTokens } from './support/unsubscribe.ts';
 
 // The HTTP layer with the in-memory ports, a fake token verifier and a fake access service; the
 // PostgreSQL adapters are covered in test-integration/.
@@ -59,6 +61,12 @@ beforeAll(async () => {
         subscribe: (...args) => memory.store.subscribe(...args),
         unsubscribe: (...args) => memory.store.unsubscribe(...args),
       },
+      readersAmong: everyoneReads,
+      clock: () => NOW,
+    }),
+    unsubscribeByLink: unsubscribeByLink({
+      tokens: testTokens,
+      store: { unsubscribe: (...args) => memory.store.unsubscribe(...args) },
       clock: () => NOW,
     }),
     invitationEmails: invitationEmails({
@@ -490,6 +498,44 @@ describe('access', () => {
 
   it('reports readiness without a token', async () => {
     expect((await fetch(`${base}/health/ready`)).status).toBe(200);
+  });
+});
+
+describe('the link of an email (docs/adr/0069)', () => {
+  const unsubscribe = (token: unknown): Promise<Response> =>
+    fetch(`${base}/unsubscribes`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+  const claim = { tenantId: TENANT, subject: MEMBER };
+  const later = new Date(NOW.getTime() + 60_000);
+
+  it('ends that one subscription without an access token, and again changes nothing', async () => {
+    for (const subject of [MEMBER, READER]) {
+      await memory.store.subscribe(TENANT, {
+        subject,
+        address: `${subject}@example.test`,
+        locale: 'en',
+        tenantName: 'North',
+        subscribedAt: NOW,
+      });
+    }
+    const token = testTokens.issue(claim, later);
+    expect((await unsubscribe(token)).status).toBe(204);
+    expect(await memory.store.subscription(TENANT, MEMBER)).toBeUndefined();
+    expect(await memory.store.subscription(TENANT, READER)).toBeDefined();
+    expect((await unsubscribe(token)).status).toBe(204);
+    // The token opens one subscription and is a secret of its reader: no log keeps it.
+    expect(logs.join('')).not.toContain(token);
+  });
+
+  it('answers 422 for an expired or forged token, and 400 for what is none', async () => {
+    expect((await unsubscribe(testTokens.issue(claim, NOW))).status).toBe(422);
+    expect((await unsubscribe('forged.token')).status).toBe(422);
+    expect((await unsubscribe('not a token')).status).toBe(400);
+    expect((await unsubscribe('x'.repeat(1001))).status).toBe(400);
+    expect((await unsubscribe(undefined)).status).toBe(400);
   });
 });
 

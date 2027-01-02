@@ -9,7 +9,7 @@ import type pg from 'pg';
 import { AccessConflictError, NotFoundError, type AccessStore } from '../application/access.ts';
 import type { OutgoingEvent } from '../application/events.ts';
 import { OWNER_ROLE, type Assignment, type Role } from '../domain/access.ts';
-import { selectGrants, toRoleRef, toScope } from './grants.ts';
+import { selectGrants, selectGrantsOfAll, toRoleRef, toScope } from './grants.ts';
 import { lockTenant } from './tenant-lock.ts';
 
 /** Thrown inside beginRemoval's transaction to roll it back. */
@@ -128,6 +128,10 @@ function recordsIn(transaction: TenantTransaction): Omit<AccessStore, 'exclusive
   return {
     async grantsOf(tenantId, subject) {
       return transaction(tenantId, (client) => selectGrants(client, tenantId, subject));
+    },
+
+    async grantsOfAll(tenantId, subjects) {
+      return transaction(tenantId, (client) => selectGrantsOfAll(client, tenantId, subjects));
     },
 
     async listRoles(tenantId) {
