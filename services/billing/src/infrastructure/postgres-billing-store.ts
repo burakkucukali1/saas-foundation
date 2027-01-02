@@ -225,6 +225,8 @@ export function postgresBillingStore(pool: pg.Pool): BillingStore {
             tenantId,
             consumer: message.consumer,
             messageId: inboxMessageId(provider, message.eventId),
+            // The consumer names the one provider these come from, whose ids are unique.
+            eventType: 'webhook',
           });
           if (!first) return 'duplicate';
         }

@@ -8,10 +8,12 @@ import { eventHandler, PermanentEventError, startConsumer } from '../src/consume
 import {
   EVENT_TYPE,
   EventEnvelopeError,
+  MAX_MESSAGE_BYTES,
   MAX_PAYLOAD_BYTES,
   parseEnvelope,
   type EventEnvelope,
 } from '../src/envelope.ts';
+import { recordInInbox } from '../src/inbox.ts';
 import { enqueueEvent, EventRuleError } from '../src/outbox.ts';
 import { MAX_CONFIRM_TIMEOUT_MS, startOutboxRelay } from '../src/relay.ts';
 import { assertBrokerUser, consumerTopology } from '../src/topology.ts';
@@ -63,6 +65,37 @@ describe('event types', () => {
     't.tenant.provisioned.v1', // service names have at least two characters
   ])('refuses %s', (type) => {
     expect(EVENT_TYPE.test(type)).toBe(false);
+  });
+});
+
+describe('recordInInbox', () => {
+  it('refuses an empty event type, which would count for every type', async () => {
+    const { client, queries } = recordingClient();
+    await expect(
+      recordInInbox(client, {
+        tenantId: TENANT,
+        consumer: 'sample.events',
+        messageId: randomUUID(),
+        eventType: '',
+      }),
+    ).rejects.toThrow('event type');
+    expect(queries).toEqual([]);
+  });
+});
+
+describe('the message size limit', () => {
+  it('leaves room for the envelope around the largest payload', async () => {
+    const { client } = recordingClient();
+    // The longest type a routing key can carry (255 bytes), and the longest correlation id.
+    const type = `sample.${'n'.repeat(63)}.${'n'.repeat(63)}.${'n'.repeat(63)}.${'n'.repeat(53)}.v1`;
+    const event = await enqueueEvent(client, {
+      type,
+      tenantId: TENANT,
+      correlationId: 'c'.repeat(128),
+      payload: 'x'.repeat(MAX_PAYLOAD_BYTES - 2),
+    });
+    expect(type).toHaveLength(255);
+    expect(Buffer.byteLength(JSON.stringify(event))).toBeLessThanOrEqual(MAX_MESSAGE_BYTES);
   });
 });
 

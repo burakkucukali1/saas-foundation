@@ -23,9 +23,12 @@ export function inMemoryAuditRecords(clock: () => Date): {
       return {
         append(fact: ReceivedFact) {
           const tenant = of(tenantId);
-          if (tenant.some((record) => record.id === fact.id)) return Promise.resolve(false);
+          const known = tenant.find((record) => record.id === fact.id);
+          if (known !== undefined) {
+            return Promise.resolve(known.type === fact.type ? 'duplicate' : 'id-taken');
+          }
           tenant.push({ ...fact, recordedAt: clock() });
-          return Promise.resolve(true);
+          return Promise.resolve('recorded');
         },
       };
     },

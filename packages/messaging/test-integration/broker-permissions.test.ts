@@ -3,6 +3,7 @@ import { startTestRabbitMq, type TestRabbitMq } from '@workspace/testing';
 import { connect, type ConfirmChannel } from 'amqplib';
 import { z } from 'zod';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MAX_MESSAGE_BYTES } from '../src/envelope.ts';
 import { consumerTopology, declareConsumerTopology, EVENTS_EXCHANGE } from '../src/topology.ts';
 
 // The broker users of infra/rabbitmq/provision.sh: each service may publish only its own event types,
@@ -71,8 +72,9 @@ async function confirmPublish(
   exchange: string,
   routingKey: string,
   options: { userId?: string } = {},
+  content: Buffer = Buffer.from('{}'),
 ): Promise<void> {
-  channel.publish(exchange, routingKey, Buffer.from('{}'), { persistent: true, ...options });
+  channel.publish(exchange, routingKey, content, { persistent: true, ...options });
   await channel.waitForConfirms();
 }
 
@@ -132,6 +134,21 @@ describe('broker users', () => {
         }),
       ),
     ).toBe('precondition-failed');
+  });
+
+  it('refuses a message over the size limit, and takes one at the limit', async () => {
+    const publish = (bytes: number): Promise<string> =>
+      attempt('tenancy', (channel) =>
+        confirmPublish(
+          channel,
+          EVENTS_EXCHANGE,
+          'tenancy.tenant.provisioned.v1',
+          {},
+          Buffer.alloc(bytes, 0x20),
+        ),
+      );
+    expect(await publish(MAX_MESSAGE_BYTES)).toBe('ok');
+    expect(await publish(MAX_MESSAGE_BYTES + 1)).toBe('precondition-failed');
   });
 
   it("refuses another service's queues and changes to the events exchange", async () => {

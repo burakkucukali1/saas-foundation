@@ -70,7 +70,7 @@ Loki, Tempo and the collector have no container health check (the collector imag
 ### RabbitMQ — events
 
 - **For:** events between services ([ADR 0012](adr/0012-messaging-outbox-inbox-and-dead-letters.md)).
-- **In this project:** one topic exchange, `events`. Each consumer has three queues: `<service>.<consumer>`, `<service>.<consumer>.retry` and `<service>.<consumer>.dlq`. Every service has its own broker user, which may publish only its own event types. `infra/rabbitmq/provision.sh` creates the users after every `infra:up`.
+- **In this project:** one topic exchange, `events`. Each consumer has three queues: `<service>.<consumer>`, `<service>.<consumer>.retry` and `<service>.<consumer>.dlq`. Every service has its own broker user, which may publish only its own event types. `infra/rabbitmq/provision.sh` creates the users after every `infra:up`. The broker refuses a message over 72 KiB (`infra/rabbitmq/rabbitmq.conf`; it reads the file at start, so run `pnpm infra:down` and `pnpm infra:up` after changing it).
 - **URL:** management UI <http://localhost:15673>, user `admin`. AMQP on `127.0.0.1:15672`.
 - **Look at:** Queues. With `web:dev` running you see `access.tenancy-members`, `entitlement.tenancy-members`, `entitlement.billing-subscriptions`, `audit.events`, `notification.events`, `sample.tenancy-tenants` and their `.retry` and `.dlq` queues, plus decision-cache queues with random names. A message in a `.dlq` queue needs a person: read it in the UI (Get messages) and the consumer's log. No tool replays dead letters yet.
 - **Healthy:** `infra:check`, and the UI's Overview shows no alarms.

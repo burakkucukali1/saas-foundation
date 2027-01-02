@@ -10,12 +10,17 @@ import {
 export type ReceivedFact = Omit<AuditRecord, 'recordedAt'>;
 
 /**
+ * Nothing changes unless the fact is recorded. `id-taken`: the record of this event id has another
+ * type, so it is another event, and this one is missing from the records.
+ */
+export type AppendOutcome = 'recorded' | 'duplicate' | 'id-taken';
+
+/**
  * Port: appends to one tenant's audit records, inside the transaction of the event being consumed
  * (its inbox row is part of it). Never changes or removes a record.
  */
 export interface AuditAppender {
-  /** False when a record of this event id is already there (nothing changes then). */
-  append(fact: ReceivedFact): Promise<boolean>;
+  append(fact: ReceivedFact): Promise<AppendOutcome>;
 }
 
 export interface RecordPage {
@@ -42,7 +47,7 @@ export class PageSizeError extends Error {
 
 export interface AuditUseCases {
   /** Records a consumed event; a redelivered one is recorded once. */
-  record(appender: AuditAppender, fact: ReceivedFact): Promise<'recorded' | 'duplicate'>;
+  record(appender: AuditAppender, fact: ReceivedFact): Promise<AppendOutcome>;
   /** A page of the tenant's records, newest first. */
   listRecords(
     tenantId: string,
@@ -52,9 +57,7 @@ export interface AuditUseCases {
 
 export function auditUseCases({ reader }: { readonly reader: AuditReader }): AuditUseCases {
   return {
-    async record(appender, fact) {
-      return (await appender.append(fact)) ? 'recorded' : 'duplicate';
-    },
+    record: (appender, fact) => appender.append(fact),
     async listRecords(tenantId, query) {
       const limit = query.limit ?? PAGE_SIZE.default;
       if (!Number.isInteger(limit) || limit < 1 || limit > PAGE_SIZE.max) {

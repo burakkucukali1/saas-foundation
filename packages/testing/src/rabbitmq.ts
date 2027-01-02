@@ -5,12 +5,18 @@ import { composeExtraServices, readComposeService } from './compose-service.ts';
 import { findRepositoryRoot, pinRyukImage } from './postgres.ts';
 
 // A throwaway RabbitMQ for integration tests, provisioned like the local infrastructure: same image
-// digest and the same provisioning script and definitions (infra/rabbitmq), random passwords.
+// digest and the same settings, provisioning script and definitions (infra/rabbitmq), random
+// passwords.
 
 const AMQP_PORT = 5672;
 const MANAGEMENT_PORT = 15672;
 const PROVISION_DIRECTORY = 'infra/rabbitmq';
 const CONTAINER_DIRECTORY = '/opt/provision';
+/** The broker's settings, mounted by compose at the same place. */
+const SETTINGS = {
+  source: `${PROVISION_DIRECTORY}/rabbitmq.conf`,
+  target: '/etc/rabbitmq/conf.d/20-foundation.conf',
+};
 /** Host name of the broker for other containers on the network given to startTestRabbitMq. */
 export const RABBITMQ_NETWORK_ALIAS = 'rabbitmq';
 const ADMIN = 'admin';
@@ -34,6 +40,8 @@ export interface TestRabbitMqOptions {
   readonly extraServices?: readonly string[];
   /** Docker network to join, so other test containers can reach the broker as RABBITMQ_NETWORK_ALIAS. */
   readonly network?: StartedNetwork;
+  /** False starts the broker without infra/rabbitmq/rabbitmq.conf, so with RabbitMQ's own limits. */
+  readonly settings?: boolean;
 }
 
 export interface TestRabbitMq {
@@ -97,6 +105,11 @@ export async function startTestRabbitMq(options: TestRabbitMqOptions = {}): Prom
     // would create the cookie with the wrong owner, and the server would fail to start.
     .withWaitStrategy(Wait.forLogMessage('Server startup complete'))
     .withStartupTimeout(120_000);
+  if (options.settings !== false) {
+    builder = builder.withCopyFilesToContainer([
+      { source: path.join(root, SETTINGS.source), target: SETTINGS.target },
+    ]);
+  }
   if (options.network !== undefined) {
     builder = builder.withNetwork(options.network).withNetworkAliases(RABBITMQ_NETWORK_ALIAS);
   }

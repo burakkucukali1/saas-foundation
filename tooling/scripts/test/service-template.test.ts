@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -168,6 +176,21 @@ describe('the real template', () => {
     for (const [file, content] of rendered) {
       expect(file).not.toMatch(/__name__|__location__|sample/);
       expect(content, file).not.toMatch(/__name__|__location__|sample/i);
+    }
+  });
+
+  it('has the same messaging migrations as every service', () => {
+    const services = readdirSync(path.join(repoRoot, 'services'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => path.join('services', entry.name));
+    expect(services).not.toEqual([]);
+    for (const file of [
+      '1766200000000_create-messaging.sql',
+      '1767900000000_add-inbox-event-type.sql',
+    ]) {
+      const read = (owner: string): string =>
+        readFileSync(path.join(repoRoot, owner, 'migrations', file), 'utf8');
+      for (const service of services) expect(read(service), service).toBe(read(TEMPLATE_DIR));
     }
   });
 

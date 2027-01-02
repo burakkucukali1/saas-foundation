@@ -58,7 +58,8 @@ Deny by default (docs/adr/0013):
   nothing; while the broker is down, events wait in the outbox.
 - Event types and payload schemas live in `src/application/events.ts`
   (`sample.note.created.v1`). Change a payload only compatibly, or publish a new version.
-- `migrations/1766200000000_create-messaging.sql` creates the outbox and inbox: keep it unchanged.
+- `migrations/1766200000000_create-messaging.sql` and `1767900000000_add-inbox-event-type.sql` create
+  the outbox and inbox: keep them unchanged.
 - To consume events, start a consumer with `startConsumer` and handlers made with `eventHandler`. Each
   event is handled once per consumer, in its tenant's transaction, with retries and a dead-letter queue
   (see packages/messaging/README.md).

@@ -1100,6 +1100,24 @@ describe('RabbitMQ', () => {
     return response.json();
   }
 
+  it('runs with the message size limit of infra/rabbitmq/rabbitmq.conf', () => {
+    const settings = readFileSync(
+      path.join(import.meta.dirname, '../../../infra/rabbitmq/rabbitmq.conf'),
+      'utf8',
+    );
+    const limit = /^max_message_size = (\d+)$/m.exec(settings)?.[1];
+    const running = compose(
+      context,
+      [
+        ...['exec', '-T', 'rabbitmq', 'rabbitmqctl', '-q', 'eval'],
+        'application:get_env(rabbit, max_message_size).',
+      ],
+      { capture: true },
+    );
+    expect(running.status, running.stderr).toBe(0);
+    expect(running.stdout.trim()).toBe(`{ok,${String(limit)}}`);
+  });
+
   it('has the durable events topic exchange (infra/rabbitmq/definitions.json)', async () => {
     expect(await management('/exchanges/%2F/events')).toMatchObject({
       name: 'events',

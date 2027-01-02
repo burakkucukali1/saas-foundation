@@ -3453,3 +3453,35 @@ The provisioning test that failed once, and the small test gaps that earlier sta
 **Deferred**
 
 - The cause of the one failed provisioning run stays unproven. If it comes back, the test shows what the CLI wrote, with both errors.
+
+## Stage 67: the inbox key and a size limit at the broker (2027-01-02)
+
+Two points of the messaging foundation that Stages 7, 10 and 13 deferred.
+
+**What changed**
+
+- The inbox keeps the event type next to the id, in its key. A compromised service can no longer make a consumer skip another service's event by publishing one of its own with the same id. One migration, the same file in every service, the template and the sample.
+- RabbitMQ refuses a message over 72 KiB, the consumers' own limit: `infra/rabbitmq/rabbitmq.conf`, used by the local stack and the test containers. A test compares the two numbers.
+- The relay parks a row whose message is over the limit. The broker would close the channel, and the row would block its service's outbox for good.
+- The audit service dead-letters an event whose id its records already have under another type. Before, it was skipped without a word.
+
+**Decisions** ([ADR 0065](adr/0065-event-type-in-the-inbox-key-and-a-size-limit-at-the-broker.md))
+
+- Rows from before the migration keep an empty type and count as duplicates for every type, so nothing is handled again.
+- The consumer's own size check stays, for a broker without the setting.
+- The key of the audit records stays as it is.
+
+**Checks**
+
+- `pnpm verify`, `pnpm web:e2e` (95 tests), `pnpm copy:drill` and `pnpm test:integration` (14 packages; messaging again after the fixes from the reviews): green. The new check of `pnpm infra:test` ran against the local stack; the whole suite runs in CI.
+- With the check for old rows and the relay's size check broken on purpose, exactly their two tests failed.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: billing was missing from the upgrade order; no test showed that an old row counts for its own consumer only; an empty event type was accepted; nothing compared the services' copies of the messaging migrations; the ADR named only one of the two risks while both versions run.
+
+**Deferred**
+
+- A parked outbox row raises no alert, only an error in the log.
+- The dead-letter queues still have no length limit.

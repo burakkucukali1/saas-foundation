@@ -5,7 +5,6 @@ export {
   DEAD_LETTER_REASON_HEADER,
   ERROR_NAME_HEADER,
   eventHandler,
-  MAX_MESSAGE_BYTES,
   ORIGINAL_BYTES_HEADER,
   PermanentEventError,
   PUBLISHER_HEADER,
@@ -23,6 +22,7 @@ export {
   EVENT_TYPE,
   EventEnvelopeError,
   eventEnvelopeSchema,
+  MAX_MESSAGE_BYTES,
   MAX_PAYLOAD_BYTES,
   parseEnvelope,
 } from './envelope.ts';

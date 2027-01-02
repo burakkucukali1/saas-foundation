@@ -8,7 +8,7 @@ import type { z } from 'zod';
 import { connectBroker, type BrokerConnection, type BrokerOptions } from './broker.ts';
 import {
   EventEnvelopeError,
-  MAX_PAYLOAD_BYTES,
+  MAX_MESSAGE_BYTES,
   parseEnvelope,
   type ReceivedEvent,
 } from './envelope.ts';
@@ -22,7 +22,7 @@ import { recordInInbox } from './inbox.ts';
 import { restoreTraceContext, traceHeaders, tracer } from './tracing.ts';
 
 // Idempotent consumers (docs/adr/0012). Each delivery is handled in one tenant transaction that
-// first records the event id in the inbox: a duplicate finds its id there and is acknowledged
+// first records the event's id and type in the inbox: a duplicate finds them there and is acknowledged
 // without running the handler again, and a failure rolls back the inbox row with the handler's work.
 // The message is acknowledged only after that transaction committed, or after it was handed to the
 // retry or dead-letter queue with a broker confirm, so a crash at any point leads to a redelivery,
@@ -59,9 +59,6 @@ export type DeadLetterReason =
   | 'no-handler'
   | 'permanent-error'
   | 'attempts-exhausted';
-
-/** Largest message accepted: the payload limit plus room for the envelope. */
-export const MAX_MESSAGE_BYTES = MAX_PAYLOAD_BYTES + 8 * 1024;
 
 /**
  * Thrown by a handler (or for a payload that does not match its schema) when retrying cannot help:
@@ -280,6 +277,7 @@ export function startConsumer(options: ConsumerOptions): Consumer {
                 tenantId: event.tenantId,
                 consumer: consumerName,
                 messageId: event.id,
+                eventType: event.type,
               });
               if (!first) return { kind: 'duplicate' } as const;
               await handler.process(event, { client, logger: eventLogger });

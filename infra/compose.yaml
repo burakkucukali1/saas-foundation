@@ -83,6 +83,7 @@ services:
     volumes:
       - rabbitmq-data:/var/lib/rabbitmq
       - ./rabbitmq:/opt/provision:ro
+      - ./rabbitmq/rabbitmq.conf:/etc/rabbitmq/conf.d/20-foundation.conf:ro
     ports:
       - 127.0.0.1:${RABBITMQ_AMQP_PORT:?}:5672
       - 127.0.0.1:${RABBITMQ_MANAGEMENT_PORT:?}:15672
