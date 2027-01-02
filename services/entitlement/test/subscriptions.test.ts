@@ -49,7 +49,19 @@ describe('a subscription reported by billing', () => {
     });
     expect(held.planKey).toBe('team');
     expect(events.map(({ type, payload }) => [type, payload])).toEqual([
-      ['entitlement.plan.changed.v1', { plan: 'team', previousPlan: 'solo' }],
+      [
+        'entitlement.plan.changed.v1',
+        { plan: 'team', previousPlan: 'solo', actor: { kind: 'system' } },
+      ],
+    ]);
+  });
+
+  it('names who changed the subscription as who changed the plan', async () => {
+    const { events, writer } = tenant({ planKey: 'solo' });
+    const actor = { kind: 'user', subject: 'user-a' } as const;
+    await subscriptions.subscriptionChanged(writer, { ...paid(1), actor }, 'evt-1');
+    expect(events.map(({ payload }) => payload)).toEqual([
+      { plan: 'team', previousPlan: 'solo', actor },
     ]);
   });
 
@@ -79,7 +91,10 @@ describe('a subscription reported by billing', () => {
     );
     expect(held.members).toBe(4);
     expect(events.map(({ type, payload }) => [type, payload])).toEqual([
-      ['entitlement.plan.changed.v1', { plan: 'free', previousPlan: 'team' }],
+      [
+        'entitlement.plan.changed.v1',
+        { plan: 'free', previousPlan: 'team', actor: { kind: 'system' } },
+      ],
       ['entitlement.limit.reached.v1', { meter: 'members', limit: 3, used: 4 }],
     ]);
   });
@@ -152,17 +167,18 @@ describe('the billing event handler', () => {
     );
     const handler = handlers['billing.subscription.changed.v1'];
     if (handler === undefined) throw new Error('no handler');
-    await handler.process(
-      envelope({ plan: 'team', status: 'active', cancelAtPeriodEnd: true, version: 3 }),
-      context,
-    );
-    expect(seen).toEqual([
-      {
-        writer: writers.get(TENANT),
-        change: { plan: 'team', status: 'active', version: 3 },
-        id: 'evt-correlated',
-      },
+    const event = { plan: 'team', status: 'active', cancelAtPeriodEnd: true, version: 3 };
+    const actor = { kind: 'user', subject: 'user-a' };
+    await handler.process(envelope({ ...event, actor }), context);
+    await handler.process(envelope(event), context);
+    const change = { plan: 'team', status: 'active', version: 3 };
+    // The second as an event from before docs/adr/0066, which names nobody.
+    expect(seen).toMatchObject([
+      { change: { ...change, actor }, id: 'evt-correlated' },
+      { change, id: 'evt-correlated' },
     ]);
+    expect(seen[1]?.change.actor).toBeUndefined();
+    expect(seen[1]?.writer).toBe(writers.get(TENANT));
     expect(Object.keys(handlers)).toEqual(['billing.subscription.changed.v1']);
   });
 

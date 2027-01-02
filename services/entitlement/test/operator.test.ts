@@ -87,6 +87,9 @@ describe("the operator's operations", () => {
     expect(await response.json()).toEqual({ plan: 'team', previousPlan: 'free', changed: true });
     expect(memory.tenant(TENANT).planKey).toBe('team');
     expect(types()).toEqual(['entitlement.plan.changed.v1', 'entitlement.operator.acted.v1']);
+    expect(memory.events[0]?.event.payload).toMatchObject({
+      actor: { kind: 'operator', operator: 'operator-service' },
+    });
     const [changed, acted] = memory.events.map(({ event }) => event.correlationId);
     expect(acted).toBe(changed);
   });

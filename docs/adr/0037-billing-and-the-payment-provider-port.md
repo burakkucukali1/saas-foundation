@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0050 (ending the subscription is in the settings' danger zone, behind a confirmation), docs/adr/0051 (billing has a page of its own, `/t/<slug>/billing`, which the return path may name too)
+- Amended by: docs/adr/0050 (ending the subscription is in the settings' danger zone, behind a confirmation), docs/adr/0051 (billing has a page of its own, `/t/<slug>/billing`, which the return path may name too), [0066](0066-who-acted-in-plan-and-billing-events.md) (the event names who acted; ending and resuming run under the tenant's lock)
 
 ## Context
 
@@ -69,7 +69,8 @@ Questions:
   The provider is called while the lock is held. That keeps one tenant's syncs in order, at a cost:
   a slow provider holds a database connection and blocks the tenant's next delivery. Both are
   bounded: the lock wait is `lock_timeout` 5 s (a delivery that waits longer fails with 500 and the
-  provider delivers it again), and the Stripe client has a 5 s timeout with one retry.
+  provider delivers it again), and the Stripe client has a 5 s timeout with one retry
+  (ending and resuming make two calls, docs/adr/0066).
 
 - **Status mapping.** Stripe's `active` and `trialing` are `active`; `past_due` is `past-due`, which
   keeps the plan while Stripe retries the payment; `unpaid`, `canceled`, `incomplete_expired`,

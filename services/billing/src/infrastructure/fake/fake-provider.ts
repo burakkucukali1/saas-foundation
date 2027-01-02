@@ -192,7 +192,16 @@ export function fakePaymentProvider(options: {
         throw new Error('There is no such current subscription.');
       }
       subscription.cancelAtPeriodEnd = cancel;
-      await send({ id: `evt_${randomUUID()}`, type: 'subscription.updated', customer: found[0] });
+      // As a real provider: the answer does not wait for the webhook, which billing takes only once
+      // it has recorded the change itself. A delivery that fails is not repeated; billing knows.
+      setImmediate(() => {
+        send({
+          id: `evt_${randomUUID()}`,
+          type: 'subscription.updated',
+          customer: found[0],
+        }).catch(() => undefined);
+      });
+      return Promise.resolve();
     },
 
     async readSubscription(customerId): Promise<ProviderSubscription | null> {

@@ -185,7 +185,11 @@ describe('the service image', () => {
         expect(event).toMatchObject({
           type: 'entitlement.plan.changed.v1',
           tenantId: TENANT,
-          payload: { plan: 'standard', previousPlan: 'free' },
+          payload: {
+            plan: 'standard',
+            previousPlan: 'free',
+            actor: { kind: 'operator', operator: 'entitlement-cli' },
+          },
         });
         break;
       }

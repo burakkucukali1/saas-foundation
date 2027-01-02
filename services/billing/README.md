@@ -24,7 +24,7 @@ The billing service holds a tenant's subscription with a payment provider and te
 
 - Billing's plans are `src/domain/billing.ts` (`BILLING_PLANS`): each names the entitlement plan it pays for (`team` → `team`). The provider's prices are mapped to them in the adapter's settings.
 - A webhook names only the customer. Billing finds the tenant through `provider_refs`, locks that row, records the delivery in the inbox (`webhooks-<provider>`: a delivery is handled once, however often it comes), and then reads the provider's current subscription. So late or out-of-order deliveries cannot undo a newer state.
-- A change is stored with the next `version`, and `billing.subscription.changed.v1` (`@workspace/contracts`) goes out through the outbox in the same transaction: `{ plan, status, cancelAtPeriodEnd, version }`. `plan` is the entitlement plan, or `null` for a price of no known plan.
+- A change is stored with the next `version`, and `billing.subscription.changed.v1` (`@workspace/contracts`) goes out through the outbox in the same transaction: `{ plan, status, cancelAtPeriodEnd, version, actor }`. `plan` is the entitlement plan, or `null` for a price of no known plan. `actor` is the user who ended or resumed the subscription here, else the system (docs/adr/0066).
 - A stored subscription the provider no longer knows becomes `ended`; checkout checks that first, so a tenant is never stuck.
 - The entitlement service puts the tenant on the plan (ended or none → the default plan) and ignores versions older than the one it has (docs/adr/0037).
 

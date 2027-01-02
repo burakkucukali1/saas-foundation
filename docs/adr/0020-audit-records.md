@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-19
-- Amended by: docs/adr/0036 (role changes are recorded by version 2, version 1 acknowledged only), docs/adr/0038 (every operator action is recorded: `tenancy.operator.acted.v1`, `entitlement.operator.acted.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (the latest records have a page of their own), [0062](0062-members-roles-and-activity-in-the-sidebar.md) (in the sidebar, not in the settings), [0061](0061-an-activity-page-that-says-who-did-what.md) (events about roles and members name who acted; the activity page has sentences), [0063](0063-audit-records-in-the-order-of-the-events.md) (the order is by when the event happened, no longer by recording time; the cursor and the index follow)
+- Amended by: docs/adr/0036 (role changes are recorded by version 2, version 1 acknowledged only), docs/adr/0038 (every operator action is recorded: `tenancy.operator.acted.v1`, `entitlement.operator.acted.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (the latest records have a page of their own), [0062](0062-members-roles-and-activity-in-the-sidebar.md) (in the sidebar, not in the settings), [0061](0061-an-activity-page-that-says-who-did-what.md) (events about roles and members name who acted; the activity page has sentences), [0063](0063-audit-records-in-the-order-of-the-events.md) (the order is by when the event happened, no longer by recording time; the cursor and the index follow), [0066](0066-who-acted-in-plan-and-billing-events.md) (plan and subscription events name who acted)
 
 ## Context
 

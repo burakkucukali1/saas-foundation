@@ -166,6 +166,22 @@ describe('postgresInvitationStore', () => {
     ]);
   });
 
+  it('names the role it offers in its event', async () => {
+    const role = { kind: 'tenant', roleId: '0c0c0c0c-0000-4000-8000-00000000000c' } as const;
+    await store().create(ATLAS.id, { ...invitation(BOB_EMAIL), role }, null, 'req-1');
+    expect((await outbox()).map(({ payload }) => payload)).toMatchObject([
+      { invitedBy: ALICE, role },
+    ]);
+  });
+
+  it('leaves a system role out of its event that the contract does not have', async () => {
+    const role = { kind: 'system', key: 'gone' } as const;
+    await store().create(ATLAS.id, { ...invitation(BOB_EMAIL), role }, null, 'req-1');
+    const [event] = await outbox();
+    expect(event?.payload).toMatchObject({ invitedBy: ALICE });
+    expect(event?.payload).not.toHaveProperty('role');
+  });
+
   it('counts open invitations as seats, and frees the seat of one withdrawn or expired', async () => {
     await expect(invite('first@example.test', 3)).resolves.toMatchObject({ status: 'created' });
     const second = await invitedId('second@example.test');

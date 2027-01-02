@@ -1,5 +1,5 @@
 import { DEFAULT_LOCALE } from '../i18n/locales.ts';
-import type { AuditRecord } from './tenant-schemas.ts';
+import { roleRefSchema, type AuditRecord, type RoleRef } from './tenant-schemas.ts';
 
 // What the activity page says about an audit record (docs/adr/0020, 0061). Event types and payloads
 // belong to the services that publish them, so a payload is read defensively, as untyped data, and a
@@ -18,6 +18,8 @@ export interface Activity {
   readonly values?: Readonly<Record<string, string>>;
   /** The role is for one resource only, not for the whole workspace. */
   readonly forOneItem?: true;
+  /** The role an invitation offers, which the record names by key or id only (docs/adr/0066). */
+  readonly offered?: RoleRef;
 }
 
 export interface RecentActivity extends Activity {
@@ -89,19 +91,54 @@ function assignmentChange(payload: Payload, locale: string): Activity {
   };
 }
 
+/** Who made a change of the plan or the subscription; undefined in a record from before 0066. */
+function actorKind(payload: Payload): string | undefined {
+  return text(field(payload['actor'], 'kind'));
+}
+
+function actingUser(payload: Payload): string | undefined {
+  return text(field(payload['actor'], 'subject'));
+}
+
 function planChange(payload: Payload): Activity {
   const before = text(payload['previousPlan']);
   const plan = text(payload['plan']);
   if (before === undefined || plan === undefined) return { sentence: 'other' };
-  return { sentence: 'plan-changed', values: { before, plan } };
+  const values = { before, plan };
+  switch (actorKind(payload)) {
+    case 'user':
+      return { sentence: 'plan-changed-by', actor: actingUser(payload), values };
+    case 'operator':
+      return { sentence: 'plan-changed-support', values };
+    case 'system':
+      return { sentence: 'plan-changed-system', values };
+    default:
+      return { sentence: 'plan-changed', values };
+  }
+}
+
+function subscriptionState(payload: Payload): string {
+  if (payload['status'] === 'ended') return 'ended';
+  if (payload['status'] === 'past-due') return 'past-due';
+  return payload['cancelAtPeriodEnd'] === true ? 'cancelled' : 'active';
 }
 
 function subscriptionChange(payload: Payload): Activity {
-  if (payload['status'] === 'ended') return { sentence: 'subscription-ended' };
-  if (payload['status'] === 'past-due') return { sentence: 'subscription-past-due' };
+  const state = subscriptionState(payload);
+  const kind = actorKind(payload);
+  // A user ends the subscription or keeps it; that a payment failed is nobody's deed.
+  if (kind === 'user' && (state === 'cancelled' || state === 'active')) {
+    return { sentence: `subscription-${state}-by`, actor: actingUser(payload) };
+  }
+  return { sentence: `subscription-${state}${kind === 'system' ? '-system' : ''}` };
+}
+
+function invitation(payload: Payload): Activity {
+  const offered = roleRefSchema.safeParse(payload['role']);
   return {
-    sentence:
-      payload['cancelAtPeriodEnd'] === true ? 'subscription-cancelled' : 'subscription-active',
+    sentence: 'invitation-created',
+    actor: text(payload['invitedBy']),
+    ...(offered.success ? { offered: offered.data } : {}),
   };
 }
 
@@ -131,7 +168,7 @@ export function activityOf(record: AuditRecord, locale: string): Activity | unde
     case 'tenancy.tenant.provisioned.v1':
       return { sentence: 'workspace-created' };
     case 'tenancy.invitation.created.v1':
-      return { sentence: 'invitation-created', actor: text(payload['invitedBy']) };
+      return invitation(payload);
     case 'tenancy.invitation.revoked.v1':
       return payload['reason'] === 'not-sent'
         ? { sentence: 'invitation-not-sent' }

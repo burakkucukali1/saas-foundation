@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-28
-- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred), docs/adr/0045 (the page's referrer policy is `same-origin`), docs/adr/0048 (the state of the invitation's email is recorded, without its address or link, and it is tried up to three times), docs/adr/0052 (an invitation may name a role, and the member then joins with it), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (a button sends an invitation again)
+- Amended by: docs/adr/0039 (self-service tenants start on a one-member plan; a tenant makes at most 20 invitations a day, withdrawn ones included; the per-address limit stays deferred), docs/adr/0045 (the page's referrer policy is `same-origin`), docs/adr/0048 (the state of the invitation's email is recorded, without its address or link, and it is tried up to three times), docs/adr/0052 (an invitation may name a role, and the member then joins with it), docs/adr/0057 (one owner, whom nobody can appoint; every member reads members and roles without a role; invitations need `tenancy.members.manage`; the event `tenancy.member.confirmed.v1`), [0058](0058-pages-for-members-roles-and-activity-and-one-gate.md) (a button sends an invitation again), [0066](0066-who-acted-in-plan-and-billing-events.md) (`tenancy.invitation.created.v1` carries the role)
 
 ## Context
 

@@ -55,8 +55,8 @@ calls them.
 
 ## Break-glass CLI
 
-When the services are down, this CLI changes a plan straight in the database. It is not
-attributable to an operator; prefer `pnpm cli plan change`.
+When the services are down, this CLI changes a plan straight in the database. Its
+event names the command (`entitlement-cli`), not a person; prefer `pnpm cli plan change`.
 
 ```sh
 node src/cli.ts plan assign --tenant <tenant id> --plan <free|solo|team|standard|enterprise>
@@ -75,10 +75,10 @@ node src/cli.ts plan assign --tenant <tenant id> --plan <free|solo|team|standard
 Published through the outbox (contract v1 in `packages/contracts/src/entitlement-v1.ts`; copies in
 `src/application/events.ts`, kept equal by `test/contracts.test.ts`):
 
-| Type                           | Payload                                       | When                                                                |
-| ------------------------------ | --------------------------------------------- | ------------------------------------------------------------------- |
-| `entitlement.plan.changed.v1`  | `plan`, `previousPlan`                        | an operator or a subscription put the tenant on another plan        |
-| `entitlement.limit.reached.v1` | `meter`, `limit`, `used`, `periodStart` (opt) | a meter's usage crossed its limit (from below), also by a downgrade |
+| Type                           | Payload                                         | When                                                                |
+| ------------------------------ | ----------------------------------------------- | ------------------------------------------------------------------- |
+| `entitlement.plan.changed.v1`  | `plan`, `previousPlan`, `actor` (docs/adr/0066) | an operator or a subscription put the tenant on another plan        |
+| `entitlement.limit.reached.v1` | `meter`, `limit`, `used`, `periodStart` (opt)   | a meter's usage crossed its limit (from below), also by a downgrade |
 
 Consumed:
 

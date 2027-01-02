@@ -11,18 +11,31 @@ export const LIMIT_REACHED = 'entitlement.limit.reached.v1';
 const key = z.string().regex(/^[a-z][a-z0-9-]{0,62}$/);
 const amount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
-export const planChangedPayload = z.strictObject({ plan: key, previousPlan: key });
+/** Who made a change (docs/adr/0066): a user, an operator, or nobody. */
+const subject = z
+  .string()
+  .min(1)
+  .max(255)
+  .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII without spaces');
+const actorSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('user'), subject }),
+  z.strictObject({ kind: z.literal('operator'), operator: subject }),
+  z.strictObject({ kind: z.literal('system') }),
+]);
+export type Actor = z.infer<typeof actorSchema>;
+
+export const planChangedPayload = z.strictObject({
+  plan: key,
+  previousPlan: key,
+  actor: actorSchema.optional(),
+});
 
 export const OPERATOR_ACTED = 'entitlement.operator.acted.v1';
 
 /** What an operator did, and its Keycloak client (docs/adr/0038). */
 export const operatorActedPayload = z.strictObject({
   action: z.enum(['plan.show', 'plan.change']),
-  operator: z
-    .string()
-    .min(1)
-    .max(255)
-    .regex(/^[\x21-\x7e]+$/, 'must be printable ASCII without spaces'),
+  operator: subject,
 });
 
 export const limitReachedPayload = z.strictObject({
@@ -42,7 +55,8 @@ export interface OutgoingEvent {
 }
 
 export function planChanged(
-  change: z.input<typeof planChangedPayload>,
+  /** Every change names who made it; only events from before lack it. */
+  change: z.input<typeof planChangedPayload> & { readonly actor: Actor },
   correlationId: string,
   occurredAt: Date,
 ): OutgoingEvent {

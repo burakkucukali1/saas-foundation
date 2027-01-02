@@ -4,7 +4,7 @@ Foundation changes that products copied from this repository may want to port (d
 
 ## Unreleased
 
-Upgrading over all of the entries below at once, in this order, each service with its migrations first and every instance of it replaced: billing, audit, entitlement, notification and every service of your own that consumes tenancy's events; then access; then tenancy; then the realm's languages with the theme; then the web app. Each entry says what goes wrong in another order.
+Upgrading over all of the entries below at once, in this order, each service with its migrations first and every instance of it replaced: audit, notification and every service of your own that consumes tenancy's, entitlement's or billing's events; then entitlement; then billing; then access; then tenancy; then the realm's languages with the theme; then the web app. Each entry says what goes wrong in another order.
 
 - **Turkish** (ADR 0056): the web app, the emails and Keycloak's login pages and emails speak it, next to English and German. A rule in `CLAUDE.md` asks for every new text in all three, and tests fail when one is missing. Upgrading, in this order: migrate; replace every instance of the notification service, then tenancy; then add `tr` to the realm's supported languages with its theme (locally `pnpm infra:up` does it) and deploy the web app. An older notification service loses emails in Turkish: the ADR says how to go back.
 - **One owner, and what every member may read** (ADR 0057). Upgrading, in this order: migrate access and replace every instance of it; then migrate and replace tenancy; then the web app. In another order the members of before are not made known to access. Tenancy answers nothing while it migrates; the ADR says what to do with very many members.
@@ -34,6 +34,9 @@ Upgrading over all of the entries below at once, in this order, each service wit
 - **The inbox tells events apart by type too, and the broker limits message size** (ADR 0065). Every service gets the migration `1767900000000_add-inbox-event-type.sql`: migrate, then replace every instance of the service. Services of your own need the same file, numbered after their latest migration. `recordInInbox` now needs an `eventType`.
   - RabbitMQ refuses a message over 72 KiB. The setting is in `infra/rabbitmq/rabbitmq.conf`; `pnpm infra:up` applies it locally, and a broker elsewhere needs it too.
   - With an inbox so large that building its new key may take more than two minutes, stop the service's instances first: events that wait longer end in the dead letters.
+- **The activity says who changed the plan or the subscription, and which role an invitation offers** (ADR 0066). Upgrading, in this order: audit, notification and every service of your own that consumes these events, rebuilt with the new `@workspace/contracts`; then entitlement; then billing and tenancy; then the web app. In another order the events end in the dead letters, and a paid subscription may not change the plan.
+  - New optional fields: `actor` in `entitlement.plan.changed.v1` and `billing.subscription.changed.v1`, `role` in `tenancy.invitation.created.v1`. Older records keep their sentences.
+  - What someone does on the payment provider's pages, a purchase included, is reported by the provider and names nobody.
 
 ## 1.0.0
 
@@ -55,7 +58,7 @@ Before a product is public:
 
 Good to know:
 
-- **The audit trail does not say which user made a change.** Operators appear as one shared identity. An event that ends in the dead-letter queue is missing from it, and the database's owner can alter it unnoticed ([ADR 0020](docs/adr/0020-audit-records.md)).
+- **Operators appear in the audit trail as one shared identity**, never as the person. An event that ends in the dead-letter queue is missing from it, and the database's owner can alter it unnoticed ([ADR 0020](docs/adr/0020-audit-records.md)).
 - Sign-up is closed: an administrator creates users in Keycloak. A signed-in user with a verified address can make one workspace.
 - A user's sessions can be ended only at Keycloak ([ADR 0009](docs/adr/0009-authentication.md)).
 - A member whose role loses the permission for notifications keeps getting the emails they asked for ([ADR 0021](docs/adr/0021-notifications.md)).

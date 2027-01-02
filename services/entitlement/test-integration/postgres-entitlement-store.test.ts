@@ -49,6 +49,8 @@ function migrator(): pg.Pool {
 }
 
 // Fictional tenants.
+/** What a change made with src/cli.ts names. */
+const COMMAND_LINE = { kind: 'operator', operator: 'entitlement-cli' };
 const TENANT_A = '0a0a0a0a-0000-4000-8000-00000000000a';
 const TENANT_B = '0b0b0b0b-0000-4000-8000-00000000000b';
 const NOW = new Date('2026-12-15T10:00:00.000Z');
@@ -210,7 +212,7 @@ describe('postgresEntitlementStore', () => {
       {
         tenant_id: TENANT_A,
         type: 'entitlement.plan.changed.v1',
-        payload: { plan: 'standard', previousPlan: 'free' },
+        payload: { plan: 'standard', previousPlan: 'free', actor: COMMAND_LINE },
       },
     ]);
   });
@@ -293,7 +295,10 @@ describe('postgresEntitlementStore', () => {
         'entitlement.limit.reached.v1',
         { meter: 'api-calls', limit: 1000, used: 5000, periodStart: '2026-12-01' },
       ],
-      ['entitlement.plan.changed.v1', { plan: 'free', previousPlan: 'enterprise' }],
+      [
+        'entitlement.plan.changed.v1',
+        { plan: 'free', previousPlan: 'enterprise', actor: COMMAND_LINE },
+      ],
     ]);
   });
 
@@ -312,7 +317,7 @@ describe('postgresEntitlementStore', () => {
       {
         tenant_id: TENANT_A,
         type: 'entitlement.plan.changed.v1',
-        payload: { plan: 'free', previousPlan: 'standard' },
+        payload: { plan: 'free', previousPlan: 'standard', actor: COMMAND_LINE },
       },
     ]);
   });
@@ -340,7 +345,15 @@ describe("the operator's actions (docs/adr/0038)", () => {
     expect((await outbox()).map((row) => [row.tenant_id, row.type, row.payload])).toEqual([
       [TENANT_A, 'entitlement.operator.acted.v1', acted],
       [TENANT_A, 'entitlement.operator.acted.v1', acted],
-      [TENANT_A, 'entitlement.plan.changed.v1', { plan: 'team', previousPlan: 'free' }],
+      [
+        TENANT_A,
+        'entitlement.plan.changed.v1',
+        {
+          plan: 'team',
+          previousPlan: 'free',
+          actor: { kind: 'operator', operator: 'operator-service' },
+        },
+      ],
     ]);
   });
 

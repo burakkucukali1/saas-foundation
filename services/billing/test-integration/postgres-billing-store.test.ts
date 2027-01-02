@@ -11,7 +11,7 @@ import { createLogger } from '@workspace/logger';
 import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
 import { startTestPostgres, type TestPostgres } from '@workspace/testing';
 import type pg from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { billingUseCases } from '../src/application/billing.ts';
 import { SERVICE_NAME } from '../src/config.ts';
 import type { Invoice, Subscription } from '../src/domain/billing.ts';
@@ -204,7 +204,13 @@ describe('syncs with the provider', () => {
       {
         tenant_id: TENANT_A,
         type: 'billing.subscription.changed.v1',
-        payload: { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
+        payload: {
+          plan: 'team',
+          status: 'active',
+          cancelAtPeriodEnd: false,
+          version: 1,
+          actor: { kind: 'system' },
+        },
       },
     ]);
   });
@@ -264,6 +270,56 @@ describe('syncs with the provider', () => {
     expect(await store.sync(TENANT_A, 'fake', message, () => Promise.resolve({ events: [] }))).toBe(
       'applied',
     );
+  });
+
+  it('name the user of a change whose webhook comes before the provider’s answer', async () => {
+    const store = postgresBillingStore(app());
+    const fake = fakePaymentProvider({
+      publicUrl: 'http://billing.test',
+      clock: () => new Date(),
+      secret: randomBytes(32),
+    });
+    const answers: Promise<string>[] = [];
+    const billing = billingUseCases({
+      store,
+      provider: {
+        ...fake,
+        setCancelAtPeriodEnd: async (id, cancel) => {
+          const before = answers.length;
+          await fake.setCancelAtPeriodEnd(id, cancel);
+          // Until the webhook waits for the tenant's lock, which this request holds.
+          await vi.waitFor(
+            async () => {
+              expect(answers).toHaveLength(before + 1);
+              const { rows } = await migrator().query(
+                `SELECT 1 FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`,
+              );
+              expect(rows).toHaveLength(1);
+            },
+            { timeout: 4_000 },
+          );
+        },
+      },
+      webOrigin: WEB,
+      clock: () => new Date(),
+    });
+    fake.onWebhook(async (body, signature) => {
+      const answer = billing.receiveWebhook(body, signature, 'webhook-it');
+      answers.push(answer);
+      await answer;
+    });
+    await subscribe({ store, fake, billing, deliveries: [] }, TENANT_A);
+    await billing.setCancelAtPeriodEnd(TENANT_A, true, 'user-a', 'request-it');
+    expect(await Promise.all(answers)).toEqual(['applied', 'applied', 'applied']);
+    expect((await outbox()).slice(1).map(({ payload }) => payload)).toEqual([
+      {
+        plan: 'team',
+        status: 'active',
+        cancelAtPeriodEnd: true,
+        version: 2,
+        actor: { kind: 'user', subject: 'user-a' },
+      },
+    ]);
   });
 
   it('run one after another per tenant, so no change is lost', async () => {

@@ -3485,3 +3485,33 @@ Two points of the messaging foundation that Stages 7, 10 and 13 deferred.
 
 - A parked outbox row raises no alert, only an error in the log.
 - The dead-letter queues still have no length limit.
+
+## Stage 68: who acted in plan and billing events (2027-01-02)
+
+The audit trail did not say who changed a plan or a subscription, nor which role an invitation offers.
+
+**What changed**
+
+- `entitlement.plan.changed.v1` and `billing.subscription.changed.v1` have an `actor`: a user, an operator or the system. `tenancy.invitation.created.v1` has the offered `role`. All three are optional fields of version 1, because events from before lack them; the code that makes the events requires the actor.
+- The audit records of both events are about the user or operator who acted.
+- The activity page says who changed the plan, who ended or resumed the subscription, what the payment provider reported, and the role of an invitation, in English, German and Turkish.
+- Billing ends and resumes a subscription under the tenant's lock, so the provider's webhook cannot record the user's change first, without the name.
+
+**Decisions** ([ADR 0066](adr/0066-who-acted-in-plan-and-billing-events.md))
+
+- What happens on the provider's pages, a purchase included, is the system's: the provider does not say who was there.
+- No actor in the envelope of every event, and no new event versions.
+
+**Checks**
+
+- `pnpm verify`, `pnpm test:integration` (14 packages) and `pnpm web:e2e` (95 tests): green after the fixes from the reviews.
+- With the provider call moved out of the lock on purpose, exactly the two tests of that race failed, one in memory and one against PostgreSQL.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical finding. Two high ones, both about tests and both fixed: an outdated expectation in an integration test, and no test that failed without the lock.
+- Fixed: a user could be named for another change that the same read found; the subscription to change was read before the lock; the activity page failed as a whole when only the roles could not be read; the time a slow provider can hold the lock was documented too short; missing tests.
+
+**Deferred**
+
+- A slow payment provider can use up billing's database connections when many requests come at once. The risk is from Stage 32; ending and resuming now hold one for up to about 20 seconds.

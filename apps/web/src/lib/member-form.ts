@@ -54,16 +54,24 @@ export function roleChoices(
   ];
 }
 
+/** What a role is called in a language; undefined when it is not among the roles, as a deleted one. */
+export function knownRoleName(
+  role: RoleRef,
+  roles: Pick<Roles, 'systemRoles' | 'items'> | undefined,
+  locale: string,
+): string | undefined {
+  const known =
+    role.kind === 'system'
+      ? roles?.systemRoles.find((each) => each.key === role.key)
+      : roles?.items.find((each) => each.id === role.roleId);
+  return known === undefined ? undefined : roleName(known, locale);
+}
+
 /** What a role is called in a language; its key or id when the roles could not be read. */
 export function roleLabel(
   role: RoleRef,
   roles: Pick<Roles, 'systemRoles' | 'items'> | undefined,
   locale: string,
 ): string {
-  const known =
-    role.kind === 'system'
-      ? roles?.systemRoles.find((each) => each.key === role.key)
-      : roles?.items.find((each) => each.id === role.roleId);
-  if (known !== undefined) return roleName(known, locale);
-  return role.kind === 'system' ? role.key : role.roleId;
+  return knownRoleName(role, roles, locale) ?? (role.kind === 'system' ? role.key : role.roleId);
 }

@@ -12,7 +12,7 @@ import {
   type ProviderSubscription,
   type Subscription,
 } from '../domain/billing.ts';
-import { subscriptionChanged, type OutgoingEvent } from './events.ts';
+import { subscriptionChanged, type Actor, type OutgoingEvent } from './events.ts';
 import type { PaymentProvider } from './provider.ts';
 
 /** A webhook delivery to record in the inbox: the provider's event id, under one consumer name. */
@@ -122,10 +122,14 @@ export interface BillingUseCases {
     correlationId: string,
   ): Promise<{ readonly url: string }>;
   openPortal(tenantId: string, returnPath: string): Promise<{ readonly url: string }>;
-  /** Cancels at the end of the period (true) or resumes (false), and returns the subscription after. */
+  /**
+   * Cancels at the end of the period (true) or resumes (false) for `subject`, and returns the
+   * subscription after.
+   */
   setCancelAtPeriodEnd(
     tenantId: string,
     cancel: boolean,
+    subject: string,
     correlationId: string,
   ): Promise<Subscription>;
   /** Handles a webhook delivery: verified, deduplicated, then the subscription is read again. */
@@ -150,6 +154,32 @@ function endedOrNone(current: Subscription | undefined): ProviderSubscription | 
   return { ...current, status: 'ended', cancelAtPeriodEnd: false };
 }
 
+/** What a user asked for: to cancel at the end of the period (true) or to keep renewing (false). */
+interface RenewalRequest {
+  readonly subject: string;
+  readonly cancel: boolean;
+}
+
+/**
+ * Who made the change billing found at the provider: the user, when what they asked for is all that
+ * changed. Anything else was only reported by the provider, and a name in the audit trail stays.
+ */
+function actorOf(
+  request: RenewalRequest | undefined,
+  before: Subscription | undefined,
+  after: ProviderSubscription,
+): Actor {
+  const nothingElse =
+    before?.externalId === after.externalId &&
+    before.plan === after.plan &&
+    before.status === after.status;
+  return nothingElse &&
+    before.cancelAtPeriodEnd !== after.cancelAtPeriodEnd &&
+    request?.cancel === after.cancelAtPeriodEnd
+    ? { kind: 'user', subject: request.subject }
+    : { kind: 'system' };
+}
+
 export function billingUseCases(dependencies: BillingDependencies): BillingUseCases {
   const { store, webOrigin, clock } = dependencies;
 
@@ -158,14 +188,27 @@ export function billingUseCases(dependencies: BillingDependencies): BillingUseCa
     return dependencies.provider;
   }
 
-  /** Reads the customer's subscription from the provider under the tenant's lock and stores it. */
+  /**
+   * Reads the customer's subscription from the provider under the tenant's lock and stores it; first
+   * makes the change a user asked for, if any. The webhook of that change waits for the lock, so it
+   * cannot be the one that records it.
+   */
   function syncFrom(
     provider: PaymentProvider,
     tenantId: string,
     customerId: string,
-    options: { message?: InboxMessage; invoice?: Invoice; correlationId: string },
+    options: {
+      message?: InboxMessage;
+      invoice?: Invoice;
+      request?: RenewalRequest;
+      correlationId: string;
+    },
   ): Promise<'applied' | 'duplicate'> {
     return store.sync(tenantId, provider.name, options.message, async (current) => {
+      if (options.request !== undefined) {
+        if (current === undefined || !isCurrent(current)) throw new NoSubscriptionError();
+        await provider.setCancelAtPeriodEnd(current.externalId, options.request.cancel);
+      }
       const read = (await provider.readSubscription(customerId)) ?? endedOrNone(current);
       const base = options.invoice === undefined ? {} : { invoice: options.invoice };
       if (read === undefined || !hasChanged(current, read)) return { ...base, events: [] };
@@ -177,7 +220,14 @@ export function billingUseCases(dependencies: BillingDependencies): BillingUseCa
       return {
         ...base,
         subscription,
-        events: [subscriptionChanged(subscription, options.correlationId, clock())],
+        events: [
+          subscriptionChanged(
+            subscription,
+            actorOf(options.request, current, read),
+            options.correlationId,
+            clock(),
+          ),
+        ],
       };
     });
   }
@@ -226,16 +276,14 @@ export function billingUseCases(dependencies: BillingDependencies): BillingUseCa
       return provider.createPortalSession(customerId, url);
     },
 
-    async setCancelAtPeriodEnd(tenantId, cancel, correlationId) {
+    async setCancelAtPeriodEnd(tenantId, cancel, subject, correlationId) {
       const provider = configured();
-      const current = await store.readSubscription(tenantId);
       const customerId = await store.customerOf(tenantId, provider.name);
-      if (current === undefined || !isCurrent(current) || customerId === undefined) {
-        throw new NoSubscriptionError();
-      }
-      await provider.setCancelAtPeriodEnd(current.externalId, cancel);
-      // The webhook of the change follows; reading now shows the change at once.
-      await syncFrom(provider, tenantId, customerId, { correlationId });
+      if (customerId === undefined) throw new NoSubscriptionError();
+      await syncFrom(provider, tenantId, customerId, {
+        request: { subject, cancel },
+        correlationId,
+      });
       const after = await store.readSubscription(tenantId);
       if (after === undefined) throw new NoSubscriptionError();
       return after;

@@ -53,6 +53,16 @@ describe('the invitation events (docs/adr/0035)', () => {
     }
   });
 
+  it('carry the role an invitation offers, by key or id', () => {
+    const created = { invitationId, invitedBy: 'user-a', expiresAt };
+    const offers = (role: unknown): boolean =>
+      invitationCreatedPayload.safeParse({ ...created, role }).success;
+    expect(offers({ kind: 'system', key: 'owner' })).toBe(true);
+    expect(offers({ kind: 'tenant', roleId: invitationId })).toBe(true);
+    expect(offers({ kind: 'system', key: 'readers' })).toBe(false);
+    expect(offers('admin')).toBe(false);
+  });
+
   it('carry no address, which append-only audit records could never erase', () => {
     expect(
       invitationCreatedPayload.safeParse({ invitationId, invitedBy: 'user-a', expiresAt, email })
@@ -366,6 +376,35 @@ describe('operator action events (docs/adr/0038)', () => {
 
   it('names the operator as the calling service of client operator-service', () => {
     expect(`${OPERATOR_SERVICE}-service`).toBe('operator-service');
+  });
+});
+
+describe('who acted (docs/adr/0066)', () => {
+  const plan = { plan: 'team', previousPlan: 'free' };
+  const subscription = { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 };
+  const accepts = (actor: unknown): boolean[] => [
+    planChangedPayload.safeParse({ ...plan, actor }).success,
+    subscriptionChangedPayload.safeParse({ ...subscription, actor }).success,
+  ];
+
+  it.each([
+    { kind: 'user', subject: 'user-a' },
+    { kind: 'operator', operator: 'operator-service' },
+    { kind: 'system' },
+  ])('may be %j in a plan and a subscription event', (actor) => {
+    expect(accepts(actor)).toEqual([true, true]);
+  });
+
+  it.each([
+    null,
+    {},
+    { kind: 'user' },
+    { kind: 'user', subject: '' },
+    { kind: 'user', subject: 'user-a', name: 'Alice Example' },
+    { kind: 'system', subject: 'user-a' },
+    { kind: 'provider' },
+  ])('is never %j', (actor) => {
+    expect(accepts(actor)).toEqual([false, false]);
   });
 });
 

@@ -211,7 +211,9 @@ describe('the service image', () => {
       await store.sync(TENANT, 'fake', undefined, () =>
         Promise.resolve({
           subscription,
-          events: [subscriptionChanged(subscription, 'req-image-1', new Date())],
+          events: [
+            subscriptionChanged(subscription, { kind: 'system' }, 'req-image-1', new Date()),
+          ],
         }),
       );
     } finally {
@@ -227,7 +229,13 @@ describe('the service image', () => {
           type: 'billing.subscription.changed.v1',
           tenantId: TENANT,
           correlationId: 'req-image-1',
-          payload: { plan: 'team', status: 'active', cancelAtPeriodEnd: false, version: 1 },
+          payload: {
+            plan: 'team',
+            status: 'active',
+            cancelAtPeriodEnd: false,
+            version: 1,
+            actor: { kind: 'system' },
+          },
         });
         break;
       }
