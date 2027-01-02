@@ -6,11 +6,13 @@ import {
   withTenantTransaction,
 } from '@workspace/db';
 import { createLogger, type Logger } from '@workspace/logger';
+import { TENANCY_EVENTS } from '@workspace/contracts';
 import { startTestPostgres, SUPERUSER, type TestPostgres } from '@workspace/testing';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   migrateServiceAndSilos,
+  placementHandlers,
   readPlacement,
   recordPlacement,
   SiloRowSecurityError,
@@ -154,6 +156,32 @@ describe('placements', () => {
       'The tenant is placed in pool already, not silo.',
     );
     expect(await readPlacement(appPool(), POOLED)).toBe('pool');
+  });
+
+  it('records the placement of a provisioned event, whoever the tenant comes from', async () => {
+    const handler = placementHandlers()[TENANCY_EVENTS.tenantProvisioned];
+    if (handler === undefined) throw new Error('no handler for the provisioned event');
+    const payloads = {
+      '5e5e5e5e-0000-4000-8000-00000000005e': { placement: 'pool', origin: 'self-service' },
+      '6f6f6f6f-0000-4000-8000-00000000006f': { placement: 'pool', origin: 'operator' },
+      '7a7a7a7a-0000-4000-8000-00000000007a': { placement: 'pool' },
+    };
+    for (const [tenantId, payload] of Object.entries(payloads)) {
+      await withTenantTransaction(appPool(), tenantId, (client) =>
+        handler.process(
+          {
+            id: tenantId,
+            type: TENANCY_EVENTS.tenantProvisioned,
+            tenantId,
+            correlationId: 'placements-it',
+            occurredAt: '2026-12-28T10:00:00.000Z',
+            payload,
+          },
+          { client, logger },
+        ),
+      );
+      expect(await readPlacement(appPool(), tenantId)).toBe('pool');
+    }
   });
 
   it('shows a tenant only its own placement, under row-level security', async () => {

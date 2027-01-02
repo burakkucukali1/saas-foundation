@@ -8,6 +8,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -16,6 +17,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
 import { findLeftovers, readConfig } from './names.ts';
+import { nextVersion } from './next-version.ts';
 import { workspaceVersion } from '../service/template.ts';
 import { SAMPLE_BLOCK_FILES } from './remove-sample.ts';
 import { repoRoot } from './repo-root.ts';
@@ -76,8 +78,15 @@ try {
     path.join(target, '.changeset', 'drill-release.md'),
     "---\n'@drill/drillsvc-service': minor\n---\n\nA fictional change of the drill.\n",
   );
+  const changesets = readdirSync(path.join(target, '.changeset'))
+    .filter((file) => file.endsWith('.md') && file !== 'README.md')
+    .map((file) => readFileSync(path.join(target, '.changeset', file), 'utf8'));
+  const expected = nextVersion(workspaceVersion(target), changesets);
   step('version the packages', 'pnpm changeset version', target);
   const version = workspaceVersion(target);
+  if (version !== expected) {
+    throw new Error(`The version is ${version} after the bump, expected ${expected}`);
+  }
   step('check the release tag', `pnpm release:check-tag v${version}`, target);
   step('verify', 'pnpm verify', target);
 

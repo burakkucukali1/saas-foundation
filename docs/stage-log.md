@@ -3402,3 +3402,54 @@ The two points deferred in Stage 63.
 **Deferred**
 
 - Nothing new. Signing out alone does not change the other open tabs; their next request is refused.
+
+## Stage 66: reliable tests (2027-01-02)
+
+The provisioning test that failed once, and the small test gaps that earlier stages listed.
+
+**The provisioning test** ("exits with 1 after a failing silo migration", failed once in Stage 33 with the tenant still `provisioning`)
+
+- Run again, as the CLI against real PostgreSQL and RabbitMQ, without one failure:
+
+  | Runs | At once | Extra load                                                             |
+  | ---- | ------- | ---------------------------------------------------------------------- |
+  | 50   | 2       | none (median 2.7 s, longest 5.7 s)                                     |
+  | 100  | 8       | none (median 3.2 s, longest 5.5 s)                                     |
+  | 50   | 6       | PostgreSQL held to 0.15 of a CPU (median 10.5 s, longest 13.7 s)       |
+  | 90   | 10      | PostgreSQL frozen for 7 s, three or four times in each round of thirty |
+
+- So the cause of that one run is **not proven**: its database error was never recorded. What is certain is the path. The tenant stays `provisioning` only when the undo fails too, or cannot start. A database that did not answer in time during the undo fits that.
+- Found on the way, and the reason nobody could tell: in both cases the CLI said "was rolled back". It now says "could not be rolled back", names both errors, and says that the same command finishes it. The exit code stays 1.
+- A new test makes the undo fail for certain: a migration turns the silo database into a template, which PostgreSQL refuses to drop. It checks the message, the state, and that running again finishes it.
+- The old test is as strict as before. When it fails, it now shows what the CLI wrote.
+
+**What changed**
+
+- Fixed on the way: the notification service took a blank workspace name for an email. It is a 400 now, as tenancy's.
+- Tests of two overlapping transactions wait until PostgreSQL says that one blocks the other (`untilBlockedBy` in `@workspace/testing`) instead of a fixed 300 or 500 ms: in the invitation store's and the entitlement store's. In the access store's, other locks in the database no longer count.
+- A sign-up's 503 logs the names of both errors and whether the tenant was rolled back.
+- Child processes that tooling tests start have a time limit.
+- New checks that fail when something is forgotten: a root command without a row in the handbook, and a package that starts a Keycloak without its own step in CI.
+- `pnpm copy:drill` compares the version after the bump with the one the changesets lead to.
+- Turbo no longer reuses test results when files outside a package that its tests read have changed (`infra/` and `apps/web/messages/`; the tooling's tests read the whole repository and always run).
+- New cases: billing without a provider (503, reads still work); `sentry:check` when nothing listens; what a sign-up's 503 logs; the same address with another name (409); the welcome mailer's time limit; the provisioned event's `origin` in audit and in the placements; a subscription that comes before the provisioned event; `createSignupUser`; the broker listener opened and closed 25 times; the language that the new-workspace form sends.
+- The browser tests for roles use permissions of the foundation instead of the sample's, and the operator test no longer fails when newer records push its two off the list.
+- The component tests cover an unchecked checkbox, the small select, focus, hover, and one toast more than fit on screen.
+
+**Decisions**
+
+- No retry, no longer time limit and no skipped test, as [ADR 0033](adr/0033-test-load-and-time-limits.md) asks. No new ADR.
+
+**Checks**
+
+- `pnpm verify`, `pnpm ui:test` (62 tests), `pnpm web:e2e` (95 tests) and `pnpm copy:drill`: green.
+- `pnpm test:integration`: all 14 packages green before the fixes from the reviews; after them, the three packages they touched again: green.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: Turbo did not know that tests read the web app's messages; the entitlement store's lock tests still waited a fixed time; an error text was cut before its secrets were removed; the sign-up's log had lost the kinds of the errors; older ADRs described the undo as certain.
+
+**Deferred**
+
+- The cause of the one failed provisioning run stays unproven. If it comes back, the test shows what the CLI wrote, with both errors.

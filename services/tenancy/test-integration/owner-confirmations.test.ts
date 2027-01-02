@@ -125,6 +125,45 @@ describe("waiting for the access service's answer", () => {
     await expect(again).resolves.toBeUndefined();
   });
 
+  it('leaves no connection and no queue behind, however often it is opened and closed', async () => {
+    const count = async (resource: string): Promise<number> => {
+      const response = await fetch(`${broker().managementUrl}/${resource}`, {
+        headers: { authorization: broker().managementAuthorization },
+      });
+      const items = (await response.json()) as { name?: string; user?: string }[];
+      return items.filter((item) =>
+        resource === 'queues'
+          ? item.name?.startsWith('tenancy.provisioning-replies.')
+          : item.user === SERVICE_NAME,
+      ).length;
+    };
+    // The management API lags a few seconds behind the broker, so it is seen to count them first.
+    const settles = async (expected: number): Promise<void> => {
+      for (const resource of ['queues', 'connections']) {
+        await expect.poll(() => count(resource), { timeout: 15_000, interval: 250 }).toBe(expected);
+      }
+    };
+    // Each self-service request opens one of its own (docs/adr/0039); this file listens with one.
+    for (let round = 0; round < 5; round += 1) {
+      const opened = await Promise.all(
+        Array.from({ length: 5 }, () =>
+          brokerOwnerConfirmations({
+            url: broker().url(SERVICE_NAME),
+            timeoutMs: TIMEOUT_MS,
+            logger,
+          }),
+        ),
+      );
+      const requestId = randomUUID();
+      const waiting = opened.map((each) => each.waitFor(requestId));
+      await answerAsAccess(requestId);
+      await Promise.all(waiting);
+      if (round === 4) await settles(6);
+      await Promise.all(opened.map((each) => each.close()));
+    }
+    await settles(1);
+  }, 60_000);
+
   it('ignores an answer with an invalid payload, and an answer to another request', async () => {
     const requestId = randomUUID();
     const waiting = waiter().waitFor(requestId);

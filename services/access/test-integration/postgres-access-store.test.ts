@@ -134,8 +134,10 @@ async function outbox(): Promise<{ tenant_id: string; type: string; payload: unk
 }
 
 /**
- * Waits until two sessions wait on a lock. If one of `pending` fails first (a connection that
- * could not be opened, say), the wait fails with that error, not with `what` after 10 s.
+ * Waits until two sessions wait for a row or unique-key lock: the locks of a transaction. Any other
+ * ungranted lock in the database (autovacuum's on a table, say) does not count. If one of `pending`
+ * fails first (a connection that could not be opened, say), the wait fails with that error, not
+ * with `what` after 10 s.
  */
 async function untilBothWait(pending: readonly Promise<unknown>[], what: string): Promise<void> {
   let failure: { error: unknown } | undefined;
@@ -148,7 +150,8 @@ async function untilBothWait(pending: readonly Promise<unknown>[], what: string)
   for (;;) {
     if (failure !== undefined) throw failure.error;
     const { rows } = await migrator().query<{ waiting: number }>(
-      'SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks WHERE NOT granted',
+      `SELECT count(DISTINCT pid)::int AS waiting FROM pg_locks
+       WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`,
     );
     if ((rows[0]?.waiting ?? 0) >= 2) return;
     if (Date.now() - started > 10_000) throw new Error(`The ${what} never waited.`);

@@ -97,6 +97,7 @@ The risk is partial provisioning: a tenant that exists in some places and not in
     - the lookup policy, which reads only with its setting and changes nothing;
     - a slug of a tenant provisioning did not create, refused (exit 2);
     - a silo migration that fails: exit 1, the tenant `failed` and the half-migrated database dropped;
+    - the same with an undo that fails too: exit 1, a message that says so and names both errors, the saga `compensating`, and the next run finishing it (Stage 66);
     - a silo request without tenant-data services, refused before anything is written.
   - **The store** against real PostgreSQL: a second activation adds no event; failing or compensating an active tenant changes nothing; a failed tenant cannot be activated; its last error keeps no connection string.
   - **The owner's answer** (`services/tenancy/test-integration/owner-confirmations.test.ts`, real RabbitMQ): an answer from access ends the wait, also one that came first; a forged answer routed by another service, an invalid one and one to another request do not. The forged case was checked to fail without the publisher check.

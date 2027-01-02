@@ -21,6 +21,7 @@ function provision(extraServices: string): { status: number | null; stderr: stri
   const result = spawnSync('bash', [SCRIPT], {
     encoding: 'utf8',
     env: { PATH: process.env['PATH'], EXTRA_SERVICES: extraServices },
+    timeout: 15_000,
   });
   return { status: result.status, stderr: result.stderr };
 }
@@ -73,6 +74,7 @@ function provisionBroker(
       EXTRA_SERVICES: extraServices,
       RABBITMQ_DEFAULT_USER: defaultUser,
     },
+    timeout: 15_000,
   });
   return { status: result.status, stderr: result.stderr };
 }

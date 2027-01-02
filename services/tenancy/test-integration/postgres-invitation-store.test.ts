@@ -8,7 +8,12 @@ import {
 } from '@workspace/db';
 import { createLogger } from '@workspace/logger';
 import { OUTBOX_RELAY_SETTING } from '@workspace/messaging';
-import { startTestPostgres, type TestPostgres } from '@workspace/testing';
+import {
+  backendPid,
+  startTestPostgres,
+  untilBlockedBy,
+  type TestPostgres,
+} from '@workspace/testing';
 import type pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { CreateResult, NewInvitation } from '../src/application/invitations.ts';
@@ -215,15 +220,10 @@ describe('postgresInvitationStore', () => {
     // Deterministic: another transaction holds the tenant row and fills the last seat meanwhile.
     // Without the lock the invitation would count one seat, and pass.
     let inviting: Promise<CreateResult> | undefined;
-    let settled = false;
     await withTenantTransaction(app(), ATLAS.id, async (client) => {
       await client.query('SELECT id FROM tenants WHERE id = $1 FOR UPDATE', [ATLAS.id]);
       inviting = invite(BOB_EMAIL, 2);
-      void inviting.finally(() => {
-        settled = true;
-      });
-      await new Promise((resolve) => setTimeout(resolve, 300));
-      expect(settled).toBe(false);
+      await untilBlockedBy(migrator(), await backendPid(client), inviting);
       await client.query(
         'INSERT INTO memberships (tenant_id, subject, created_at) VALUES ($1, $2, $3)',
         [ATLAS.id, NOBODY, NOW],

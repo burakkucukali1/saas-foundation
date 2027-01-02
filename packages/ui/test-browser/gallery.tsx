@@ -81,6 +81,8 @@ export interface Specimen {
   readonly element: ReactNode;
   /** The element the expectations apply to, inside the specimen: its first child by default. */
   readonly target?: string;
+  /** The test brings the element into this state first; its styles may fade in. */
+  readonly state?: 'hover' | 'focus';
   readonly expect: readonly Expectation[];
 }
 
@@ -330,6 +332,75 @@ export const SPECIMENS: readonly Specimen[] = [
       { property: 'border-top-color', value: (t) => t.color.primary },
       { property: 'border-top-left-radius', value: (t) => t.radius.sm },
       { property: 'height', value: (t) => times(t.spacing, 4) },
+    ],
+  },
+  {
+    components: ['Checkbox'],
+    id: 'checkbox-unchecked',
+    element: <Checkbox aria-label="Can change items" />,
+    expect: [
+      { property: 'border-top-color', value: (t) => t.color.input },
+      { property: 'border-top-left-radius', value: (t) => t.radius.sm },
+    ],
+  },
+  {
+    components: ['NativeSelect'],
+    id: 'native-select-small',
+    element: (
+      <NativeSelect aria-label="Language" size="sm" defaultValue="en">
+        <NativeSelectOption value="en">English</NativeSelectOption>
+      </NativeSelect>
+    ),
+    target: 'select',
+    expect: [{ property: 'height', value: (t) => times(t.spacing, 8) }],
+  },
+  {
+    components: ['Input'],
+    id: 'input-focused',
+    element: <Input aria-label="Workspace name" />,
+    state: 'focus',
+    expect: [{ property: 'border-top-color', value: (t) => t.color.ring }],
+  },
+  {
+    components: ['Checkbox'],
+    id: 'checkbox-focused',
+    element: <Checkbox aria-label="Can delete items" />,
+    state: 'focus',
+    expect: [{ property: 'border-top-color', value: (t) => t.color.ring }],
+  },
+  {
+    components: ['Button'],
+    id: 'button-focused',
+    element: <Button variant="outline">Focused</Button>,
+    state: 'focus',
+    expect: [
+      {
+        property: 'border-top-color',
+        value: (t) => t.color.ring,
+        // shadcn/ui's `dark:border-input` wins over the focus there; the ring still shows it.
+        dark: (t) => t.color.input,
+      },
+    ],
+  },
+  {
+    components: ['Button'],
+    id: 'button-hovered',
+    element: <Button>Hovered</Button>,
+    state: 'hover',
+    expect: [{ property: 'background-color', value: (t) => faded(t.color.primary, 90) }],
+  },
+  {
+    components: ['Button'],
+    id: 'button-ghost-hovered',
+    element: <Button variant="ghost">Hovered too</Button>,
+    state: 'hover',
+    expect: [
+      {
+        property: 'background-color',
+        value: (t) => t.color.accent,
+        dark: (t) => faded(t.color.accent, 50),
+      },
+      { property: 'color', value: (t) => t.color['accent-foreground'] },
     ],
   },
   {

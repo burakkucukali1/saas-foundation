@@ -51,7 +51,8 @@ const tenantName = z
   .string()
   .min(1)
   .max(200)
-  .regex(/^\P{Cc}*$/u, 'must not contain control characters');
+  .regex(/^\P{Cc}*$/u, 'must not contain control characters')
+  .refine((value) => value.trim() !== '', 'must not be blank');
 
 export const subscribeBody = z.strictObject({
   locale: z.enum(LOCALES).describe('The language of the emails'),

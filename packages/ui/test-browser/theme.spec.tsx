@@ -116,6 +116,16 @@ for (const theme of THEMES) {
         const element = page
           .locator(`[data-specimen="${specimen.id}"] ${specimen.target ?? '> *'}`)
           .first();
+        if (specimen.state !== undefined) {
+          await (specimen.state === 'hover' ? element.hover() : element.focus());
+          for (const expectation of specimen.expect) {
+            const value = wanted(expectation, theme.tokens, mode.look);
+            await expectStyle(page, element, expectation.property, value);
+          }
+          // The focus shows as a ring too, outside the border.
+          if (specimen.state === 'focus') await expect(element).not.toHaveCSS('box-shadow', 'none');
+          continue;
+        }
         for (const expectation of specimen.expect) {
           const { property } = expectation;
           const actual = await element.evaluate(
@@ -315,10 +325,19 @@ for (const theme of THEMES) {
       const toasts = await showToasts(page, await compileCss(theme.tokens), mode.htmlClass);
       await expect(toasts.getByRole('button', { name: 'Close message' })).toHaveCount(3);
       await expectParts(page, TOAST_PARTS, theme.tokens, mode.look);
-      const results = await new AxeBuilder({ page }).analyze();
-      expect(results.violations.map((violation) => `${violation.id}: ${violation.help}`)).toEqual(
-        [],
-      );
+      await expectAxeClean(page);
+
+      // One more than fit: the oldest waits unseen, and is back once another one is closed.
+      await page.getByRole('button', { name: 'Show another' }).click();
+      await expect(toasts).toHaveCount(4);
+      const oldest = toasts.filter({ hasText: 'Invitation sent.' });
+      await expect(oldest).toHaveCSS('opacity', '0');
+      await expectAxeClean(page);
+      const newest = toasts.filter({ hasText: 'The workspace was renamed.' });
+      await expect(newest).toHaveCSS('opacity', '1');
+      await newest.getByRole('button', { name: 'Close message' }).click();
+      await expect(toasts).toHaveCount(3);
+      await expect(oldest).toHaveCSS('opacity', '1');
     });
 
     test(`an open dialog takes its styles from ${theme.name}, stands in the middle and passes axe, in ${mode.name}`, async ({

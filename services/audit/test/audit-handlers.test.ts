@@ -73,6 +73,7 @@ describe('the audited events', () => {
     [TENANCY_EVENTS.memberAdded, { subject: 'user-a', version: 1, systemRole: 'owner' }, 'user-a'],
     [TENANCY_EVENTS.memberRemoved, { subject: 'user-a', version: 2 }, 'user-a'],
     [TENANCY_EVENTS.tenantProvisioned, { placement: 'pool' }, undefined],
+    [TENANCY_EVENTS.tenantProvisioned, { placement: 'pool', origin: 'self-service' }, undefined],
     [
       TENANCY_EVENTS.invitationCreated,
       { invitationId: REQUEST, invitedBy: 'user-a', expiresAt: '2027-01-04T10:00:00.000Z' },

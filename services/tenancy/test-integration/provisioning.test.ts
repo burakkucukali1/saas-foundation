@@ -536,29 +536,88 @@ describe('the CLI on what provisioning did not create or cannot finish', () => {
     expect((await registry(tenantId)).tenant).toEqual({ status: 'active', placement: 'pool' });
   });
 
-  it('exits with 1 after a failing silo migration, with the half-migrated database dropped', async () => {
-    const broken = mkdtempSync(path.join(tmpdir(), 'broken-migrations-'));
+  /** Runs `work` with a directory of these migration files, each a name and its SQL. */
+  async function withMigrations(
+    files: Readonly<Record<string, string>>,
+    work: (directory: string) => Promise<void>,
+  ): Promise<void> {
+    const directory = mkdtempSync(path.join(tmpdir(), 'broken-migrations-'));
     try {
-      writeFileSync(path.join(broken, '1766000000000_broken.sql'), 'CREATE TABLE (;\n');
+      for (const [name, sql] of Object.entries(files)) {
+        writeFileSync(path.join(directory, name), sql);
+      }
+      await work(directory);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+
+  async function tenantIdOf(slug: string): Promise<string> {
+    const [row] = await inspect<{ id: string }>(
+      SERVICE_NAME,
+      'SELECT id FROM tenants WHERE slug = $1',
+      [slug],
+    );
+    if (row === undefined) throw new Error('the tenant was not registered');
+    return row.id;
+  }
+
+  // Failed once in CI-like load with the tenant still `provisioning`, and in none of 290 repeated runs
+  // (docs/stage-log.md, Stage 66). That state means that the undo failed too or could not start, which
+  // the CLI now says; the checks of the state show what it wrote, so a failure names its error.
+  it('exits with 1 after a failing silo migration, with the half-migrated database dropped', async () => {
+    await withMigrations({ '1766000000000_broken.sql': 'CREATE TABLE (;\n' }, async (broken) => {
       const run = await cli(request('broken-reef', 'silo'), {
         SILO_SERVICES: `${SILO_SERVICE}=${broken}`,
       });
-      expect(run.status).toBe(1);
+      const output = `the CLI wrote:\n${run.stderr}`;
+      expect(run.status, output).toBe(1);
       expect(run.stderr).toContain('Provisioning failed and was rolled back');
       expect(run.stdout).toBe('');
-      const [row] = await inspect<{ id: string }>(
-        SERVICE_NAME,
-        "SELECT id FROM tenants WHERE slug = 'broken-reef'",
-      );
-      if (row === undefined) throw new Error('the tenant was not registered');
-      const { tenant, saga, members } = await registry(row.id);
-      expect(tenant).toEqual({ status: 'failed', placement: 'silo' });
-      expect(saga).toMatchObject({ state: 'failed', completed_steps: [] });
+      const tenantId = await tenantIdOf('broken-reef');
+      const { tenant, saga, members } = await registry(tenantId);
+      expect(tenant, output).toEqual({ status: 'failed', placement: 'silo' });
+      expect(saga, output).toMatchObject({ state: 'failed', completed_steps: [] });
       expect(members).toEqual([]);
-      expect(await databaseExists(siloDatabaseName(SILO_SERVICE, row.id))).toBe(false);
-    } finally {
-      rmSync(broken, { recursive: true, force: true });
-    }
+      expect(await databaseExists(siloDatabaseName(SILO_SERVICE, tenantId)), output).toBe(false);
+    });
+  });
+
+  it('says that the rollback failed too, and why, and finishes it when run again', async () => {
+    // The first migration commits and makes its database a template, which PostgreSQL refuses to drop;
+    // the second one fails. So the undo fails for certain.
+    const files = {
+      '1766000000000_template.sql': `DO $$ BEGIN
+  EXECUTE format('ALTER DATABASE %I IS_TEMPLATE true', current_database());
+END $$;
+`,
+      '1766000000001_broken.sql': 'CREATE TABLE (;\n',
+    };
+    await withMigrations(files, async (broken) => {
+      const run = await cli(request('stuck-reef', 'silo'), {
+        SILO_SERVICES: `${SILO_SERVICE}=${broken}`,
+      });
+      const output = `the CLI wrote:\n${run.stderr}`;
+      expect(run.status, output).toBe(1);
+      expect(run.stderr).toContain('Provisioning failed and could not be rolled back');
+      expect(run.stderr).not.toContain('was rolled back');
+      expect(run.stderr).toContain('cannot drop a template database');
+    });
+    const tenantId = await tenantIdOf('stuck-reef');
+    const silo = siloDatabaseName(SILO_SERVICE, tenantId);
+    const stuck = await registry(tenantId);
+    expect(stuck.tenant).toEqual({ status: 'provisioning', placement: 'silo' });
+    expect(stuck.saga).toMatchObject({ state: 'compensating' });
+    expect(await databaseExists(silo)).toBe(true);
+
+    await inspect('postgres', `ALTER DATABASE ${pg.escapeIdentifier(silo)} IS_TEMPLATE false`);
+    const retried = resultOf(await cli(request('stuck-reef', 'silo')));
+    expect(retried).toMatchObject({ tenantId, outcome: 'retried' });
+    expect((await registry(tenantId)).tenant).toEqual({ status: 'active', placement: 'silo' });
+    // Dropped and made again from the service's own migrations.
+    expect(await inspect(silo, "SELECT to_regclass('notes') IS NOT NULL AS migrated")).toEqual([
+      { migrated: true },
+    ]);
   });
 
   it('refuses a silo tenant when no tenant-data service is configured, before writing anything', async () => {
@@ -627,7 +686,7 @@ describe('the PostgreSQL provisioning store', () => {
       );
       activation = store.activate(tenantId, 'pool', 'store-it', new Date());
       activation.catch(() => undefined);
-      await eventually(
+      const waiting = await eventually(
         () =>
           inspect<{ waiting: number }>(
             SERVICE_NAME,
@@ -636,6 +695,7 @@ describe('the PostgreSQL provisioning store', () => {
           ),
         (rows) => (rows[0]?.waiting ?? 0) > 0,
       );
+      expect(waiting[0]?.waiting, 'the activation waited').toBeGreaterThan(0);
     });
     await expect(activation).rejects.toThrow('The provisioning saga is not running.');
     expect(await provisionedEvents(tenantId)).toEqual([]);

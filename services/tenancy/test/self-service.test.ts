@@ -331,10 +331,13 @@ afterEach(async () => {
 });
 
 /** The service with `selfService`; the other operations are not asked here. */
-async function serve(selfService: SelfServiceUseCases): Promise<string> {
+async function serve(
+  selfService: SelfServiceUseCases,
+  logger = createLogger({ name: 'tenancy-test', level: 'silent' }),
+): Promise<string> {
   const members = inMemoryMemberStore([]);
   const app = createServiceApp({
-    logger: createLogger({ name: 'tenancy-test', level: 'silent' }),
+    logger,
     tenants: tenantUseCases({ tenants: inMemoryTenantDirectory([], []) }),
     members: memberUseCases({
       store: members,
@@ -441,5 +444,54 @@ describe('POST /tenants', () => {
     const response = await post(base, CAROL, REQUEST);
     expect(response.status).toBe(status);
     expect(((await response.json()) as { code?: string }).code).toBe(code);
+  });
+
+  it('answers 409 when the slug of an unfinished tenant is asked for with another name', async () => {
+    const { listeners, selfService } = setup();
+    const base = await serve(selfService);
+    listeners.answering = false;
+    expect((await post(base, CAROL, REQUEST)).status).toBe(503);
+    listeners.answering = true;
+    const other = await post(base, CAROL, { ...REQUEST, name: 'Another Studio' });
+    expect(other.status).toBe(409);
+    expect(await other.json()).toMatchObject({ code: 'slug-taken' });
+    // With its own name it is finished.
+    expect((await post(base, CAROL, REQUEST)).status).toBe(201);
+  });
+
+  const fault = new TypeError('connect to broker.example.test failed');
+  it.each<[string, Error, Record<string, unknown>]>([
+    [
+      'an unavailable broker',
+      new SelfServiceUnavailableError(fault),
+      { error: 'SelfServiceUnavailableError', causes: ['TypeError'] },
+    ],
+    [
+      'a saga that was undone',
+      new ProvisioningFailedError('0d0d0d0d-0000-4000-8000-00000000000d', fault),
+      { error: 'ProvisioningFailedError', causes: ['TypeError'], rolledBack: true },
+    ],
+    [
+      'a saga whose undo failed too',
+      new ProvisioningFailedError(
+        '0d0d0d0d-0000-4000-8000-00000000000d',
+        fault,
+        new RangeError('broker.example.test again'),
+      ),
+      { error: 'ProvisioningFailedError', causes: ['TypeError', 'RangeError'], rolledBack: false },
+    ],
+  ])('logs the kinds of failure behind a 503 for %s, and no host', async (_case, error, logged) => {
+    const lines: string[] = [];
+    const logger = createLogger({
+      name: 'tenancy-test',
+      destination: { write: (line: string) => lines.push(line) },
+    });
+    const base = await serve({ create: () => Promise.reject(error) }, logger);
+    const response = await post(base, CAROL, REQUEST);
+    expect(response.status).toBe(503);
+    expect(await response.text()).not.toContain('broker.example.test');
+    const line = lines.find((each) => each.includes('self-service tenant not made'));
+    expect(JSON.parse(line ?? '{}')).toMatchObject(logged);
+    expect(lines.join('')).not.toContain('broker.example.test');
   });
 });

@@ -341,6 +341,7 @@ describe('releaseTagState', () => {
           {
             cwd: repository,
             encoding: 'utf8',
+            timeout: 15_000,
           },
         );
       git('init');
@@ -351,7 +352,7 @@ describe('releaseTagState', () => {
       const local = (tag: string) =>
         readTagState(tag, repository, (command, args, options) =>
           args.includes('for-each-ref')
-            ? spawnSync(command, args, { ...options, encoding: 'utf8' })
+            ? spawnSync(command, args, { timeout: 15_000, ...options, encoding: 'utf8' })
             : runCommand(command, args, options),
         )?.local;
       expect(['v1.0.0', 'v1.0.1', 'v1.0.2'].map(local)).toEqual(['annotated', 'other', 'none']);
