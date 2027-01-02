@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-18
-- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator), docs/adr/0038 (an operator changes a plan through the entitlement service's API, audited; the database CLI is break-glass), docs/adr/0039 (a self-service tenant starts on `SELF_SERVICE_PLAN`, `solo`, from the provisioned event), [0066](0066-who-acted-in-plan-and-billing-events.md) (`plan.changed` names who acted)
+- Amended by: docs/adr/0024 (tenancy asks the `members` limit before it adds a member), docs/adr/0035 (it asks before it invites one, and open invitations hold seats), docs/adr/0037 (a billing subscription also changes a tenant's plan, not only an operator), docs/adr/0038 (an operator changes a plan through the entitlement service's API, audited; the database CLI is break-glass), docs/adr/0039 (a self-service tenant starts on `SELF_SERVICE_PLAN`, `solo`, from the provisioned event), [0066](0066-who-acted-in-plan-and-billing-events.md) (`plan.changed` names who acted), [0068](0068-only-the-measuring-service-records-usage.md) (usage is recorded by the measuring service only)
 
 ## Context
 
@@ -73,11 +73,9 @@ Stage 12 adds entitlement and metering: plans, the features and limits they give
 Two permissions in the catalog:
 
 - `entitlement.entitlements.read`: the plan, features, limits and usage;
-- `entitlement.usage.record`: record usage.
+- `entitlement.usage.record`: record usage. (Removed by [0068](0068-only-the-measuring-service-records-usage.md): only the service that measures a meter records it, with its own identity.)
 
-Services that record usage do so with the caller's token, like every call today; service identities are deferred.
-
-- Known limitation: anyone holding `entitlement.usage.record` (every owner, and any role given it) can record usage directly and so use up the tenant's monthly quota. It harms only that tenant, and the counter is not lowered again. Give the permission only to roles that need it; with service identities, recording becomes a service's right, not a user's.
+- Known limitation (closed by [0068](0068-only-the-measuring-service-records-usage.md)): anyone holding `entitlement.usage.record` (every owner, and any role given it) can record usage directly and so use up the tenant's monthly quota. It harms only that tenant, and the counter is not lowered again. Give the permission only to roles that need it; with service identities, recording becomes a service's right, not a user's.
 - Features are information only until the service that owns a feature asks: `custom-roles` in the example catalog is not enforced by the access service.
 
 ### Web app

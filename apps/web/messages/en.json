@@ -665,12 +665,6 @@
             "label": "See plan and usage",
             "description": "See the plan of the workspace, its features, its limits and how much is used."
           }
-        },
-        "usage": {
-          "record": {
-            "label": "Record usage",
-            "description": "Count usage against the limits of the plan."
-          }
         }
       },
       "audit": {

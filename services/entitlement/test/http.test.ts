@@ -6,7 +6,7 @@ import { createLogger } from '@workspace/logger';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { entitlementUseCases } from '../src/application/entitlements.ts';
 import { createServiceApp, openApiDocument } from '../src/presentation/http/app.ts';
-import { bearer, fakeAccessClient, fakeVerifier } from './support/fake-access.ts';
+import { bearer, fakeAccessClient, fakeVerifier, serviceBearer } from './support/fake-access.ts';
 import { inMemoryEntitlements } from './support/in-memory-entitlement-store.ts';
 
 // The HTTP layer with the in-memory store, a fake token verifier and a fake access service; the
@@ -17,22 +17,24 @@ let base: string;
 const memory = inMemoryEntitlements();
 const TENANT = '0a0a0a0a-0000-4000-8000-00000000000a';
 const OTHER_TENANT = '0b0b0b0b-0000-4000-8000-00000000000b';
-// Fictional users: a recorder of both tenants (and reader), a reader of TENANT, and a user the
-// access service cannot answer for.
-const RECORDER = 'user-recorder';
+// Fictional users: an owner of both tenants, a reader of TENANT, and a user the access service cannot
+// answer for.
+const OWNER = 'user-owner';
 const READER = 'user-reader';
 const STRANGER = 'user-stranger';
 const UNANSWERED = 'user-unanswered';
 const access = fakeAccessClient((check) => {
   if (check.subject === UNANSWERED) throw new Error('outage');
-  if (check.subject === RECORDER) return true;
+  if (check.subject === OWNER) return true;
   return (
     check.subject === READER &&
     check.permission === 'entitlement.entitlements.read' &&
     check.tenantId === TENANT
   );
 });
-const auth = bearer(RECORDER);
+const auth = bearer(OWNER);
+/** The own token of the service that measures `api-calls`. */
+const gateway = serviceBearer('gateway');
 
 beforeAll(async () => {
   const app = createServiceApp({
@@ -71,7 +73,7 @@ function record(
 ) {
   return fetch(`${base}/tenants/${options.tenantId ?? TENANT}/usage/${meter}`, {
     method: 'POST',
-    headers: { ...auth, 'content-type': 'application/json', ...options.headers },
+    headers: { ...gateway, 'content-type': 'application/json', ...options.headers },
     body: JSON.stringify(body),
   });
 }
@@ -203,10 +205,28 @@ describe('access to entitlements', () => {
       tenantId: TENANT,
       permission: 'entitlement.entitlements.read',
     });
-    expect((await record('api-calls', { quantity: 1 }, { tenantId: OTHER_TENANT })).status).toBe(
-      200,
-    );
-    expect(access.checks.at(-1)?.permission).toBe('entitlement.usage.record');
+  });
+
+  it.each([
+    ['the owner of the tenant', bearer(OWNER)],
+    ['a member who may read', bearer(READER)],
+    ['a service that does not measure the meter', serviceBearer('tenancy')],
+    ['the operator', serviceBearer('operator')],
+  ])('refuses usage recorded by %s with 403, and records nothing', async (_who, headers) => {
+    const asked = access.checks.length;
+    const refused = await record('api-calls', { quantity: 1 }, { headers });
+    expect(refused.status).toBe(403);
+    expect(memory.tenant(TENANT).counters.size).toBe(0);
+    expect((await record('api-calls', { quantity: 1 })).status).toBe(200);
+    // No permission decides it, so no role can give it.
+    expect(access.checks.length).toBe(asked);
+  });
+
+  it('refuses a user before it looks at the meter', async () => {
+    for (const meter of ['api-calls', 'members', 'storage']) {
+      const refused = await record(meter, { quantity: 1 }, { headers: bearer(OWNER) });
+      expect(refused.status).toBe(403);
+    }
   });
 
   it('refuses a feature check without entitlement.entitlements.read, or in another tenant', async () => {
@@ -221,8 +241,6 @@ describe('access to entitlements', () => {
   it('denies by default: 403 for a caller without the permission, or in another tenant', async () => {
     expect((await read(STRANGER)).status).toBe(403);
     expect((await read(READER, OTHER_TENANT)).status).toBe(403);
-    const recorded = await record('api-calls', { quantity: 1 }, { headers: bearer(READER) });
-    expect(recorded.status).toBe(403);
   });
 
   it('fails closed with 503 when the access service gives no decision', async () => {

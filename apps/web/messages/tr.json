@@ -665,12 +665,6 @@
             "label": "Plan ve kullanımı görme",
             "description": "Çalışma alanının planını, özelliklerini, sınırlarını ve kullanımını görür."
           }
-        },
-        "usage": {
-          "record": {
-            "label": "Kullanım kaydetme",
-            "description": "Kullanımı planın sınırlarına sayar."
-          }
         }
       },
       "audit": {

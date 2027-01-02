@@ -35,11 +35,13 @@ product replaces them with its own.
 | -------------------------------------- | ------------------------------- | ----------------------------------------------------------------------- |
 | `GET /tenants/{id}/entitlements`       | `entitlement.entitlements.read` | plan, features, and each meter's limit and usage                        |
 | `GET /tenants/{id}/features/{feature}` | `entitlement.entitlements.read` | `{ feature, enabled }`; 404 for a feature the catalog lacks             |
-| `POST /tenants/{id}/usage/{meter}`     | `entitlement.usage.record`      | records `{ quantity }` if the limit allows all of it, otherwise **409** |
+| `POST /tenants/{id}/usage/{meter}`     | the measuring service's token   | records `{ quantity }` if the limit allows all of it, otherwise **409** |
 
 - Deny by default (docs/adr/0013): every route but `/health/*` needs an access token (401 without),
   and the access service decides each operation's permission in the tenant of the path (403 when
   not allowed, 503 when it gives no answer).
+- Only the service a meter names in the catalog (`recordedBy`) records its usage, with its own token
+  (docs/adr/0034, 0068): a user gets 403, the owner included. The example `gateway` does not exist.
 - A recording is all or nothing: a quantity that would pass the limit records nothing.
 - Gauges cannot be recorded (422), and unknown meters are 404.
 - No tenant-scoped operation changes a plan: a tenant's users must not choose their own plan.

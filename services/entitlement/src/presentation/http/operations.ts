@@ -4,7 +4,8 @@
 // caller holds it in the tenant of the path; the database keeps tenants apart as well (row-level
 // security, docs/adr/0010). No operation a tenant's users can call changes its plan: operators do,
 // through the operator-only operations below (docs/adr/0038), and billing does through its events
-// (docs/adr/0037).
+// (docs/adr/0037). Nor does any of them record usage: only the service that measures it does
+// (docs/adr/0068).
 import { ENTITLEMENT_KEY } from '@workspace/contracts';
 import type { ApiInfo, ApiOperation } from '@workspace/http';
 import { z } from 'zod';
@@ -67,16 +68,25 @@ export const entitlementOperations = [
     problems: [404],
     permission: 'entitlement.entitlements.read',
   },
+] as const satisfies readonly ApiOperation[];
+
+/**
+ * Operations only another service may call, with its own identity (docs/adr/0034, 0068): the handler
+ * checks the calling service, and every user gets 403, the owner included. They name no permission,
+ * so the access service is not asked.
+ */
+export const serviceOperations = [
   {
     operationId: 'recordUsage',
     method: 'post',
     path: '/tenants/:tenantId/usage/:meter',
-    summary: "Record usage of a monthly meter, if the plan's limit allows all of it",
+    summary:
+      "Record usage of a monthly meter, if the plan's limit allows all of it (only the own token of the service that measures the meter)",
     params: meterParams,
     body: recordUsageBody,
     responses: { 200: { description: 'The usage after recording', schema: meterUsageSchema } },
-    problems: [404, 409, 422],
-    permission: 'entitlement.usage.record',
+    authenticated: true,
+    problems: [403, 404, 409, 422],
   },
 ] as const satisfies readonly ApiOperation[];
 

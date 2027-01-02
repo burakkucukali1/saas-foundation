@@ -12,11 +12,24 @@
  */
 export type MeterKind = 'gauge' | 'monthly';
 
+/**
+ * What is counted. `recordedBy` names the one service that measures a monthly meter and may record
+ * its usage, by its own identity (docs/adr/0034, 0068). `gateway` is an example, like the meter: the
+ * foundation has no such service, so nobody can record until a product names its own.
+ */
 export const METERS = {
   members: { kind: 'gauge', description: 'Members of the tenant' },
-  'api-calls': { kind: 'monthly', description: 'API calls in the calendar month' },
+  'api-calls': {
+    kind: 'monthly',
+    description: 'API calls in the calendar month',
+    recordedBy: 'gateway',
+  },
 } as const satisfies Readonly<
-  Record<string, { readonly kind: MeterKind; readonly description: string }>
+  Record<
+    string,
+    | { readonly kind: 'gauge'; readonly description: string }
+    | { readonly kind: 'monthly'; readonly description: string; readonly recordedBy: string }
+  >
 >;
 
 export type Meter = keyof typeof METERS;

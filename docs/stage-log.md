@@ -3547,3 +3547,32 @@ An assigned role worked without a membership, and a permission was checked in on
 - Someone who may manage roles can still send many changes at once, each waiting with a database connection: a task for the rate limits.
 - The guard for the last owner counts owner roles without asking whether their holders are members. Only data from before Stage 57 can have such a role.
 - Other services check with access first and write in their own database, so a right taken away can allow one more change for up to 30 seconds (ADR 0067).
+
+## Stage 70: only the measuring service records usage (2027-01-02)
+
+Every owner could record usage, and so use up the quota of their own workspace. This closes the known limitation from Stage 12.
+
+**What changed**
+
+- Each monthly meter names the service that measures it. Only that service, with its own identity, may record; users, the operator and other services get 403.
+- The permission `entitlement.usage.record` is gone, with its words in English, German and Turkish. Reading needs the same permission as before.
+
+**Decisions** ([ADR 0068](adr/0068-only-the-measuring-service-records-usage.md))
+
+- One recorder per meter, not one identity for all recorders: a service cannot write the meters of another.
+- The example meter names `gateway`, a service the foundation does not have. Until a product names its own, nobody can record.
+
+**Checks**
+
+- `pnpm verify`: green after the fixes from the reviews. `pnpm test:integration` and `pnpm web:e2e` (95 tests): green; they started before those fixes, which changed only tests, documents and the place of a comment.
+- The check in the use case, the check in the handler and a valid name of the recorder were broken on purpose: tests failed every time.
+
+**Reviews**
+
+- Architecture, security, database and test reviewers ran to completion: no critical or high finding.
+- Fixed: the ADR promised a flag on the roles page that does not exist; the upgrade order left out the service that records; no test for an impossible service name in the catalog.
+- Not taken: a guard for the whole group of service-only operations. It has one operation, and its use case needs the name of the calling service.
+
+**Deferred**
+
+- A role that names the removed permission still counts it on the roles page until it is saved again. It allows nothing.

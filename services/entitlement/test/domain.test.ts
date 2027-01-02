@@ -1,3 +1,4 @@
+import { serviceClientId } from '@workspace/auth';
 import { ENTITLEMENT_KEY } from '@workspace/contracts';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,7 @@ import {
   isMeter,
   isPlanKey,
   METER_KEYS,
+  METERS,
   PLAN_KEYS,
   planOf,
   PLANS,
@@ -32,6 +34,16 @@ describe('the plan catalog', () => {
     for (const key of PLAN_KEYS) {
       expect(Object.keys(PLANS[key].limits).sort()).toEqual([...METER_KEYS].sort());
       for (const feature of PLANS[key].features) expect(isFeature(feature)).toBe(true);
+    }
+  });
+
+  it('names a service that can have an identity as the recorder of every monthly meter', () => {
+    for (const key of METER_KEYS) {
+      const meter = METERS[key];
+      if (meter.kind !== 'monthly') continue;
+      expect(() => serviceClientId(meter.recordedBy)).not.toThrow();
+      // Clients of this form that measure nothing (docs/adr/0038, 0052).
+      expect(['operator', 'directory']).not.toContain(meter.recordedBy);
     }
   });
 

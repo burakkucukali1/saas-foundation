@@ -111,6 +111,14 @@ export class MeterNotRecordableError extends Error {
   }
 }
 
+/** The calling service does not measure this meter. */
+export class NotTheRecorderError extends Error {
+  constructor(meter: string) {
+    super(`Another service records ${meter}.`);
+    this.name = 'NotTheRecorderError';
+  }
+}
+
 /** Nothing was recorded: all of the quantity would have gone past the plan's limit. */
 export class LimitExceededError extends Error {
   readonly meter: string;
@@ -157,12 +165,15 @@ export interface EntitlementUseCases {
   isFeatureEnabled(tenantId: string, feature: string): Promise<boolean>;
   /**
    * Adds `quantity` to the meter's counter of the current period if the plan's limit allows all of
-   * it; publishes `entitlement.limit.reached.v1` when this reaches the limit.
+   * it; publishes `entitlement.limit.reached.v1` when this reaches the limit. `service` is the
+   * calling service, by its own identity: only the one that measures the meter may record
+   * (NotTheRecorderError).
    */
   recordUsage(
     tenantId: string,
     meter: string,
     quantity: number,
+    service: string,
     correlationId: string,
   ): Promise<MeterUsage>;
   /**
@@ -254,10 +265,12 @@ export function entitlementUseCases(dependencies: EntitlementDependencies): Enti
       return planOf(stored.planKey).features.includes(feature);
     },
 
-    async recordUsage(tenantId, meter, quantity, correlationId) {
+    async recordUsage(tenantId, meter, quantity, service, correlationId) {
       if (!isMeter(meter)) throw new UnknownMeterError(meter);
-      const { kind } = METERS[meter];
-      if (kind === 'gauge') throw new MeterNotRecordableError(meter);
+      const definition = METERS[meter];
+      if (definition.kind === 'gauge') throw new MeterNotRecordableError(meter);
+      const { kind, recordedBy } = definition;
+      if (service !== recordedBy) throw new NotTheRecorderError(meter);
       const now = clock();
       const periodStart = monthlyPeriodStart(now);
       return store.recordUsage(tenantId, { meter, periodStart }, ({ planKey, used }) => {
